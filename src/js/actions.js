@@ -3,6 +3,7 @@ import { S, emit, addLayer, addItem, addDTM, getLayer, getDTM, activeLayer, chec
 import * as E from './edit.js';
 import { parseSSI, newStyle, autoStyles, invalidateStyles, setStyleForSn, LINE_TYPES, MARKERS } from './styles.js';
 import { dtmStyle, PALETTES, DTM_DEFAULT } from './dtmstyle.js';
+import { fC, fD, fA } from './prec.js';
 import * as IO from './io.js';
 import { buildTIN, contours, TinIndex, volumeExact, tinStats, polyArea, polyLength, bboxOf } from './geom.js';
 import { form, message, toast, esc, fmt } from './ui.js';
@@ -535,7 +536,7 @@ export async function volume(stockpile = false) {
   } catch (e) { toast(e.message, 'error'); }
 }
 async function showVolume(title, head, tot, parts, dens, stockpile, ms) {
-  const m3 = (x) => fmt(x, 3) + ' m³';
+  const m3 = (x) => fA(x) + ' m³';
   const rows = [...head,
     [stockpile ? 'Volume stockpile' : 'CUT (P1 di atas acuan)', m3(tot.cut)],
     [stockpile ? 'Volume di bawah dasar' : 'FILL (P1 di bawah acuan)', m3(tot.fill)],
@@ -651,14 +652,12 @@ export async function gotoCoord(view) {
     { key: 'x', label: 'X / Easting', type: 'number', value: c[0].toFixed(2), step: 'any' },
     { key: 'y', label: 'Y / Northing', type: 'number', value: c[1].toFixed(2), step: 'any' },
     { key: 'z', label: 'Z', type: 'number', value: c[2].toFixed(2), step: 'any' },
-    { key: 'mark', label: 'Tambahkan titik di lokasi ini (layer aktif)', type: 'checkbox', value: false },
-    { key: 'pin', label: 'Jadikan pusat rotasi', type: 'checkbox', value: false }
+    { key: 'mark', label: 'Tambahkan titik di lokasi ini (layer aktif)', type: 'checkbox', value: false }
   ], { okText: 'Pergi' });
   if (!v || !isFinite(v.x) || !isFinite(v.y)) return;
   const z = isFinite(v.z) ? v.z : 0;
   view.ensureOrigin();
   view.C = view.toLocal([v.x, v.y, z]);
-  if (v.pin) view.setPivot([v.x, v.y, z]);
   if (v.mark) { checkpoint(); const ly = activeLayer(); addItem(ly, { type: 'points', sn: 99, pts: [[v.x, v.y, z, 'GOTO']] }); emit('changed'); }
   view.render();
 }
@@ -670,12 +669,17 @@ export async function settingsDialog() {
     { key: 'defaultZ', label: 'Z default untuk digitize', type: 'number', value: st.defaultZ, step: 'any' },
     { key: 'pointSize', label: 'Ukuran marker titik (piksel)', type: 'number', value: st.pointSize },
     { key: 'dtmOpacity', label: 'Opasitas DTM (0.1 – 1)', type: 'number', value: st.dtmOpacity, step: 'any' },
-    { key: 'stringsOnTop', label: 'String selalu terlihat di atas DTM', type: 'checkbox', value: st.stringsOnTop },
+    { key: 'stringsOnTop', label: 'String tembus pandang di atas DTM (mati = tertutup permukaan seperti Surpac)', type: 'checkbox', value: st.stringsOnTop },
+    { key: 'pc', label: 'Desimal koordinat (X, Y, Z)', type: 'select', value: String(st.prec.coord), options: [0, 1, 2, 3, 4].map(n => ({ value: String(n), label: n + ' (' + (0).toFixed(n) + ')' })) },
+    { key: 'pd', label: 'Desimal jarak', type: 'select', value: String(st.prec.dist), options: [0, 1, 2, 3, 4].map(n => ({ value: String(n), label: String(n) })) },
+    { key: 'pa', label: 'Desimal luas & volume', type: 'select', value: String(st.prec.area), options: [0, 1, 2, 3].map(n => ({ value: String(n), label: String(n) })) },
+    { key: 'pang', label: 'Format sudut / azimuth', type: 'select', value: st.prec.angle, options: [{ value: 'dms', label: 'Derajat-menit-detik (45°12\'30.00")' }, { value: 'deg', label: 'Derajat desimal (45.2083°)' }] },
     { key: 'grid', label: 'Tampilkan grid koordinat', type: 'checkbox', value: st.grid }
   ], { okText: 'Terapkan' });
   if (!v) return;
   st.zExag = v.zExag > 0 ? v.zExag : 1; st.vexag = v.vexag > 0 ? v.vexag : 1;
   st.defaultZ = isFinite(v.defaultZ) ? v.defaultZ : 0; st.grid = v.grid;
+  st.prec = { coord: +v.pc, dist: +v.pd, area: +v.pa, angle: v.pang };
   st.pointSize = v.pointSize > 0 ? v.pointSize : 5; st.dtmOpacity = Math.max(0.1, Math.min(1, v.dtmOpacity || 1)); st.stringsOnTop = v.stringsOnTop;
   emit('settings');
 }
@@ -684,11 +688,11 @@ export async function settingsDialog() {
 export function stringStatsRows(layer, it) {
   const rows = [['Layer', layer.name], ['Nomor string', it.sn], ['Tipe', it.type === 'line' ? (it.closed ? 'Garis tertutup (polygon)' : 'Garis terbuka') : 'Titik'], ['Jumlah titik', it.pts.length]];
   if (it.type === 'line' && it.pts.length > 1) {
-    rows.push(['Panjang 2D', fmt(polyLength(it.pts, it.closed, false), 3) + ' m'], ['Panjang 3D', fmt(polyLength(it.pts, it.closed, true), 3) + ' m']);
-    if (it.closed && it.pts.length > 2) rows.push(['Luas', fmt(polyArea(it.pts), 2) + ' m²'], ['Luas (ha)', fmt(polyArea(it.pts) / 10000, 4) + ' ha']);
+    rows.push(['Panjang 2D', fD(polyLength(it.pts, it.closed, false)) + ' m'], ['Panjang 3D', fD(polyLength(it.pts, it.closed, true)) + ' m']);
+    if (it.closed && it.pts.length > 2) rows.push(['Luas', fA(polyArea(it.pts)) + ' m²'], ['Luas (ha)', fmt(polyArea(it.pts) / 10000, 4) + ' ha']);
   }
   const b = bboxOf(it.pts);
-  rows.push(['Z min / maks', `${fmt(b[4], 3)} / ${fmt(b[5], 3)}`]);
+  rows.push(['Z min / maks', `${fC(b[4])} / ${fC(b[5])}`]);
   return rows;
 }
 
@@ -699,7 +703,7 @@ export function help() {
     ['BR', 'Break string'], ['J', 'Join string (boleh beda nomor)'], ['MV / IV / DV', 'Pindah / sisip / hapus titik'], ['DS', 'Hapus segmen'],
     ['SN', 'Ganti nomor string'], ['CLIP / CLIPSEL', 'Klip manual / dengan batas terpilih'], ['CL / REV', 'Tutup-buka / balik arah'],
     ['ID (LI, AREA, SLOPE)', 'Identifikasi koordinat, objek, panjang, luas, kemiringan % dan °'], ['DI', 'Ukur jarak, azimuth, kemiringan'],
-    ['SEC', 'Penampang'], ['Z', 'Zoom semua'], ['P', 'Pan'], ['3DO', 'Orbit'], ['PIN / UNPIN', 'Pin / lepas pusat rotasi'],
+    ['SEC', 'Penampang'], ['Z', 'Zoom semua'], ['P', 'Pan'], ['3DO', 'Orbit (pusat = tengah layar)'],
     ['PLAN, FRONT, BACK, LEFT, RIGHT, ISO', 'Arah pandang'], ['U / REDO', 'Undo / redo'], ['OS / F3', 'Object snap'],
     ['DTM, CONT, VOL, STOCK', 'DTM, kontur, volume, stockpile'], ['STY', 'Style string'], ['GO', 'Pergi ke koordinat']
   ];
@@ -708,7 +712,7 @@ export function help() {
   <h4>Baris perintah (seperti AutoCAD)</h4>
   <p>Ketik perintah di mana saja lalu tekan <b>Enter</b> atau <b>Spasi</b>. Enter/Spasi kosong = ulangi perintah terakhir atau selesaikan gambar. <b>Esc</b> = batal.</p>
   <table class="rep">${cmdRows.map(r => `<tr><td><b>${r[0]}</b></td><td>${r[1]}</td></tr>`).join('')}</table>
-  <h4>Input koordinat saat menggambar / ID / PIN</h4>
+  <h4>Input koordinat saat menggambar / ID</h4>
   <table class="rep">
    <tr><td><b>x,y</b> atau <b>x,y,z</b></td><td>Koordinat absolut (Easting, Northing, Elevasi)</td></tr>
    <tr><td><b>@dx,dy[,dz]</b></td><td>Relatif terhadap titik terakhir</td></tr>
@@ -720,8 +724,8 @@ export function help() {
   <h4>Navigasi mouse</h4>
   <table class="rep">
    <tr><td>Roda mouse</td><td>Zoom di kursor</td></tr><tr><td>Tombol tengah seret</td><td>Geser</td></tr>
-   <tr><td>Tombol kanan seret</td><td>Putar (searah gerakan mouse) — di sekitar pin bila ada</td></tr>
-   <tr><td>Klik ganda tombol tengah</td><td>Pin pusat rotasi</td></tr>
+   <tr><td>Tombol kanan seret</td><td>Putar — pusat putaran selalu titik data di tengah layar</td></tr>
+   <tr><td>Klik ganda tombol tengah</td><td>Zoom ke semua data</td></tr>
    <tr><td>Home • panah • PageUp/Down</td><td>Plan • putar 5° • zoom</td></tr>
   </table>
   <h4>DTM</h4>
@@ -754,14 +758,15 @@ export async function dtmStyleDialog(id) {
   const pal = Object.entries(PALETTES).filter(([k]) => k !== 'slope').map(([value, p]) => ({ value, label: p.label }));
   const v = await form(`Tampilan DTM — ${d.name}`, [
     { key: 'color', label: 'Pewarnaan permukaan', type: 'select', value: st.color, options: [
-      { value: 'band', label: 'Per level elevasi (band / interval)' }, { value: 'elev', label: 'Gradasi elevasi' },
-      { value: 'slope', label: 'Kemiringan (slope, derajat)' }, { value: 'single', label: 'Satu warna' }] },
+      { value: 'single', label: 'Satu warna (padat seperti Surpac)' }, { value: 'band', label: 'Per level elevasi (band / interval)' },
+      { value: 'elev', label: 'Gradasi elevasi' }, { value: 'slope', label: 'Kemiringan (slope, derajat)' }] },
     { key: 'palette', label: 'Palet warna', type: 'select', value: st.palette, options: pal, show: v => v.color === 'band' || v.color === 'elev' },
     { key: 'interval', label: 'Interval level (m), 0 = otomatis', type: 'number', value: st.interval, step: 'any', show: v => v.color === 'band' },
     { key: 'slopeClasses', label: 'Batas kelas kemiringan (derajat, pisahkan koma)', value: (st.slopeClasses || DTM_DEFAULT.slopeClasses).join(', '), show: v => v.color === 'slope', hint: 'Contoh: 5, 10, 15, 20, 30, 45, 60' },
     { key: 'single', label: 'Warna permukaan', type: 'color', value: st.single, show: v => v.color === 'single' },
     { key: 'faces', label: 'Tampilkan permukaan (isi segitiga)', type: 'checkbox', value: st.faces !== false },
-    { key: 'shade', label: 'Bayangan cahaya (hillshade) — membantu membaca relief', type: 'checkbox', value: st.shade },
+    { key: 'shading', label: 'Shading (bayangan cahaya)', type: 'select', value: !st.shade ? 'none' : st.flat === false ? 'smooth' : 'flat', options: [
+      { value: 'flat', label: 'Faceted per segitiga — tegas seperti Surpac' }, { value: 'smooth', label: 'Halus' }, { value: 'none', label: 'Tanpa shading (warna rata)' }] },
     { key: 'opacity', label: 'Opasitas permukaan (0.05 – 1)', type: 'number', value: st.opacity ?? 1, step: 'any' },
     { key: 'edges', label: 'Tampilkan garis segitiga (TIN)', type: 'checkbox', value: st.edges },
     { key: 'edgeColor', label: 'Warna garis segitiga', type: 'color', value: st.edgeColor, show: v => v.edges },
@@ -771,7 +776,7 @@ export async function dtmStyleDialog(id) {
   if (!v) return;
   const classes = String(v.slopeClasses || '').split(/[,; ]+/).map(Number).filter(x => isFinite(x) && x > 0).sort((a, b) => a - b);
   const patch = { color: v.color, palette: v.palette || st.palette, interval: v.interval > 0 ? v.interval : 0, single: v.single || st.single,
-    faces: v.faces, shade: v.shade, opacity: Math.max(0.05, Math.min(1, v.opacity || 1)), edges: v.edges, edgeColor: v.edgeColor || st.edgeColor,
+    faces: v.faces, shade: v.shading !== 'none', flat: v.shading === 'flat', opacity: Math.max(0.05, Math.min(1, v.opacity || 1)), edges: v.edges, edgeColor: v.edgeColor || st.edgeColor,
     edgeOpacity: Math.max(0.05, Math.min(1, v.edgeOpacity || 0.55)), slopeClasses: classes.length ? classes : st.slopeClasses };
   const targets = v.all ? S.project.dtms : [d];
   targets.forEach(x => { x.style = { ...dtmStyle(x), ...patch }; });

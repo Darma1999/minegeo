@@ -48,8 +48,10 @@ export class GView {
     this.ctx = this.ov.getContext('2d');
     this.scene = new THREE.Scene();
     this.camera = new THREE.OrthographicCamera(-1, 1, 1, -1, 0.01, 1e6);
-    this.scene.add(new THREE.AmbientLight(0xffffff, 0.62));
-    const sun = new THREE.DirectionalLight(0xffffff, 1.05); sun.position.set(-1, 1.2, 2.2); this.scene.add(sun);
+    // pencahayaan ala Surpac: cahaya utama mengikuti arah pandang (kiri-atas penonton) + cahaya ambien rendah
+    this.scene.add(new THREE.AmbientLight(0xffffff, 0.24));
+    this.sun = new THREE.DirectionalLight(0xffffff, 2.0); this.scene.add(this.sun); this.scene.add(this.sun.target);
+    this.fill = new THREE.DirectionalLight(0xffffff, 0.25); this.scene.add(this.fill); this.scene.add(this.fill.target);
     this.data = new THREE.Group(); this.scene.add(this.data);
     this.dtmG = new THREE.Group(); this.strG = new THREE.Group(); this.data.add(this.dtmG, this.strG);
     this.frameId = 0; this.needsRebuild = false; this.needsStrings = false;
@@ -136,6 +138,12 @@ export class GView {
     c.up.set(...this.u);
     c.lookAt(this.C[0], this.C[1], this.C[2]);
     c.updateProjectionMatrix();
+    // arah cahaya relatif terhadap pandangan: dari depan, sedikit atas-kiri layar
+    const f = this.f, u = this.u, r = this.r;
+    const L = [-f[0] * 0.45 + u[0] * 0.6 - r[0] * 1.0, -f[1] * 0.45 + u[1] * 0.6 - r[1] * 1.0, -f[2] * 0.45 + u[2] * 0.6 - r[2] * 1.0];
+    this.sun.position.set(this.C[0] + L[0] * D, this.C[1] + L[1] * D, this.C[2] + L[2] * D); this.sun.target.position.set(...this.C);
+    const F = [-f[0] - u[0] * 0.3 + r[0] * 0.8, -f[1] - u[1] * 0.3 + r[1] * 0.8, -f[2] - u[2] * 0.3 + r[2] * 0.8];
+    this.fill.position.set(this.C[0] + F[0] * D, this.C[1] + F[1] * D, this.C[2] + F[2] * D); this.fill.target.position.set(...this.C);
   }
   ensureOrigin() {
     if (this.O) return;
@@ -143,7 +151,7 @@ export class GView {
     this.O = [Math.round((b[0] + b[2]) / 2), Math.round((b[1] + b[3]) / 2), Math.floor(b[4])];
     this.needsRebuild = true;
   }
-  resetOrigin() { this.O = null; this.pivot = null; this.ensureOrigin(); }
+  resetOrigin() { this.O = null; this.ensureOrigin(); }
   fit(b) {
     this.ensureOrigin();
     b = b || extent(true);
@@ -169,23 +177,40 @@ export class GView {
     for (let i = 0; i < 3; i++) this.C[i] += -this.r[i] * dx * k + this.u[i] * dy * k;
     this.render();
   }
-  setAngles(az, el, keepPivotOnScreen = true) {
-    const P = this.pivot || this.C;
-    const ps = this.projL(P);
+  setAngles(az, el) {
     this.az = ((az % 360) + 360) % 360; this.el = Math.max(-90, Math.min(90, el));
     this.computeBasis();
-    if (keepPivotOnScreen && this.pivot) {
-      const a = (ps[0] - this.W / 2) * this.upp, b = (this.H / 2 - ps[1]) * this.upp;
-      this.C = [P[0] - this.r[0] * a - this.u[0] * b, P[1] - this.r[1] * a - this.u[1] * b, P[2] - this.r[2] * a - this.u[2] * b];
-    }
     this.render();
+  }
+  // pusat rotasi = titik data di tengah layar (geser kedalaman C sepanjang arah pandang; tampilan tidak berubah)
+  recenterDepth() {
+    if (!this.O) return;
+    const hit = this.surfaceAt(this.W / 2, this.H / 2);
+    let target = null;
+    if (hit) target = this.toLocal(hit);
+    else {
+      // titik terdekat dari data string/titik ke sumbu tengah layar
+      let best = null, bd = 40;
+      for (const ly of S.project.layers) { if (!ly.visible) continue; for (const it of ly.items) for (const p of it.pts) {
+        const s = this.project(p); const d = Math.hypot(s[0] - this.W / 2, s[1] - this.H / 2); if (d < bd) { bd = d; best = p; } } }
+      if (best) target = this.toLocal(best);
+      else { const ext = extent(true); if (ext) target = this.toLocal([0, 0, (ext[4] + ext[5]) / 2]); target = target && this.planeHit(target[2]); }
+    }
+    if (!target) return;
+    const d = dot([target[0] - this.C[0], target[1] - this.C[1], target[2] - this.C[2]], this.f);
+    this.C = [this.C[0] + this.f[0] * d, this.C[1] + this.f[1] * d, this.C[2] + this.f[2] * d];
+  }
+  planeHit(zl) {
+    if (Math.abs(this.f[2]) < 0.05) return null;
+    const t = (zl - this.C[2]) / this.f[2];
+    return [this.C[0] + this.f[0] * t, this.C[1] + this.f[1] * t, zl];
   }
   rotate(dx, dy) { this.setAngles(this.az + dx * 0.35, this.el + dy * 0.35); }
   setView(name) {
     const v = { plan: [0, 90], n: [0, 0], s: [180, 0], e: [90, 0], w: [270, 0], iso: [35, 35], isoNE: [215, 35] }[name];
     if (!v) return;
+    this.recenterDepth();
     this.az = v[0]; this.el = v[1]; this.computeBasis();
-    if (this.pivot) this.C = this.pivot.slice();
     this.render();
   }
   viewSection(A, B, zMid) {
@@ -196,7 +221,7 @@ export class GView {
     this.upp = Math.max(L / (this.W * 0.85), 1e-3);
     this.render();
   }
-  setPivot(world) { this.pivot = world ? this.toLocal(world) : null; this.render(); }
+  setPivot() { /* fitur pin dihapus: rotasi selalu di tengah layar */ }
   // irisan (slab) penampang: hanya tampilkan data dalam ±w meter dari garis A-B
   setSlab(A, B, w) {
     if (!A) { this.slab = null; this.renderer.clippingPlanes = []; this.render(); return; }
@@ -230,13 +255,14 @@ export class GView {
       if (e.button === 1) {
         e.preventDefault();
         const now = performance.now();
-        if (now - lastMid < 350) { lastMid = 0; this.handlers.pivotPick?.(sx, sy); return; }
+        if (now - lastMid < 350) { lastMid = 0; this.fit(); return; }   // klik ganda tombol tengah = zoom semua (seperti CAD)
         lastMid = now;
-        nav = { kind: (e.shiftKey || e.ctrlKey) ? 'rot' : 'pan', x: e.clientX, y: e.clientY };
+        const rot = e.shiftKey || e.ctrlKey; if (rot) this.recenterDepth();
+        nav = { kind: rot ? 'rot' : 'pan', x: e.clientX, y: e.clientY };
         return;
       }
-      if (e.button === 2) { nav = { kind: S.tool === 'orbit' ? 'zoom' : 'rot', x: e.clientX, y: e.clientY, x0: e.clientX, y0: e.clientY, sx, sy, moved: false, right: true }; return; }
-      if (e.button === 0 && S.tool === 'orbit') { nav = { kind: 'rot', x: e.clientX, y: e.clientY }; return; }
+      if (e.button === 2) { if (S.tool !== 'orbit') this.recenterDepth(); nav = { kind: S.tool === 'orbit' ? 'zoom' : 'rot', x: e.clientX, y: e.clientY, x0: e.clientX, y0: e.clientY, sx, sy, moved: false, right: true }; return; }
+      if (e.button === 0 && S.tool === 'orbit') { this.recenterDepth(); nav = { kind: 'rot', x: e.clientX, y: e.clientY }; return; }
       if (e.button === 0) this.handlers.down?.(e, sx, sy);
     });
     ov.addEventListener('pointermove', e => {
@@ -291,6 +317,7 @@ export class GView {
       const matOpts = { side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: 1.5, polygonOffsetUnits: 2, transparent: op < 1, opacity: op, depthWrite: op >= 1 };
       let geom = g, mat;
       const M = ds.shade ? THREE.MeshLambertMaterial : THREE.MeshBasicMaterial;
+      if (ds.shade && ds.flat !== false) matOpts.flatShading = true;
       if (ds.color === 'elev' || ds.color === 'band') {
         let z0 = bb[4], z1 = bb[5]; if (z1 - z0 < 1e-6) z1 = z0 + 1;
         let tex, legend;
@@ -441,12 +468,6 @@ export class GView {
       ctx.restore();
     }
     for (const fn of this.overlays) { ctx.save(); fn(ctx, this); ctx.restore(); }
-    if (this.pivot) {
-      const p = this.projL(this.pivot);
-      ctx.save(); ctx.strokeStyle = '#f59e0b'; ctx.lineWidth = 2;
-      ctx.beginPath(); ctx.arc(p[0], p[1], 9, 0, Math.PI * 2); ctx.moveTo(p[0] - 15, p[1]); ctx.lineTo(p[0] + 15, p[1]); ctx.moveTo(p[0], p[1] - 15); ctx.lineTo(p[0], p[1] + 15); ctx.stroke();
-      ctx.restore();
-    }
     this.drawLegend();
     this.drawGizmo();
   }

@@ -17,7 +17,8 @@ export const S = {
     snap: { point: true, line: true, surface: false },
     labels: { sn: false, desc: false, z: false },
     colorMode: 'layer',   // 'layer' | 'style'
-    stringsOnTop: true, pointSize: 5, dtmOpacity: 1
+    stringsOnTop: false, pointSize: 5, dtmOpacity: 1,
+    prec: { coord: 3, dist: 3, area: 2, angle: 'dms' }
   }
 };
 
@@ -51,7 +52,7 @@ export function addItem(layer, it) {
   return item;
 }
 export function addDTM(name, pts, tris) {
-  const d = { id: newId(), name, visible: true, mode: 'shade', pts, tris };
+  const d = { id: newId(), name, visible: true, pts, tris };
   S.project.dtms.push(d);
   return d;
 }
@@ -98,7 +99,7 @@ export function serialize() {
   return JSON.stringify({
     app: 'MineGeo', format: 2, name: S.project.name, nextId: S.project.nextId,
     layers: S.project.layers, dtms: S.project.dtms, styles: S.project.styles,
-    settings: { zExag: st.zExag, defaultZ: st.defaultZ, colorMode: st.colorMode, labels: st.labels, snap: st.snap, pointSize: st.pointSize }
+    settings: { zExag: st.zExag, defaultZ: st.defaultZ, colorMode: st.colorMode, labels: st.labels, snap: st.snap, pointSize: st.pointSize, prec: st.prec, stringsOnTop: st.stringsOnTop }
   });
 }
 export function loadProject(json) {
@@ -111,7 +112,8 @@ export function loadProject(json) {
   S.project.nextId = Math.max(S.project.nextId, maxId + 1);
   if (o.settings) {
     const s = o.settings;
-    for (const k of ['zExag', 'defaultZ', 'colorMode', 'pointSize']) if (s[k] !== undefined) S.settings[k] = s[k];
+    for (const k of ['zExag', 'defaultZ', 'colorMode', 'pointSize', 'stringsOnTop']) if (s[k] !== undefined) S.settings[k] = s[k];
+    if (s.prec) S.settings.prec = { ...S.settings.prec, ...s.prec };
     if (s.labels && typeof s.labels === 'object') S.settings.labels = { ...S.settings.labels, ...s.labels };
     if (s.snap && typeof s.snap === 'object') S.settings.snap = { ...S.settings.snap, ...s.snap };
   }

@@ -9,6 +9,8 @@ import { tinIndexOf } from './view.js';
 import { bboxOf } from './geom.js';
 import { styleForSn, effStyle, invalidateStyles, LINE_TYPES, MARKERS } from './styles.js';
 import { dtmStyle } from './dtmstyle.js';
+import { fC, fD, fA, fAz, fDeg, fCraw } from './prec.js';
+import { dist2, dist3, azimuth } from './geom.js';
 
 const api = window.mg || null;
 
@@ -97,7 +99,6 @@ const MENUS = [
     { label: 'Zoom ke semua data', cmd: 'fit', key: 'F' }, '-',
     { label: 'Plan (dari atas)', cmd: 'v-plan', key: 'Home' }, { label: 'Lihat ke Utara', cmd: 'v-n', key: '2' }, { label: 'Lihat ke Timur', cmd: 'v-e', key: '3' },
     { label: 'Lihat ke Selatan', cmd: 'v-s', key: '4' }, { label: 'Isometrik', cmd: 'v-iso', key: '5' }, '-',
-    { label: 'Pin pusat rotasi', cmd: 'tool-pivot', key: 'T' }, { label: 'Lepas pin pusat rotasi', cmd: 'unpin' }, '-',
     { label: 'Grid on/off', cmd: 'grid' }, { label: 'Legenda DTM on/off', cmd: 'legend' }, { label: 'Tema gelap / terang', cmd: 'theme' }, { label: 'Pengaturan…', cmd: 'settings' }] },
   { label: 'Bantuan', items: [{ label: 'Panduan singkat', cmd: 'help', key: 'F1' }, { label: 'Tentang MineGeo', cmd: 'about' }] }
 ];
@@ -136,7 +137,6 @@ async function run(cmd) {
     case 'fit': return V.fit();
     case 'v-plan': return V.setView('plan'); case 'v-n': return V.setView('n'); case 'v-e': return V.setView('e');
     case 'v-s': return V.setView('s'); case 'v-iso': return V.setView('iso'); case 'v-w': return V.setView('w');
-    case 'unpin': V.setPivot(null); toast('Pin pusat rotasi dilepas'); return;
     case 'grid': S.settings.grid = !S.settings.grid; V.render(); return;
     case 'legend': S.settings.legend = S.settings.legend === false; V.render(); return;
     case 'osnap': return osnapDialog();
@@ -151,7 +151,7 @@ async function run(cmd) {
 }
 
 const TOOLBAR = [
-  [['select', 'Pilih / edit (SELECT)'], ['pan', 'Geser tampilan (P / PAN)'], ['orbit', 'Orbit — seret kiri putar, kanan zoom (3DO)'], ['pivot', 'Pin pusat rotasi (PIN) — juga klik ganda tombol tengah']],
+  [['select', 'Pilih / edit (SELECT)'], ['pan', 'Geser tampilan (P / PAN)'], ['orbit', 'Orbit — seret kiri putar, kanan zoom (3DO)']],
   [['point', 'Gambar titik (PO)'], ['line', 'Gambar garis (L / PL)'], ['poly', 'Gambar polygon (POL)']],
   [['vmove', 'Pindah titik (MV)'], ['vins', 'Sisip titik (IV)'], ['vdel', 'Hapus titik (DV)'], ['sdel', 'Hapus segmen (DS)'], ['brk', 'Break string (BR)'], ['join', 'Join string (J)'], ['renum', 'Ganti nomor string (SN)'], ['clip', 'Klip manual — digitize batas (CLIP)']],
   [['identify', 'Identifikasi: koordinat, objek, panjang, luas, slope (ID)'], ['measure', 'Ukur jarak, azimuth & kemiringan (DI)'], ['section', 'Penampang (SEC)']]
@@ -161,17 +161,17 @@ function buildToolbar() {
   const grp = (cls) => { const g = document.createElement('div'); g.className = 'tgroup ' + (cls || ''); tb.appendChild(g); return g; };
   const btn = (g, icon, title, fn) => { const b = document.createElement('button'); b.className = 'tbtn'; b.title = title; b.innerHTML = icon; b.onclick = fn; g.appendChild(b); return b; };
   const g0 = grp();
-  btn(g0, ICON.open, 'Buka proyek (Ctrl+O)', () => run('open'));
-  btn(g0, ICON.save, 'Simpan proyek (Ctrl+S)', () => run('save'));
+  btn(g0, ICON.open, 'Buka proyek (Ctrl+O)', () => runUI('open'));
+  btn(g0, ICON.save, 'Simpan proyek (Ctrl+S)', () => runUI('save'));
   for (const tools of TOOLBAR) {
     const g = grp();
-    tools.forEach(([t, title]) => { const b = btn(g, ICON[t], title, () => setTool(t)); b.dataset.tool = t; });
+    tools.forEach(([t, title]) => { const b = btn(g, ICON[t], title + cmdHint('tool-' + t), () => runUI('tool-' + t)); b.dataset.tool = t; });
   }
   const gv = grp('views');
   [['plan', 'Plan', 'Plan — dari atas (Home)'], ['n', 'U', 'Lihat ke Utara (2)'], ['e', 'T', 'Lihat ke Timur (3)'], ['iso', 'Iso', 'Isometrik (5)']].forEach(([k, l, t]) => {
-    const b = document.createElement('button'); b.className = 'vbtn'; b.textContent = l; b.title = t; b.onclick = () => V.setView(k); gv.appendChild(b);
+    const b = document.createElement('button'); b.className = 'vbtn'; b.textContent = l; b.title = t + cmdHint('v-' + k); b.onclick = () => runUI('v-' + k); gv.appendChild(b);
   });
-  btn(gv, ICON.fit, 'Zoom ke semua (F)', () => run('fit'));
+  btn(gv, ICON.fit, 'Zoom ke semua (Z)', () => runUI('fit'));
   const gs = grp('snaps');
   gs.innerHTML = '<span class="lbl">Snap</span>';
   [['point', 'Titik', 'Snap ke vertex'], ['line', 'Garis', 'Snap ke posisi pada segmen'], ['surface', 'Permukaan', 'Snap ke permukaan DTM']].forEach(([k, l, t]) => {
@@ -185,11 +185,11 @@ function buildToolbar() {
     const b = document.createElement('button'); b.className = 'chip lblc'; b.textContent = l; b.title = t; b.dataset.lbl = k;
     b.onclick = () => run('lbl-' + k); gl.appendChild(b);
   });
-  btn(gl, ICON.style, 'Kelola style string', () => run('styles'));
+  btn(gl, ICON.style, 'Kelola style string (STY)', () => runUI('styles'));
   const gu = grp();
   btn(gu, ICON.key, 'Ketik koordinat (K)', () => T.typeCoordinate());
-  btn(gu, ICON.undo, 'Undo (Ctrl+Z)', () => run('undo'));
-  btn(gu, ICON.redo, 'Redo (Ctrl+Y)', () => run('redo'));
+  btn(gu, ICON.undo, 'Undo (U / Ctrl+Z)', () => runUI('undo'));
+  btn(gu, ICON.redo, 'Redo (REDO / Ctrl+Y)', () => runUI('redo'));
   const gz = grp('zgroup');
   gz.innerHTML = `<span class="lbl">Z</span>
     <select id="zMode" title="Sumber elevasi bila tidak ada snap"><option value="const">Konstan</option><option value="dtm">Dari DTM</option></select>
@@ -277,8 +277,8 @@ function renderRight() {
     if (!m || !m.segs.length) html += `<p class="muted">Klik dua titik atau lebih. Snap titik/garis/permukaan berlaku.</p>`;
     else {
       html += `<table class="rep small"><tr><th>#</th><th>Datar</th><th>Azimuth</th><th>ΔZ</th><th>Slope %</th><th>Slope °</th></tr>` +
-        m.segs.map((s, i) => `<tr><td>${i + 1}</td><td>${fmt(s.d, 2)}</td><td>${s.azs}</td><td>${fmt(s.dz, 2)}</td><td>${fmt(s.grade, 2)}</td><td>${fmt(s.deg, 2)}</td></tr>`).join('') + `</table>
-        <table class="rep"><tr><td>Total jarak datar</td><td>${fmt(m.total, 3)} m</td></tr><tr><td>Total jarak miring</td><td>${fmt(m.total3d, 3)} m</td></tr></table>`;
+        m.segs.map((s, i) => `<tr><td>${i + 1}</td><td>${fD(s.d)}</td><td>${fAz(s.az)}</td><td>${fD(s.dz)}</td><td>${fmt(s.grade, 2)}</td><td>${fmt(s.deg, 2)}</td></tr>`).join('') + `</table>
+        <table class="rep"><tr><td>Total jarak datar</td><td>${fD(m.total)} m</td></tr><tr><td>Total jarak miring</td><td>${fD(m.total3d)} m</td></tr></table>`;
     }
   } else if (S.tool === 'identify') {
     const f = T.getIdentify();
@@ -286,25 +286,25 @@ function renderRight() {
     if (!f) html += `<p class="muted">Klik objek atau permukaan. Snap titik/garis/permukaan berlaku. Bisa juga ketik koordinat di baris perintah (x,y).</p>`;
     else {
       const kindName = { point: 'vertex', line: 'pada garis', surface: 'permukaan DTM', plane: 'bidang' }[f.kind] || f.kind;
-      html += `<table class="rep"><tr><td>X / Easting</td><td>${fmt(f.p[0], 3)}</td></tr><tr><td>Y / Northing</td><td>${fmt(f.p[1], 3)}</td></tr><tr><td>Z / Elevasi</td><td>${fmt(f.p[2], 3)}</td></tr><tr><td>Sumber posisi</td><td>${kindName}</td></tr></table>`;
+      html += `<table class="rep"><tr><td>X / Easting</td><td>${fC(f.p[0])}</td></tr><tr><td>Y / Northing</td><td>${fC(f.p[1])}</td></tr><tr><td>Z / Elevasi</td><td>${fC(f.p[2])}</td></tr><tr><td>Sumber posisi</td><td>${kindName}</td></tr></table>`;
       if (f.obj) {
         const o = f.obj;
         html += `<h4>Objek</h4><table class="rep"><tr><td>Layer</td><td>${esc(o.layer)}</td></tr><tr><td>String / segmen</td><td>${o.sn} / ${o.seg}</td></tr><tr><td>Tipe</td><td>${o.type}</td></tr><tr><td>Jumlah titik</td><td>${o.n}</td></tr>
-          ${o.len2d != null ? `<tr><td>Panjang datar</td><td>${fmt(o.len2d, 3)} m</td></tr><tr><td>Panjang miring (3D)</td><td>${fmt(o.len3d, 3)} m</td></tr>` : ''}
-          ${o.area != null ? `<tr><td>Luas</td><td>${fmt(o.area, 3)} m² (${fmt(o.area / 10000, 4)} ha)</td></tr><tr><td>Keliling</td><td>${fmt(o.len2d, 3)} m</td></tr>` : ''}
-          <tr><td>Z min / maks</td><td>${fmt(o.zmin, 3)} / ${fmt(o.zmax, 3)}</td></tr></table>`;
-        if (f.vertex) html += `<h4>Titik #${f.vertex.idx}</h4><table class="rep"><tr><td>X</td><td>${fmt(f.vertex.p[0], 3)}</td></tr><tr><td>Y</td><td>${fmt(f.vertex.p[1], 3)}</td></tr><tr><td>Z</td><td>${fmt(f.vertex.p[2], 3)}</td></tr>${f.vertex.desc ? `<tr><td>Deskripsi</td><td>${esc(f.vertex.desc)}</td></tr>` : ''}</table>`;
-        if (f.seg) { const g = f.seg; html += `<h4>Segmen ${g.from} → ${g.to}</h4><table class="rep"><tr><td>Jarak datar</td><td>${fmt(g.d, 3)} m</td></tr><tr><td>Jarak miring</td><td>${fmt(g.d3, 3)} m</td></tr><tr><td>Beda tinggi ΔZ</td><td>${fmt(g.dz, 3)} m</td></tr><tr><td>Kemiringan</td><td><b>${fmt(g.pct, 2)} %</b> &nbsp; <b>${fmt(g.deg, 2)}°</b></td></tr><tr><td>Rasio (1 : n)</td><td>${Math.abs(g.dz) > 1e-9 ? '1 : ' + fmt(g.d / Math.abs(g.dz), 2) : '—'}</td></tr><tr><td>Azimuth</td><td>${g.azs}</td></tr></table>`; }
+          ${o.len2d != null ? `<tr><td>Panjang datar</td><td>${fD(o.len2d)} m</td></tr><tr><td>Panjang miring (3D)</td><td>${fD(o.len3d)} m</td></tr>` : ''}
+          ${o.area != null ? `<tr><td>Luas</td><td>${fA(o.area)} m² (${fmt(o.area / 10000, 4)} ha)</td></tr><tr><td>Keliling</td><td>${fD(o.len2d)} m</td></tr>` : ''}
+          <tr><td>Z min / maks</td><td>${fC(o.zmin)} / ${fC(o.zmax)}</td></tr></table>`;
+        if (f.vertex) html += `<h4>Titik #${f.vertex.idx}</h4><table class="rep"><tr><td>X</td><td>${fC(f.vertex.p[0])}</td></tr><tr><td>Y</td><td>${fC(f.vertex.p[1])}</td></tr><tr><td>Z</td><td>${fC(f.vertex.p[2])}</td></tr>${f.vertex.desc ? `<tr><td>Deskripsi</td><td>${esc(f.vertex.desc)}</td></tr>` : ''}</table>`;
+        if (f.seg) { const g = f.seg; html += `<h4>Segmen ${g.from} → ${g.to}</h4><table class="rep"><tr><td>Jarak datar</td><td>${fD(g.d)} m</td></tr><tr><td>Jarak miring</td><td>${fD(g.d3)} m</td></tr><tr><td>Beda tinggi ΔZ</td><td>${fD(g.dz)} m</td></tr><tr><td>Kemiringan</td><td><b>${fmt(g.pct, 2)} %</b> &nbsp; <b>${fmt(g.deg, 2)}°</b></td></tr><tr><td>Rasio (1 : n)</td><td>${Math.abs(g.dz) > 1e-9 ? '1 : ' + fmt(g.d / Math.abs(g.dz), 2) : '—'}</td></tr><tr><td>Azimuth</td><td>${fAz(g.az)}</td></tr></table>`; }
       }
       if (f.dtms.length) {
         html += `<h4>Permukaan (DTM)</h4><table class="rep small"><tr><th>DTM</th><th>Z</th><th>Slope %</th><th>Slope °</th><th>Arah turun</th></tr>` +
-          f.dtms.map(d => `<tr><td>${esc(d.name)}</td><td>${fmt(d.z, 3)}</td><td>${d.slope ? fmt(d.slope.pct, 2) : '—'}</td><td>${d.slope ? fmt(d.slope.deg, 2) : '—'}</td><td>${d.slope && !d.slope.flat ? fmt(d.slope.dipDir, 1) + '°' : 'datar'}</td></tr>`).join('') + `</table>`;
-        if (f.dtms.length > 1) html += `<p class="muted">Selisih ${esc(f.dtms[0].name)} − ${esc(f.dtms[1].name)}: <b>${fmt(f.dtms[0].z - f.dtms[1].z, 3)} m</b></p>`;
+          f.dtms.map(d => `<tr><td>${esc(d.name)}</td><td>${fD(d.z)}</td><td>${d.slope ? fmt(d.slope.pct, 2) : '—'}</td><td>${d.slope ? fmt(d.slope.deg, 2) : '—'}</td><td>${d.slope && !d.slope.flat ? fAz(d.slope.dipDir) : 'datar'}</td></tr>`).join('') + `</table>`;
+        if (f.dtms.length > 1) html += `<p class="muted">Selisih ${esc(f.dtms[0].name)} − ${esc(f.dtms[1].name)}: <b>${fD(f.dtms[0].z - f.dtms[1].z)} m</b></p>`;
       } else if (S.project.dtms.some(d => d.visible)) html += `<p class="muted">Posisi di luar DTM.</p>`;
     }
   } else if (['line', 'point', 'poly', 'clip'].includes(S.tool) && digInfo) {
     html += `<h3>${S.tool === 'clip' ? 'Batas klip' : 'Menggambar'}</h3><table class="rep"><tr><td>Layer aktif</td><td>${esc(activeLayer().name)}</td></tr><tr><td>Jumlah titik</td><td>${digInfo.n}</td></tr>
-      <tr><td>Panjang</td><td>${fmt(digInfo.len, 2)} m</td></tr><tr><td>Titik terakhir</td><td>${fmt(digInfo.last[0], 3)}<br>${fmt(digInfo.last[1], 3)}<br>Z ${fmt(digInfo.last[2], 3)}</td></tr></table>
+      <tr><td>Panjang</td><td>${fD(digInfo.len)} m</td></tr><tr><td>Titik terakhir</td><td>${fC(digInfo.last[0])}<br>${fC(digInfo.last[1])}<br>Z ${fC(digInfo.last[2])}</td></tr></table>
       <div class="btnrow"><button class="btn primary" id="digDone">Selesai</button>${S.tool === 'line' ? '<button class="btn" id="digClose">Tutup (C)</button>' : ''}<button class="btn" id="digUndo">Hapus titik</button></div>`;
   } else if (sel.length === 1) {
     const s = sel[0];
@@ -319,7 +319,7 @@ function renderRight() {
       ${styleBox(sel)}
       <h4>Titik (${s.item.pts.length}) <small class="muted">— klik baris untuk edit</small></h4>
       <div class="vtable"><table class="rep small"><tr><th>#</th><th>X</th><th>Y</th><th>Z</th><th>Desk.</th></tr>
-      ${s.item.pts.slice(0, 500).map((p, i) => `<tr data-i="${i}"><td>${i + 1}</td><td>${(+p[0]).toFixed(3)}</td><td>${(+p[1]).toFixed(3)}</td><td>${(+p[2]).toFixed(3)}</td><td>${esc(p[3] || '')}</td></tr>`).join('')}
+      ${s.item.pts.slice(0, 500).map((p, i) => `<tr data-i="${i}"><td>${i + 1}</td><td>${fCraw(+p[0])}</td><td>${fCraw(+p[1])}</td><td>${fCraw(+p[2])}</td><td>${esc(p[3] || '')}</td></tr>`).join('')}
       </table>${s.item.pts.length > 500 ? '<p class="muted">Menampilkan 500 titik pertama</p>' : ''}</div>`;
   } else if (sel.length > 1) {
     const nPts = sel.reduce((a, x) => a + x.item.pts.length, 0);
@@ -378,11 +378,19 @@ on('identify', () => renderRight());
 on('clip-request', (poly) => A.clipDialog(poly));
 on('renumber-request', (hit) => A.renumberDialog(hit));
 on('cursor', (c) => {
-  $('#stX').textContent = 'X ' + c.x.toFixed(3);
-  $('#stY').textContent = 'Y ' + c.y.toFixed(3);
-  $('#stZ').textContent = 'Z ' + (c.z == null ? '—' : (+c.z).toFixed(3));
+  $('#stX').textContent = 'X ' + fCraw(c.x);
+  $('#stY').textContent = 'Y ' + fCraw(c.y);
+  $('#stZ').textContent = 'Z ' + (c.z == null ? '—' : fCraw(+c.z));
   const sb = $('#stSnap'); sb.textContent = c.snap ? ({ point: 'SNAP TITIK', line: 'SNAP GARIS', surface: 'SNAP PERMUKAAN' }[c.snap] || '') : '';
   sb.style.visibility = c.snap && c.snap !== 'plane' ? 'visible' : 'hidden';
+  // readout dinamis dari titik terakhir (seperti input dinamis CAD / software survey)
+  const last = T.lastPoint(); const dyn = $('#stDyn');
+  if (last && c.z != null) {
+    const q = [c.x, c.y, +c.z]; const d = dist2(last, q), dz = q[2] - (+last[2] || 0);
+    dyn.textContent = `Δ ${fD(d)} m  Az ${fAz(azimuth(last, q))}  ΔZ ${fD(dz)}  ${d > 1e-9 ? fmt(dz / d * 100, 2) + '% / ' + fmt(Math.atan2(dz, d) * 180 / Math.PI, 2) + '°' : ''}`;
+  } else if (last) {
+    const q = [c.x, c.y]; dyn.textContent = `Δ ${fD(dist2(last, q))} m  Az ${fAz(azimuth(last, q))}`;
+  } else dyn.textContent = '';
 });
 
 // ================= COMMAND LINE (ala AutoCAD) =================
@@ -413,8 +421,6 @@ const CMDS = [
   [['Z', 'ZE', 'ZOOM', 'ZOOMEXTENTS', 'RESET'], 'fit', 'Zoom ke semua data'],
   [['P', 'PAN'], 'tool-pan', 'Geser tampilan (seret kiri)'],
   [['3DO', '3DORBIT', 'ORBIT', 'RO', 'ROTATE3D'], 'tool-orbit', 'Orbit 3D'],
-  [['PIN', 'PIVOT', 'RC'], 'tool-pivot', 'Pin pusat rotasi'],
-  [['UNPIN'], 'unpin', 'Lepas pin pusat rotasi'],
   [['PLAN', 'TOP'], 'v-plan', 'Tampilan plan (dari atas)'],
   [['FRONT', 'VN'], 'v-n', 'Lihat ke Utara'], [['BACK', 'VS'], 'v-s', 'Lihat ke Selatan'],
   [['LEFT', 'VE'], 'v-e', 'Lihat ke Timur'], [['RIGHT', 'VW'], 'v-w', 'Lihat ke Barat'],
@@ -438,7 +444,7 @@ const CMDS = [
 ];
 const ALIAS = new Map(); CMDS.forEach(c => c[0].forEach(a => ALIAS.set(a, c)));
 const PROMPT = {
-  select: 'Pilih objek:', pan: 'PAN  seret untuk menggeser:', orbit: '3DORBIT  seret kiri = putar, kanan = zoom:', pivot: 'PIN  tentukan pusat rotasi (klik / x,y,z):',
+  select: 'Pilih objek:', pan: 'PAN  seret untuk menggeser:', orbit: '3DORBIT  seret kiri = putar, kanan = zoom:',
   point: 'POINT  tentukan titik (klik / x,y,z / @dx,dy):', line: 'LINE  tentukan titik berikut [C=tutup  U=batal titik]:', poly: 'POLYGON  tentukan titik berikut [U=batal titik]:',
   clip: 'CLIP  digitize batas, Enter untuk selesai:', measure: 'DIST  tentukan titik:', section: 'SECTION  tentukan titik A lalu B:', identify: 'ID  tentukan titik / objek:',
   vmove: 'MOVEPT  seret vertex:', vins: 'INSPT  klik pada segmen:', vdel: 'DELPT  klik vertex:', sdel: 'DELSEG  klik segmen:', brk: 'BREAK  klik vertex / segmen:', join: 'JOIN  klik ujung string pertama lalu kedua:', renum: 'RENUM  klik string:'
@@ -479,6 +485,16 @@ function parsePoint(t) {
     return { p: [last[0] + dx / L * d, last[1] + dy / L * d, +last[2] || 0] };
   }
   return null;
+}
+const KEYS = { copy: 'Ctrl+C', paste: 'Ctrl+V', paste2: 'Ctrl+Shift+V', save: 'Ctrl+S', saveas: 'Ctrl+Shift+S', open: 'Ctrl+O', undo: 'Ctrl+Z', redo: 'Ctrl+Y', sellayer: 'Ctrl+A', goto: 'Ctrl+G', del: 'Delete', help: 'F1', osnap: 'F3', 'v-plan': 'Home' };
+function cmdHint(act) { const c = CMDS.find(c => c[1] === act); return c ? `  —  perintah: ${c[0].slice(0, 3).join(', ')}` : ''; }
+// tombol toolbar / menu: tampilkan perintah & pintasannya di baris perintah (seperti AutoCAD menampilkan _LINE)
+function runUI(act) {
+  const c = CMDS.find(c => c[1] === act || (act === 'del' && c[1] === 'erase'));
+  const keys = [c ? c[0].slice(0, 4).join(', ') : null, KEYS[act]].filter(Boolean).join('  |  ');
+  if (c) { const nm = (c[0][1] && c[0][1].length > c[0][0].length) ? c[0][1] : c[0][0]; cmdLog(`_${nm}  — ${c[2]}   [pintasan: ${keys}]`, 'ok'); lastCmd = c[0][0]; }
+  else cmdLog(`_${act.toUpperCase()}${keys ? '   [pintasan: ' + keys + ']' : ''}`, 'ok');
+  return run(act);
 }
 async function execCmd(raw) {
   const t = raw.trim();
@@ -626,7 +642,8 @@ function setupSection() {
 function init() {
   let theme = 'dark'; try { theme = localStorage.getItem('mg-theme') || 'dark'; } catch { }
   document.documentElement.dataset.theme = theme; S.settings.theme = theme;
-  buildMenus($('#menubar'), MENUS, run);
+  MENUS.forEach(m => m.items.forEach(it => { if (it !== '-' && !it.key) { const c = CMDS.find(c => c[1] === it.cmd); if (c) it.key = c[0][0]; } }));
+  buildMenus($('#menubar'), MENUS, runUI);
   V = new GView($('#views'));
   buildToolbar();
   $('#btnTheme').onclick = () => run('theme');

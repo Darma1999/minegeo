@@ -20,9 +20,9 @@ export function paletteColor(name, t) {
   return [0, 1, 2].map(k => Math.round(st[i][k] + (st[i + 1][k] - st[i][k]) * u));
 }
 export const DTM_DEFAULT = {
-  color: 'band', palette: 'terrain', interval: 0, single: '#8fa3b8',
-  faces: true, shade: true, opacity: 1,
-  edges: true, edgeColor: '#1e293b', edgeOpacity: 0.7,
+  color: 'single', palette: 'terrain', interval: 0, single: '#f0b46a',
+  faces: true, shade: true, flat: true, opacity: 1,
+  edges: false, edgeColor: '#1e293b', edgeOpacity: 0.7,
   slopeClasses: [5, 10, 15, 20, 30, 45, 60], slopePalette: 'slope'
 };
 export function dtmStyle(d) {

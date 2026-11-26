@@ -19,7 +19,6 @@ export const getIdentify = () => idInfo;
 export const TOOL_INFO = {
   select: 'Pilih: klik string • Shift+klik tambah/kurang • seret area kosong = pilih kotak • seret vertex string terpilih = pindah • klik ganda vertex = edit XYZ',
   orbit: 'Orbit (Surpac): seret kiri = putar • seret kanan = zoom • tombol tengah = geser',
-  pivot: 'Klik titik/garis/permukaan untuk mem-pin pusat rotasi • klik kanan = lepas pin',
   point: 'Gambar titik: klik untuk menambah • K ketik koordinat • Enter / klik kanan = selesai',
   line: 'Gambar garis: klik menambah titik • Backspace hapus titik terakhir • K ketik koordinat • C tutup • Enter / klik kanan = selesai • Esc batal',
   poly: 'Gambar polygon: klik menambah titik • Enter / klik kanan = selesai (otomatis tertutup) • Esc batal',
@@ -40,7 +39,7 @@ const DIG = new Set(['point', 'line', 'poly', 'clip', 'measure', 'section']);
 
 export function initTools(view) {
   V = view;
-  V.handlers = { down: onDown, move: onMove, up: onUp, dbl: onDbl, right: onRight, pivotPick, navmove: () => {}, leave: () => { cursorS = null; snapNow = null; V.render(); } };
+  V.handlers = { down: onDown, move: onMove, up: onUp, dbl: onDbl, right: onRight, navmove: () => {}, leave: () => { cursorS = null; snapNow = null; V.render(); } };
   V.overlays.push(drawOverlay);
 }
 export function setTool(t) {
@@ -125,7 +124,6 @@ function onDown(e, sx, sy) {
     if (v) drag = { kind: 'vertex', layer: v.layer, item: v.item, idx: v.idx, moved: false, x0: sx, y0: sy };
     return;
   }
-  if (t === 'pivot') { pivotPick(sx, sy); return; }
   if (t === 'pan') { drag = { kind: 'pan', x: sx, y: sy }; return; }
   if (t === 'identify') { idInfo = identifyAt(sx, sy); emit('identify', idInfo); V.render(); return; }
   if (t === 'vins') {
@@ -197,7 +195,7 @@ function onMove(e, sx, sy) {
     return;
   }
   if (box) { box.x1 = sx; box.y1 = sy; if (Math.abs(sx - box.x0) + Math.abs(sy - box.y0) > 4) box.pending = false; V.render(); return; }
-  const wantSnap = DIG.has(S.tool) || S.tool === 'pivot' || S.tool === 'vmove' || S.tool === 'identify';
+  const wantSnap = DIG.has(S.tool) || S.tool === 'vmove' || S.tool === 'identify';
   snapNow = wantSnap ? snapAt(sx, sy) : null;
   const w = snapNow ? snapNow.p : (S.project.dtms.some(d => d.visible) ? (V.surfaceAt(sx, sy) || V.planePoint(sx, sy, S.settings.defaultZ)) : V.planePoint(sx, sy, S.settings.defaultZ));
   const v = snapNow ? null : findVertex(sx, sy, 6);
@@ -231,18 +229,9 @@ function onRight(e, sx, sy) {
   const t = S.tool;
   if (t === 'line' || t === 'point' || t === 'poly') { finishDigitize(true); return; }
   if (t === 'clip') { finishClip(); return; }
-  if (t === 'pivot') { V.setPivot(null); toast('Pin pusat rotasi dilepas'); return; }
   if (t === 'measure') { resetTemp(); emit('measure'); return; }
   if (t === 'join') { joinFirst = null; V.render(); return; }
 }
-function pivotPick(sx, sy) {
-  const s = snapAt(sx, sy);
-  let p = s.p;
-  if (s.kind === 'plane') { const w = V.surfaceAt(sx, sy); if (w) p = w; else p = V.toWorld(V.screenL(sx, sy)); }
-  V.setPivot(p);
-  toast(`Pusat rotasi di-pin: ${fmt(p[0], 2)}, ${fmt(p[1], 2)}, Z ${fmt(p[2], 2)}`, 'ok');
-}
-
 export async function editVertex(item, i) {
   const p = item.pts[i];
   const v = await form(`Edit titik #${i + 1}`, [
@@ -423,11 +412,10 @@ export function cursorWorld() {
   if (!cursorS) return null;
   return snapNow ? snapNow.p : V.planePoint(cursorS[0], cursorS[1], lastPoint() ? lastPoint()[2] : S.settings.defaultZ);
 }
-export function acceptsPoint() { return DIG.has(S.tool) || S.tool === 'pivot' || S.tool === 'identify'; }
+export function acceptsPoint() { return DIG.has(S.tool) || S.tool === 'identify'; }
 export function addPointWorld(p, hasZ = true) {
   const t = S.tool;
   if (!hasZ) { const d = S.project.dtms.find(x => x.visible); if (d) { const z = tinIndexOf(d).zAt(p[0], p[1]); if (z != null) p = [p[0], p[1], z]; } }
-  if (t === 'pivot') { V.setPivot(p); toast(`Pusat rotasi di-pin di ${fmt(p[0], 2)}, ${fmt(p[1], 2)}`, 'ok'); return; }
   if (t === 'identify') {
     const s = V.project(p); idInfo = identifyAt(s[0], s[1]);
     const vz = idInfo.vertex && Math.hypot(idInfo.vertex.p[0] - p[0], idInfo.vertex.p[1] - p[1]) < 1e-3 ? idInfo.vertex.p[2] : null;

@@ -237,3 +237,6 @@ summary small { color: var(--muted); font-weight: 400; }
 #cmdSug .sg b { color: var(--accent); }
 #cmdSug .sg span { color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 #cmdSug .sg em { font-style: normal; font-family: "Segoe UI", sans-serif; }
+
+#stDyn { color: var(--accent); white-space: nowrap; }
+#stDyn:empty { display: none; }
