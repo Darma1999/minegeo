@@ -13,7 +13,7 @@
 | **Navigasi** | Roda mouse = zoom di kursor. Tombol tengah = geser. Tombol kanan seret = putar. Alat **Orbit** (O): seret kiri = putar, seret kanan = zoom. Putaran selalu berpusat pada titik data di **tengah layar**, termasuk setelah digeser. Klik ganda tombol tengah = zoom semua. |
 | **Gambar** | Titik, garis, polygon. Ketik koordinat (K), tutup string (C), selesai dengan Enter / klik kanan. **Gambar dengan ukuran**: garis dengan panjang + azimuth + grade/ΔZ/sudut (bisa bersambung), persegi panjang (lebar × tinggi, azimuth), lingkaran (jari-jari), poligon beraturan n sisi. Titik awal diklik (snap) atau diketik. |
 | **Modifikasi** | Pindah & salin dengan 2 titik (M, C2), **putar** (RO) searah/berlawanan jarum jam, **skala** (SC, opsional Z), **cermin** (MI), **offset ala Surpac** (O): jarak horizontal + ΔZ / grade % / sudut lereng, sisi dipilih dengan klik, bisa berulang untuk desain jenjang. Titik dasar = klik, titik tengah objek, atau ketik koordinat. |
-| **Mode pilih** | Per **objek** (segmen), per **string** (semua segmen bernomor sama), atau per **vertex** (klik / kotak). Tombol Delete menghapus sesuai mode. |
+| **Mode pilih** | Per **objek** (segmen) atau per **string** (semua segmen bernomor sama). Kotak ala AutoCAD: kiri→kanan hanya objek yang seluruhnya di dalam kotak, kanan→kiri objek yang tersentuh. |
 | **Snap** | Titik (vertex), Garis (posisi pada segmen, Z diinterpolasi), Permukaan (Z dari DTM), bisa digabung. |
 | **Edit** | Pindah / sisip / hapus titik, **hapus segmen** (seperti GIS), **break** di vertex atau di segmen, **join** (boleh beda nomor string dan beda layer), ganti nomor string (segmen / se-layer / semua layer), tutup/buka, balik arah, garis ↔ titik, offset jenjang, set/drape Z, geser XYZ, **copy–paste** (layer sama atau lain, dengan geser dan nomor baru), pilih kotak / Shift+klik, undo/redo. |
 | **Klip** | Dalam / luar batas, baik dengan string tertutup terpilih maupun batas yang didigitize manual. Berlaku untuk layer dan DTM. |
@@ -54,7 +54,7 @@ Ketik perintah di mana saja (seperti AutoCAD), lalu Enter/Spasi. Daftar lengkap 
 |---|---|
 | Gambar | `L`/`PL` garis • `POL` polygon • `PO` titik • `LL` garis dengan panjang & azimuth • `REC` persegi • `CIRCLE` lingkaran • `NGON` poligon beraturan • `K` ketik koordinat |
 | Modifikasi | `M` pindah 2 titik • `C2` salin 2 titik • `MXYZ` geser ΔXYZ • `RO` putar • `SC` skala • `MI` cermin • `O` offset • `BR` break (`BRP` di titik, `BRE` antar 2 vertex, `BRSEG` segmen → titik mandiri, `BRSTR` string → titik mandiri) • `J` join ujung garis / titik mandiri berantai (`JS` string sama, `JD` antar string) • `MV`/`IV`/`DV` titik • `DS` hapus segmen • `SN` nomor string • `CLIP` klip |
-| Pilih & hapus | `SM1` per objek • `SM2` per string • `SM3` per vertex • `E` / Delete hapus |
+| Pilih & hapus | `SM1` per objek • `SM2` per string • kotak kiri→kanan = window, kanan→kiri = crossing • `E` / Delete hapus. Pindah/putar/skala/cermin/offset hanya untuk objek terpilih (tanpa seleksi → diminta memilih dulu) |
 | DTM | `DTM` buat • `TD` hapus segitiga • `LONGTRI` • `DTMSAVE` / `DTMOPEN` Surpac • `DTMX` perpotongan • `CONT` kontur • `VOL` volume |
 | GIS & citra | `OV` overlay • `ORTHO` orthophoto • `GEOREF` • `SAT` satelit • `CRS` zona UTM |
 | Data | `TXT` Data Studio • `PY` script Python • `PYDS` Surpac Data Studio (Python) |

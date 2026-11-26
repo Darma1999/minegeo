@@ -35,7 +35,7 @@ const ICON = {
   measure: I('<path d="M3 17L17 3l4 4L7 21z"/><path d="M7 13l2 2M10 10l2 2M13 7l2 2"/>'),
   section: I('<path d="M3 20h18"/><path d="M3 16l4-6 4 3 4-7 6 6"/>'),
   identify: I('<circle cx="11" cy="11" r="7"/><path d="M21 21l-5-5"/><path d="M11 8v.01M11 11v3"/>'),
-  pan: I('<path d="M12 2v20M2 12h20M12 2l-3 3M12 2l3 3M12 22l-3-3M12 22l3-3M2 12l3-3M2 12l3 3M22 12l-3-3M22 12l-3 3"/>'),
+  pan: I('<path d="M18 11V6a2 2 0 00-4 0v5M14 10V4a2 2 0 00-4 0v6M10 10.5V6a2 2 0 00-4 0v8"/><path d="M18 8a2 2 0 014 0v6a8 8 0 01-8 8h-2c-2.8 0-4.5-.9-6-2.4l-3.6-3.6a2 2 0 012.8-2.8L6 15"/>'),
   fit: I('<path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/>'),
   undo: I('<path d="M9 14L4 9l5-5"/><path d="M4 9h11a5 5 0 010 10h-3"/>'),
   redo: I('<path d="M15 14l5-5-5-5"/><path d="M20 9H9a5 5 0 000 10h3"/>'),
@@ -53,7 +53,7 @@ const ICON = {
   scale: I('<rect x="3" y="11" width="10" height="10"/><path d="M13 11l8-8M15 3h6v6"/>'),
   mirror: I('<path d="M12 3v18" stroke-dasharray="2 2"/><path d="M9 7L3 17h6zM15 7l6 10h-6z"/>'),
   offset: I('<path d="M3 15l6-8 5 4 7-8"/><path d="M3 21l6-8 5 4 7-8" opacity=".55"/>'),
-  move2: I('<path d="M6 18L18 6"/><circle cx="5" cy="19" r="2"/><path d="M12 5h7v7"/>'),
+  move2: I('<path d="M12 2v20M2 12h20M9 5l3-3 3 3M9 19l3 3 3-3M5 9l-3 3 3 3M19 9l3 3-3 3"/>'),
   tridel: I('<path d="M3 20L12 4l9 16z"/><path d="M12 4v16M7.5 12h9" opacity=".5"/><path d="M16 15l5 5M21 15l-5 5"/>'),
   table: I('<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M3 10h18M9 10v10M15 10v10"/>'),
   image: I('<rect x="3" y="4" width="18" height="16" rx="2"/><circle cx="9" cy="10" r="2"/><path d="M21 17l-5-5-9 8"/>'),
@@ -94,7 +94,7 @@ const MENUS = [
     { label: 'Semua layer tampil → CSV', cmd: 'exp-csv' }, { label: 'Titik DTM → STR', cmd: 'exp-dtmstr' }, { label: 'Style → .mgs', cmd: 'exp-style' }] },
   { label: 'Edit', items: [
     { label: 'Undo', cmd: 'undo', key: 'Ctrl+Z' }, { label: 'Redo', cmd: 'redo', key: 'Ctrl+Y' }, '-',
-    { label: 'Mode pilih: per objek (segmen)', cmd: 'selm-segment' }, { label: 'Mode pilih: per string (semua segmen se-nomor)', cmd: 'selm-string' }, { label: 'Mode pilih: per vertex (titik)', cmd: 'selm-vertex' }, '-',
+    { label: 'Mode pilih: per objek (segmen)', cmd: 'selm-segment' }, { label: 'Mode pilih: per string (semua segmen se-nomor)', cmd: 'selm-string' }, '-',
     { label: 'Hapus yang terpilih (objek / string / vertex)', cmd: 'del', key: 'Del' },
     { label: 'Pilih semua segmen bernomor sama', cmd: 'selsn' }, { label: 'Pilih semua di layer aktif', cmd: 'sellayer', key: 'Ctrl+A' }, '-',
     { label: 'Salin string terpilih', cmd: 'copy', key: 'Ctrl+C' }, { label: 'Tempel ke layer aktif', cmd: 'paste', key: 'Ctrl+V' },
@@ -190,7 +190,7 @@ async function run(cmd) {
     case 'type': return A.toggleType(); case 'offset': return A.offsetSel(); case 'setz': return A.setSelZ();
     case 'clip-sel': return A.clipDialog();
     case 'del': return A.deleteBySelMode();
-    case 'selm-segment': return setSelMode('segment'); case 'selm-string': return setSelMode('string'); case 'selm-vertex': return setSelMode('vertex');
+    case 'selm-segment': return setSelMode('segment'); case 'selm-string': return setSelMode('string'); 
     case 'field': return A.fieldImport(); case 'ds-new': return A.newDataStudio(); case 'pystudio': return A.runPyStudio(); case 'py': return A.runPython();
     case 'imp-dtm': return A.importSurpacDTM();
     case 'dtm-save': { const id = await pickDTMId('Simpan DTM'); if (id != null) return A.saveDTM(id, false); return; }
@@ -256,7 +256,7 @@ function buildToolbar() {
     tools.forEach(([t, title]) => { const b = btn(g, ICON[t], title + cmdHint('tool-' + t), () => runUI('tool-' + t)); b.dataset.tool = t; });
     if (gi === 0) {   // mode seleksi: per objek / per string / per vertex
       const sm = document.createElement('div'); sm.className = 'selmodes';
-      [['segment', 'Obj', 'Pilih per objek / segmen (SM1)'], ['string', 'Str', 'Pilih per string — semua segmen bernomor sama (SM2)'], ['vertex', 'Vtx', 'Pilih per vertex / titik, lalu Delete untuk hapus (SM3)']].forEach(([m, l, t]) => {
+      [['segment', 'Obj', 'Pilih per objek / segmen (SM1)'], ['string', 'Str', 'Pilih per string — semua segmen bernomor sama (SM2)']].forEach(([m, l, t]) => {
         const b = document.createElement('button'); b.className = 'chip selm' + (S.selMode === m ? ' on' : ''); b.dataset.m = m; b.textContent = l; b.title = t; b.onclick = () => runUI('selm-' + m); sm.appendChild(b);
       });
       g.appendChild(sm);
@@ -419,10 +419,14 @@ function renderRight() {
     }
   } else if (S.tool === 'pick') {
     const p = T.getPick();
+    if (p && p.objects) {
+      html += `<h3>${esc(p.title)}</h3><p class="muted">Klik objek untuk memilih (klik lagi = batal pilih). Seret kotak <b>kiri → kanan</b> = objek yang seluruhnya di dalam kotak; <b>kanan → kiri</b> = objek yang tersentuh kotak. Selesai: <b>Enter</b> / klik kanan. Esc = batal.</p><p><b>${p.list.length}</b> objek dipilih</p><div class="btnrow"><button class="btn primary" id="pickOk">Lanjut</button><button class="btn" id="pickCancel">Batal</button></div>`;
+    } else {
     html += `<h3>${esc(p ? p.title : 'Pilih string')}</h3><p class="muted">Klik garis polygon tertutup di layar untuk memilih (klik lagi untuk batal pilih). Bisa lebih dari satu.</p>`;
     if (p && p.list.length) html += `<table class="rep small"><tr><th>#</th><th>Layer</th><th>String</th><th>Luas</th></tr>${p.list.map((x, i) => `<tr><td>${i + 1}</td><td>${esc(x.layer.name)}</td><td>${x.item.sn}</td><td>${fA(A.polyAreaOf(x.item.pts))} m²</td></tr>`).join('')}</table>`;
     else html += `<p><b>Belum ada polygon dipilih.</b></p>`;
     html += `<div class="btnrow"><button class="btn primary" id="pickOk">Selesai (Enter)</button><button class="btn" id="pickCancel">Batal (Esc)</button></div>`;
+    }
   } else if (S.tool === 'identify') {
     const f = T.getIdentify();
     html += `<h3>Identifikasi</h3>`;
@@ -595,7 +599,6 @@ const CMDS = [
   [['NGON', 'SEGI', 'POLYN'], 'draw-ngon', 'Poligon beraturan n sisi'],
   [['SM1', 'SELSEG', 'SELOBJ'], 'selm-segment', 'Mode pilih per objek (segmen)'],
   [['SM2', 'SELSTR'], 'selm-string', 'Mode pilih per string'],
-  [['SM3', 'SELV', 'SELVTX'], 'selm-vertex', 'Mode pilih per vertex'],
   [['CO', 'CP', 'COPY'], 'copypaste', 'Salin string terpilih (tempel khusus)'],
   [['O', 'OFFSET'], 'offset', 'Offset string: jarak + ΔZ / grade / sudut, berulang (ala Surpac)'],
   [['BR', 'BREAK'], 'tool-brk', 'Break (opsi terakhir yang dipakai)'],

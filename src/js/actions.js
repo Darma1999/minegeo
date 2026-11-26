@@ -262,6 +262,13 @@ export async function renameDTM(id) {
 
 // ================= EDIT STRING =================
 // ================= EDIT STRING =================
+// objek terpilih; bila belum ada, minta pengguna memilih objek dulu (klik / kotak, Enter)
+async function ensureSel(what, filter) {
+  let a = selItems().filter(x => !filter || filter(x.item)); if (a.length) return a;
+  const list = await T.pickStrings({ title: `${what} — pilih objek`, filter, objects: true, hint: 'klik objek atau seret kotak' });
+  if (!list || !list.length) return [];
+  setSel(list); emit('selection'); return selItems();
+}
 const selOrWarn = () => { const a = selItems(); if (!a.length) toast('Pilih string terlebih dulu (alat Pilih)', 'warn'); return a; };
 export function deleteSelected() {
   const a = selOrWarn(); if (!a.length) return;
@@ -355,7 +362,7 @@ export async function pasteClip(withOptions = false) {
   emit('changed'); emit('selection'); toast(`${made.length} string ditempel ke "${ly.name}"`, 'ok');
 }
 export async function moveSel() {
-  const a = selOrWarn(); if (!a.length) return;
+  const a = await ensureSel('Geser ΔXYZ'); if (!a.length) return;
   const v = await form(`Geser ${a.length} string`, [
     { key: 'dx', label: 'ΔX (m)', type: 'number', value: 0, step: 'any' }, { key: 'dy', label: 'ΔY (m)', type: 'number', value: 0, step: 'any' }, { key: 'dz', label: 'ΔZ (m)', type: 'number', value: 0, step: 'any' }
   ], { okText: 'Geser' });
@@ -750,7 +757,7 @@ export function stringStatsRows(layer, it) {
 export function help() {
   const cmdRows = [
     ['L / PL', 'Gambar garis (polyline)'], ['POL', 'Gambar polygon'], ['PO', 'Gambar titik'],
-    ['E / Delete', 'Hapus yang terpilih (objek, string, atau vertex sesuai mode pilih)'], ['SM1 / SM2 / SM3', 'Mode pilih: per objek / per string / per vertex'],
+    ['E / Delete', 'Hapus objek terpilih'], ['SM1 / SM2', 'Mode pilih: per objek / per string'], ['Kotak pilih', 'Seret kiri → kanan = objek seluruhnya di dalam kotak; kanan → kiri = objek yang tersentuh'],
     ['M', 'Pindah 2 titik (dari → ke)'], ['C2', 'Salin 2 titik'], ['MXYZ', 'Geser ΔX ΔY ΔZ'], ['CO', 'Salin (tempel khusus)'],
     ['RO / SC / MI', 'Putar / skala / cermin'], ['O', 'Offset ala Surpac: jarak + ΔZ / grade / sudut, sisi diklik, bisa berulang'],
     ['LL / REC / CIRCLE / NGON', 'Garis dengan panjang & azimuth, persegi panjang, lingkaran, poligon beraturan'], ['K', 'Ketik koordinat titik'],
@@ -984,7 +991,7 @@ async function basePointDialog(title, list) {
   return await T.pickPoint('Klik titik dasar');
 }
 export async function rotateSel() {
-  const a = selItems(); if (!a.length) { toast('Pilih objek dulu', 'warn'); return; }
+  const a = await ensureSel('Putar'); if (!a.length) return;
   const v = await form(`Putar ${a.length} objek (ROTATE)`, [
     { key: 'ang', label: 'Sudut putar (derajat)', type: 'number', value: 90, step: 'any' },
     { key: 'dir', label: 'Arah', type: 'select', value: 'ccw', options: [{ value: 'ccw', label: 'Berlawanan jarum jam (konvensi AutoCAD)' }, { value: 'cw', label: 'Searah jarum jam (konvensi azimuth)' }] }
@@ -995,7 +1002,7 @@ export async function rotateSel() {
   emit('changed'); emit('selection'); toast(`${a.length} objek diputar ${v.ang}° ${v.dir === 'cw' ? 'searah' : 'berlawanan'} jarum jam`, 'ok');
 }
 export async function scaleSel() {
-  const a = selItems(); if (!a.length) { toast('Pilih objek dulu', 'warn'); return; }
+  const a = await ensureSel('Skala'); if (!a.length) return;
   const v = await form(`Skala ${a.length} objek (SCALE)`, [
     { key: 'f', label: 'Faktor skala', type: 'number', value: 2, step: 'any' },
     { key: 'z', label: 'Skala juga elevasi (Z)', type: 'checkbox', value: false }
@@ -1005,7 +1012,7 @@ export async function scaleSel() {
   checkpoint(); MOD.scaleItems(a.map(x => x.item), base, v.f, v.z); emit('changed'); emit('selection');
 }
 export async function mirrorSel() {
-  const a = selItems(); if (!a.length) { toast('Pilih objek dulu', 'warn'); return; }
+  const a = await ensureSel('Cermin'); if (!a.length) return;
   const v = await form(`Cermin ${a.length} objek (MIRROR)`, [{ key: 'keep', label: 'Pertahankan objek asli (buat salinan cermin)', type: 'checkbox', value: true }], { okText: 'Pilih garis cermin…' });
   if (!v) return;
   const A = await T.pickPoint('Klik titik pertama garis cermin'); if (!A) return;
@@ -1016,7 +1023,7 @@ export async function mirrorSel() {
   emit('changed'); emit('selection');
 }
 export async function move2pt(copy = false) {
-  const a = selItems(); if (!a.length) { toast('Pilih objek dulu', 'warn'); return; }
+  const a = await ensureSel(copy ? 'Salin' : 'Pindah'); if (!a.length) return;
   const A = await T.pickPoint('Klik titik dasar (dari)'); if (!A) return;
   const B = await T.pickPoint('Klik titik tujuan (ke)'); if (!B) return;
   const v = await form('Pindah dengan 2 titik', [{ key: 'z', label: 'Ikut pindahkan elevasi (ΔZ)', type: 'checkbox', value: false }, { key: 'copy', label: 'Salin (objek asli tetap)', type: 'checkbox', value: copy }], { okText: 'Pindah' });
@@ -1029,7 +1036,8 @@ export async function move2pt(copy = false) {
 }
 // offset seperti Surpac: jarak + (ΔZ | grade | sudut), sisi dipilih dengan klik, bisa berulang (jenjang)
 export async function offsetSel() {
-  const s = selected(); if (!s || s.item.type !== 'line' || s.item.pts.length < 2) { toast('Pilih satu string garis dulu', 'warn'); return; }
+  let s = selected();
+  if (!s || s.item.type !== 'line' || s.item.pts.length < 2) { S.sel = []; const a = await ensureSel('Offset', it => it.type === 'line' && it.pts.length > 1); s = a[a.length - 1]; if (!s) return; }
   const v = await form('Offset string (OFFSET)', [
     { key: 'd', label: 'Jarak offset horizontal (m)', type: 'number', value: 5, step: 'any' },
     { key: 'vm', label: 'Perubahan elevasi', type: 'select', value: 'dz', options: [{ value: 'dz', label: 'Beda tinggi tetap (ΔZ)' }, { value: 'grade', label: 'Grade (%) — mis. kemiringan jalan / lereng' }, { value: 'angle', label: 'Sudut lereng (derajat dari horizontal)' }] },

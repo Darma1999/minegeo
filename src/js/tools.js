@@ -151,6 +151,7 @@ function onDown(e, sx, sy) {
   if (t === 'pan') { drag = { kind: 'pan', x: sx, y: sy }; return; }
   if (t === 'ppoint' && ppick) { const s = snapAt(sx, sy); let p = s.p; if (s.kind === 'plane') { const w = V.surfaceAt(sx, sy); if (w) p = w; } const r = ppick; ppick = null; S.tool = r.prevTool || 'select'; emit('tool', S.tool); V.render(); r.resolve(p.slice(0, 3)); return; }
   if (t === 'tridel') { box = { x0: sx, y0: sy, x1: sx, y1: sy, pending: true, tri: true }; return; }
+  if (t === 'pick' && pick && pick.objects) { box = { x0: sx, y0: sy, x1: sx, y1: sy, pending: true, pick: true }; return; }
   if (t === 'pick' && pick) {
     const hit = findAnyItem(sx, sy, 10, pick.filter);
     if (!hit) { toast('Klik tepat pada garis polygon tertutup', 'warn'); return; }
@@ -281,6 +282,13 @@ function onUp() {
   if (box) {
     const b = box; box = null;
     const x0 = Math.min(b.x0, b.x1), x1 = Math.max(b.x0, b.x1), y0 = Math.min(b.y0, b.y1), y1 = Math.max(b.y0, b.y1);
+    if (b.pick && pick) {
+      if (b.pending) {
+        const hit = findAnyItem(b.x0, b.y0, 10, pick.filter);
+        if (hit) { const i = pick.list.findIndex(x => x.item === hit.item); if (i >= 0) pick.list.splice(i, 1); else pick.list.push({ layer: hit.layer, item: hit.item }); }
+      } else boxItems(b, x0, y0, x1, y1).forEach(f => { if ((!pick.filter || pick.filter(f.item)) && !pick.list.some(x => x.item === f.item)) pick.list.push(f); });
+      emit('pick'); V.render(); return;
+    }
     const mode = S.selMode || 'segment';
     if (mode === 'vertex') {
       if (!b.add) S.selV = [];
@@ -309,12 +317,33 @@ function onUp() {
       } else if (!b.add) S.sel = [];
       emit('selection'); V.render(); return;
     }
-    let found = [];
-    visibleItems((ly, it) => { const P = proj(it); if (P.length && P.some(p => p[0] >= x0 && p[0] <= x1 && p[1] >= y0 && p[1] <= y1)) found.push({ layer: ly, item: it }); });
+    let found = boxItems(b, x0, y0, x1, y1);
     found = expand(found);
     if (b.add) found.forEach(f => { if (!isSel(f.item.id)) toggleSel(f.layer, f.item); }); else setSel(found);
     emit('selection'); toast(`${S.sel.length} ${mode === 'string' ? 'segmen (per string)' : 'objek'} terpilih`); V.render();
   }
+}
+// seleksi kotak ala AutoCAD: seret kiri → kanan = WINDOW (objek harus seluruhnya di dalam kotak),
+// seret kanan → kiri = CROSSING (objek yang tersentuh / terpotong kotak ikut terpilih)
+function boxItems(b, x0, y0, x1, y1) {
+  const windowMode = b.x1 >= b.x0;
+  const inside = (p) => p[0] >= x0 && p[0] <= x1 && p[1] >= y0 && p[1] <= y1;
+  const segHit = (a, c) => {
+    if (inside(a) || inside(c)) return true;
+    const E = [[[x0, y0], [x1, y0]], [[x1, y0], [x1, y1]], [[x1, y1], [x0, y1]], [[x0, y1], [x0, y0]]];
+    const cr = (p, q, r) => (q[0] - p[0]) * (r[1] - p[1]) - (q[1] - p[1]) * (r[0] - p[0]);
+    return E.some(([p, q]) => { const d1 = cr(p, q, a), d2 = cr(p, q, c), d3 = cr(a, c, p), d4 = cr(a, c, q); return ((d1 > 0) !== (d2 > 0)) && ((d3 > 0) !== (d4 > 0)); });
+  };
+  const found = [];
+  visibleItems((ly, it) => {
+    const P = proj(it); if (!P.length) return;
+    let ok;
+    if (windowMode) ok = P.every(inside);
+    else if (it.type === 'points') ok = P.some(inside);
+    else { ok = P.some(inside); for (let i = 0; !ok && i < P.length - 1 + (it.closed ? 1 : 0); i++) ok = segHit(P[i], P[(i + 1) % P.length]); }
+    if (ok) found.push({ layer: ly, item: it });
+  });
+  return found;
 }
 async function onDbl(e, sx, sy) {
   if (S.tool !== 'select') return;
@@ -401,13 +430,13 @@ export function getMeasure() {
 }
 
 // ---------------- pilih string dengan kursor (batas DTM, dll.) ----------------
-export function pickStrings({ title = 'Pilih string', filter = null } = {}) {
+export function pickStrings({ title = 'Pilih string', filter = null, hint = null, objects = false } = {}) {
   return new Promise(resolve => {
     if (pick) pick.resolve(null);
     const pre = selItems().filter(x => !filter || filter(x.item));
-    pick = { title, filter, list: pre.slice(), resolve };
+    pick = { title, filter, list: pre.slice(), resolve, hint, objects };
     tmp = []; S.tool = 'pick'; emit('tool', 'pick'); emit('pick'); V.render();
-    toast(title + ': klik polygon di layar, lalu Enter / klik kanan', 'info');
+    toast(title + ': ' + (hint || 'klik polygon di layar') + ', lalu Enter / klik kanan', 'info');
   });
 }
 // pilih satu titik (dengan snap) di layar
@@ -529,7 +558,9 @@ function drawOverlay(ctx, v) {
   }
   if (box && !box.pending) {
     if (box.tri) ctx.setLineDash([2, 2]);
-    ctx.strokeStyle = accent; ctx.fillStyle = accent; ctx.lineWidth = 1; ctx.setLineDash([4, 3]);
+    const crossing = !box.tri && box.x1 < box.x0;
+    const col = box.tri ? accent : crossing ? '#22c55e' : '#3b82f6';
+    ctx.strokeStyle = col; ctx.fillStyle = col; ctx.lineWidth = 1; ctx.setLineDash(crossing || box.tri ? [5, 4] : []);
     const x = Math.min(box.x0, box.x1), y = Math.min(box.y0, box.y1), w = Math.abs(box.x1 - box.x0), h = Math.abs(box.y1 - box.y0);
     ctx.strokeRect(x, y, w, h); ctx.globalAlpha = 0.08; ctx.fillRect(x, y, w, h); ctx.globalAlpha = 1; ctx.setLineDash([]);
   }
