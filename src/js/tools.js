@@ -14,6 +14,8 @@ let box = null;           // kotak seleksi
 let joinFirst = null;     // { layer, item, end, p }
 let cursorS = null;
 let idInfo = null;
+let pick = null;   // { title, filter, list:[{layer,item}], resolve }
+let ppick = null;  // { prompt, resolve, prevTool }
 export const getIdentify = () => idInfo;
 
 export const TOOL_INFO = {
@@ -31,6 +33,9 @@ export const TOOL_INFO = {
   renum: 'Ganti nomor string: klik string',
   measure: 'Ukur: klik titik-titik • jarak datar, miring, azimuth, ΔZ, grade • Esc ulang',
   section: 'Penampang: klik titik A lalu B',
+  ppoint: 'Klik titik (snap titik/garis/permukaan berlaku) atau ketik koordinat di baris perintah • Esc = batal',
+  tridel: 'Hapus segitiga DTM: klik segitiga, atau seret kotak untuk menghapus banyak segitiga • Ctrl+Z = undo',
+  pick: 'Klik polygon tertutup untuk dipilih / batal pilih • Enter / Spasi / klik kanan = selesai • Esc = batal',
   identify: 'Identifikasi (ID): klik objek / permukaan — koordinat, string, panjang, luas, kemiringan segmen & permukaan (% dan derajat)',
   pan: 'Geser (PAN): seret kiri untuk menggeser tampilan',
   clip: 'Klip manual: gambar polygon batas, Enter / klik kanan untuk selesai'
@@ -43,6 +48,8 @@ export function initTools(view) {
   V.overlays.push(drawOverlay);
 }
 export function setTool(t) {
+  if (S.tool === 'pick' && pick && t !== 'pick') { finishPick(false); }
+  if (S.tool === 'ppoint' && ppick && t !== 'ppoint') { const r = ppick; ppick = null; r.resolve(null); }
   if ((S.tool === 'line' || S.tool === 'point' || S.tool === 'poly') && tmp.length) finishDigitize(true);
   S.tool = t; tmp = []; joinFirst = null; box = null; if (t !== 'identify') idInfo = null;
   emit('tool', t); V.render();
@@ -125,6 +132,15 @@ function onDown(e, sx, sy) {
     return;
   }
   if (t === 'pan') { drag = { kind: 'pan', x: sx, y: sy }; return; }
+  if (t === 'ppoint' && ppick) { const s = snapAt(sx, sy); let p = s.p; if (s.kind === 'plane') { const w = V.surfaceAt(sx, sy); if (w) p = w; } const r = ppick; ppick = null; S.tool = r.prevTool || 'select'; emit('tool', S.tool); V.render(); r.resolve(p.slice(0, 3)); return; }
+  if (t === 'tridel') { box = { x0: sx, y0: sy, x1: sx, y1: sy, pending: true, tri: true }; return; }
+  if (t === 'pick' && pick) {
+    const hit = findAnyItem(sx, sy, 10, pick.filter);
+    if (!hit) { toast('Klik tepat pada garis polygon tertutup', 'warn'); return; }
+    const i = pick.list.findIndex(x => x.item === hit.item);
+    if (i >= 0) pick.list.splice(i, 1); else pick.list.push({ layer: hit.layer, item: hit.item });
+    emit('pick'); V.render(); return;
+  }
   if (t === 'identify') { idInfo = identifyAt(sx, sy); emit('identify', idInfo); V.render(); return; }
   if (t === 'vins') {
     const s = findSegment(sx, sy, 8);
@@ -195,7 +211,7 @@ function onMove(e, sx, sy) {
     return;
   }
   if (box) { box.x1 = sx; box.y1 = sy; if (Math.abs(sx - box.x0) + Math.abs(sy - box.y0) > 4) box.pending = false; V.render(); return; }
-  const wantSnap = DIG.has(S.tool) || S.tool === 'vmove' || S.tool === 'identify';
+  const wantSnap = DIG.has(S.tool) || S.tool === 'vmove' || S.tool === 'identify' || S.tool === 'ppoint';
   snapNow = wantSnap ? snapAt(sx, sy) : null;
   const w = snapNow ? snapNow.p : (S.project.dtms.some(d => d.visible) ? (V.surfaceAt(sx, sy) || V.planePoint(sx, sy, S.settings.defaultZ)) : V.planePoint(sx, sy, S.settings.defaultZ));
   const v = snapNow ? null : findVertex(sx, sy, 6);
@@ -204,19 +220,57 @@ function onMove(e, sx, sy) {
 }
 function onUp() {
   if (drag) { if (drag.moved) emit('changed'); drag = null; snapNow = null; return; }
+  if (box && box.tri) {
+    const b = box; box = null;
+    if (b.pending) { const h = V.pickTriangle(b.x0, b.y0); if (h) emit('tri-delete', { dtm: h.dtm, tris: [h.t] }); else toast('Klik tepat pada permukaan DTM', 'warn'); V.render(); return; }
+    const x0 = Math.min(b.x0, b.x1), x1 = Math.max(b.x0, b.x1), y0 = Math.min(b.y0, b.y1), y1 = Math.max(b.y0, b.y1);
+    for (const d of S.project.dtms) {
+      if (!d.visible) continue; const list = [];
+      for (let i = 0; i < d.tris.length; i += 3) {
+        const A = d.pts[d.tris[i]], B = d.pts[d.tris[i + 1]], C = d.pts[d.tris[i + 2]];
+        const s = V.project([(A[0] + B[0] + C[0]) / 3, (A[1] + B[1] + C[1]) / 3, (A[2] + B[2] + C[2]) / 3]);
+        if (s[0] >= x0 && s[0] <= x1 && s[1] >= y0 && s[1] <= y1) list.push(i / 3);
+      }
+      if (list.length) emit('tri-delete', { dtm: d, tris: list });
+    }
+    V.render(); return;
+  }
   if (box) {
     const b = box; box = null;
     const x0 = Math.min(b.x0, b.x1), x1 = Math.max(b.x0, b.x1), y0 = Math.min(b.y0, b.y1), y1 = Math.max(b.y0, b.y1);
-    if (b.pending) {
-      const hit = findAnyItem(b.x0, b.y0);
-      if (hit) { if (b.add) toggleSel(hit.layer, hit.item); else setSel([hit]); S.activeLayerId = hit.layer.id; }
-      else if (!b.add) S.sel = [];
+    const mode = S.selMode || 'segment';
+    if (mode === 'vertex') {
+      if (!b.add) S.selV = [];
+      const has = (id, i) => S.selV.findIndex(v => v.itemId === id && v.idx === i);
+      if (b.pending) {
+        const v = findVertex(b.x0, b.y0, 10);
+        if (v) { const k = has(v.item.id, v.idx); if (k >= 0 && b.add) S.selV.splice(k, 1); else if (k < 0) S.selV.push({ itemId: v.item.id, idx: v.idx }); S.activeLayerId = v.layer.id; }
+      } else {
+        visibleItems((ly, it) => proj(it).forEach((p, i) => { if (p[0] >= x0 && p[0] <= x1 && p[1] >= y0 && p[1] <= y1 && has(it.id, i) < 0) S.selV.push({ itemId: it.id, idx: i }); }));
+        toast(`${S.selV.length} vertex terpilih`);
+      }
       emit('selection'); V.render(); return;
     }
-    const found = [];
+    const expand = (list) => {
+      if (mode !== 'string') return list;
+      const out = []; const seen = new Set();
+      list.forEach(f => f.layer.items.forEach(it => { if (it.sn === f.item.sn && !seen.has(it.id)) { seen.add(it.id); out.push({ layer: f.layer, item: it }); } }));
+      return out;
+    };
+    if (b.pending) {
+      const hit = findAnyItem(b.x0, b.y0);
+      if (hit) {
+        const list = expand([hit]);
+        if (b.add) list.forEach(f => toggleSel(f.layer, f.item)); else setSel(list);
+        S.activeLayerId = hit.layer.id;
+      } else if (!b.add) S.sel = [];
+      emit('selection'); V.render(); return;
+    }
+    let found = [];
     visibleItems((ly, it) => { const P = proj(it); if (P.length && P.some(p => p[0] >= x0 && p[0] <= x1 && p[1] >= y0 && p[1] <= y1)) found.push({ layer: ly, item: it }); });
+    found = expand(found);
     if (b.add) found.forEach(f => { if (!isSel(f.item.id)) toggleSel(f.layer, f.item); }); else setSel(found);
-    emit('selection'); toast(`${S.sel.length} string terpilih`); V.render();
+    emit('selection'); toast(`${S.sel.length} ${mode === 'string' ? 'segmen (per string)' : 'objek'} terpilih`); V.render();
   }
 }
 async function onDbl(e, sx, sy) {
@@ -229,6 +283,7 @@ function onRight(e, sx, sy) {
   const t = S.tool;
   if (t === 'line' || t === 'point' || t === 'poly') { finishDigitize(true); return; }
   if (t === 'clip') { finishClip(); return; }
+  if (t === 'pick') { finishPick(true); return; }
   if (t === 'measure') { resetTemp(); emit('measure'); return; }
   if (t === 'join') { joinFirst = null; V.render(); return; }
 }
@@ -302,6 +357,35 @@ export function getMeasure() {
   return { segs, total, total3d };
 }
 
+// ---------------- pilih string dengan kursor (batas DTM, dll.) ----------------
+export function pickStrings({ title = 'Pilih string', filter = null } = {}) {
+  return new Promise(resolve => {
+    if (pick) pick.resolve(null);
+    const pre = selItems().filter(x => !filter || filter(x.item));
+    pick = { title, filter, list: pre.slice(), resolve };
+    tmp = []; S.tool = 'pick'; emit('tool', 'pick'); emit('pick'); V.render();
+    toast(title + ': klik polygon di layar, lalu Enter / klik kanan', 'info');
+  });
+}
+// pilih satu titik (dengan snap) di layar
+export function pickPoint(prompt = 'Klik titik di layar') {
+  return new Promise(resolve => {
+    if (ppick) ppick.resolve(null);
+    ppick = { prompt, resolve, prevTool: S.tool === 'ppoint' ? 'select' : S.tool };
+    S.tool = 'ppoint'; emit('tool', 'ppoint'); toast(prompt + ' (atau ketik koordinat x,y,z; Esc = batal)');
+  });
+}
+export const getPPick = () => ppick;
+export function cancelPPick() { if (!ppick) return; const r = ppick; ppick = null; S.tool = r.prevTool || 'select'; emit('tool', S.tool); r.resolve(null); }
+export function feedPPick(p) { if (!ppick) return false; const r = ppick; ppick = null; S.tool = r.prevTool || 'select'; emit('tool', S.tool); r.resolve(p); return true; }
+export function finishPick(ok) {
+  if (!pick) return;
+  const p = pick; pick = null;
+  S.tool = 'select'; emit('tool', 'select'); V.render();
+  p.resolve(ok ? p.list : null);
+}
+export const getPick = () => pick;
+
 // ---------------- identifikasi ----------------
 function segInfo(A, B) {
   const d = dist2(A, B), d3 = dist3(A, B), dz = (+B[2] || 0) - (+A[2] || 0), az = azimuth(A, B);
@@ -371,6 +455,21 @@ function drawOverlay(ctx, v) {
       ctx.textAlign = 'left';
     }
   }
+  if (S.selV && S.selV.length) {
+    ctx.fillStyle = '#f43f5e'; ctx.strokeStyle = '#fff'; ctx.lineWidth = 1.5;
+    for (const v of S.selV) { const f = findItem(v.itemId); if (!f || !f.item.pts[v.idx]) continue; const q = V.project(f.item.pts[v.idx]); ctx.beginPath(); ctx.arc(q[0], q[1], 5.5, 0, Math.PI * 2); ctx.fill(); ctx.stroke(); }
+  }
+  if (pick && pick.list.length) {
+    ctx.strokeStyle = '#f59e0b'; ctx.fillStyle = 'rgba(245,158,11,0.13)'; ctx.lineWidth = 3.5;
+    pick.list.forEach(({ item }, k) => {
+      const P = item.pts.map(q => v.project(q));
+      ctx.beginPath(); P.forEach((q, i) => i ? ctx.lineTo(q[0], q[1]) : ctx.moveTo(q[0], q[1])); ctx.closePath(); ctx.fill(); ctx.stroke();
+      const c = P.reduce((a, q) => [a[0] + q[0] / P.length, a[1] + q[1] / P.length], [0, 0]);
+      ctx.fillStyle = '#f59e0b'; ctx.beginPath(); ctx.arc(c[0], c[1], 11, 0, Math.PI * 2); ctx.fill();
+      ctx.fillStyle = '#111'; ctx.font = 'bold 12px Segoe UI, sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillText(String(k + 1), c[0], c[1]); ctx.textAlign = 'left'; ctx.textBaseline = 'alphabetic';
+      ctx.fillStyle = 'rgba(245,158,11,0.13)';
+    });
+  }
   if (idInfo && S.tool === 'identify') {
     const q = v.project(idInfo.p);
     ctx.strokeStyle = '#f59e0b'; ctx.fillStyle = '#f59e0b'; ctx.lineWidth = 2;
@@ -386,6 +485,7 @@ function drawOverlay(ctx, v) {
     const s = v.project(p); ctx.strokeStyle = '#f59e0b'; ctx.lineWidth = 3; ctx.beginPath(); ctx.arc(s[0], s[1], 10, 0, Math.PI * 2); ctx.stroke();
   }
   if (box && !box.pending) {
+    if (box.tri) ctx.setLineDash([2, 2]);
     ctx.strokeStyle = accent; ctx.fillStyle = accent; ctx.lineWidth = 1; ctx.setLineDash([4, 3]);
     const x = Math.min(box.x0, box.x1), y = Math.min(box.y0, box.y1), w = Math.abs(box.x1 - box.x0), h = Math.abs(box.y1 - box.y0);
     ctx.strokeRect(x, y, w, h); ctx.globalAlpha = 0.08; ctx.fillRect(x, y, w, h); ctx.globalAlpha = 1; ctx.setLineDash([]);
@@ -412,9 +512,10 @@ export function cursorWorld() {
   if (!cursorS) return null;
   return snapNow ? snapNow.p : V.planePoint(cursorS[0], cursorS[1], lastPoint() ? lastPoint()[2] : S.settings.defaultZ);
 }
-export function acceptsPoint() { return DIG.has(S.tool) || S.tool === 'identify'; }
+export function acceptsPoint() { return DIG.has(S.tool) || S.tool === 'identify' || S.tool === 'ppoint'; }
 export function addPointWorld(p, hasZ = true) {
   const t = S.tool;
+  if (t === 'ppoint') { if (!hasZ) { const d = S.project.dtms.find(x => x.visible); if (d) { const z = tinIndexOf(d).zAt(p[0], p[1]); if (z != null) p = [p[0], p[1], z]; } } feedPPick(p.slice(0, 3)); return; }
   if (!hasZ) { const d = S.project.dtms.find(x => x.visible); if (d) { const z = tinIndexOf(d).zAt(p[0], p[1]); if (z != null) p = [p[0], p[1], z]; } }
   if (t === 'identify') {
     const s = V.project(p); idInfo = identifyAt(s[0], s[1]);

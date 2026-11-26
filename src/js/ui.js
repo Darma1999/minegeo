@@ -31,7 +31,7 @@ function openModal(title, bodyEl, buttons, opts = {}) {
       const el = document.createElement('button');
       el.className = 'btn ' + (b.primary ? 'primary' : '');
       el.textContent = b.label;
-      el.onclick = () => { const v = b.onClick ? b.onClick() : b.value; if (v !== undefined && v !== false) close(v === true && b.value !== undefined ? b.value : v); };
+      el.onclick = () => { if (b.onClick) { const v = b.onClick(); if (v !== undefined && v !== false) close(v); } else close(b.value ?? null); };
       foot.appendChild(el);
     });
     $('.x', root).onclick = () => close(null);
@@ -39,7 +39,7 @@ function openModal(title, bodyEl, buttons, opts = {}) {
       if (e.key === 'Escape') { e.stopPropagation(); close(null); }
       if (e.key === 'Enter' && e.target.tagName !== 'TEXTAREA' && !opts.noEnter) {
         e.stopPropagation(); e.preventDefault();
-        const p = buttons.find(b => b.primary); if (p) { const v = p.onClick ? p.onClick() : p.value; if (v !== undefined && v !== false) close(v); }
+        const p = buttons.find(b => b.primary); if (p) { if (p.onClick) { const v = p.onClick(); if (v !== undefined && v !== false) close(v); } else close(p.value ?? null); }
       }
     };
     document.addEventListener('keydown', onKey, true);
@@ -137,3 +137,6 @@ export function buildMenus(host, menus, run) {
   }
   document.addEventListener('click', closeAll);
 }
+
+// panel layar penuh (mis. Data Studio) memakai penanda modal agar shortcut utama tidak aktif
+export function holdModal() { modalOpen++; let done = false; return () => { if (!done) { done = true; modalOpen--; } }; }

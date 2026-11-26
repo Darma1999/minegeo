@@ -240,3 +240,99 @@ summary small { color: var(--muted); font-weight: 400; }
 
 #stDyn { color: var(--accent); white-space: nowrap; }
 #stDyn:empty { display: none; }
+
+.lrow.dtmrow { flex-wrap: wrap; }
+.dline { flex-basis: 100%; display: flex; align-items: center; gap: 8px; padding: 0 10px 2px 54px; color: var(--muted); }
+.dline .op { flex: 1; min-width: 0; height: 4px; accent-color: var(--accent); cursor: pointer; margin: 0; }
+.dline .opv { min-width: 34px; text-align: right; }
+.errh { color: var(--danger) !important; }
+tr.errrow td:first-child { color: #f43f5e; font-weight: 700; }
+tr.warnrow td:first-child { color: #f59e0b; font-weight: 700; }
+tr[data-err] { cursor: pointer; }
+tr[data-err]:hover td { background: var(--hover); }
+
+.lrow .dot, .unsaved { color: #f59e0b; }
+.lrow.dirty .lname span { font-style: italic; }
+.ib.sv svg { width: 15px; height: 15px; }
+.ib.sv.need { color: #f59e0b; }
+.ib.sv:not(.need) { opacity: .55; }
+
+/* ================= Data Studio (editor data lapangan ala Excel) ================= */
+.ds-root { position: fixed; inset: 0; z-index: 90; background: rgba(2, 6, 23, 0.55); display: grid; place-items: center; backdrop-filter: blur(2px); user-select: none; }
+.ds-win { width: min(1500px, 97vw); height: min(920px, 95vh); display: flex; flex-direction: column; background: var(--panel); border: 1px solid var(--border); border-radius: 14px; box-shadow: var(--shadow); overflow: hidden; }
+.ds-head { display: flex; align-items: center; gap: 8px; padding: 10px 14px; border-bottom: 1px solid var(--border); color: var(--accent); }
+.ds-head b { color: var(--text); font-size: 14px; }
+.ds-head .ds-file { color: var(--muted); }
+.ds-head .ds-dot { color: var(--accent); visibility: hidden; }
+.ds-head .x { border: 0; background: none; color: var(--muted); font-size: 16px; cursor: pointer; padding: 2px 6px; border-radius: 6px; }
+.ds-head .x:hover { color: var(--danger); background: var(--hover); }
+.ds-flex { flex: 1; }
+.ds-hint { font-size: 11px; color: var(--muted); }
+.ds-tb, .ds-map { display: flex; align-items: center; flex-wrap: wrap; gap: 5px; padding: 6px 12px; border-bottom: 1px solid var(--border); background: var(--panel-2); }
+.ds-tb .btn, .ds-map .btn { padding: 4px 9px; font-size: 12px; }
+.ds-sep { width: 1px; align-self: stretch; background: var(--border); margin: 0 5px; }
+.ds-lbl { font-weight: 600; color: var(--muted); font-size: 11px; text-transform: uppercase; letter-spacing: .04em; margin-right: 2px; }
+.ds-inl { display: inline-flex; align-items: center; gap: 5px; font-size: 12px; color: var(--muted); }
+.ds-inl select, .ds-inl input { padding: 3px 6px; font-size: 12px; }
+.ds-find { width: 170px; padding: 4px 8px; font-size: 12px; }
+.ds-maptitle { font-weight: 600; font-size: 12px; color: var(--accent); margin-right: 6px; }
+.ds-mapf { display: flex; gap: 10px; flex-wrap: wrap; }
+.ds-mapf .ds-inl span { color: var(--text); }
+.ds-body { flex: 1; display: flex; min-height: 0; }
+.ds-scroll { flex: 1; overflow: auto; position: relative; outline: none; background: var(--bg); font: 12px/26px Consolas, "Cascadia Mono", monospace; }
+.ds-hdr { position: sticky; top: 0; z-index: 3; display: flex; height: 30px; background: var(--panel-2); border-bottom: 1px solid var(--border); }
+.ds-hdr .c { line-height: 30px; font-family: "Segoe UI", system-ui, sans-serif; font-weight: 600; cursor: pointer; display: flex; gap: 6px; align-items: center; justify-content: center; }
+.ds-hdr .c.h:hover { background: var(--hover); }
+.ds-hdr .c.act { box-shadow: inset 0 -2px 0 var(--accent); }
+.ds-hdr .c.mapped { color: var(--accent); }
+.ds-hdr .c small { font-weight: 500; font-size: 10px; padding: 0 5px; border-radius: 6px; background: color-mix(in srgb, var(--accent) 18%, transparent); line-height: 16px; }
+.ds-hdr .c i { font-style: normal; font-size: 9px; color: var(--muted); }
+.ds-canvas { position: relative; }
+.ds-canvas .r { position: absolute; left: 0; right: 0; height: 26px; display: flex; }
+.ds-canvas .r:nth-child(even) .c { background: color-mix(in srgb, var(--panel-2) 55%, var(--bg)); }
+.ds-scroll .c { flex: 0 0 132px; width: 132px; padding: 0 8px; border-right: 1px solid var(--border); border-bottom: 1px solid color-mix(in srgb, var(--border) 60%, transparent); overflow: hidden; white-space: nowrap; text-overflow: ellipsis; text-align: center; background: var(--bg); }
+.ds-scroll .c.no { flex-basis: 58px; width: 58px; position: sticky; left: 0; z-index: 2; color: var(--muted); background: var(--panel-2) !important; font-family: "Segoe UI", system-ui, sans-serif; }
+.ds-scroll .c.no.warn { color: #f59e0b; font-weight: 700; }
+.ds-canvas .r.sel .c { background: color-mix(in srgb, var(--accent-2) 22%, var(--bg)) !important; }
+.ds-canvas .r.sel .c.no { color: var(--text); box-shadow: inset 3px 0 0 var(--accent-2); }
+.ds-canvas .c.cur { outline: 2px solid var(--accent); outline-offset: -2px; }
+.ds-canvas .c.bad { color: #fb7185; background: color-mix(in srgb, #f43f5e 14%, var(--bg)) !important; }
+.ds-canvas .r.inv .c.no { color: #fb7185; }
+.ds-editor { position: absolute; z-index: 4; border-radius: 0; border: 2px solid var(--accent); padding: 0 6px; font: 12px Consolas, monospace; background: var(--panel); box-shadow: 0 4px 14px rgba(0,0,0,.35); }
+.ds-side { width: 290px; border-left: 1px solid var(--border); display: flex; flex-direction: column; gap: 8px; padding: 10px; background: var(--panel); min-height: 0; }
+.ds-sidehead { display: flex; align-items: center; justify-content: space-between; }
+.ds-issues { flex: 1; overflow: auto; display: flex; flex-direction: column; gap: 4px; font-size: 12px; }
+.ds-iss { padding: 5px 8px; border-radius: 7px; background: var(--panel-2); border-left: 3px solid var(--muted); cursor: pointer; }
+.ds-iss:hover { background: var(--hover); }
+.ds-iss b { margin-right: 4px; }
+.ds-iss.k-invalid, .chip.k-invalid { border-color: #f43f5e; }
+.ds-iss.k-dup, .chip.k-dup { border-color: #a78bfa; }
+.ds-iss.k-spike, .chip.k-spike { border-color: #f59e0b; }
+.ds-iss.k-gap, .chip.k-gap { border-color: #38bdf8; }
+.ds-iss.k-z, .chip.k-z { border-color: #94a3b8; }
+.ds-iss.k-swap, .chip.k-swap { border-color: #f43f5e; }
+.ds-chips { display: flex; flex-wrap: wrap; gap: 4px; margin-bottom: 4px; }
+.ds-chips .chip { font-size: 11px; padding: 1px 7px; border-radius: 10px; border: 1px solid; }
+.ds-foot { display: flex; align-items: center; gap: 8px; padding: 8px 14px; border-top: 1px solid var(--border); font-size: 12px; }
+.ds-status .bad { color: #fb7185; font-weight: 600; }
+.ds-status .good, .ds-issues .good { color: var(--accent); }
+.ds-menu { position: fixed; display: none; z-index: 95; min-width: 220px; padding: 5px; background: var(--panel); border: 1px solid var(--border); border-radius: 10px; box-shadow: var(--shadow); }
+.ds-menu .dd-item { display: flex; justify-content: space-between; gap: 14px; width: 100%; padding: 6px 10px; border: 0; background: none; text-align: left; border-radius: 6px; cursor: pointer; }
+.ds-menu .dd-item:hover { background: var(--hover); color: var(--accent); }
+.ds-menu .dd-item kbd { color: var(--muted); font: 11px "Segoe UI", sans-serif; }
+.ds-menu .sep { height: 1px; background: var(--border); margin: 4px 2px; }
+pre.pylog { max-height: 220px; overflow: auto; background: var(--bg); border: 1px solid var(--border); border-radius: 8px; padding: 8px; font: 11px Consolas, monospace; white-space: pre-wrap; user-select: text; }
+pre.pylog.err { color: #fb7185; }
+/* mode seleksi, panel citra */
+.selmodes { display: inline-flex; gap: 2px; margin-left: 4px; padding: 2px; border: 1px solid var(--border); border-radius: 20px; }
+.selmodes .chip { border: 0; padding: 3px 8px; }
+.phbtns { display: inline-flex; gap: 2px; }
+.dtm-badge.img { display: grid; place-items: center; background: none; color: var(--accent); }
+.dtm-badge.img svg { width: 16px; height: 16px; }
+.lname small.warnc { color: #f59e0b; }
+.lname small { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.dline { padding-left: 30px; }
+.dline .chip.mode { flex: none; }
+.dline { min-width: 0; padding-right: 6px; gap: 6px; }
+.dline .op { width: 40px; }
+#dtmList, #imgList { overflow-x: hidden; }

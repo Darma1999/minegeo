@@ -1,5 +1,7 @@
 // MineGeo - proses utama Electron
-const { app, BrowserWindow, ipcMain, dialog, shell } = require('electron');
+const { app, BrowserWindow, ipcMain, dialog, shell, net } = require('electron');
+const { spawn } = require('child_process');
+const os = require('os');
 const path = require('path');
 const fs = require('fs');
 
@@ -86,6 +88,57 @@ ipcMain.handle('file:open', async (_e, opts = {}) => {
   }));
 });
 
+// file biner (orthophoto, GeoTIFF)
+ipcMain.handle('file:openBinary', async (_e, opts = {}) => {
+  const r = await dialog.showOpenDialog(win, { title: opts.title || 'Buka file', filters: toFilters(opts.filters), properties: ['openFile'] });
+  if (r.canceled || !r.filePaths[0]) return null;
+  const p = r.filePaths[0];
+  return { path: p, name: path.basename(p), data: fs.readFileSync(p) };
+});
+ipcMain.handle('file:readBinary', async (_e, p) => (fs.existsSync(p) ? { path: p, name: path.basename(p), data: fs.readFileSync(p) } : null));
+ipcMain.handle('file:exists', async (_e, p) => fs.existsSync(p));
+ipcMain.handle('file:readText', async (_e, p) => (fs.existsSync(p) ? fs.readFileSync(p, 'utf8') : null));
+ipcMain.handle('file:pick', async (_e, opts = {}) => {
+  const r = await dialog.showOpenDialog(win, { title: opts.title || 'Pilih file', filters: toFilters(opts.filters), properties: ['openFile'] });
+  return r.canceled ? null : r.filePaths[0];
+});
+// unduh tile peta online (lewat proses utama: tanpa batasan CORS)
+ipcMain.handle('net:get', async (_e, url) => {
+  try {
+    const res = await net.fetch(url, { headers: { 'User-Agent': 'MineGeo/1.0 (desktop survey app)' } });
+    if (!res.ok) return { ok: false, status: res.status };
+    return { ok: true, data: Buffer.from(await res.arrayBuffer()) };
+  } catch (e) { return { ok: false, error: String(e) }; }
+});
+// jalankan script Python pengguna
+ipcMain.handle('app:tool-path', async (_e, name) => {
+  const cands = [path.join(process.resourcesPath || '', 'tools', name), path.join(__dirname, 'tools', name)];
+  return cands.find(p => { try { return fs.existsSync(p); } catch { return false; } }) || null;
+});
+
+ipcMain.handle('py:run', async (_e, o = {}) => {
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'minegeo-'));
+  const outPath = path.join(tmp, 'output' + (o.outExt || '.csv'));
+  const args = (o.args || []).map(a => String(a).replace('{input}', o.input || '').replace('{output}', outPath).replace('{tmp}', tmp));
+  const tryRun = (exe) => new Promise((resolve) => {
+    let out = '', err = '';
+    let p;
+    try { p = spawn(exe, [o.script, ...args], { cwd: path.dirname(o.script), windowsHide: false }); }
+    catch (e) { resolve({ spawnError: String(e) }); return; }
+    const timer = setTimeout(() => { try { p.kill(); } catch { } err += '\n[dihentikan: melewati batas waktu]'; }, (o.timeout || 600) * 1000);
+    p.stdout.on('data', d => { out += d.toString(); });
+    p.stderr.on('data', d => { err += d.toString(); });
+    p.on('error', e => { clearTimeout(timer); resolve({ spawnError: String(e) }); });
+    p.on('close', code => { clearTimeout(timer); resolve({ code, stdout: out, stderr: err }); });
+  });
+  const exes = o.python ? [o.python] : (process.platform === 'win32' ? ['python', 'py', 'python3'] : ['python3', 'python']);
+  let r = null;
+  for (const exe of exes) { r = await tryRun(exe); if (!r.spawnError) { r.exe = exe; break; } }
+  if (r.spawnError) return { ok: false, error: 'Python tidak ditemukan. Pasang Python atau isi lokasi python.exe di pengaturan. (' + r.spawnError + ')' };
+  const output = fs.existsSync(outPath) ? fs.readFileSync(outPath, 'utf8') : null;
+  return { ok: r.code === 0, code: r.code, stdout: r.stdout, stderr: r.stderr, output, outPath, exe: r.exe };
+});
+
 ipcMain.handle('file:read', async (_e, p) => {
   return { path: p, name: path.basename(p), text: fs.readFileSync(p, 'utf8') };
 });
@@ -101,9 +154,22 @@ ipcMain.handle('file:save', async (_e, opts = {}) => {
     if (r.canceled || !r.filePath) return null;
     target = r.filePath;
   }
+  if (opts.pickOnly) return target;
   if (opts.base64) fs.writeFileSync(target, Buffer.from(opts.base64, 'base64'));
   else fs.writeFileSync(target, opts.text ?? '', 'utf8');
   return target;
+});
+
+// tulis file pendamping (mis. .shx, .dbf untuk shapefile) di samping file utama
+ipcMain.handle('file:siblings', async (_e, base, files = []) => {
+  const stem = base.replace(/\.[^.\\/]+$/, '');
+  const out = [];
+  for (const f of files) {
+    const p = stem + f.ext;
+    if (f.base64) fs.writeFileSync(p, Buffer.from(f.base64, 'base64')); else fs.writeFileSync(p, f.text ?? '', 'utf8');
+    out.push(p);
+  }
+  return out;
 });
 
 ipcMain.handle('app:confirm', async (_e, opts = {}) => {

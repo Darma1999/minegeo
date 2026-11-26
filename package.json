@@ -1,7 +1,7 @@
 {
   "name": "minegeo",
   "productName": "MineGeo",
-  "version": "4.0.0",
+  "version": "5.0.0",
   "description": "MineGeo - aplikasi desktop survey & perencanaan tambang (string, DTM, volume, penampang, 3D)",
   "author": "Darma Setiawan",
   "license": "MIT",
@@ -9,14 +9,17 @@
   "scripts": {
     "bundle": "esbuild src/js/app.js --bundle --format=iife --target=chrome120 --outfile=src/dist/app.bundle.js --minify --sourcemap",
     "start": "npm run bundle && electron .",
-    "dist": "npm run bundle && electron-builder --win nsis --x64 --publish never"
+    "dist": "npm run bundle && electron-builder --win nsis --x64 --publish never",
+    "test": "node tests/accuracy.mjs"
   },
-  "dependencies": {},
   "devDependencies": {
+    "@kninnug/constrainautor": "^4.1.0",
     "delaunator": "^5.0.1",
     "electron": "^33.2.1",
     "electron-builder": "^25.1.8",
     "esbuild": "^0.24.0",
+    "geotiff": "^3.0.5",
+    "polygon-clipping": "^0.15.7",
     "three": "^0.170.0"
   },
   "build": {
@@ -40,7 +43,9 @@
       "target": [
         {
           "target": "nsis",
-          "arch": ["x64"]
+          "arch": [
+            "x64"
+          ]
         }
       ],
       "icon": "build/icon.ico",
@@ -62,6 +67,15 @@
         "name": "MineGeo Project",
         "description": "Proyek MineGeo",
         "icon": "build/icon.ico"
+      }
+    ],
+    "extraResources": [
+      {
+        "from": "tools",
+        "to": "tools",
+        "filter": [
+          "*.py"
+        ]
       }
     ]
   }

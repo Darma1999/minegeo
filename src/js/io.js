@@ -295,3 +295,203 @@ export function latLonToUTM(lat, lon, forceZone) {
   if (lat < 0) y += 10000000;
   return [x, y, zone];
 }
+
+// ================= SHAPEFILE (ESRI .shp/.shx/.dbf) — geometri 3D =================
+// Satu shapefile hanya boleh berisi satu jenis geometri, jadi layer dipecah menjadi:
+//   <nama>_line (PolyLineZ), <nama>_poly (PolygonZ), <nama>_point (PointZ) — hanya yang ada isinya.
+function shpBuild(type, recs) {
+  // recs: [{parts:[[ [x,y,z],... ]], attr:{...}}]
+  const recBufs = recs.map(r => {
+    if (type === 11) {
+      const p = r.parts[0][0]; const b = new DataView(new ArrayBuffer(4 + 32));
+      b.setInt32(0, 11, true); b.setFloat64(4, p[0], true); b.setFloat64(12, p[1], true); b.setFloat64(20, +p[2] || 0, true); b.setFloat64(28, 0, true);
+      return b;
+    }
+    const pts = r.parts.flat(); const np = pts.length, nparts = r.parts.length;
+    const size = 4 + 32 + 4 + 4 + 4 * nparts + 16 * np + 16 + 8 * np + 16 + 8 * np;
+    const b = new DataView(new ArrayBuffer(size)); let o = 0;
+    let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity, z0 = Infinity, z1 = -Infinity;
+    pts.forEach(p => { x0 = Math.min(x0, p[0]); y0 = Math.min(y0, p[1]); x1 = Math.max(x1, p[0]); y1 = Math.max(y1, p[1]); z0 = Math.min(z0, +p[2] || 0); z1 = Math.max(z1, +p[2] || 0); });
+    b.setInt32(o, type, true); o += 4;
+    [x0, y0, x1, y1].forEach(v => { b.setFloat64(o, v, true); o += 8; });
+    b.setInt32(o, nparts, true); o += 4; b.setInt32(o, np, true); o += 4;
+    let acc = 0; r.parts.forEach(pa => { b.setInt32(o, acc, true); o += 4; acc += pa.length; });
+    pts.forEach(p => { b.setFloat64(o, p[0], true); b.setFloat64(o + 8, p[1], true); o += 16; });
+    b.setFloat64(o, z0, true); b.setFloat64(o + 8, z1, true); o += 16;
+    pts.forEach(p => { b.setFloat64(o, +p[2] || 0, true); o += 8; });
+    b.setFloat64(o, 0, true); b.setFloat64(o + 8, 0, true); o += 16;
+    pts.forEach(() => { b.setFloat64(o, 0, true); o += 8; });
+    return b;
+  });
+  let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity, z0 = Infinity, z1 = -Infinity;
+  recs.forEach(r => r.parts.flat().forEach(p => { x0 = Math.min(x0, p[0]); y0 = Math.min(y0, p[1]); x1 = Math.max(x1, p[0]); y1 = Math.max(y1, p[1]); z0 = Math.min(z0, +p[2] || 0); z1 = Math.max(z1, +p[2] || 0); }));
+  const header = (lenBytes) => {
+    const h = new DataView(new ArrayBuffer(100));
+    h.setInt32(0, 9994, false); h.setInt32(24, lenBytes / 2, false); h.setInt32(28, 1000, true); h.setInt32(32, type, true);
+    [x0, y0, x1, y1, z0, z1, 0, 0].forEach((v, i) => h.setFloat64(36 + i * 8, isFinite(v) ? v : 0, true));
+    return new Uint8Array(h.buffer);
+  };
+  const shpLen = 100 + recBufs.reduce((a, b) => a + 8 + b.byteLength, 0);
+  const shp = new Uint8Array(shpLen); shp.set(header(shpLen), 0);
+  const shx = new Uint8Array(100 + 8 * recs.length); shx.set(header(shx.length), 0);
+  let o = 100;
+  recBufs.forEach((b, i) => {
+    const rh = new DataView(shp.buffer, o, 8); rh.setInt32(0, i + 1, false); rh.setInt32(4, b.byteLength / 2, false);
+    const xh = new DataView(shx.buffer, 100 + i * 8, 8); xh.setInt32(0, o / 2, false); xh.setInt32(4, b.byteLength / 2, false);
+    shp.set(new Uint8Array(b.buffer), o + 8); o += 8 + b.byteLength;
+  });
+  return { shp, shx };
+}
+function dbfBuild(fields, rows) {
+  // fields: [{name, type:'C'|'N', len, dec}]
+  const enc = (s, n) => { const out = new Uint8Array(n).fill(32); const t = String(s ?? '').normalize('NFKD').replace(/[^\x20-\x7e]/g, '?'); for (let i = 0; i < Math.min(n, t.length); i++) out[i] = t.charCodeAt(i); return out; };
+  const recLen = 1 + fields.reduce((a, f) => a + f.len, 0);
+  const hdrLen = 32 + 32 * fields.length + 1;
+  const buf = new Uint8Array(hdrLen + recLen * rows.length + 1);
+  const dv = new DataView(buf.buffer);
+  const d = new Date();
+  buf[0] = 0x03; buf[1] = d.getFullYear() - 1900; buf[2] = d.getMonth() + 1; buf[3] = d.getDate();
+  dv.setUint32(4, rows.length, true); dv.setUint16(8, hdrLen, true); dv.setUint16(10, recLen, true);
+  fields.forEach((f, i) => {
+    const o = 32 + i * 32; const nm = enc(f.name.toUpperCase(), 11); nm.forEach((c, k) => buf[o + k] = c === 32 ? 0 : c);
+    buf[o + 11] = f.type.charCodeAt(0); buf[o + 16] = f.len; buf[o + 17] = f.dec || 0;
+  });
+  buf[hdrLen - 1] = 0x0d;
+  rows.forEach((r, ri) => {
+    let o = hdrLen + ri * recLen; buf[o++] = 32;
+    fields.forEach(f => {
+      let v = r[f.name];
+      let s = f.type === 'N' ? (isFinite(v) ? (+v).toFixed(f.dec || 0) : '') : String(v ?? '');
+      if (f.type === 'N') s = s.padStart(f.len).slice(-f.len);
+      buf.set(enc(s, f.len), o); o += f.len;
+    });
+  });
+  buf[buf.length - 1] = 0x1a;
+  return buf;
+}
+const b64 = (u8) => { let s = ''; for (let i = 0; i < u8.length; i += 0x8000) s += String.fromCharCode.apply(null, u8.subarray(i, i + 0x8000)); return btoa(s); };
+// hasil: [{suffix:'_line', files:[{ext:'.shp',base64},...]}]
+export function exportSHP(items, layerName = '') {
+  const segNo = new Map();
+  const groups = { line: [], poly: [], point: [] };
+  for (const it of items) {
+    const k = segNo.get(it.sn) || 0; segNo.set(it.sn, k + 1);
+    const desc = it.pts.find(p => p[3])?.[3] || '';
+    if (it.type === 'points' || it.pts.length === 1) {
+      it.pts.forEach(p => groups.point.push({ parts: [[p]], attr: { LAYER: layerName, STRING: it.sn, SEGMENT: k + 1, DESC: p[3] || '', Z: +p[2] || 0 } }));
+    } else if (it.closed && it.pts.length > 2) {
+      let ring = it.pts.map(p => [p[0], p[1], +p[2] || 0]);
+      let a = 0; for (let i = 0; i < ring.length; i++) { const p = ring[i], q = ring[(i + 1) % ring.length]; a += p[0] * q[1] - q[0] * p[1]; }
+      if (a > 0) ring.reverse(); // cincin luar shapefile searah jarum jam
+      ring.push(ring[0]);
+      groups.poly.push({ parts: [ring], attr: { LAYER: layerName, STRING: it.sn, SEGMENT: k + 1, DESC: desc, Z: +it.pts[0][2] || 0 } });
+    } else {
+      groups.line.push({ parts: [it.pts.map(p => [p[0], p[1], +p[2] || 0])], attr: { LAYER: layerName, STRING: it.sn, SEGMENT: k + 1, DESC: desc, Z: +it.pts[0][2] || 0 } });
+    }
+  }
+  const fields = [{ name: 'LAYER', type: 'C', len: 40 }, { name: 'STRING', type: 'N', len: 10 }, { name: 'SEGMENT', type: 'N', len: 10 }, { name: 'DESC', type: 'C', len: 80 }, { name: 'Z', type: 'N', len: 16, dec: 3 }];
+  const out = [];
+  for (const [key, type, suf] of [['line', 13, '_line'], ['poly', 15, '_poly'], ['point', 11, '_point']]) {
+    const recs = groups[key]; if (!recs.length) continue;
+    const { shp, shx } = shpBuild(type, recs);
+    const dbf = dbfBuild(fields, recs.map(r => r.attr));
+    out.push({ suffix: suf, count: recs.length, files: [{ ext: '.shp', base64: b64(shp) }, { ext: '.shx', base64: b64(shx) }, { ext: '.dbf', base64: b64(dbf) }, { ext: '.cpg', text: 'ASCII' }] });
+  }
+  return out;
+}
+
+// ================= GeoJSON (koordinat proyeksi apa adanya) =================
+export function exportGeoJSON(items, layerName = '') {
+  const segNo = new Map();
+  const features = items.map(it => {
+    const k = (segNo.get(it.sn) || 0) + 1; segNo.set(it.sn, k);
+    const c = it.pts.map(p => [p[0], p[1], +p[2] || 0]);
+    const props = { layer: layerName, string: it.sn, segment: k, desc: it.pts.find(p => p[3])?.[3] || '' };
+    let geometry;
+    if (it.type === 'points' || c.length === 1) geometry = c.length === 1 ? { type: 'Point', coordinates: c[0] } : { type: 'MultiPoint', coordinates: c };
+    else if (it.closed && c.length > 2) geometry = { type: 'Polygon', coordinates: [[...c, c[0]]] };
+    else geometry = { type: 'LineString', coordinates: c };
+    return { type: 'Feature', properties: props, geometry };
+  });
+  return JSON.stringify({ type: 'FeatureCollection', name: layerName, features });
+}
+
+// ================= DTM SURPAC (.dtm + .str) =================
+// Spesifikasi: header "<nama>.str,", baris "0, 0.000, 0.000, 0.000, END", OBJECT, TRISOLATION,
+// record segitiga "no, v1, v2, v3, n1, n2, n3," (v = nomor record titik di .str, n = tetangga:
+// n1 berhadapan v3 (sisi v1-v2), n2 berhadapan v1 (sisi v2-v3), n3 berhadapan v2 (sisi v3-v1)), END.
+// Nomor titik .str dihitung dari record pertama setelah 2 baris header, record pemisah (0) ikut dihitung.
+export function exportSurpacDTM(dtm, strName, title = 'MineGeo DTM') {
+  const f = (v) => (+v).toFixed(3);
+  const d = new Date();
+  const ds = `${String(d.getDate()).padStart(2, '0')}-${['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'][d.getMonth()]}-${String(d.getFullYear()).slice(2)}`;
+  // .str: tiap titik = 1 segmen titik tunggal (record titik + record pemisah) -> nomor titik k = 2k+1
+  const str = [`${title.replace(/,/g, ' ')},${ds},,MineGeo DTM`, '0,           0.000,           0.000,           0.000,           0.000,           0.000,           0.000'];
+  dtm.pts.forEach(p => { str.push(`1, ${f(p[1])}, ${f(p[0])}, ${f(p[2])},`); str.push('0, 0.000, 0.000, 0.000,'); });
+  str.push('0, 0.000, 0.000, 0.000, END');
+  // tetangga
+  const T = dtm.tris, nT = T.length / 3;
+  const edge = new Map();
+  const key = (a, b) => a < b ? a * 4294967296 + b : b * 4294967296 + a;
+  for (let t = 0; t < nT; t++) for (let e = 0; e < 3; e++) {
+    const a = T[3 * t + e], b = T[3 * t + (e + 1) % 3], k = key(a, b);
+    const l = edge.get(k); if (l) l.push(t); else edge.set(k, [t]);
+  }
+  const nb = (t, a, b) => { const l = edge.get(key(a, b)); if (!l) return 0; const o = l.find(x => x !== t); return o === undefined ? 0 : o + 1; };
+  const out = [`${strName},`, '0, 0.000, 0.000, 0.000, END', 'OBJECT, 1,', 'TRISOLATION, 1, neighbours=yes,validated=true,closed=no'];
+  for (let t = 0; t < nT; t++) {
+    let a = T[3 * t], b = T[3 * t + 1], c = T[3 * t + 2];
+    // orientasi berlawanan jarum jam dilihat dari atas
+    const A = dtm.pts[a], B = dtm.pts[b], C = dtm.pts[c];
+    if ((B[0] - A[0]) * (C[1] - A[1]) - (C[0] - A[0]) * (B[1] - A[1]) < 0) { const tmp = b; b = c; c = tmp; }
+    out.push(`${t + 1}, ${2 * a + 1}, ${2 * b + 1}, ${2 * c + 1}, ${nb(t, a, b)}, ${nb(t, b, c)}, ${nb(t, c, a)},`);
+  }
+  out.push('END');
+  return { str: str.join('\r\n') + '\r\n', dtm: out.join('\r\n') + '\r\n' };
+}
+// baca pasangan .str + .dtm Surpac -> {pts, tris, strName}
+export function parseSurpacDTM(strText, dtmText) {
+  const lines = strText.split(/\r?\n/);
+  const rec = [null]; // index = nomor record (mulai 1)
+  for (let i = 2; i < lines.length; i++) {
+    const s = lines[i].trim(); if (!s) continue;
+    const parts = s.split(',');
+    const sn = parseInt(parts[0], 10);
+    if (sn === 0 && /END/i.test(parts.slice(4).join(','))) break;
+    if (sn === 0) { rec.push(null); continue; }
+    rec.push([num(parts[2]), num(parts[1]), num(parts[3])]);
+  }
+  const dl = dtmText.split(/\r?\n/);
+  const strName = (dl[0] || '').split(',')[0].trim();
+  const map = new Map(); const pts = []; const tris = [];
+  const vid = (r) => { if (map.has(r)) return map.get(r); const p = rec[r]; if (!p || !isFinite(p[0])) return -1; map.set(r, pts.length); pts.push(p); return pts.length - 1; };
+  let inTri = false;
+  for (let i = 1; i < dl.length; i++) {
+    const s = dl[i].trim(); if (!s) continue;
+    if (/^TRISOLATION/i.test(s)) { inTri = true; continue; }
+    if (/^OBJECT/i.test(s)) continue;
+    if (/^END$/i.test(s)) { inTri = false; continue; }
+    if (!inTri) continue;
+    const f = s.split(',').map(x => parseInt(x, 10));
+    if (f.length < 4 || !isFinite(f[1])) continue;
+    const a = vid(f[1]), b = vid(f[2]), c = vid(f[3]);
+    if (a < 0 || b < 0 || c < 0 || a === b || b === c || a === c) continue;
+    tris.push(a, b, c);
+  }
+  return { pts, tris, strName };
+}
+
+// ================= UTM -> lintang/bujur (WGS84) =================
+export function utmToLatLon(x, y, zone, south) {
+  const a = 6378137, f = 1 / 298.257223563, k0 = 0.9996, e2 = f * (2 - f), ep2 = e2 / (1 - e2);
+  const e1 = (1 - Math.sqrt(1 - e2)) / (1 + Math.sqrt(1 - e2));
+  const X = x - 500000, Y = south ? y - 10000000 : y;
+  const M = Y / k0, mu = M / (a * (1 - e2 / 4 - 3 * e2 * e2 / 64 - 5 * e2 ** 3 / 256));
+  const p1 = mu + (3 * e1 / 2 - 27 * e1 ** 3 / 32) * Math.sin(2 * mu) + (21 * e1 * e1 / 16 - 55 * e1 ** 4 / 32) * Math.sin(4 * mu) + (151 * e1 ** 3 / 96) * Math.sin(6 * mu) + (1097 * e1 ** 4 / 512) * Math.sin(8 * mu);
+  const N1 = a / Math.sqrt(1 - e2 * Math.sin(p1) ** 2), T1 = Math.tan(p1) ** 2, C1 = ep2 * Math.cos(p1) ** 2;
+  const R1 = a * (1 - e2) / Math.pow(1 - e2 * Math.sin(p1) ** 2, 1.5), D = X / (N1 * k0);
+  const lat = p1 - (N1 * Math.tan(p1) / R1) * (D * D / 2 - (5 + 3 * T1 + 10 * C1 - 4 * C1 * C1 - 9 * ep2) * D ** 4 / 24 + (61 + 90 * T1 + 298 * C1 + 45 * T1 * T1 - 252 * ep2 - 3 * C1 * C1) * D ** 6 / 720);
+  const lon0 = ((zone - 1) * 6 - 180 + 3) * Math.PI / 180;
+  const lon = lon0 + (D - (1 + 2 * T1 + C1) * D ** 3 / 6 + (5 - 2 * C1 + 28 * T1 - 3 * C1 * C1 + 8 * ep2 + 24 * T1 * T1) * D ** 5 / 120) / Math.cos(p1);
+  return [lat * 180 / Math.PI, lon * 180 / Math.PI];
+}

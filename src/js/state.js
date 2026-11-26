@@ -11,13 +11,17 @@ export const S = {
   section: null,        // { A:[x,y], B:[x,y] }
   report: [],
   clip: [],             // clipboard: [{type,sn,closed,pts}]
+  dtmErrors: [],
+  selMode: 'segment',   // 'segment' (objek) | 'string' | 'vertex'
+  selV: [],             // vertex terpilih [{itemId, idx}]
+  images: [],           // citra / orthophoto
   settings: {
     theme: 'dark', defaultZ: 0, zMode: 'const',
     zExag: 1, grid: true, vexag: 1,
     snap: { point: true, line: true, surface: false },
     labels: { sn: false, desc: false, z: false },
     colorMode: 'layer',   // 'layer' | 'style'
-    stringsOnTop: false, pointSize: 5, dtmOpacity: 1,
+    stringsOnTop: false, showVertices: false, pointSize: 5, dtmOpacity: 1,
     prec: { coord: 3, dist: 3, area: 2, angle: 'dms' }
   }
 };
@@ -98,14 +102,15 @@ export function serialize() {
   const st = S.settings;
   return JSON.stringify({
     app: 'MineGeo', format: 2, name: S.project.name, nextId: S.project.nextId,
-    layers: S.project.layers, dtms: S.project.dtms, styles: S.project.styles,
+    layers: S.project.layers, dtms: S.project.dtms, styles: S.project.styles, images: S.images, crs: S.project.crs,
     settings: { zExag: st.zExag, defaultZ: st.defaultZ, colorMode: st.colorMode, labels: st.labels, snap: st.snap, pointSize: st.pointSize, prec: st.prec, stringsOnTop: st.stringsOnTop }
   });
 }
 export function loadProject(json) {
   const o = JSON.parse(json);
   if (o.app !== 'MineGeo') throw new Error('Bukan file proyek MineGeo');
-  S.project = { name: o.name || 'Proyek', layers: o.layers || [], dtms: o.dtms || [], styles: o.styles || [], nextId: o.nextId || 1 };
+  S.project = { name: o.name || 'Proyek', layers: o.layers || [], dtms: o.dtms || [], styles: o.styles || [], nextId: o.nextId || 1, crs: o.crs || null };
+  S.images = o.images || [];
   let maxId = 0;
   for (const l of S.project.layers) { maxId = Math.max(maxId, l.id); for (const i of l.items) maxId = Math.max(maxId, i.id); }
   for (const d of S.project.dtms) { maxId = Math.max(maxId, d.id); if (d.mode === 'fill') d.mode = 'shade'; if (d.mode === 'both') d.mode = 'shadewire'; }
@@ -118,11 +123,12 @@ export function loadProject(json) {
     if (s.snap && typeof s.snap === 'object') S.settings.snap = { ...S.settings.snap, ...s.snap };
   }
   S.activeLayerId = S.project.layers[0]?.id ?? null;
-  S.sel = []; S.section = null; S.dirty = false;
+  S.sel = []; S.selV = []; S.section = null; S.dirty = false;
   clearHistory();
 }
 export function resetProject() {
-  S.project = { name: 'Proyek Baru', layers: [], dtms: [], styles: [], nextId: 1 };
+  S.project = { name: 'Proyek Baru', layers: [], dtms: [], styles: [], nextId: 1, crs: null };
+  S.images = [];
   S.path = null; S.dirty = false; S.sel = []; S.section = null; S.activeLayerId = null;
   clearHistory();
 }

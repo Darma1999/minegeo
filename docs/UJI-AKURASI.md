@@ -1,0 +1,141 @@
+# Laporan uji akurasi MineGeo
+
+Tanggal: 2026-11-26 • 90/90 uji lulus
+
+Setiap uji membandingkan hasil MineGeo dengan nilai teoretis yang diketahui pasti (rumus geometri, bidang analitik, nilai referensi UTM). Koordinat uji memakai angka UTM besar (E 538.000, N 9.935.000) untuk memastikan tidak ada kehilangan presisi.
+
+
+## 1. Ukur jarak, azimuth, kemiringan
+
+| Uji | Nilai seharusnya | Hasil MineGeo | Deviasi | Toleransi | Status |
+|---|---|---|---|---|---|
+| Jarak datar 3-4-5 | 5 m | 5 m | 0.0e+0 | 1e-9 | ✅ lulus |
+| Jarak miring (3,4,12) | 13 m | 13 m | 0.0e+0 | 1e-9 | ✅ lulus |
+| Azimuth ke Utara | 0 ° | 0 ° | 0.0e+0 | 1e-9 | ✅ lulus |
+| Azimuth ke Timur | 90 ° | 90 ° | 0.0e+0 | 1e-9 | ✅ lulus |
+| Azimuth ke Selatan | 180 ° | 180 ° | 0.0e+0 | 1e-9 | ✅ lulus |
+| Azimuth ke Barat | 270 ° | 270 ° | 0.0e+0 | 1e-9 | ✅ lulus |
+| Azimuth 30° (sin/cos) | 30 ° | 30.0000000003 ° | 2.6e-10 | 1e-9 | ✅ lulus |
+| Format DMS 45°12'30" | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| Slope bidang 30% (persen) | 30 % | 30 % | 0.0e+0 | 1e-9 | ✅ lulus |
+| Slope bidang 30% (derajat) | 16.699244234 ° | 16.699244234 ° | 0.0e+0 | 1e-9 | ✅ lulus |
+| Arah turun (dip direction) | 270 ° | 270 ° | 0.0e+0 | 1e-9 | ✅ lulus |
+| Slope 1:1 = 45° | 45 ° | 45 ° | 0.0e+0 | 1e-9 | ✅ lulus |
+
+## 2. Luas & panjang
+
+| Uji | Nilai seharusnya | Hasil MineGeo | Deviasi | Toleransi | Status |
+|---|---|---|---|---|---|
+| Luas bujur sangkar 100×100 (koordinat UTM besar) | 10000 m² | 10000 m² | 0.0e+0 | 0.000001 | ✅ lulus |
+| Keliling | 400 m | 400 m | 0.0e+0 | 1e-9 | ✅ lulus |
+| Luas polygon L (cekung) | 7500 m² | 7500 m² | 0.0e+0 | 0.000001 | ✅ lulus |
+| Luas lingkaran r=10 (3600 sisi) | 314.159265359 m² | 314.159105861 m² | 1.6e-4 | 0.01 | ✅ lulus |
+
+## 3. DTM / TIN
+
+| Uji | Nilai seharusnya | Hasil MineGeo | Deviasi | Toleransi | Status |
+|---|---|---|---|---|---|
+| Interpolasi Z pada bidang (200 titik acak, deviasi maks) | 0 m | 5.68434188608e-13 m | 5.7e-13 | 0.000001 | ✅ lulus |
+| Z sepanjang breakline crest (deviasi maks) | 0 m | 0 m | 0.0e+0 | 0.000001 | ✅ lulus |
+| Sisi segitiga yang memotong breakline | 0 buah | 0 buah | 0.0e+0 | 0 | ✅ lulus |
+| Persilangan breakline beda Z terdeteksi sebagai error | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| Posisi kontur pada bidang (deviasi Z maks) | 0 m | 0 m | 0.0e+0 | 0.000001 | ✅ lulus |
+| Jumlah level kontur pada Z 101..121 interval 5 (105,110,115,120) | 4 level | 4 level | 0.0e+0 | 0 | ✅ lulus |
+| Kontur 110 tepat di X = 45 m | 538045 m | 538045 m | 0.0e+0 | 1e-9 | ✅ lulus |
+
+## 4. Volume (metode eksak segitiga TIN)
+
+| Uji | Nilai seharusnya | Hasil MineGeo | Deviasi | Toleransi | Status |
+|---|---|---|---|---|---|
+| Prisma 100×100×10 | 100000 m³ | 100000 m³ | 0.0e+0 | 0.000001 | ✅ lulus |
+| Luas prisma | 10000 m² | 10000 m² | 0.0e+0 | 0.000001 | ✅ lulus |
+| Piramida (1/3·A·h) | 100000 m³ | 100000 m³ | 2.9e-11 | 0.000001 | ✅ lulus |
+| DTM vs DTM beda triangulasi (bidang) | 800000 m³ | 800000 m³ | 9.4e-9 | 0.0001 | ✅ lulus |
+| Cut (bidang miring vs datar) | 12500 m³ | 12500 m³ | 5.5e-12 | 0.000001 | ✅ lulus |
+| Fill (bidang miring vs datar) | 12500 m³ | 12500 m³ | 1.8e-12 | 0.000001 | ✅ lulus |
+| Luas cut | 5000 m² | 5000 m² | 0.0e+0 | 0.000001 | ✅ lulus |
+| Volume dengan batas cekung (L) | 75000 m³ | 75000 m³ | 0.0e+0 | 0.000001 | ✅ lulus |
+
+## 5. Potong DTM, perpotongan DTM, overlay
+
+| Uji | Nilai seharusnya | Hasil MineGeo | Deviasi | Toleransi | Status |
+|---|---|---|---|---|---|
+| Luas DTM terpotong polygon L | 3000 m² | 3000 m² | 0.0e+0 | 0.000001 | ✅ lulus |
+| Volume terpotong = volume dengan batas | 160227.132255 m³ | 160227.132255 m³ | 1.2e-10 | 0.000001 | ✅ lulus |
+| Luas bagian luar + dalam = total | 10000 m² | 10000 m² | 0.0e+0 | 0.000001 | ✅ lulus |
+| Garis perpotongan 2 DTM: posisi X (deviasi maks) | 0 m | 0 m | 0.0e+0 | 0.000001 | ✅ lulus |
+| Garis perpotongan 2 DTM: Z (deviasi maks) | 0 m | 0 m | 0.0e+0 | 0.000001 | ✅ lulus |
+| Luas area cut (A di atas B) | 4985 m² | 4984.99999996 m² | 3.7e-8 | 0.0001 | ✅ lulus |
+| Luas area tumpang tindih | 9920.15 m² | 9920.14999992 m² | 7.6e-8 | 0.0001 | ✅ lulus |
+| Overlay irisan (intersection) | 2500 m² | 2500 m² | 0.0e+0 | 0.000001 | ✅ lulus |
+| Overlay gabungan (union) | 17500 m² | 17500 m² | 0.0e+0 | 0.000001 | ✅ lulus |
+| Overlay selisih (difference) | 7500 m² | 7500 m² | 0.0e+0 | 0.000001 | ✅ lulus |
+| Overlay: Z vertex asal dipertahankan | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| Luas permukaan 3D di lereng 45° (= 2D × √2) | 3535.53390593 m² | 3535.53390593 m² | 3.6e-12 | 0.000001 | ✅ lulus |
+
+## 6. Edit & modifikasi
+
+| Uji | Nilai seharusnya | Hasil MineGeo | Deviasi | Toleransi | Status |
+|---|---|---|---|---|---|
+| Offset 5 m keluar: luas (110×70) | 7700 m² | 7700 m² | 0.0e+0 | 0.000001 | ✅ lulus |
+| Offset 5 m ke dalam: luas (90×50) | 4500 m² | 4500 m² | 0.0e+0 | 0.000001 | ✅ lulus |
+| Offset dengan grade 50%: ΔZ | 2.5 m | 2.5 m | 0.0e+0 | 1e-9 | ✅ lulus |
+| Offset dengan sudut 45°: ΔZ = jarak | 10 m | 10 m | 0.0e+0 | 1e-9 | ✅ lulus |
+| Offset sisi kanan (+1) berada di kanan arah string | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| sideOfPoint: klik di kanan → +1 | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| Offset garis miring: jarak tegak lurus | 7 m | 6.99999999953 m | 4.7e-10 | 1e-9 | ✅ lulus |
+| Putar 90° (berlawanan jarum jam): X | 538000 m | 538000 m | 0.0e+0 | 1e-9 | ✅ lulus |
+| Putar 90°: Y | 9935010.000 m | 9935010.000 m | 0.0e+0 | 1e-9 | ✅ lulus |
+| Skala 2,5×: panjang 10 → 25 | 25 m | 25 m | 0.0e+0 | 1e-9 | ✅ lulus |
+| Cermin terhadap garis y=x: X | 538007 m | 538007 m | 0.0e+0 | 1e-9 | ✅ lulus |
+| Cermin: Y | 9935003.000 m | 9935003.000 m | 0.0e+0 | 1e-9 | ✅ lulus |
+| Garis panjang 50 m az 30°: X akhir | 538025 m | 538025 m | 0.0e+0 | 1e-9 | ✅ lulus |
+| Garis: Y akhir | 9935043.301 m | 9935043.301 m | 0.0e+0 | 1e-9 | ✅ lulus |
+| Garis grade -8%: Z akhir | 96 m | 96 m | 0.0e+0 | 1e-9 | ✅ lulus |
+| Persegi 40×25 berotasi: luas | 1000 m² | 1000.00000002 m² | 2.4e-8 | 0.000001 | ✅ lulus |
+| Segi enam r=10: luas (3√3/2·r²) | 259.807621135 m² | 259.807621137 m² | 1.9e-9 | 0.000001 | ✅ lulus |
+| Break di tengah segmen: 2 string, titik potong sama | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| Klip: Z interpolasi di batas (x=-1) | 4 m | 4 m | 0.0e+0 | 1e-9 | ✅ lulus |
+
+## 7. Format file (bolak-balik tanpa kehilangan presisi)
+
+| Uji | Nilai seharusnya | Hasil MineGeo | Deviasi | Toleransi | Status |
+|---|---|---|---|---|---|
+| STR Surpac: deviasi koordinat (3 desimal = mm) | 0 m | 0 m | 0.0e+0 | 0.0005 | ✅ lulus |
+| STR: nomor string & deskripsi | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| DXF: deviasi koordinat | 0 m | 0 m | 0.0e+0 | 1e-9 | ✅ lulus |
+| DTM Surpac: jumlah segitiga sama | 200 buah | 200 buah | 0.0e+0 | 0 | ✅ lulus |
+| DTM Surpac: luas sama | 900 m² | 900 m² | 0.0e+0 | 0.001 | ✅ lulus |
+| DTM Surpac: volume sama (vs 90) | 11025 m³ | 11025 m³ | 0.0e+0 | 0.05 | ✅ lulus |
+| DTM Surpac: tetangga segitiga salah | 0 buah | 0 buah | 0.0e+0 | 0 | ✅ lulus |
+| SHP PolyLineZ: X (presisi double) | 538000.123456 m | 538000.123456 m | 0.0e+0 | 1e-9 | ✅ lulus |
+| SHP: Y | 9935000.654 m | 9935000.654 m | 0.0e+0 | 1e-9 | ✅ lulus |
+| SHP: Z | 50.125 m | 50.125 m | 0.0e+0 | 1e-9 | ✅ lulus |
+| CSV/TXT lapangan (N,E urutan tertukar): X | 538000.456 m | 538000.456 m | 0.0e+0 | 1e-9 | ✅ lulus |
+| CSV: Y | 9935000.123 m | 9935000.123 m | 0.0e+0 | 1e-9 | ✅ lulus |
+
+## 8. Sistem koordinat
+
+| Uji | Nilai seharusnya | Hasil MineGeo | Deviasi | Toleransi | Status |
+|---|---|---|---|---|---|
+| UTM 31N (0°,0°): Easting referensi 166021,443 | 166021.443 m | 166021.443179 m | 1.8e-4 | 0.01 | ✅ lulus |
+| UTM (0°,0°): Northing | 0 m | 0 m | 0.0e+0 | 0.001 | ✅ lulus |
+| Meridian tengah zona 51: Easting 500000 | 500000 m | 500000 m | 0.0e+0 | 0.000001 | ✅ lulus |
+| UTM → lat/lon → UTM (bolak-balik, deviasi maks) | 0 m | 0.0000194201361732 m | 1.9e-5 | 0.001 | ✅ lulus |
+
+## 9. Impor data lapangan (Data Studio)
+
+| Uji | Nilai seharusnya | Hasil MineGeo | Deviasi | Toleransi | Status |
+|---|---|---|---|---|---|
+| Mapping otomatis = String, Northing, Easting, Elevasi, Deskripsi | benar {"n":1,"e":2,"z":3,"sn":0,"d":4} | benar {"n":1,"e":2,"z":3,"sn":0,"d":4} | 0.0e+0 | 0 | ✅ lulus |
+| Pengelompokan string seperti Surpac (string 0 = pemisah) | benar [[1,"line",3],[2,"points",1],[3,"line",2]] | benar [[1,"line",3],[2,"points",1],[3,"line",2]] | 0.0e+0 | 0 | ✅ lulus |
+| Titik awal = akhir → string tertutup | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| Easting tersimpan sebagai X (tanpa pembulatan) | 538210.5 m | 538210.5 m | 0.0e+0 | 1e-9 | ✅ lulus |
+| Northing tersimpan sebagai Y | 9935110.375 m | 9935110.375 m | 0.0e+0 | 1e-9 | ✅ lulus |
+| Elevasi dengan koma desimal ("105,320") | 105.32 m | 105.32 m | 0.0e+0 | 1e-9 | ✅ lulus |
+| Kode teks (TL) → nomor string baru + deskripsi | benar [{"code":"TL","sn":3}] | benar [{"code":"TL","sn":3}] | 0.0e+0 | 0 | ✅ lulus |
+| Data lapangan → STR Surpac → baca ulang (deviasi maks) | 0 m | 0 m | 0.0e+0 | 0.0005 | ✅ lulus |
+| Ekspor CSV sama dengan format script Python | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| Deteksi: elevasi bukan angka, lonjakan Z, koordinat ganda, no-data | benar invalid@2 spike@4 dup@6 z@7 | benar invalid@2 spike@4 dup@6 z@7 | 0.0e+0 | 0 | ✅ lulus |
+| Deteksi: kolom Northing/Easting tertukar | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| Format spasi + mode titik (spot height) | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |

@@ -7,6 +7,7 @@ import { LineSegments2 } from 'three/examples/jsm/lines/LineSegments2.js';
 import { LineSegmentsGeometry } from 'three/examples/jsm/lines/LineSegmentsGeometry.js';
 import { LineMaterial } from 'three/examples/jsm/lines/LineMaterial.js';
 import { dtmStyle, paletteColor, slopeDeg } from './dtmstyle.js';
+import { getCanvas, uvOf, footprint } from './imagery.js';
 const fmtN = (v) => (+v.toFixed(3)).toLocaleString('id-ID');
 const pct = (deg) => Math.round(Math.tan(deg * Math.PI / 180) * 100) + '%';
 
@@ -34,6 +35,7 @@ function markerTex(kind) {
   return (texCache[kind] = t);
 }
 const tinCache = new WeakMap();
+import { worldOfPixel as worldOfPixelSafe } from './imagery.js';
 export function tinIndexOf(d) { let t = tinCache.get(d); if (!t) { t = new TinIndex(d); tinCache.set(d, t); } return t; }
 
 export class GView {
@@ -53,7 +55,8 @@ export class GView {
     this.sun = new THREE.DirectionalLight(0xffffff, 2.0); this.scene.add(this.sun); this.scene.add(this.sun.target);
     this.fill = new THREE.DirectionalLight(0xffffff, 0.25); this.scene.add(this.fill); this.scene.add(this.fill.target);
     this.data = new THREE.Group(); this.scene.add(this.data);
-    this.dtmG = new THREE.Group(); this.strG = new THREE.Group(); this.data.add(this.dtmG, this.strG);
+    this.dtmG = new THREE.Group(); this.strG = new THREE.Group(); this.imgG = new THREE.Group(); this.data.add(this.imgG, this.dtmG, this.strG);
+    this.imgTex = new Map();
     this.frameId = 0; this.needsRebuild = false; this.needsStrings = false;
     this.O = null; this.C = [0, 0, 0]; this.az = 0; this.el = 90; this.upp = 1; this.pivot = null;
     this.dashMats = []; this.dtmMeshes = []; this.fatMats = []; this.legends = [];
@@ -117,6 +120,17 @@ export class GView {
     return hit ? this.toWorld([hit.point.x, hit.point.y, hit.point.z]) : null;
   }
 
+  // segitiga DTM di bawah kursor -> { dtm, t }
+  pickTriangle(sx, sy) {
+    if (!this.dtmMeshes.length) return null;
+    const o = this.screenL(sx, sy); const D = this.depthD || 1e5;
+    const rc = new THREE.Raycaster(new THREE.Vector3(o[0] - this.f[0] * D, o[1] - this.f[1] * D, o[2] - this.f[2] * D), new THREE.Vector3(...this.f), 0, D * 2);
+    const vis = this.dtmMeshes.filter(m => m.visible);
+    const hit = rc.intersectObjects(vis, false)[0];
+    if (!hit) return null;
+    return { dtm: hit.object.userData.dtm, t: hit.faceIndex };
+  }
+
   // ---------------- kamera ----------------
   resize() {
     const r = this.host.getBoundingClientRect();
@@ -130,7 +144,7 @@ export class GView {
   updateCamera() {
     const ext = extent(true);
     const size = ext ? Math.max(ext[2] - ext[0], ext[3] - ext[1], (ext[5] - ext[4]) * this.ex, 10) : 1000;
-    const D = this.depthD = Math.max(1e4, size * 6);
+    const D = this.depthD = Math.max(500, size * 3);
     const c = this.camera;
     c.left = -this.W / 2 * this.upp; c.right = this.W / 2 * this.upp; c.top = this.H / 2 * this.upp; c.bottom = -this.H / 2 * this.upp;
     c.near = 0; c.far = D * 2;
@@ -317,7 +331,7 @@ export class GView {
       const matOpts = { side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: 1.5, polygonOffsetUnits: 2, transparent: op < 1, opacity: op, depthWrite: op >= 1 };
       let geom = g, mat;
       const M = ds.shade ? THREE.MeshLambertMaterial : THREE.MeshBasicMaterial;
-      if (ds.shade && ds.flat !== false) matOpts.flatShading = true;
+      const flat = ds.shade && ds.flat !== false;
       if (ds.color === 'elev' || ds.color === 'band') {
         let z0 = bb[4], z1 = bb[5]; if (z1 - z0 < 1e-6) z1 = z0 + 1;
         let tex, legend;
@@ -340,6 +354,7 @@ export class GView {
         const uv = new Float32Array(n * 2);
         d.pts.forEach((p, i) => { uv[i * 2] = Math.max(0.0005, Math.min(0.9995, (p[2] - z0) / (z1 - z0))); uv[i * 2 + 1] = 0.5; });
         g.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
+        if (flat) { geom = g.toNonIndexed(); geom.computeVertexNormals(); }
         mat = new M({ ...matOpts, map: tex });
         this.legends.push(legend);
       } else if (ds.color === 'slope') {
@@ -362,6 +377,7 @@ export class GView {
         const items = []; for (let k = 0; k < nc; k++) { const c = cols[k]; items.push({ c: `rgb(${c[0]},${c[1]},${c[2]})`, label: k === 0 ? `< ${cls[0]}°  (${pct(cls[0])})` : k === cls.length ? `≥ ${cls[k - 1]}°  (${pct(cls[k - 1])})` : `${cls[k - 1]}° – ${cls[k]}°  (${pct(cls[k - 1])}–${pct(cls[k])})` }); }
         this.legends.push({ name: d.name, kind: 'band', items: items.reverse(), unit: 'Kemiringan' });
       } else {
+        if (flat) { geom = g.toNonIndexed(); geom.computeVertexNormals(); }
         mat = new M({ ...matOpts, color: new THREE.Color(ds.single || '#8fa3b8') });
       }
       const mesh = new THREE.Mesh(geom, mat);
@@ -373,7 +389,46 @@ export class GView {
         this.dtmG.add(new THREE.LineSegments(new THREE.WireframeGeometry(g), new THREE.LineBasicMaterial({ color: ds.edgeColor || '#0b1220', transparent: eo < 1, opacity: eo })));
       }
     }
+    this.buildImages();
     this.buildStrings();
+  }
+  // citra: bidang datar (pada Z) atau drape mengikuti DTM
+  buildImages() {
+    this.clearGroup(this.imgG);
+    for (const [id, t] of this.imgTex) if (!S.images.some(i => i.id === id)) { t.dispose(); this.imgTex.delete(id); }
+    const ext = extent(true);
+    for (const img of S.images) {
+      if (!img.visible) continue;
+      const cv = getCanvas(img.id); if (!cv) continue;
+      let tex = this.imgTex.get(img.id);
+      if (!tex || tex.image !== cv) { tex?.dispose(); tex = new THREE.CanvasTexture(cv); tex.colorSpace = THREE.SRGBColorSpace; tex.anisotropy = 8; tex.wrapS = tex.wrapT = THREE.ClampToEdgeWrapping; this.imgTex.set(img.id, tex); }
+      const op = Math.max(0.05, Math.min(1, img.opacity ?? 1));
+      const mat = new THREE.MeshBasicMaterial({ map: tex, transparent: true, opacity: op, alphaTest: 0.02, side: THREE.DoubleSide, depthWrite: op >= 1, polygonOffset: true, polygonOffsetFactor: img.mode === 'drape' ? -2 : 2, polygonOffsetUnits: img.mode === 'drape' ? -4 : 4 });
+      let geo;
+      const dtm = img.mode === 'drape' ? S.project.dtms.find(d => d.id === img.dtmId && d.visible) : null;
+      if (dtm) {
+        const n = dtm.pts.length, pos = new Float32Array(n * 3), uv = new Float32Array(n * 2);
+        dtm.pts.forEach((p, i) => { const q = this.toLocal(p); pos.set(q, i * 3); const t = uvOf(img, p[0], p[1]); uv[i * 2] = t[0]; uv[i * 2 + 1] = t[1]; });
+        geo = new THREE.BufferGeometry(); geo.setAttribute('position', new THREE.BufferAttribute(pos, 3)); geo.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
+        geo.setIndex(n > 65535 ? new THREE.Uint32BufferAttribute(dtm.tris, 1) : new THREE.Uint16BufferAttribute(dtm.tris, 1));
+      } else {
+        // grid pada footprint citra (grid rapat agar proyeksi satelit tetap akurat)
+        const fp = footprint(img); const N = img.kind === 'xyz' ? 48 : 1;
+        const z = img.z ?? (ext ? ext[4] : 0);
+        const pos = [], uv = [], idx = [];
+        for (let j = 0; j <= N; j++) for (let i = 0; i <= N; i++) {
+          const u = i / N, v = j / N;
+          let x, y;
+          if (img.kind === 'xyz') { const w = fp[0], col = u * img.w, row = v * img.h; [x, y] = worldOfPixelSafe(img, col, row); }
+          else { const a = img.affine; x = a[0] + a[1] * u * img.w + a[2] * v * img.h; y = a[3] + a[4] * u * img.w + a[5] * v * img.h; }
+          const q = this.toLocal([x, y, z]); pos.push(...q); const t = uvOf(img, x, y); uv.push(t[0], t[1]);
+        }
+        for (let j = 0; j < N; j++) for (let i = 0; i < N; i++) { const a = j * (N + 1) + i; idx.push(a, a + 1, a + N + 2, a, a + N + 2, a + N + 1); }
+        geo = new THREE.BufferGeometry(); geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); geo.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2)); geo.setIndex(idx);
+      }
+      const mesh = new THREE.Mesh(geo, mat); mesh.renderOrder = img.mode === 'drape' ? 1 : -1; mesh.userData.imgId = img.id;
+      this.imgG.add(mesh);
+    }
   }
   buildStrings() {
     this.needsStrings = false;
@@ -393,8 +448,9 @@ export class GView {
           const m = n - 1 + (it.closed ? 1 : 0);
           for (let i = 0; i < m; i++) { const a = this.toLocal(it.pts[i]), b = this.toLocal(it.pts[(i + 1) % n]); arr.push(a[0], a[1], a[2], b[0], b[1], b[2]); }
         }
-        if (st.marker !== 'none') {
-          const key = st.color + '|' + st.marker + '|' + st.msize;
+        const showV = st.marker === 'none' && S.settings.showVertices && it.type === 'line';
+        if (st.marker !== 'none' || showV) {
+          const key = showV ? st.color + '|square|4' : st.color + '|' + st.marker + '|' + st.msize;
           let arr = markGroups.get(key); if (!arr) markGroups.set(key, arr = []);
           for (const p of it.pts) { const a = this.toLocal(p); arr.push(a[0], a[1], a[2]); }
         }
@@ -467,9 +523,35 @@ export class GView {
       ctx.fillStyle = '#f43f5e'; ctx.font = 'bold 13px Segoe UI, sans-serif'; ctx.fillText('A', a[0] + 6, a[1] - 6); ctx.fillText('B', b[0] + 6, b[1] - 6);
       ctx.restore();
     }
+    this.drawDtmErrors();
     for (const fn of this.overlays) { ctx.save(); fn(ctx, this); ctx.restore(); }
     this.drawLegend();
     this.drawGizmo();
+  }
+  drawDtmErrors() {
+    const list = S.dtmErrors; if (!list || !list.length) return;
+    const ctx = this.ctx; ctx.save(); ctx.font = 'bold 11px Segoe UI, sans-serif'; ctx.textBaseline = 'middle'; ctx.textAlign = 'center';
+    let n = 0;
+    for (const e of list) {
+      const s = this.project([e.x, e.y, e.z ?? 0]);
+      if (s[0] < -20 || s[1] < -20 || s[0] > this.W + 20 || s[1] > this.H + 20) continue;
+      if (++n > 1500) break;
+      const col = e.warn ? '#f59e0b' : '#f43f5e', hl = this.hlError === e.n;
+      ctx.strokeStyle = col; ctx.lineWidth = hl ? 3.5 : 2;
+      ctx.beginPath(); ctx.arc(s[0], s[1], hl ? 16 : 10, 0, Math.PI * 2); ctx.stroke();
+      ctx.beginPath(); ctx.moveTo(s[0] - 5, s[1] - 5); ctx.lineTo(s[0] + 5, s[1] + 5); ctx.moveTo(s[0] + 5, s[1] - 5); ctx.lineTo(s[0] - 5, s[1] + 5); ctx.stroke();
+      const t = String(e.n); const w = ctx.measureText(t).width + 8;
+      ctx.fillStyle = col; ctx.fillRect(s[0] + 10, s[1] - 18, w, 15); ctx.fillStyle = '#fff'; ctx.fillText(t, s[0] + 10 + w / 2, s[1] - 10.5);
+    }
+    ctx.restore();
+  }
+  setImageOpacity(img, op) {
+    for (const m of this.imgG.children) if (m.userData.imgId === img.id) { m.material.opacity = op; m.material.depthWrite = op >= 1; m.material.needsUpdate = true; }
+    this.render();
+  }
+  setDtmOpacity(d, op) {
+    for (const m of this.dtmMeshes) if (m.userData.dtm === d) { m.material.opacity = op; m.material.transparent = op < 1; m.material.depthWrite = op >= 1; m.material.needsUpdate = true; }
+    this.render();
   }
   drawLegend() {
     if (!this.legends || !this.legends.length || S.settings.legend === false) return;
@@ -554,6 +636,17 @@ export class GView {
     ctx.restore();
   }
   drawSelection() {
+    if (S.selV && S.selV.length) {
+      const ctx = this.ctx; ctx.save(); ctx.fillStyle = '#f43f5e'; ctx.strokeStyle = '#fff'; ctx.lineWidth = 1.5;
+      const byId = new Map(); for (const ly of S.project.layers) if (ly.visible) for (const it of ly.items) byId.set(it.id, it);
+      let n = 0;
+      for (const v of S.selV) {
+        const it = byId.get(v.itemId); const p = it && it.pts[v.idx]; if (!p) continue;
+        const s = this.project(p); if (++n > 20000) break;
+        ctx.beginPath(); ctx.arc(s[0], s[1], 5, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+      }
+      ctx.restore();
+    }
     const sel = selItems(); if (!sel.length) return;
     const ctx = this.ctx; ctx.save();
     ctx.strokeStyle = this.colors.sel; ctx.fillStyle = this.colors.sel; ctx.lineWidth = 2.6;

@@ -11,7 +11,9 @@
 |---|---|
 | **Jendela grafis** | Plan dan 3D dalam **satu jendela** seperti Surpac. Kamera **ortografik**, jadi tidak ada distorsi perspektif dan jarak di layar selalu proporsional. Preset Plan / Utara / Timur / Selatan / Isometrik, gizmo arah, skala, grid koordinat. |
 | **Navigasi** | Roda mouse = zoom di kursor. Tombol tengah = geser. Tombol kanan seret = putar. Alat **Orbit** (O): seret kiri = putar, seret kanan = zoom. Putaran selalu berpusat pada titik data di **tengah layar**, termasuk setelah digeser. Klik ganda tombol tengah = zoom semua. |
-| **Gambar** | Titik, garis, polygon. Ketik koordinat (K), tutup string (C), selesai dengan Enter / klik kanan. |
+| **Gambar** | Titik, garis, polygon. Ketik koordinat (K), tutup string (C), selesai dengan Enter / klik kanan. **Gambar dengan ukuran**: garis dengan panjang + azimuth + grade/ΔZ/sudut (bisa bersambung), persegi panjang (lebar × tinggi, azimuth), lingkaran (jari-jari), poligon beraturan n sisi. Titik awal diklik (snap) atau diketik. |
+| **Modifikasi** | Pindah & salin dengan 2 titik (M, C2), **putar** (RO) searah/berlawanan jarum jam, **skala** (SC, opsional Z), **cermin** (MI), **offset ala Surpac** (O): jarak horizontal + ΔZ / grade % / sudut lereng, sisi dipilih dengan klik, bisa berulang untuk desain jenjang. Titik dasar = klik, titik tengah objek, atau ketik koordinat. |
+| **Mode pilih** | Per **objek** (segmen), per **string** (semua segmen bernomor sama), atau per **vertex** (klik / kotak). Tombol Delete menghapus sesuai mode. |
 | **Snap** | Titik (vertex), Garis (posisi pada segmen, Z diinterpolasi), Permukaan (Z dari DTM), bisa digabung. |
 | **Edit** | Pindah / sisip / hapus titik, **hapus segmen** (seperti GIS), **break** di vertex atau di segmen, **join** (boleh beda nomor string dan beda layer), ganti nomor string (segmen / se-layer / semua layer), tutup/buka, balik arah, garis ↔ titik, offset jenjang, set/drape Z, geser XYZ, **copy–paste** (layer sama atau lain, dengan geser dan nomor baru), pilih kotak / Shift+klik, undo/redo. |
 | **Klip** | Dalam / luar batas, baik dengan string tertutup terpilih maupun batas yang didigitize manual. Berlaku untuk layer dan DTM. |
@@ -20,9 +22,13 @@
 | **Identifikasi** | `ID`: koordinat, layer/string/segmen, panjang datar & miring, luas & keliling, kemiringan segmen dan permukaan DTM dalam **% dan derajat**, arah turun, selisih antar DTM. |
 | **Style** | Style per **nomor string** yang berlaku global: warna, tipe garis, marker, ukuran, label nomor string / deskripsi / elevasi. Sekali diterapkan, semua string bernomor sama ikut berubah. Impor `.ssi` Surpac (format HOOPS: warna nama/RGB, pola garis, tebal, simbol marker, ssi_method, rentang mulai-akhir-langkah, default), simpan/muat `.mgs`. |
 | **DTM** | Bawaan **padat dan faceted seperti Surpac** (satu warna, shading per segitiga, cahaya mengikuti arah pandang, string di belakang permukaan tertutup). TIN Delaunay dari layer (batas & panjang sisi maks.). Warna **per level elevasi** (interval), gradasi, **kemiringan**, atau satu warna, dengan 7 palet nyaman mata dan legenda. Garis segitiga tegas yang warnanya bisa diatur, plus shading. Kontur minor/mayor, info luas 2D/3D. |
+| **DTM lanjutan** | **Hapus segitiga** dengan klik atau kotak (TD), hapus segitiga panjang/tipis dari tepi (LONGTRI). **Simpan / buka DTM Surpac** (.dtm + .str, object 1 trisolation 1, lengkap dengan tetangga segitiga) — DTM punya status belum-disimpan ● seperti layer. **Perpotongan 2 DTM** (DTMX): garis daylight/catch line, polygon cut & fill, batas area tumpang tindih. |
 | **Volume** | **Eksak** dengan perpotongan segitiga TIN (metode prisma segitiga, seperti DTM-ke-DTM di Surpac): DTM vs DTM, DTM vs elevasi, stockpile. Batas boleh cekung, dan hasil dilaporkan per segmen batas: cut, fill, bersih, luas, tonase, CSV. |
 | **Penampang** | Profil A–B, pembesaran vertikal, tampilan tegak lurus di jendela grafis dengan **irisan ± lebar** (slab). |
-| **Impor/Ekspor** | `.str` Surpac, `.dxf` (termasuk 3DFACE/TIN), `.csv/.txt/.xyz`, `.gpx` → UTM, PNG. Proyek `.mgp`. |
+| **Data lapangan** | **Data Studio** (TXT): tabel ala Excel dengan struktur yang sama seperti script *Surpac Data Studio*: mapping kolom String/Northing/Easting/Elevasi/Deskripsi, edit sel (klik ganda / langsung ketik, Enter ↓, Tab →), Fill Down, undo/redo, cari, sisip/duplikat/hapus/pindah baris, cut/copy/paste (juga ke Excel), sortir. Validasi langsung dan **Periksa data**: angka tidak valid, koordinat ganda, lonjakan elevasi, no-data (−999), kolom N/E tertukar. Simpan TXT, ekspor STR Surpac/CSV, atau impor langsung ke layer. Bisa juga menjalankan **script Python** (termasuk *Surpac Data Studio Pro v3* bertema MineGeo di folder `tools/`, tombol *Kirim ke MineGeo*). |
+| **GIS & citra** | **Overlay** polygon (intersect / union / erase / XOR) dengan elevasi dari string asal, drape DTM, atau tetap, termasuk luas permukaan 3D. **Orthophoto** GeoTIFF / JPG-PNG + world file, citra tanpa georeferensi + **georeferensi 2 titik**, tampil datar atau **drape di DTM**, opasitas. **Citra satelit online** (Esri World Imagery, Google, OSM) sesuai zona UTM proyek. |
+| **Impor/Ekspor** | `.str` Surpac, `.dtm` Surpac, `.dxf` (termasuk 3DFACE/TIN), Shapefile 3D, GeoJSON, `.csv/.txt/.xyz`, `.gpx` → UTM, PNG. Proyek `.mgp`. |
+| **Akurasi** | `npm test` menjalankan 90 uji akurasi terhadap nilai teoretis (jarak, luas, volume, DTM, offset, putar, file Surpac, UTM, data lapangan). Hasil: [docs/UJI-AKURASI.md](docs/UJI-AKURASI.md). |
 
 ## Cara install di Windows
 
@@ -44,7 +50,16 @@
 Ketik perintah di mana saja (seperti AutoCAD), lalu Enter/Spasi. Daftar lengkap ada di **Bantuan → Panduan** (F1).
 
 
-`V` pilih • `O` orbit • `T` pin pusat rotasi • `P` titik • `L` garis • `G` polygon • `W` pindah titik • `I` sisip titik • `D` hapus titik • `E` hapus segmen • `B` break • `J` join • `N` nomor string • `M` ukur • `S` penampang • `K` ketik koordinat • `F` zoom semua • `Home`/`1` plan • `2` `3` `4` lihat ke U/T/S • `5` isometrik • panah = putar 5° • `Ctrl+C/V` salin/tempel • `Ctrl+Shift+V` tempel khusus • `Ctrl+A` pilih semua di layer • `Ctrl+G` ke koordinat • `Ctrl+Z/Y` undo/redo • `F1` bantuan
+| Kategori | Perintah |
+|---|---|
+| Gambar | `L`/`PL` garis • `POL` polygon • `PO` titik • `LL` garis dengan panjang & azimuth • `REC` persegi • `CIRCLE` lingkaran • `NGON` poligon beraturan • `K` ketik koordinat |
+| Modifikasi | `M` pindah 2 titik • `C2` salin 2 titik • `MXYZ` geser ΔXYZ • `RO` putar • `SC` skala • `MI` cermin • `O` offset • `BR` break • `J` join • `MV`/`IV`/`DV` titik • `DS` hapus segmen • `SN` nomor string • `CLIP` klip |
+| Pilih & hapus | `SM1` per objek • `SM2` per string • `SM3` per vertex • `E` / Delete hapus |
+| DTM | `DTM` buat • `TD` hapus segitiga • `LONGTRI` • `DTMSAVE` / `DTMOPEN` Surpac • `DTMX` perpotongan • `CONT` kontur • `VOL` volume |
+| GIS & citra | `OV` overlay • `ORTHO` orthophoto • `GEOREF` • `SAT` satelit • `CRS` zona UTM |
+| Data | `TXT` Data Studio • `PY` script Python • `PYDS` Surpac Data Studio (Python) |
+| File | `Ctrl+S`/`LS` simpan layer • `Ctrl+Shift+S`/`LSA` simpan sebagai • `SAVEALL` • `PSAVE` proyek |
+| Tampilan | `Z` zoom semua • `P` pan • `3DO` orbit • `PLAN` `FRONT` `ISO` • `ID` identifikasi • `DI` ukur • `SEC` penampang |
 
 ## Build otomatis
 
@@ -60,7 +75,7 @@ npm run dist     # buat installer di folder release/
 
 ## Teknologi
 
-Electron, Three.js (3D), Delaunator (TIN), Canvas 2D. Semua kode MineGeo ditulis dari nol. Aplikasi ini tidak memakai atau menyalin kode Surpac. MineGeo hanya membaca dan menulis format teks `.str` yang terbuka.
+Electron, Three.js (3D), Delaunator + Constrainautor (TIN dengan breakline), polygon-clipping (overlay), geotiff.js (orthophoto), Canvas 2D. Semua kode MineGeo ditulis dari nol. Aplikasi ini tidak memakai atau menyalin kode Surpac. MineGeo hanya membaca dan menulis format teks `.str` yang terbuka.
 
 ---
 Author: Darma Setiawan • WA 081249272083 • darma.setiawan@gorontalominerals.com

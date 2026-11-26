@@ -1,0 +1,291 @@
+// MineGeo - uji akurasi & presisi (jalankan: npm test)
+// Setiap uji membandingkan hasil MineGeo dengan nilai teoretis/analitik yang diketahui pasti.
+import fs from 'fs';
+import path from 'path';
+import { fileURLToPath } from 'url';
+import * as G from '../src/js/geom.js';
+import * as IO from '../src/js/io.js';
+import * as M from '../src/js/modify.js';
+import { buildCDT, clipDTMExact, compact } from '../src/js/cdt.js';
+import { dtmIntersection, polygonOverlay } from '../src/js/dtmops.js';
+import { planeSlope } from '../src/js/dtmstyle.js';
+import * as E from '../src/js/edit.js';
+import { S, addLayer } from '../src/js/state.js';
+import * as DS from '../src/js/datastudio.js';
+
+const R = [];
+let section = '';
+const sec = (s) => { section = s; };
+function check(name, expected, actual, tol, unit = '') {
+  const dev = Math.abs(expected - actual);
+  const ok = isFinite(actual) && dev <= tol;
+  R.push({ section, name, expected, actual, dev, tol, unit, ok });
+}
+function checkTrue(name, cond, note = '') { R.push({ section, name, expected: 'benar', actual: cond ? 'benar' : 'SALAH', dev: cond ? 0 : 1, tol: 0, unit: note, ok: !!cond }); }
+
+const E0 = 538000, N0 = 9935000; // koordinat UTM besar (zona 51S) untuk menguji presisi angka
+
+// ===================================================================
+sec('1. Ukur jarak, azimuth, kemiringan');
+check('Jarak datar 3-4-5', 5, G.dist2([E0, N0], [E0 + 3, N0 + 4]), 1e-9, 'm');
+check('Jarak miring (3,4,12)', 13, G.dist3([E0, N0, 100], [E0 + 3, N0 + 4, 112]), 1e-9, 'm');
+check('Azimuth ke Utara', 0, G.azimuth([E0, N0], [E0, N0 + 10]), 1e-9, '°');
+check('Azimuth ke Timur', 90, G.azimuth([E0, N0], [E0 + 10, N0]), 1e-9, '°');
+check('Azimuth ke Selatan', 180, G.azimuth([E0, N0], [E0, N0 - 10]), 1e-9, '°');
+check('Azimuth ke Barat', 270, G.azimuth([E0, N0], [E0 - 10, N0]), 1e-9, '°');
+check('Azimuth 30° (sin/cos)', 30, G.azimuth([E0, N0], [E0 + Math.sin(Math.PI / 6) * 50, N0 + Math.cos(Math.PI / 6) * 50]), 1e-9, '°');
+checkTrue('Format DMS 45°12\'30"', G.toDMS(45 + 12 / 60 + 30 / 3600) === '45°12\'30.00"');
+{ const s = planeSlope([0, 0, 0], [10, 0, 3], [0, 10, 0]); check('Slope bidang 30% (persen)', 30, s.pct, 1e-9, '%'); check('Slope bidang 30% (derajat)', Math.atan(0.3) * 180 / Math.PI, s.deg, 1e-9, '°'); check('Arah turun (dip direction)', 270, s.dipDir, 1e-9, '°'); }
+{ const s = planeSlope([0, 0, 0], [10, 0, 0], [0, 10, -10]); check('Slope 1:1 = 45°', 45, s.deg, 1e-9, '°'); }
+
+// ===================================================================
+sec('2. Luas & panjang');
+{ const sq = [[E0, N0], [E0 + 100, N0], [E0 + 100, N0 + 100], [E0, N0 + 100]]; check('Luas bujur sangkar 100×100 (koordinat UTM besar)', 10000, G.polyArea(sq), 1e-6, 'm²'); check('Keliling', 400, G.polyLength(sq, true, false), 1e-9, 'm'); }
+{ const L = [[0, 0], [100, 0], [100, 50], [50, 50], [50, 100], [0, 100]].map(p => [p[0] + E0, p[1] + N0]); check('Luas polygon L (cekung)', 7500, G.polyArea(L), 1e-6, 'm²'); }
+{ const c = M.circle([E0, N0, 0], 10, 3600); check('Luas lingkaran r=10 (3600 sisi)', Math.PI * 100, G.polyArea(c), 0.01, 'm²'); }
+
+// ===================================================================
+sec('3. DTM / TIN');
+{ // bidang miring: interpolasi harus eksak
+  const pts = []; for (let i = 0; i <= 20; i++) for (let j = 0; j <= 20; j++) { const x = i * 5 + (j % 2) * 0.37, y = j * 5; pts.push([E0 + x, N0 + y, 100 + 0.12 * x - 0.05 * y]); }
+  const t = G.buildTIN(pts); const idx = new G.TinIndex(t);
+  let maxErr = 0; for (let k = 0; k < 200; k++) { const x = E0 + 5 + Math.random() * 85, y = N0 + 5 + Math.random() * 85; const ze = 100 + 0.12 * (x - E0) - 0.05 * (y - N0); maxErr = Math.max(maxErr, Math.abs(idx.zAt(x, y) - ze)); }
+  check('Interpolasi Z pada bidang (200 titik acak, deviasi maks)', 0, maxErr, 1e-6, 'm');
+}
+{ // CDT: breakline dihormati
+  const pts = []; for (let i = 0; i <= 100; i += 5) for (let j = 0; j <= 100; j += 5) pts.push([E0 + i + 0.3, N0 + j + 0.7, 50 + 0.1 * i]);
+  const lines = [{ pts: [[E0, N0 + 10, 60], [E0 + 100, N0 + 90, 60]], hard: true }, { pts: [[E0, N0 + 20, 52], [E0 + 100, N0 + 100, 52]], hard: true }];
+  const r = buildCDT(pts, lines); const idx = new G.TinIndex(r);
+  let maxCrest = 0; for (let k = 1; k < 20; k++) { const t = k / 20; maxCrest = Math.max(maxCrest, Math.abs(idx.zAt(E0 + 100 * t, N0 + 10 + 80 * t) - 60)); }
+  check('Z sepanjang breakline crest (deviasi maks)', 0, maxCrest, 1e-6, 'm');
+  let bad = 0; for (let i = 0; i < r.tris.length; i += 3) for (let e = 0; e < 3; e++) { const a = r.pts[r.tris[i + e]], b = r.pts[r.tris[i + (e + 1) % 3]]; for (const [p, q] of r.edges) { const s = G.segIntersect(a, b, r.pts[p], r.pts[q]); if (s && s.t > 1e-7 && s.t < 1 - 1e-7 && s.u > 1e-7 && s.u < 1 - 1e-7) bad++; } }
+  check('Sisi segitiga yang memotong breakline', 0, bad, 0, 'buah');
+  const r2 = buildCDT(pts, [...lines, { pts: [[E0 + 20, N0 + 95, 40], [E0 + 95, N0 + 30, 40]], hard: true }]);
+  checkTrue('Persilangan breakline beda Z terdeteksi sebagai error', r2.errors.filter(e => e.type === 'cross').length >= 1);
+}
+{ // kontur
+  const pts = []; for (let i = 0; i <= 20; i++) for (let j = 0; j <= 20; j++) pts.push([E0 + i * 5, N0 + j * 5, 101 + 0.2 * i * 5]);
+  const t = G.buildTIN(pts); const cs = G.contours(t, 5);
+  let maxDev = 0; cs.forEach(c => c.pts.forEach(p => { maxDev = Math.max(maxDev, Math.abs((101 + 0.2 * (p[0] - E0)) - c.z)); }));
+  check('Posisi kontur pada bidang (deviasi Z maks)', 0, maxDev, 1e-6, 'm');
+  check('Jumlah level kontur pada Z 101..121 interval 5 (105,110,115,120)', 4, new Set(cs.map(c => c.z)).size, 0, 'level');
+  const c110 = cs.find(c => c.z === 110); check('Kontur 110 tepat di X = 45 m', E0 + 45, c110.pts[0][0], 1e-9, 'm');
+}
+
+// ===================================================================
+sec('4. Volume (metode eksak segitiga TIN)');
+{ // prisma: DTM datar z=110 vs bidang 100 dalam 100×100 -> 100.000 m³
+  const pts = [[E0, N0, 110], [E0 + 100, N0, 110], [E0 + 100, N0 + 100, 110], [E0, N0 + 100, 110]];
+  const t = G.buildTIN(pts); const v = G.volumeExact(t, 100).total;
+  check('Prisma 100×100×10', 100000, v.cut, 1e-6, 'm³'); check('Luas prisma', 10000, v.area, 1e-6, 'm²');
+}
+{ // piramida: alas 100×100, tinggi 30 -> V = 1/3·A·h = 100.000 m³
+  const pts = [[E0, N0, 0], [E0 + 100, N0, 0], [E0 + 100, N0 + 100, 0], [E0, N0 + 100, 0], [E0 + 50, N0 + 50, 30]];
+  const t = G.buildTIN(pts); check('Piramida (1/3·A·h)', 100000, G.volumeExact(t, 0).total.cut, 1e-6, 'm³');
+}
+{ // DTM vs DTM dengan triangulasi berbeda, permukaan linear -> eksak
+  const p1 = [], p2 = [];
+  for (let i = 0; i <= 200; i += 5) for (let j = 0; j <= 200; j += 5) p1.push([E0 + i, N0 + j, 120 + 0.03 * i]);
+  for (let x = -10; x <= 215; x += 7.3) for (let y = -10; y <= 215; y += 6.1) p2.push([E0 + x, N0 + y, 100 + 0.01 * x + 0.02 * y]);
+  const A = G.buildTIN(p1), B = G.buildTIN(p2);
+  // ∫∫ (20 + 0.02x - 0.02y) dx dy pada [0,200]² = 20·40000 + 0.02·(200²/2)·200 - 0.02·(200²/2)·200 = 800000
+  check('DTM vs DTM beda triangulasi (bidang)', 800000, G.volumeExact(A, B).total.net, 1e-4, 'm³');
+}
+{ // cut & fill seimbang: z = 100 + 0.1(x-50) terhadap bidang 100 pada 100×100 -> cut 12.500, fill 12.500
+  const pts = []; for (let i = 0; i <= 100; i += 10) for (let j = 0; j <= 100; j += 10) pts.push([E0 + i, N0 + j, 100 + 0.1 * (i - 50)]);
+  const v = G.volumeExact(G.buildTIN(pts), 100).total;
+  check('Cut (bidang miring vs datar)', 12500, v.cut, 1e-6, 'm³'); check('Fill (bidang miring vs datar)', 12500, v.fill, 1e-6, 'm³'); check('Luas cut', 5000, v.areaCut, 1e-6, 'm²');
+}
+{ // batas cekung
+  const pts = [[E0, N0, 10], [E0 + 200, N0, 10], [E0 + 200, N0 + 200, 10], [E0, N0 + 200, 10]];
+  const L = [[0, 0], [100, 0], [100, 50], [50, 50], [50, 100], [0, 100]].map(p => [p[0] + E0, p[1] + N0, 0]);
+  check('Volume dengan batas cekung (L)', 75000, G.volumeExact(G.buildTIN(pts), 0, [{ name: 'L', pts: L }]).total.cut, 1e-6, 'm³');
+}
+
+// ===================================================================
+sec('5. Potong DTM, perpotongan DTM, overlay');
+{
+  const pts = []; for (let i = 0; i <= 100; i += 5) for (let j = 0; j <= 100; j += 5) pts.push([E0 + i, N0 + j, 50 + 0.1 * i + Math.sin(j) * 0.3]);
+  const t = G.buildTIN(pts);
+  const L = [[10, 10], [70, 10], [70, 40], [40, 40], [40, 80], [10, 80]].map(p => [p[0] + E0, p[1] + N0]);
+  const c = clipDTMExact(t, [L], 'inside');
+  check('Luas DTM terpotong polygon L', 3000, G.tinStats(c).area2d, 1e-6, 'm²');
+  check('Volume terpotong = volume dengan batas', G.volumeExact(t, 0, [{ name: 'L', pts: L }]).total.cut, G.volumeExact(c, 0).total.cut, 1e-6, 'm³');
+  const co = clipDTMExact(t, [L], 'outside');
+  check('Luas bagian luar + dalam = total', G.tinStats(t).area2d, G.tinStats(c).area2d + G.tinStats(co).area2d, 1e-6, 'm²');
+}
+{ // dua bidang: A z = 100 + 0.1(x) ; B z = 105 -> garis potong pada x = 50
+  const pa = [], pb = [];
+  for (let i = 0; i <= 100; i += 10) for (let j = 0; j <= 100; j += 10) { pa.push([E0 + i, N0 + j, 100 + 0.1 * i]); pb.push([E0 + i + 0.5, N0 + j + 0.3, 105]); }
+  const A = G.buildTIN(pa), B = G.buildTIN(pb);
+  const r = dtmIntersection(A, B);
+  let maxDx = 0, n = 0; r.lines.forEach(l => l.pts.forEach(p => { maxDx = Math.max(maxDx, Math.abs(p[0] - (E0 + 50))); n++; }));
+  check('Garis perpotongan 2 DTM: posisi X (deviasi maks)', 0, maxDx, 1e-6, 'm');
+  let maxZ = 0; r.lines.forEach(l => l.pts.forEach(p => { maxZ = Math.max(maxZ, Math.abs(p[2] - 105)); }));
+  check('Garis perpotongan 2 DTM: Z (deviasi maks)', 0, maxZ, 1e-6, 'm');
+  const areaCut = r.cut.reduce((a, l) => a + G.polyArea(l.pts), 0);
+  // area tumpang tindih: x ∈ [0.5,100], y ∈ [0.3,100]; cut (A>B) x ∈ (50,100]
+  check('Luas area cut (A di atas B)', 50 * 99.7, areaCut, 1e-4, 'm²');
+  const areaOv = r.overlap.reduce((a, l) => a + G.polyArea(l.pts), 0);
+  check('Luas area tumpang tindih', 99.5 * 99.7, areaOv, 1e-4, 'm²');
+}
+{
+  const sq = (x, y, s, z) => [[x, y, z], [x + s, y, z], [x + s, y + s, z], [x, y + s, z]].map(p => [p[0] + E0, p[1] + N0, p[2]]);
+  const a = [sq(0, 0, 100, 10)], b = [sq(50, 50, 100, 20)];
+  check('Overlay irisan (intersection)', 2500, polygonOverlay(a, b, 'intersection').area2d, 1e-6, 'm²');
+  check('Overlay gabungan (union)', 17500, polygonOverlay(a, b, 'union').area2d, 1e-6, 'm²');
+  check('Overlay selisih (difference)', 7500, polygonOverlay(a, b, 'difference').area2d, 1e-6, 'm²');
+  const r = polygonOverlay(a, b, 'intersection', 'source');
+  checkTrue('Overlay: Z vertex asal dipertahankan', r.polys[0].pts.some(p => Math.abs(p[2] - 10) < 1e-9) && r.polys[0].pts.some(p => Math.abs(p[2] - 20) < 1e-9));
+  // luas permukaan 3D di atas bidang miring 45° (z = x) -> faktor √2
+  const pts = []; for (let i = -10; i <= 160; i += 10) for (let j = -10; j <= 160; j += 10) pts.push([E0 + i, N0 + j, i]);
+  const r3 = polygonOverlay(a, b, 'intersection', 'dtm', { dtm: G.buildTIN(pts) });
+  check('Luas permukaan 3D di lereng 45° (= 2D × √2)', 2500 * Math.SQRT2, r3.area3d, 1e-6, 'm²');
+}
+
+// ===================================================================
+sec('6. Edit & modifikasi');
+{
+  const base = [[E0, N0, 100], [E0 + 100, N0, 100], [E0 + 100, N0 + 60, 100], [E0, N0 + 60, 100]];
+  const off = M.offsetPolyline(base, true, 5, 1, 'dz', 0);   // polygon CCW: kanan = luar
+  check('Offset 5 m keluar: luas (110×70)', 7700, G.polyArea(off), 1e-6, 'm²');
+  const offIn = M.offsetPolyline(base, true, 5, -1, 'grade', 50);
+  check('Offset 5 m ke dalam: luas (90×50)', 4500, G.polyArea(offIn), 1e-6, 'm²');
+  check('Offset dengan grade 50%: ΔZ', 2.5, offIn[0][2] - 100, 1e-9, 'm');
+  const offA = M.offsetPolyline(base, false, 10, 1, 'angle', 45);
+  check('Offset dengan sudut 45°: ΔZ = jarak', 10, offA[1][2] - 100, 1e-9, 'm');
+  // jarak tegak lurus offset pada garis miring
+  const ln = [[E0, N0, 0], [E0 + 30, N0 + 40, 0]]; const o = M.offsetPolyline(ln, false, 7, 1);
+  checkTrue('Offset sisi kanan (+1) berada di kanan arah string', ((o[0][0] - E0) * 40 - (o[0][1] - N0) * 30) > 0);
+  checkTrue('sideOfPoint: klik di kanan → +1', M.sideOfPoint(ln, false, [E0 + 20, N0 + 5]) === 1);
+  const d = Math.abs(((o[0][0] - E0) * 40 - (o[0][1] - N0) * 30) / 50);
+  check('Offset garis miring: jarak tegak lurus', 7, d, 1e-9, 'm');
+}
+{
+  const it = { pts: [[E0 + 10, N0, 5], [E0 + 20, N0, 5]] };
+  M.rotateItems([it], [E0, N0], 90);
+  check('Putar 90° (berlawanan jarum jam): X', E0, it.pts[0][0], 1e-9, 'm'); check('Putar 90°: Y', N0 + 10, it.pts[0][1], 1e-9, 'm');
+  M.scaleItems([it], [E0, N0, 0], 2.5);
+  check('Skala 2,5×: panjang 10 → 25', 25, G.dist2(it.pts[0], it.pts[1]), 1e-9, 'm');
+  const m = M.mirrorPoints([[E0 + 3, N0 + 7, 1]], [E0, N0], [E0 + 1, N0 + 1]);
+  check('Cermin terhadap garis y=x: X', E0 + 7, m[0][0], 1e-9, 'm'); check('Cermin: Y', N0 + 3, m[0][1], 1e-9, 'm');
+}
+{
+  const l = M.lineByLength([E0, N0, 100], 50, 30, 'grade', -8);
+  check('Garis panjang 50 m az 30°: X akhir', E0 + 25, l[1][0], 1e-9, 'm'); check('Garis: Y akhir', N0 + 50 * Math.cos(Math.PI / 6), l[1][1], 1e-9, 'm'); check('Garis grade -8%: Z akhir', 96, l[1][2], 1e-9, 'm');
+  const r = M.rectangle([E0, N0, 0], 40, 25, 60); check('Persegi 40×25 berotasi: luas', 1000, G.polyArea(r), 1e-6, 'm²');
+  const h = M.regularPolygon([E0, N0, 0], 10, 6); check('Segi enam r=10: luas (3√3/2·r²)', 3 * Math.sqrt(3) / 2 * 100, G.polyArea(h), 1e-6, 'm²');
+}
+{
+  const L = addLayer('uji');
+  const mk = (pts, closed = false, sn = 1) => { const it = { id: S.project.nextId++, type: 'line', sn, closed, pts: pts.map(p => [p[0], p[1], p[2] || 0, '']) }; L.items.push(it); return it; };
+  let a = mk([[0, 0, 0], [10, 0, 1], [20, 0, 2]]); E.breakAtPoint(L, a, 0, [5, 0, 0.5]);
+  checkTrue('Break di tengah segmen: 2 string, titik potong sama', L.items.length === 2 && L.items[0].pts.at(-1)[0] === 5 && L.items[1].pts[0][0] === 5);
+  L.items = []; a = mk([[-5, 0, 0], [5, 0, 10]]); E.clipLayers([L], [[-1, -1], [1, -1], [1, 1], [-1, 1]], 'inside');
+  check('Klip: Z interpolasi di batas (x=-1)', 4, L.items[0].pts[0][2], 1e-9, 'm');
+}
+
+// ===================================================================
+sec('7. Format file (bolak-balik tanpa kehilangan presisi)');
+{
+  const items = [{ type: 'line', sn: 7, closed: false, pts: [[E0 + 0.123, N0 + 0.456, 101.789, 'crest'], [E0 + 12.5, N0 + 3.25, 99.001, '']] }, { type: 'points', sn: 1, pts: [[E0 + 1, N0 + 2, 3.5, 'BM1']] }];
+  const back = IO.parseSTR(IO.exportSTR(items, 'uji')).layers[0].items;
+  let dev = 0; back.forEach((it) => { const src = items.find(x => x.sn === it.sn); it.pts.forEach((p, k) => { for (let c = 0; c < 3; c++) dev = Math.max(dev, Math.abs(p[c] - src.pts[k][c])); }); });
+  check('STR Surpac: deviasi koordinat (3 desimal = mm)', 0, dev, 0.0005, 'm');
+  { const l7 = back.find(x => x.sn === 7); checkTrue('STR: nomor string & deskripsi', !!l7 && l7.pts[0][3] === 'crest'); }
+  const dx = IO.parseDXF(IO.exportDXF([{ name: 'L', items }]), 'x').layers[0].items;
+  let dd = 0; dx.filter(i => i.type === 'line')[0].pts.forEach((p, k) => { for (let c = 0; c < 3; c++) dd = Math.max(dd, Math.abs(p[c] - items[0].pts[k][c])); });
+  check('DXF: deviasi koordinat', 0, dd, 1e-9, 'm');
+}
+{ // DTM Surpac bolak-balik
+  const pts = []; for (let i = 0; i <= 30; i += 3) for (let j = 0; j <= 30; j += 3) pts.push([E0 + i + 0.111, N0 + j + 0.222, 100 + i * 0.1 + j * 0.05]);
+  const t = G.buildTIN(pts);
+  const ex = IO.exportSurpacDTM(t, 'uji.str');
+  const back = IO.parseSurpacDTM(ex.str, ex.dtm);
+  check('DTM Surpac: jumlah segitiga sama', t.tris.length / 3, back.tris.length / 3, 0, 'buah');
+  check('DTM Surpac: luas sama', G.tinStats(t).area2d, G.tinStats(back).area2d, 1e-3, 'm²');
+  check('DTM Surpac: volume sama (vs 90)', G.volumeExact(t, 90).total.cut, G.volumeExact(back, 90).total.cut, 0.05, 'm³');
+  // tetangga valid: setiap tetangga berbagi sisi yang benar
+  const lines = ex.dtm.split(/\r?\n/).filter(l => /^\d+,/.test(l)).map(l => l.split(',').map(Number));
+  let badN = 0; const byId = new Map(lines.map(r => [r[0], r]));
+  for (const r of lines) { const v = [r[1], r[2], r[3]]; const sides = [[v[0], v[1]], [v[1], v[2]], [v[2], v[0]]]; [r[4], r[5], r[6]].forEach((nb, i) => { if (!nb) return; const o = byId.get(nb); const ov = [o[1], o[2], o[3]]; if (!(ov.includes(sides[i][0]) && ov.includes(sides[i][1]))) badN++; }); }
+  check('DTM Surpac: tetangga segitiga salah', 0, badN, 0, 'buah');
+}
+{ // SHP: baca balik minimal (PolyLineZ)
+  const items = [{ type: 'line', sn: 3, closed: false, pts: [[E0 + 0.123456, N0 + 0.654321, 50.125, 'a'], [E0 + 10, N0 + 5, 51.5, '']] }];
+  const g = IO.exportSHP(items, 'u')[0]; const buf = Buffer.from(g.files[0].base64, 'base64');
+  const dv = new DataView(buf.buffer, buf.byteOffset, buf.byteLength);
+  const o = 100 + 8; const np = dv.getInt32(o + 40, true);
+  const px = dv.getFloat64(o + 48, true), py = dv.getFloat64(o + 56, true);
+  const zOff = o + 44 + 4 * 1 + 16 * np + 16; const pz = dv.getFloat64(zOff, true);
+  check('SHP PolyLineZ: X (presisi double)', items[0].pts[0][0], px, 1e-9, 'm'); check('SHP: Y', items[0].pts[0][1], py, 1e-9, 'm'); check('SHP: Z', 50.125, pz, 1e-9, 'm');
+}
+{
+  const csv = 'PT,N,E,Z,CODE\n1,9935000.123,538000.456,101.25,TOE\n2,9935010,538005,102,CREST\n';
+  const sn = IO.sniffCSV(csv); const r = IO.parseCSV(csv, { ...sn, cx: 2, cy: 1, cz: 3, cd: 4 }).layers[0].items[0].pts;
+  check('CSV/TXT lapangan (N,E urutan tertukar): X', 538000.456, r[0][0], 1e-9, 'm'); check('CSV: Y', 9935000.123, r[0][1], 1e-9, 'm');
+}
+
+// ===================================================================
+sec('8. Sistem koordinat');
+{
+  const u = IO.latLonToUTM(0, 0, 31); check('UTM 31N (0°,0°): Easting referensi 166021,443', 166021.443, u[0], 0.01, 'm'); check('UTM (0°,0°): Northing', 0, u[1], 0.001, 'm');
+  const c = IO.latLonToUTM(0, 123, 51); check('Meridian tengah zona 51: Easting 500000', 500000, c[0], 1e-6, 'm');
+  let maxRT = 0;
+  for (const [lat, lon] of [[0.55, 123.06], [-2.5, 121.3], [-0.9, 122.7], [5.3, 117.9], [-8.1, 112.6]]) {
+    const z = Math.floor((lon + 180) / 6) + 1; const [x, y] = IO.latLonToUTM(lat, lon, z); const [la, lo] = IO.utmToLatLon(x, y, z, lat < 0);
+    const [x2, y2] = IO.latLonToUTM(la, lo, z); maxRT = Math.max(maxRT, Math.hypot(x2 - x, y2 - y));
+  }
+  check('UTM → lat/lon → UTM (bolak-balik, deviasi maks)', 0, maxRT, 0.001, 'm');
+}
+
+// ===================================================================
+sec('9. Impor data lapangan (Data Studio)');
+{
+  // format script Python pengguna: String, Northing, Easting, Elevasi, Deskripsi
+  const txt = ['1,9935100.125,538200.250,101.125,TOE', '1,9935110.375,538210.500,101.375,TOE', '1,9935120.625,538200.750,101.625,TOE', '1,9935100.125,538200.250,101.125,TOE',
+    '0,0,0,0,', '2,9935150.000,538250.000,"105,320",CREST', 'TL,9935160.000,538260.000,106.000,', 'TL,9935170.000,538270.000,107.000,'].join('\n');
+  const rows = DS.parseText(txt, ',');
+  const m = DS.guessMap(null, 5, rows);
+  checkTrue('Mapping otomatis = String, Northing, Easting, Elevasi, Deskripsi', m.sn === 0 && m.n === 1 && m.e === 2 && m.z === 3 && m.d === 4, JSON.stringify(m));
+  const r = DS.buildItems(rows, m, 'lines');
+  const it = r.items;
+  checkTrue('Pengelompokan string seperti Surpac (string 0 = pemisah)', it.length === 3 && it[0].sn === 1 && it[1].sn === 2 && it[2].sn === 3, JSON.stringify(it.map(i => [i.sn, i.type, i.pts.length])));
+  checkTrue('Titik awal = akhir → string tertutup', it[0].closed && it[0].pts.length === 3);
+  check('Easting tersimpan sebagai X (tanpa pembulatan)', 538210.5, it[0].pts[1][0], 1e-9, 'm');
+  check('Northing tersimpan sebagai Y', 9935110.375, it[0].pts[1][1], 1e-9, 'm');
+  check('Elevasi dengan koma desimal ("105,320")', 105.32, it[1].pts[0][2], 1e-9, 'm');
+  checkTrue('Kode teks (TL) → nomor string baru + deskripsi', it[2].pts.length === 2 && it[2].pts[0][3] === 'TL' && r.codes[0].code === 'TL', JSON.stringify(r.codes));
+  // STR Surpac dari Data Studio → baca ulang: koordinat identik
+  const back = IO.parseSTR(IO.exportSTR(it, 'uji'), 'uji').layers[0].items;
+  let dev = 0; it.forEach(a => { const b = back.find(x => x.sn === a.sn); a.pts.forEach((p, i) => { dev = Math.max(dev, Math.hypot(p[0] - b.pts[i][0], p[1] - b.pts[i][1], p[2] - b.pts[i][2])); }); });
+  check('Data lapangan → STR Surpac → baca ulang (deviasi maks)', 0, dev, 0.0005, 'm');
+  checkTrue('Ekspor CSV sama dengan format script Python', DS.toPythonCSV([['1', '9935100.125', '538200.250', '101.125', 'TOE']], m) === '1,9935100.125,538200.250,101.125,TOE\n');
+  // pemeriksaan anomali
+  const bad = DS.parseText(['1,9935000,538000,100.00,A', '1,9935010,538010,abc,A', '1,9935020,538020,100.20,A', '1,9935030,538030,160.00,A', '1,9935040,538040,100.40,A', '2,9935040,538040,100.40,B', '3,9935050,538050,-999,C'].join('\n'), ',');
+  const iss = DS.checkData(bad, m, { zJump: 15 });
+  const kinds = iss.map(i => i.kind + '@' + (i.row + 1)).join(' ');
+  checkTrue('Deteksi: elevasi bukan angka, lonjakan Z, koordinat ganda, no-data', kinds === 'invalid@2 spike@4 dup@6 z@7', kinds);
+  const swapped = DS.parseText('1,538000,9935000,100,A\n1,538010,9935010,100,A', ',');
+  checkTrue('Deteksi: kolom Northing/Easting tertukar', DS.checkData(swapped, m).some(i => i.kind === 'swap'));
+  const pts = DS.buildItems(DS.parseText('P1 9935000.5 538000.5 99.5 BM\nP2 9935001.5 538001.5 99.6 BM', ' '), { sn: -1, n: 1, e: 2, z: 3, d: 4 }, 'points').items;
+  checkTrue('Format spasi + mode titik (spot height)', pts.length === 1 && pts[0].type === 'points' && pts[0].pts.length === 2 && pts[0].pts[1][0] === 538001.5);
+}
+
+// ===================================================================
+// laporan
+const pass = R.filter(r => r.ok).length;
+const fmtN = (v) => typeof v === 'number' ? (Math.abs(v) >= 1e6 ? v.toFixed(3) : +v.toPrecision(12)).toString() : String(v);
+let md = `# Laporan uji akurasi MineGeo\n\nTanggal: ${new Date().toISOString().slice(0, 10)} • ${pass}/${R.length} uji lulus\n\n`;
+md += 'Setiap uji membandingkan hasil MineGeo dengan nilai teoretis yang diketahui pasti (rumus geometri, bidang analitik, nilai referensi UTM). Koordinat uji memakai angka UTM besar (E 538.000, N 9.935.000) untuk memastikan tidak ada kehilangan presisi.\n\n';
+let cur = '';
+for (const r of R) {
+  if (r.section !== cur) { cur = r.section; md += `\n## ${cur}\n\n| Uji | Nilai seharusnya | Hasil MineGeo | Deviasi | Toleransi | Status |\n|---|---|---|---|---|---|\n`; }
+  md += `| ${r.name} | ${fmtN(r.expected)} ${r.unit} | ${fmtN(r.actual)} ${r.unit} | ${typeof r.dev === 'number' ? r.dev.toExponential(1) : r.dev} | ${r.tol} | ${r.ok ? '✅ lulus' : '❌ GAGAL'} |\n`;
+}
+const here = path.dirname(fileURLToPath(import.meta.url));
+fs.mkdirSync(path.join(here, '..', 'docs'), { recursive: true });
+fs.writeFileSync(path.join(here, '..', 'docs', 'UJI-AKURASI.md'), md);
+for (const r of R) if (!r.ok) console.log('GAGAL:', r.section, '|', r.name, '| seharusnya', r.expected, '| hasil', r.actual, '| deviasi', r.dev);
+console.log(`${pass}/${R.length} uji lulus`);
+process.exit(pass === R.length ? 0 : 1);

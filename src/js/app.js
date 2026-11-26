@@ -11,6 +11,7 @@ import { styleForSn, effStyle, invalidateStyles, LINE_TYPES, MARKERS } from './s
 import { dtmStyle } from './dtmstyle.js';
 import { fC, fD, fA, fAz, fDeg, fCraw } from './prec.js';
 import { dist2, dist3, azimuth } from './geom.js';
+import { isDirty, dirtyLayers, FORMATS } from './layerfile.js';
 
 const api = window.mg || null;
 
@@ -48,6 +49,18 @@ const ICON = {
   save: I('<path d="M5 3h11l3 3v15H5z"/><path d="M8 3v5h8V3M8 21v-7h8v7"/>'),
   open: I('<path d="M3 7h6l2 2h10v10H3z"/>'),
   key: I('<rect x="3" y="6" width="18" height="12" rx="2"/><path d="M7 10h.01M11 10h.01M15 10h.01M7 14h10"/>'),
+  rotate: I('<path d="M20 12a8 8 0 11-2.3-5.6"/><path d="M20 4v5h-5"/>'),
+  scale: I('<rect x="3" y="11" width="10" height="10"/><path d="M13 11l8-8M15 3h6v6"/>'),
+  mirror: I('<path d="M12 3v18" stroke-dasharray="2 2"/><path d="M9 7L3 17h6zM15 7l6 10h-6z"/>'),
+  offset: I('<path d="M3 15l6-8 5 4 7-8"/><path d="M3 21l6-8 5 4 7-8" opacity=".55"/>'),
+  move2: I('<path d="M6 18L18 6"/><circle cx="5" cy="19" r="2"/><path d="M12 5h7v7"/>'),
+  tridel: I('<path d="M3 20L12 4l9 16z"/><path d="M12 4v16M7.5 12h9" opacity=".5"/><path d="M16 15l5 5M21 15l-5 5"/>'),
+  table: I('<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M3 10h18M9 10v10M15 10v10"/>'),
+  image: I('<rect x="3" y="4" width="18" height="16" rx="2"/><circle cx="9" cy="10" r="2"/><path d="M21 17l-5-5-9 8"/>'),
+  globe: I('<circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3a14 14 0 010 18M12 3a14 14 0 000 18"/>'),
+  pin: I('<path d="M12 21s-6-5.5-6-11a6 6 0 0112 0c0 5.5-6 11-6 11z"/><circle cx="12" cy="10" r="2"/>'),
+  rect: I('<rect x="4" y="6" width="16" height="12"/><path d="M4 21h16" opacity=".5"/>'),
+  circle: I('<circle cx="12" cy="12" r="8"/><path d="M12 12h8"/>'),
   style: I('<circle cx="13.5" cy="6.5" r="1.5"/><circle cx="17.5" cy="10.5" r="1.5"/><circle cx="8.5" cy="7.5" r="1.5"/><circle cx="6.5" cy="12.5" r="1.5"/><path d="M12 2a10 10 0 000 20c1 0 2-1 2-2 0-1.5-1-1.5-1-3s1-2 2.5-2H18a4 4 0 004-4c0-5-4.5-9-10-9z"/>')
 };
 
@@ -64,37 +77,61 @@ function applyTheme(t) {
 
 const MENUS = [
   { label: 'File', items: [
-    { label: 'Proyek baru', cmd: 'new' }, { label: 'Buka proyek…', cmd: 'open', key: 'Ctrl+O' },
-    { label: 'Simpan', cmd: 'save', key: 'Ctrl+S' }, { label: 'Simpan sebagai…', cmd: 'saveas', key: 'Ctrl+Shift+S' }, '-',
+    { label: 'Simpan layer aktif', cmd: 'lsave', key: 'Ctrl+S' }, { label: 'Simpan layer aktif sebagai… (STR / DXF / SHP / CSV / GeoJSON)', cmd: 'lsaveas', key: 'Ctrl+Shift+S' },
+    { label: 'Simpan semua layer yang berubah', cmd: 'lsaveall' }, { label: 'Simpan DTM (Surpac .dtm + .str)…', cmd: 'dtm-save' }, '-',
+    { label: 'Proyek baru', cmd: 'new' }, { label: 'Buka proyek (.mgp)…', cmd: 'open', key: 'Ctrl+O' },
+    { label: 'Simpan proyek (.mgp)', cmd: 'save' }, { label: 'Simpan proyek sebagai…', cmd: 'saveas' }, '-',
     { label: 'Ganti nama proyek', cmd: 'rename' }, { label: 'Simpan gambar tampilan (PNG)', cmd: 'png' }, '-',
     { label: 'Keluar', cmd: 'quit' }] },
   { label: 'Impor', items: [
-    { label: 'String Surpac (.str)', cmd: 'imp-str' }, { label: 'AutoCAD DXF (.dxf)', cmd: 'imp-dxf' },
-    { label: 'Titik CSV / TXT / XYZ', cmd: 'imp-csv' }, { label: 'GPS GPX (→ UTM)', cmd: 'imp-gpx' }, '-',
+    { label: 'String Surpac (.str)', cmd: 'imp-str' }, { label: 'DTM Surpac (.dtm + .str)', cmd: 'imp-dtm' }, { label: 'AutoCAD DXF (.dxf)', cmd: 'imp-dxf' }, '-',
+    { label: 'Data lapangan TXT — Data Studio (edit ala Excel)…', cmd: 'field' }, { label: 'Data Studio kosong (ketik koordinat)…', cmd: 'ds-new' },
+    { label: 'Surpac Data Studio (script Python, tema MineGeo)…', cmd: 'pystudio' }, { label: 'Jalankan script Python lain…', cmd: 'py' }, '-',
+    { label: 'Titik CSV / TXT / XYZ (cepat)', cmd: 'imp-csv' }, { label: 'GPS GPX (→ UTM)', cmd: 'imp-gpx' }, '-',
     { label: 'Style Surpac (.ssi) / MineGeo (.mgs)', cmd: 'imp-ssi' }] },
   { label: 'Ekspor', items: [
-    { label: 'Layer aktif → STR Surpac', cmd: 'exp-str' }, { label: 'Layer & DTM → DXF', cmd: 'exp-dxf' },
+    { label: 'Layer aktif → STR Surpac', cmd: 'exp-str' }, { label: 'DTM → Surpac (.dtm + .str) / DXF', cmd: 'dtm-saveas' }, { label: 'Layer & DTM → DXF', cmd: 'exp-dxf' },
     { label: 'Semua layer tampil → CSV', cmd: 'exp-csv' }, { label: 'Titik DTM → STR', cmd: 'exp-dtmstr' }, { label: 'Style → .mgs', cmd: 'exp-style' }] },
   { label: 'Edit', items: [
     { label: 'Undo', cmd: 'undo', key: 'Ctrl+Z' }, { label: 'Redo', cmd: 'redo', key: 'Ctrl+Y' }, '-',
+    { label: 'Mode pilih: per objek (segmen)', cmd: 'selm-segment' }, { label: 'Mode pilih: per string (semua segmen se-nomor)', cmd: 'selm-string' }, { label: 'Mode pilih: per vertex (titik)', cmd: 'selm-vertex' }, '-',
+    { label: 'Hapus yang terpilih (objek / string / vertex)', cmd: 'del', key: 'Del' },
+    { label: 'Pilih semua segmen bernomor sama', cmd: 'selsn' }, { label: 'Pilih semua di layer aktif', cmd: 'sellayer', key: 'Ctrl+A' }, '-',
     { label: 'Salin string terpilih', cmd: 'copy', key: 'Ctrl+C' }, { label: 'Tempel ke layer aktif', cmd: 'paste', key: 'Ctrl+V' },
     { label: 'Tempel khusus (layer / geser / nomor)…', cmd: 'paste2', key: 'Ctrl+Shift+V' },
-    { label: 'Salin ke layer…', cmd: 'copyto' }, { label: 'Pindah ke layer…', cmd: 'moveto' }, { label: 'Geser (ΔX ΔY ΔZ)…', cmd: 'movexyz' }, '-',
-    { label: 'Pilih semua segmen bernomor sama', cmd: 'selsn' }, { label: 'Pilih semua di layer aktif', cmd: 'sellayer', key: 'Ctrl+A' }, '-',
+    { label: 'Salin ke layer…', cmd: 'copyto' }, { label: 'Pindah ke layer…', cmd: 'moveto' }, '-', { label: 'Layer baru', cmd: 'layer-new' }] },
+  { label: 'Gambar', items: [
+    { label: 'Titik', cmd: 'tool-point' }, { label: 'Garis / polyline', cmd: 'tool-line' }, { label: 'Polygon', cmd: 'tool-poly' }, '-',
+    { label: 'Garis dengan panjang, azimuth & grade…', cmd: 'draw-line' }, { label: 'Persegi panjang (lebar × tinggi, azimuth)…', cmd: 'draw-rect' },
+    { label: 'Lingkaran (jari-jari)…', cmd: 'draw-circle' }, { label: 'Poligon beraturan (n sisi)…', cmd: 'draw-ngon' }, '-',
+    { label: 'Ketik koordinat titik', cmd: 'typecoord' }] },
+  { label: 'Modifikasi', items: [
+    { label: 'Pindah dengan 2 titik (dari → ke)', cmd: 'move2' }, { label: 'Salin dengan 2 titik', cmd: 'copy2' }, { label: 'Geser ΔX ΔY ΔZ…', cmd: 'movexyz' },
+    { label: 'Putar (sudut, titik pusat)…', cmd: 'rotate' }, { label: 'Skala (faktor, titik dasar)…', cmd: 'scale' }, { label: 'Cermin (garis 2 titik)…', cmd: 'mirror' },
+    { label: 'Offset (jarak + ΔZ / grade / sudut, ala Surpac)…', cmd: 'offset' }, '-',
+    { label: 'Pindah titik (vertex)', cmd: 'tool-vmove' }, { label: 'Sisip titik', cmd: 'tool-vins' }, { label: 'Hapus titik', cmd: 'tool-vdel' }, { label: 'Hapus segmen', cmd: 'tool-sdel' },
+    { label: 'Break string', cmd: 'tool-brk' }, { label: 'Join string', cmd: 'tool-join' }, '-',
     { label: 'Ganti nomor string…', cmd: 'renum', key: 'N' }, { label: 'Tutup / buka string', cmd: 'close' }, { label: 'Balik arah string', cmd: 'reverse' },
-    { label: 'Ubah garis ↔ titik', cmd: 'type' }, { label: 'Offset string (jenjang)', cmd: 'offset' }, { label: 'Set / drape elevasi', cmd: 'setz' }, '-',
-    { label: 'Klip dengan string batas terpilih…', cmd: 'clip-sel' }, { label: 'Klip manual (digitize batas)', cmd: 'tool-clip' }, '-',
-    { label: 'Hapus string terpilih', cmd: 'del', key: 'Del' }, { label: 'Layer baru', cmd: 'layer-new' }] },
+    { label: 'Ubah garis ↔ titik', cmd: 'type' }, { label: 'Set / drape elevasi', cmd: 'setz' }, '-',
+    { label: 'Klip dengan string batas terpilih…', cmd: 'clip-sel' }, { label: 'Klip manual (digitize batas)', cmd: 'tool-clip' }] },
+  { label: 'DTM', items: [
+    { label: 'Buat DTM (TIN + breakline) dari layer', cmd: 'dtm-new' }, { label: 'Potong DTM dengan polygon batas…', cmd: 'dtm-clip' },
+    { label: 'Hapus segitiga (klik / kotak)', cmd: 'tool-tridel' }, { label: 'Hapus segitiga panjang / tipis…', cmd: 'dtm-longtri' }, '-',
+    { label: 'Simpan DTM (Surpac .dtm + .str)', cmd: 'dtm-save' }, { label: 'Simpan DTM sebagai…', cmd: 'dtm-saveas' }, { label: 'Buka DTM Surpac…', cmd: 'imp-dtm' }, '-',
+    { label: 'Perpotongan 2 DTM → garis & batas cut/fill…', cmd: 'dtm-x' }, '-',
+    { label: 'Daftar error breakline…', cmd: 'dtm-errors' }, { label: 'Hapus tanda error breakline', cmd: 'dtm-errclear' }, '-', { label: 'Buat kontur', cmd: 'contour' }, { label: 'Info DTM', cmd: 'dtm-info' }] },
+  { label: 'Analisis', items: [
+    { label: 'Volume cut / fill (eksak)', cmd: 'vol' }, { label: 'Volume stockpile (eksak)', cmd: 'vol-sp' }, '-',
+    { label: 'Penampang (section)', cmd: 'tool-section', key: 'S' }, { label: 'Ukur jarak & azimuth', cmd: 'tool-measure', key: 'M' }, { label: 'Identifikasi titik / objek', cmd: 'tool-identify' },
+    { label: 'Pergi ke koordinat', cmd: 'goto', key: 'Ctrl+G' }] },
+  { label: 'GIS & Citra', items: [
+    { label: 'Overlay polygon dengan elevasi (intersect / union / erase)…', cmd: 'overlay' }, '-',
+    { label: 'Muat orthophoto / citra (GeoTIFF, JPG + world file)…', cmd: 'ortho' }, { label: 'Georeferensi citra dengan 2 titik', cmd: 'georef' },
+    { label: 'Citra satelit online (Esri / Google / OSM)…', cmd: 'sat' }, '-', { label: 'Sistem koordinat proyek (zona UTM)…', cmd: 'crs' }] },
   { label: 'Style', items: [
     { label: 'Kelola style string…', cmd: 'styles' }, { label: 'Impor style .ssi / .mgs…', cmd: 'imp-ssi' }, { label: 'Ekspor style .mgs', cmd: 'exp-style' }, '-',
     { label: 'Warna menurut style / layer', cmd: 'colormode' }, '-',
-    { label: 'Label nomor string on/off', cmd: 'lbl-sn' }, { label: 'Label deskripsi on/off', cmd: 'lbl-desc' }, { label: 'Label elevasi on/off', cmd: 'lbl-z' }] },
-  { label: 'DTM', items: [
-    { label: 'Buat DTM (TIN) dari layer', cmd: 'dtm-new' }, { label: 'Buat kontur', cmd: 'contour' }, { label: 'Info DTM', cmd: 'dtm-info' }] },
-  { label: 'Analisis', items: [
-    { label: 'Volume cut / fill (eksak)', cmd: 'vol' }, { label: 'Volume stockpile (eksak)', cmd: 'vol-sp' }, '-',
-    { label: 'Penampang (section)', cmd: 'tool-section', key: 'S' }, { label: 'Ukur jarak & azimuth', cmd: 'tool-measure', key: 'M' },
-    { label: 'Pergi ke koordinat', cmd: 'goto', key: 'Ctrl+G' }] },
+    { label: 'Label nomor string on/off', cmd: 'lbl-sn' }, { label: 'Label deskripsi on/off', cmd: 'lbl-desc' }, { label: 'Label elevasi on/off', cmd: 'lbl-z' }, { label: 'Tampilkan vertex on/off', cmd: 'vtx' }] },
   { label: 'Tampilan', items: [
     { label: 'Zoom ke semua data', cmd: 'fit', key: 'F' }, '-',
     { label: 'Plan (dari atas)', cmd: 'v-plan', key: 'Home' }, { label: 'Lihat ke Utara', cmd: 'v-n', key: '2' }, { label: 'Lihat ke Timur', cmd: 'v-e', key: '3' },
@@ -103,11 +140,29 @@ const MENUS = [
   { label: 'Bantuan', items: [{ label: 'Panduan singkat', cmd: 'help', key: 'F1' }, { label: 'Tentang MineGeo', cmd: 'about' }] }
 ];
 
+function setSelMode(m) {
+  S.selMode = m; if (m !== 'vertex') S.selV = []; else S.sel = [];
+  if (S.tool !== 'select') setTool('select');
+  $$('.selm').forEach(b => b.classList.toggle('on', b.dataset.m === m));
+  emit('selection');
+  toast({ segment: 'Mode pilih: per objek (segmen)', string: 'Mode pilih: per string — semua segmen bernomor sama ikut terpilih', vertex: 'Mode pilih: per vertex — klik / seret kotak di titik, Delete untuk hapus' }[m]);
+}
+async function pickDTMId(title) {
+  if (!S.project.dtms.length) { toast('Belum ada DTM', 'warn'); return null; }
+  if (S.project.dtms.length === 1) return S.project.dtms[0].id;
+  const v = await form(title, [{ key: 'd', label: 'DTM', type: 'select', options: S.project.dtms.map(d => ({ value: String(d.id), label: d.name + (A.isDtmDirty(d) ? '  ●' : '') })) }], { okText: 'Lanjut' });
+  return v ? +v.d : null;
+}
+
 async function run(cmd) {
   switch (cmd) {
     case 'new': return A.newProject();
     case 'open': return A.openProject();
     case 'save': return A.saveProject(false);
+    case 'lsave': return A.saveLayer(S.activeLayerId, false);
+    case 'lsaveas': return A.saveLayer(S.activeLayerId, true);
+    case 'lsaveall': return A.saveAllLayers();
+    case 'vtx': S.settings.showVertices = !S.settings.showVertices; syncLabelBtns(); V.needsStrings = true; V.render(); return;
     case 'saveas': return A.saveProject(true);
     case 'rename': return A.renameProject();
     case 'png': return A.exportPNG(V.png(), (S.project.name || 'minegeo') + '.png');
@@ -124,13 +179,28 @@ async function run(cmd) {
     case 'renum': return A.renumberDialog(); case 'close': return A.toggleClosed(); case 'reverse': return A.reverseSel();
     case 'type': return A.toggleType(); case 'offset': return A.offsetSel(); case 'setz': return A.setSelZ();
     case 'clip-sel': return A.clipDialog();
-    case 'del': return A.deleteSelected();
+    case 'del': return A.deleteBySelMode();
+    case 'selm-segment': return setSelMode('segment'); case 'selm-string': return setSelMode('string'); case 'selm-vertex': return setSelMode('vertex');
+    case 'field': return A.fieldImport(); case 'ds-new': return A.newDataStudio(); case 'pystudio': return A.runPyStudio(); case 'py': return A.runPython();
+    case 'imp-dtm': return A.importSurpacDTM();
+    case 'dtm-save': { const id = await pickDTMId('Simpan DTM'); if (id != null) return A.saveDTM(id, false); return; }
+    case 'dtm-saveas': { const id = await pickDTMId('Simpan DTM sebagai'); if (id != null) return A.saveDTM(id, true); return; }
+    case 'dtm-longtri': return A.deleteLongTriangles(); case 'dtm-x': return A.intersectDTMs();
+    case 'move2': return A.move2pt(false); case 'copy2': return A.move2pt(true);
+    case 'rotate': return A.rotateSel(); case 'scale': return A.scaleSel(); case 'mirror': return A.mirrorSel();
+    case 'draw-line': return A.drawShape('line'); case 'draw-rect': return A.drawShape('rect'); case 'draw-circle': return A.drawShape('circle'); case 'draw-ngon': return A.drawShape('ngon');
+    case 'typecoord': return T.typeCoordinate();
+    case 'selv-clear': S.selV = []; emit('selection'); return;
+    case 'overlay': return A.overlayDialog(); case 'ortho': return A.loadOrtho(); case 'georef': V.setView('plan'); return A.georef2(); case 'sat': return A.loadSatellite(V); case 'crs': return A.crsDialog();
     case 'layer-new': return A.newLayer();
     case 'styles': return A.styleEditor();
     case 'colormode': S.settings.colorMode = S.settings.colorMode === 'style' ? 'layer' : 'style'; if (S.settings.colorMode === 'style' && !S.project.styles.length) toast('Belum ada style — buka Style → Kelola style', 'warn'); emit('styles'); return;
     case 'lbl-sn': S.settings.labels.sn = !S.settings.labels.sn; syncLabelBtns(); V.render(); return;
     case 'lbl-desc': S.settings.labels.desc = !S.settings.labels.desc; syncLabelBtns(); V.render(); return;
     case 'lbl-z': S.settings.labels.z = !S.settings.labels.z; syncLabelBtns(); V.render(); return;
+    case 'dtm-clip': return A.clipDTMDialog();
+    case 'dtm-errors': return A.showDtmErrors();
+    case 'dtm-errclear': S.dtmErrors = []; emit('dtm-errors'); return;
     case 'dtm-new': return A.createDTM(); case 'contour': return A.makeContours(); case 'dtm-info': return A.dtmInfo();
     case 'vol': return A.volume(false); case 'vol-sp': return A.volume(true);
     case 'goto': return A.gotoCoord(V);
@@ -154,19 +224,33 @@ const TOOLBAR = [
   [['select', 'Pilih / edit (SELECT)'], ['pan', 'Geser tampilan (P / PAN)'], ['orbit', 'Orbit — seret kiri putar, kanan zoom (3DO)']],
   [['point', 'Gambar titik (PO)'], ['line', 'Gambar garis (L / PL)'], ['poly', 'Gambar polygon (POL)']],
   [['vmove', 'Pindah titik (MV)'], ['vins', 'Sisip titik (IV)'], ['vdel', 'Hapus titik (DV)'], ['sdel', 'Hapus segmen (DS)'], ['brk', 'Break string (BR)'], ['join', 'Join string (J)'], ['renum', 'Ganti nomor string (SN)'], ['clip', 'Klip manual — digitize batas (CLIP)']],
-  [['identify', 'Identifikasi: koordinat, objek, panjang, luas, slope (ID)'], ['measure', 'Ukur jarak, azimuth & kemiringan (DI)'], ['section', 'Penampang (SEC)']]
+  [['identify', 'Identifikasi: koordinat, objek, panjang, luas, slope (ID)'], ['measure', 'Ukur jarak, azimuth & kemiringan (DI)'], ['section', 'Penampang (SEC)'], ['tridel', 'Hapus segitiga DTM — klik / seret kotak (TD)']]
+];
+// tombol perintah (bukan alat): [ikon, judul, perintah]
+const TOOLBAR_CMDS = [
+  ['move2', 'Pindah 2 titik (M)', 'move2'], ['rotate', 'Putar (RO)', 'rotate'], ['scale', 'Skala (SC)', 'scale'], ['mirror', 'Cermin (MI)', 'mirror'], ['offset', 'Offset ala Surpac (O)', 'offset'],
+  ['line', 'Garis dengan panjang & azimuth (LL)', 'draw-line'], ['rect', 'Persegi panjang dengan ukuran (REC)', 'draw-rect'], ['circle', 'Lingkaran (CIRCLE)', 'draw-circle']
 ];
 function buildToolbar() {
   const tb = $('#toolbar'); tb.innerHTML = '';
   const grp = (cls) => { const g = document.createElement('div'); g.className = 'tgroup ' + (cls || ''); tb.appendChild(g); return g; };
   const btn = (g, icon, title, fn) => { const b = document.createElement('button'); b.className = 'tbtn'; b.title = title; b.innerHTML = icon; b.onclick = fn; g.appendChild(b); return b; };
   const g0 = grp();
-  btn(g0, ICON.open, 'Buka proyek (Ctrl+O)', () => runUI('open'));
-  btn(g0, ICON.save, 'Simpan proyek (Ctrl+S)', () => runUI('save'));
-  for (const tools of TOOLBAR) {
+  btn(g0, ICON.open, 'Impor / buka string Surpac (.str)', () => runUI('imp-str'));
+  btn(g0, ICON.save, 'Simpan layer aktif (Ctrl+S / LS) — Shift+klik = simpan sebagai', (e) => runUI(e && e.shiftKey ? 'lsaveas' : 'lsave'));
+  btn(g0, ICON.table, 'Data Studio: buka & edit data lapangan TXT ala Excel (TXT)', () => runUI('field'));
+  TOOLBAR.forEach((tools, gi) => {
     const g = grp();
     tools.forEach(([t, title]) => { const b = btn(g, ICON[t], title + cmdHint('tool-' + t), () => runUI('tool-' + t)); b.dataset.tool = t; });
-  }
+    if (gi === 0) {   // mode seleksi: per objek / per string / per vertex
+      const sm = document.createElement('div'); sm.className = 'selmodes';
+      [['segment', 'Obj', 'Pilih per objek / segmen (SM1)'], ['string', 'Str', 'Pilih per string — semua segmen bernomor sama (SM2)'], ['vertex', 'Vtx', 'Pilih per vertex / titik, lalu Delete untuk hapus (SM3)']].forEach(([m, l, t]) => {
+        const b = document.createElement('button'); b.className = 'chip selm' + (S.selMode === m ? ' on' : ''); b.dataset.m = m; b.textContent = l; b.title = t; b.onclick = () => runUI('selm-' + m); sm.appendChild(b);
+      });
+      g.appendChild(sm);
+    }
+    if (gi === 2) { const gm = grp(); TOOLBAR_CMDS.forEach(([ic, title, cmd]) => btn(gm, ICON[ic], title, () => runUI(cmd))); }
+  });
   const gv = grp('views');
   [['plan', 'Plan', 'Plan — dari atas (Home)'], ['n', 'U', 'Lihat ke Utara (2)'], ['e', 'T', 'Lihat ke Timur (3)'], ['iso', 'Iso', 'Isometrik (5)']].forEach(([k, l, t]) => {
     const b = document.createElement('button'); b.className = 'vbtn'; b.textContent = l; b.title = t + cmdHint('v-' + k); b.onclick = () => runUI('v-' + k); gv.appendChild(b);
@@ -185,6 +269,7 @@ function buildToolbar() {
     const b = document.createElement('button'); b.className = 'chip lblc'; b.textContent = l; b.title = t; b.dataset.lbl = k;
     b.onclick = () => run('lbl-' + k); gl.appendChild(b);
   });
+  { const b = document.createElement('button'); b.className = 'chip lblc'; b.textContent = 'Vertex'; b.title = 'Tampilkan titik vertex pada semua string (VTX)'; b.dataset.lbl = 'vtx'; b.onclick = () => runUI('vtx'); gl.appendChild(b); }
   btn(gl, ICON.style, 'Kelola style string (STY)', () => runUI('styles'));
   const gu = grp();
   btn(gu, ICON.key, 'Ketik koordinat (K)', () => T.typeCoordinate());
@@ -199,7 +284,7 @@ function buildToolbar() {
   syncSnapBtns(); syncLabelBtns();
 }
 function syncSnapBtns() { $$('.snapc').forEach(b => b.classList.toggle('on', !!S.settings.snap[b.dataset.snap])); }
-function syncLabelBtns() { $$('.lblc').forEach(b => b.classList.toggle('on', !!S.settings.labels[b.dataset.lbl])); }
+function syncLabelBtns() { $$('.lblc').forEach(b => b.classList.toggle('on', b.dataset.lbl === 'vtx' ? !!S.settings.showVertices : !!S.settings.labels[b.dataset.lbl])); }
 
 function setTool(t) { T.setTool(t); }
 on('tool', (t) => {
@@ -216,10 +301,13 @@ function renderLeft() {
   for (const ly of S.project.layers) {
     const n = ly.items.reduce((a, i) => a + i.pts.length, 0);
     const row = document.createElement('div');
-    row.className = 'lrow' + (ly.id === S.activeLayerId ? ' active' : '');
+    const dirty = isDirty(ly);
+    const fname = ly.file ? ly.file.path.split(/[\\/]/).pop() : null;
+    row.className = 'lrow' + (ly.id === S.activeLayerId ? ' active' : '') + (dirty ? ' dirty' : '');
     row.innerHTML = `<button class="ib vis" title="Tampil / sembunyi">${ly.visible ? ICON.eye : ICON.eyeoff}</button>
       <input type="color" class="sw" value="${ly.color}" title="Warna layer (mode warna layer)">
-      <div class="lname" title="${esc(ly.name)} — klik = layer aktif, klik ganda = ganti nama"><span>${esc(ly.name)}</span><small>${ly.items.length} segmen • ${n.toLocaleString('id-ID')} titik</small></div>
+      <div class="lname" title="${esc(ly.name)}${fname ? ' — file: ' + esc(ly.file.path) : ''}${dirty ? ' — BELUM DISIMPAN' : ''} • klik = layer aktif, klik ganda = ganti nama"><span>${dirty ? '<b class="dot">●</b> ' : ''}${esc(ly.name)}</span><small>${ly.items.length} segmen • ${n.toLocaleString('id-ID')} titik${fname ? ' • ' + esc(fname) : ''}</small></div>
+      <button class="ib sv ${dirty ? 'need' : ''}" title="${dirty ? 'Belum disimpan — klik untuk simpan' : 'Tersimpan'} (Shift+klik = simpan sebagai format lain)">${ICON.save}</button>
       <button class="ib zm" title="Zoom ke layer">${ICON.fit}</button>
       <button class="ib del" title="Hapus layer">${ICON.trash}</button>`;
     row.onclick = (e) => { if (e.target.closest('button,input')) return; S.activeLayerId = ly.id; renderLeft(); renderRight(); };
@@ -227,6 +315,7 @@ function renderLeft() {
     $('.vis', row).onclick = () => { ly.visible = !ly.visible; S.dirty = true; emit('visual'); };
     $('.sw', row).oninput = (e) => { ly.color = e.target.value; S.dirty = true; V.needsStrings = true; V.render(); };
     $('.zm', row).onclick = () => { const pts = ly.items.flatMap(i => i.pts); if (pts.length) V.fit(bboxOf(pts)); };
+    $('.sv', row).onclick = (e) => { cmdLog(`_${e.shiftKey ? 'SAVEAS' : 'LSAVE'}  — simpan layer "${ly.name}"   [pintasan: ${e.shiftKey ? 'LSA, Ctrl+Shift+S' : 'LS, Ctrl+S'}]`, 'ok'); A.saveLayer(ly.id, e.shiftKey); };
     $('.del', row).onclick = () => A.deleteLayer(ly.id);
     L.appendChild(row);
   }
@@ -235,19 +324,55 @@ function renderLeft() {
   const modeName = { band: 'Per level', elev: 'Gradasi', slope: 'Slope', single: 'Polos' };
   for (const d of S.project.dtms) {
     const row = document.createElement('div'); row.className = 'lrow';
+    row.className = 'lrow dtmrow';
     row.innerHTML = `<button class="ib vis" title="Tampil / sembunyi">${d.visible ? ICON.eye : ICON.eyeoff}</button>
       <div class="dtm-badge"></div>
-      <div class="lname" title="${esc(d.name)} — klik ganda untuk ganti nama"><span>${esc(d.name)}</span><small>${(d.tris.length / 3).toLocaleString('id-ID')} segitiga</small></div>
-      <button class="chip mode" title="Atur warna & garis segitiga DTM">${modeName[dtmStyle(d).color] || 'Style'}${dtmStyle(d).faces === false ? ' (garis)' : ''}</button>
+      <div class="lname" title="${esc(d.name)} — klik ganda untuk ganti nama"><span>${A.isDtmDirty(d) ? '<b class="dot">●</b> ' : ''}${esc(d.name)}</span><small>${(d.tris.length / 3).toLocaleString('id-ID')} segitiga${d.file ? ' • ' + esc(d.file.path.split(/[\\/]/).pop()) : ''}</small></div>
+      <button class="ib sv ${A.isDtmDirty(d) ? 'need' : ''}" title="${A.isDtmDirty(d) ? 'Belum disimpan' : 'Tersimpan'}${d.file ? ' — ' + esc(d.file.path) : ''} • klik = simpan Surpac .dtm + .str, Shift+klik = simpan sebagai">${ICON.save}</button>
       <button class="ib inf" title="Info DTM">${ICON.info}</button>
-      <button class="ib del" title="Hapus DTM">${ICON.trash}</button>`;
+      <button class="ib del" title="Hapus DTM">${ICON.trash}</button>
+      <div class="dline"><button class="chip mode" title="Atur warna & garis segitiga DTM">${modeName[dtmStyle(d).color] || 'Style'}${dtmStyle(d).faces === false ? ' (garis)' : ''}</button><small>Opasitas</small><input type="range" class="op" min="0.1" max="1" step="0.05" value="${dtmStyle(d).opacity ?? 1}" title="Opasitas DTM — geser untuk melihat overlay di bawahnya"><small class="opv">${Math.round((dtmStyle(d).opacity ?? 1) * 100)}%</small></div>`;
     $('.lname', row).ondblclick = () => A.renameDTM(d.id);
     $('.vis', row).onclick = () => { d.visible = !d.visible; S.dirty = true; emit('visual'); };
     $('.mode', row).onclick = () => A.dtmStyleDialog(d.id);
+    $('.op', row).oninput = (e) => { const op = +e.target.value; dtmStyle(d).opacity = op; S.dirty = true; V.setDtmOpacity(d, op); $('.opv', row).textContent = Math.round(op * 100) + '%'; };
+    $('.op', row).onchange = () => { V.needsRebuild = true; V.render(); };
     row.ondblclick = (e) => { if (!e.target.closest('button,.lname')) A.dtmStyleDialog(d.id); };
     $('.inf', row).onclick = () => A.dtmInfo(d.id);
+    $('.sv', row).onclick = (e) => { cmdLog(`_DTMSAVE  — simpan DTM "${d.name}"   [pintasan: DTMSAVE, SDTM]`, 'ok'); A.saveDTM(d.id, e.shiftKey); };
     $('.del', row).onclick = () => A.deleteDTM(d.id);
     D.appendChild(row);
+  }
+  renderImages();
+}
+function renderImages() {
+  const G = $('#imgList'); if (!G) return;
+  G.innerHTML = S.images.length ? '' : '<div class="empty">Belum ada citra.<br>Muat orthophoto atau citra satelit.</div>';
+  const gname = { geotiff: 'GeoTIFF', worldfile: 'world file', '2titik': 'georef 2 titik', manual: 'georef manual', xyz: 'satelit online', none: 'TANPA georeferensi' };
+  for (const img of S.images) {
+    const row = document.createElement('div'); row.className = 'lrow dtmrow imgrow';
+    const gr = img.kind === 'xyz' ? 'xyz' : (img.georef || 'none');
+    row.innerHTML = `<button class="ib vis" title="Tampil / sembunyi">${img.visible !== false ? ICON.eye : ICON.eyeoff}</button>
+      <div class="dtm-badge img">${img.kind === 'xyz' ? ICON.globe : ICON.image}</div>
+      <div class="lname" title="${esc(img.path || img.name)}"><span>${esc(img.name)}</span><small class="${gr === 'none' ? 'warnc' : ''}">${img.w}×${img.h} px • ${gname[gr] || gr}</small></div>
+      ${img.kind === 'file' ? `<button class="ib geo" title="Georeferensi 2 titik (klik titik di citra lalu posisi sebenarnya) — Shift+klik = isi angka">${ICON.pin}</button>` : ''}
+      <button class="ib zm" title="Zoom ke citra">${ICON.fit}</button>
+      <button class="ib del" title="Hapus citra">${ICON.trash}</button>
+      <div class="dline"><button class="chip mode" title="Bidang datar / drape di atas DTM — klik untuk ganti">${img.mode === 'drape' ? 'Drape DTM' : 'Datar'}</button><small>Opasitas</small><input type="range" class="op" min="0.05" max="1" step="0.05" value="${img.opacity ?? 1}"><small class="opv">${Math.round((img.opacity ?? 1) * 100)}%</small></div>`;
+    $('.vis', row).onclick = () => { img.visible = img.visible === false; S.dirty = true; emit('images'); };
+    $('.mode', row).onclick = async () => {
+      if (img.mode === 'drape') { img.mode = 'plane'; emit('images'); return; }
+      const ds = S.project.dtms; if (!ds.length) { toast('Belum ada DTM untuk drape', 'warn'); return; }
+      let id = ds.length === 1 ? ds[0].id : null;
+      if (id == null) { const v = await form('Drape citra ke DTM', [{ key: 'd', label: 'DTM', type: 'select', options: ds.map(d => ({ value: String(d.id), label: d.name })) }]); if (!v) return; id = +v.d; }
+      img.mode = 'drape'; img.dtmId = id; S.dirty = true; emit('images');
+    };
+    if ($('.geo', row)) $('.geo', row).onclick = (e) => { if (e.shiftKey) A.georefNumeric(img.id); else { V.setView('plan'); A.georef2(img.id); } };
+    $('.zm', row).onclick = () => { const a = img.affine; if (!a || img.kind === 'xyz') { if (img.xyz && img.xyz.b) V.fit([...img.xyz.b, 0, 1]); return; } const c = [[0, 0], [img.w, 0], [img.w, img.h], [0, img.h]].map(([u, v]) => [a[0] + a[1] * u + a[2] * v, a[3] + a[4] * u + a[5] * v]); V.fit(bboxOf(c.map(p => [p[0], p[1], 0]))); };
+    $('.del', row).onclick = () => A.removeImage(img.id);
+    $('.op', row).oninput = (e) => { img.opacity = +e.target.value; $('.opv', row).textContent = Math.round(img.opacity * 100) + '%'; V.setImageOpacity(img, img.opacity); };
+    $('.op', row).onchange = () => { S.dirty = true; V.needsRebuild = true; V.render(); };
+    G.appendChild(row);
   }
 }
 
@@ -280,6 +405,12 @@ function renderRight() {
         m.segs.map((s, i) => `<tr><td>${i + 1}</td><td>${fD(s.d)}</td><td>${fAz(s.az)}</td><td>${fD(s.dz)}</td><td>${fmt(s.grade, 2)}</td><td>${fmt(s.deg, 2)}</td></tr>`).join('') + `</table>
         <table class="rep"><tr><td>Total jarak datar</td><td>${fD(m.total)} m</td></tr><tr><td>Total jarak miring</td><td>${fD(m.total3d)} m</td></tr></table>`;
     }
+  } else if (S.tool === 'pick') {
+    const p = T.getPick();
+    html += `<h3>${esc(p ? p.title : 'Pilih string')}</h3><p class="muted">Klik garis polygon tertutup di layar untuk memilih (klik lagi untuk batal pilih). Bisa lebih dari satu.</p>`;
+    if (p && p.list.length) html += `<table class="rep small"><tr><th>#</th><th>Layer</th><th>String</th><th>Luas</th></tr>${p.list.map((x, i) => `<tr><td>${i + 1}</td><td>${esc(x.layer.name)}</td><td>${x.item.sn}</td><td>${fA(A.polyAreaOf(x.item.pts))} m²</td></tr>`).join('')}</table>`;
+    else html += `<p><b>Belum ada polygon dipilih.</b></p>`;
+    html += `<div class="btnrow"><button class="btn primary" id="pickOk">Selesai (Enter)</button><button class="btn" id="pickCancel">Batal (Esc)</button></div>`;
   } else if (S.tool === 'identify') {
     const f = T.getIdentify();
     html += `<h3>Identifikasi</h3>`;
@@ -302,6 +433,17 @@ function renderRight() {
         if (f.dtms.length > 1) html += `<p class="muted">Selisih ${esc(f.dtms[0].name)} − ${esc(f.dtms[1].name)}: <b>${fD(f.dtms[0].z - f.dtms[1].z)} m</b></p>`;
       } else if (S.project.dtms.some(d => d.visible)) html += `<p class="muted">Posisi di luar DTM.</p>`;
     }
+  } else if (S.tool === 'ppoint') {
+    html += `<h3>Tentukan titik</h3><p class="muted">${esc(T.getPPick()?.prompt || 'Klik titik di layar')}</p><p class="muted">Snap titik / garis / permukaan berlaku. Bisa juga ketik koordinat <b>x,y,z</b> atau <b>@dx,dy</b> di baris perintah. Esc = batal.</p>`;
+  } else if (S.tool === 'tridel') {
+    html += `<h3>Hapus segitiga DTM</h3><p class="muted">Klik segitiga untuk menghapus satu, atau seret kotak untuk menghapus semua segitiga yang titik beratnya di dalam kotak. Ctrl+Z untuk membatalkan.</p><div class="btnrow"><button class="btn" data-a="dtm-longtri">Hapus segitiga panjang / tipis…</button></div>`;
+  } else if (S.selMode === 'vertex' && S.tool === 'select') {
+    const byId = new Map(); S.project.layers.forEach(ly => ly.items.forEach(it => byId.set(it.id, { ly, it })));
+    const list = S.selV.map(v => ({ v, o: byId.get(v.itemId) })).filter(x => x.o && x.o.it.pts[x.v.idx]);
+    html += `<h3>Mode pilih: vertex</h3>`;
+    if (!list.length) html += `<p class="muted">Klik titik (vertex) atau seret kotak untuk memilih banyak. Shift+klik = tambah / kurangi. Tekan <b>Delete</b> untuk menghapus vertex terpilih.</p>`;
+    else html += `<p><b>${list.length}</b> vertex terpilih di ${new Set(list.map(x => x.v.itemId)).size} string</p><div class="vtable"><table class="rep small"><tr><th>Layer</th><th>Str</th><th>#</th><th>X</th><th>Y</th><th>Z</th></tr>${list.slice(0, 300).map(({ v, o }) => { const p = o.it.pts[v.idx]; return `<tr><td>${esc(o.ly.name)}</td><td>${o.it.sn}</td><td>${v.idx + 1}</td><td>${fCraw(+p[0])}</td><td>${fCraw(+p[1])}</td><td>${fCraw(+p[2])}</td></tr>`; }).join('')}</table></div>
+      <div class="btnrow"><button class="btn danger" data-a="del">Hapus ${list.length} vertex (Del)</button><button class="btn" data-a="selv-clear">Batal pilih</button></div>`;
   } else if (['line', 'point', 'poly', 'clip'].includes(S.tool) && digInfo) {
     html += `<h3>${S.tool === 'clip' ? 'Batas klip' : 'Menggambar'}</h3><table class="rep"><tr><td>Layer aktif</td><td>${esc(activeLayer().name)}</td></tr><tr><td>Jumlah titik</td><td>${digInfo.n}</td></tr>
       <tr><td>Panjang</td><td>${fD(digInfo.len)} m</td></tr><tr><td>Titik terakhir</td><td>${fC(digInfo.last[0])}<br>${fC(digInfo.last[1])}<br>Z ${fC(digInfo.last[2])}</td></tr></table>
@@ -333,6 +475,12 @@ function renderRight() {
   } else {
     html += `<h3>Properti</h3><p class="muted">Klik string (alat Pilih) untuk melihat panjang, luas, elevasi, style dan daftar titiknya. Seret area kosong untuk memilih banyak string.</p>`;
   }
+  if (S.dtmErrors && S.dtmErrors.length) {
+    const ne = S.dtmErrors.filter(e => !e.warn).length, nw = S.dtmErrors.length - ne;
+    html += `<h3 class="errh">⚠ Breakline: ${ne} error, ${nw} peringatan</h3><div class="vtable" style="max-height:220px"><table class="rep small">` +
+      S.dtmErrors.slice(0, 200).map(e => `<tr data-err="${e.n}" class="${e.warn ? 'warnrow' : 'errrow'}"><td>${e.n}</td><td>${esc(e.msg)}</td></tr>`).join('') + `</table></div>
+      <div class="btnrow"><button class="btn" data-a="dtm-errors">Daftar lengkap</button><button class="btn" data-a="dtm-errclear">Hapus tanda</button></div>`;
+  }
   if (S.clip.length) html += `<p class="muted">📋 Clipboard: ${S.clip.length} string (Ctrl+V)</p>`;
   if (S.report.length) {
     html += `<h3>Laporan terakhir</h3>` + S.report.slice(0, 3).map(r => `<details ${r === S.report[0] ? 'open' : ''}><summary>${esc(r.title)} <small>${esc(r.time)}</small></summary>
@@ -340,8 +488,10 @@ function renderRight() {
   }
   R.innerHTML = html;
   $$('[data-a]', R).forEach(b => b.onclick = () => run(b.dataset.a));
+  $$('tr[data-err]', R).forEach(tr => tr.onclick = () => emit('zoom-error', +tr.dataset.err));
   $$('tr[data-i]', R).forEach(tr => tr.onclick = () => { const s = selected(); if (s) T.editVertex(s.item, +tr.dataset.i); });
   $$('[data-q]', R).forEach(inp => inp.addEventListener('change', () => A.quickStyle({ [inp.dataset.q]: inp.type === 'checkbox' ? inp.checked : inp.value })));
+  if ($('#pickOk', R)) { $('#pickOk').onclick = () => T.finishPick(true); $('#pickCancel').onclick = () => T.finishPick(false); }
   if ($('#digDone', R)) { $('#digDone').onclick = () => T.finishDigitize(true); if ($('#digClose')) $('#digClose').onclick = () => T.finishDigitize(true, true); $('#digUndo').onclick = () => T.undoLastPoint(); }
 }
 
@@ -358,14 +508,19 @@ function refreshSection() { sectionData = S.section ? computeSection() : null; r
 function updateTitle() {
   $('#projName').textContent = S.project.name + (S.dirty ? ' •' : '');
   document.title = `MineGeo — ${S.project.name}${S.dirty ? ' *' : ''}`;
-  $('#stCount').textContent = `${S.project.layers.length} layer • ${S.project.dtms.length} DTM • warna: ${S.settings.colorMode === 'style' ? 'style' : 'layer'}`;
+  const nd = dirtyLayers().length;
+  $('#stCount').innerHTML = `${nd ? `<b class="unsaved">● ${nd} layer belum disimpan</b> • ` : ''}${S.project.layers.length} layer • ${S.project.dtms.length} DTM • warna: ${S.settings.colorMode === 'style' ? 'style' : 'layer'}`;
 }
 
+let autoTimer = null;
+on('changed', () => { clearTimeout(autoTimer); autoTimer = setTimeout(() => A.autoUpdateDTMs(), 450); });
+on('layers-saved', () => { renderLeft(); updateTitle(); });
+on('pick', () => renderRight());
 on('changed', () => { S.dirty = true; T.invalidateProj(); V.needsRebuild = true; V.render(); renderLeft(); renderRight(); updateTitle(); if (S.section) refreshSection(); });
 on('visual', () => { V.needsRebuild = true; V.render(); renderLeft(); updateTitle(); if (S.section) refreshSection(); });
 on('styles', () => { S.dirty = true; invalidateStyles(); V.needsStrings = true; V.render(); renderRight(); updateTitle(); });
 on('imported', () => { S.dirty = true; V.ensureOrigin(); V.needsRebuild = true; renderLeft(); renderRight(); updateTitle(); V.fit(); });
-on('project', () => { invalidateStyles(); V.resetOrigin(); V.needsRebuild = true; renderLeft(); renderRight(); updateTitle(); V.setView('plan'); V.fit(); refreshSection(); $('#zVal').value = S.settings.defaultZ; syncLabelBtns(); syncSnapBtns(); });
+on('project', () => { A.reloadImages(); invalidateStyles(); V.resetOrigin(); V.needsRebuild = true; renderLeft(); renderRight(); updateTitle(); V.setView('plan'); V.fit(); refreshSection(); $('#zVal').value = S.settings.defaultZ; syncLabelBtns(); syncSnapBtns(); });
 on('selection', () => { renderRight(); V.render(); });
 on('clipboard', renderRight);
 on('title', updateTitle);
@@ -375,7 +530,15 @@ on('section', () => { setTool('select'); refreshSection(); V.render(); toast('Pe
 on('dig', (d) => { digInfo = d; renderRight(); });
 on('measure', () => renderRight());
 on('identify', () => renderRight());
+on('dtm-errors', () => { V.hlError = null; V.render(); renderRight(); });
+on('zoom-error', (n) => {
+  const e = (S.dtmErrors || []).find(x => x.n === n); if (!e) return;
+  const r = 15; V.fit([e.x - r, e.y - r, e.x + r, e.y + r, (e.z ?? 0) - 1, (e.z ?? 0) + 1]); V.hlError = n; V.render();
+});
 on('clip-request', (poly) => A.clipDialog(poly));
+on('tri-delete', ({ dtm, tris }) => A.deleteTriangles(dtm, tris));
+on('dtm-changed', () => { renderLeft(); updateTitle(); });
+on('images', () => { V.ensureOrigin(); V.needsRebuild = true; V.render(); renderImages(); updateTitle(); });
 on('renumber-request', (hit) => A.renumberDialog(hit));
 on('cursor', (c) => {
   $('#stX').textContent = 'X ' + fCraw(c.x);
@@ -397,12 +560,24 @@ on('cursor', (c) => {
 const CMDS = [
   // [alias..., aksi, deskripsi]
   [['L', 'LINE', 'PL', 'PLINE', 'GARIS'], 'tool-line', 'Gambar garis / polyline'],
-  [['POL', 'POLYGON', 'PG', 'REC', 'BOUNDARY'], 'tool-poly', 'Gambar polygon (tertutup)'],
+  [['POL', 'POLYGON', 'PG', 'BOUNDARY'], 'tool-poly', 'Gambar polygon (tertutup)'],
   [['PO', 'POINT', 'TITIK', 'SPOT'], 'tool-point', 'Gambar titik'],
   [['E', 'ERASE', 'DEL', 'DELETE', 'HAPUS'], 'erase', 'Hapus string terpilih'],
-  [['M', 'MOVE', 'GESER'], 'movexyz', 'Geser string terpilih ΔX ΔY ΔZ'],
+  [['M', 'MOVE', 'PINDAH'], 'move2', 'Pindah objek terpilih dengan 2 titik (dari → ke)'],
+  [['MXYZ', 'GESER', 'DXYZ'], 'movexyz', 'Geser objek terpilih ΔX ΔY ΔZ'],
+  [['C2', 'COPY2', 'SALIN2'], 'copy2', 'Salin objek terpilih dengan 2 titik'],
+  [['RO', 'ROTATE', 'PUTAR'], 'rotate', 'Putar objek terpilih (sudut + titik pusat)'],
+  [['SC', 'SCALE', 'SKALA'], 'scale', 'Skala objek terpilih'],
+  [['MI', 'MIRROR', 'CERMIN'], 'mirror', 'Cermin objek terpilih terhadap garis 2 titik'],
+  [['LL', 'LINELEN', 'GARISUKUR'], 'draw-line', 'Garis dengan panjang, azimuth & grade tertentu'],
+  [['REC', 'RECTANG', 'RECTANGLE', 'KOTAK'], 'draw-rect', 'Persegi panjang dengan ukuran & azimuth'],
+  [['CIRCLE', 'CI', 'LINGKARAN'], 'draw-circle', 'Lingkaran dengan jari-jari'],
+  [['NGON', 'SEGI', 'POLYN'], 'draw-ngon', 'Poligon beraturan n sisi'],
+  [['SM1', 'SELSEG', 'SELOBJ'], 'selm-segment', 'Mode pilih per objek (segmen)'],
+  [['SM2', 'SELSTR'], 'selm-string', 'Mode pilih per string'],
+  [['SM3', 'SELV', 'SELVTX'], 'selm-vertex', 'Mode pilih per vertex'],
   [['CO', 'CP', 'COPY'], 'copypaste', 'Salin string terpilih (tempel khusus)'],
-  [['O', 'OFFSET'], 'offset', 'Offset string (jenjang)'],
+  [['O', 'OFFSET'], 'offset', 'Offset string: jarak + ΔZ / grade / sudut, berulang (ala Surpac)'],
   [['BR', 'BREAK'], 'tool-brk', 'Break string di vertex / segmen'],
   [['J', 'JOIN'], 'tool-join', 'Join dua ujung string'],
   [['MV', 'MOVEPT', 'MOVEVERTEX'], 'tool-vmove', 'Pindah titik (vertex)'],
@@ -420,18 +595,34 @@ const CMDS = [
   [['SEC', 'SECTION', 'XS'], 'tool-section', 'Penampang A–B'],
   [['Z', 'ZE', 'ZOOM', 'ZOOMEXTENTS', 'RESET'], 'fit', 'Zoom ke semua data'],
   [['P', 'PAN'], 'tool-pan', 'Geser tampilan (seret kiri)'],
-  [['3DO', '3DORBIT', 'ORBIT', 'RO', 'ROTATE3D'], 'tool-orbit', 'Orbit 3D'],
+  [['3DO', '3DORBIT', 'ORBIT', 'ROTATE3D'], 'tool-orbit', 'Orbit 3D'],
   [['PLAN', 'TOP'], 'v-plan', 'Tampilan plan (dari atas)'],
   [['FRONT', 'VN'], 'v-n', 'Lihat ke Utara'], [['BACK', 'VS'], 'v-s', 'Lihat ke Selatan'],
   [['LEFT', 'VE'], 'v-e', 'Lihat ke Timur'], [['RIGHT', 'VW'], 'v-w', 'Lihat ke Barat'],
   [['ISO', 'SWISO', 'SEISO', 'NEISO', 'NWISO'], 'v-iso', 'Tampilan isometrik'],
   [['V', 'SEL', 'SELECT', 'PILIH'], 'tool-select', 'Alat pilih'],
+  [['K', 'KOORD', 'TYPEPT'], 'typecoord', 'Ketik koordinat titik'],
   [['SA', 'SELECTALL', 'ALL'], 'sellayer', 'Pilih semua di layer aktif'],
   [['SSN', 'SELSN'], 'selsn', 'Pilih semua segmen bernomor sama'],
   [['U', 'UNDO'], 'undo', 'Undo'], [['REDO', 'MREDO'], 'redo', 'Redo'],
   [['OS', 'OSNAP', 'SNAP'], 'osnap', 'Pengaturan snap'],
-  [['DTM', 'TIN', 'SURFACE'], 'dtm-new', 'Buat DTM dari layer'],
+  [['DTM', 'TIN', 'SURFACE'], 'dtm-new', 'Buat DTM dengan breakline'],
+  [['DTMCLIP', 'CLIPDTM', 'TRIMDTM'], 'dtm-clip', 'Potong DTM dengan polygon batas'],
+  [['DTMERR', 'CHECKDTM'], 'dtm-errors', 'Daftar error breakline'],
   [['CONT', 'CONTOUR', 'KONTUR'], 'contour', 'Buat kontur'],
+  [['TD', 'TRIDEL', 'DELTRI'], 'tool-tridel', 'Hapus segitiga DTM (klik / kotak)'],
+  [['LONGTRI', 'TRILONG'], 'dtm-longtri', 'Hapus segitiga panjang / tipis di tepi DTM'],
+  [['DTMSAVE', 'SDTM', 'SAVEDTM'], 'dtm-save', 'Simpan DTM ke Surpac (.dtm + .str)'],
+  [['DTMOPEN', 'ODTM', 'LOADDTM'], 'imp-dtm', 'Buka DTM Surpac (.dtm + .str)'],
+  [['DTMX', 'XDTM', 'DAYLIGHT', 'INTERSECT'], 'dtm-x', 'Perpotongan 2 DTM → garis & batas cut/fill'],
+  [['OV', 'OVERLAY', 'GIS'], 'overlay', 'Overlay polygon (intersect/union/erase) dengan elevasi'],
+  [['ORTHO', 'IMG', 'FOTO'], 'ortho', 'Muat orthophoto / citra'],
+  [['GEOREF', 'GR'], 'georef', 'Georeferensi citra dengan 2 titik'],
+  [['SAT', 'SATELIT', 'BASEMAP'], 'sat', 'Citra satelit online'],
+  [['CRS', 'UTM'], 'crs', 'Zona UTM proyek'],
+  [['TXT', 'FIELD', 'DST', 'DATASTUDIO'], 'field', 'Data Studio: edit & impor data lapangan TXT'],
+  [['PYDS', 'PYSTUDIO'], 'pystudio', 'Surpac Data Studio (Python, tema MineGeo)'],
+  [['PY', 'PYTHON'], 'py', 'Jalankan script Python'],
   [['VOL', 'VOLUME', 'CUTFILL'], 'vol', 'Volume cut/fill (eksak)'],
   [['STOCK', 'STOCKPILE'], 'vol-sp', 'Volume stockpile'],
   [['STY', 'STYLE', 'STYLES'], 'styles', 'Kelola style string'],
@@ -439,22 +630,26 @@ const CMDS = [
   [['RE', 'REGEN'], 'regen', 'Gambar ulang'],
   [['GO', 'GOTO'], 'goto', 'Pergi ke koordinat'],
   [['LBLZ'], 'lbl-z', 'Label elevasi on/off'], [['LBLSN'], 'lbl-sn', 'Label nomor string on/off'], [['LBLD'], 'lbl-desc', 'Label deskripsi on/off'],
-  [['QSAVE', 'SAVE'], 'save', 'Simpan proyek'], [['OPEN'], 'open', 'Buka proyek'], [['NEW'], 'new', 'Proyek baru'],
+  [['LS', 'QSAVE', 'SAVE', 'LSAVE', 'SAVELAYER'], 'lsave', 'Simpan layer aktif ke filenya'],
+  [['LSA', 'SAVEAS', 'LSAVEAS'], 'lsaveas', 'Simpan layer aktif sebagai (STR/DXF/SHP/CSV/GeoJSON)'],
+  [['SAVEALL', 'LSALL'], 'lsaveall', 'Simpan semua layer yang berubah'],
+  [['PSAVE'], 'save', 'Simpan proyek (.mgp)'],
+  [['VTX', 'VERTEX', 'MARKERS', 'PTS'], 'vtx', 'Tampilkan / sembunyikan vertex semua string'], [['OPEN'], 'open', 'Buka proyek'], [['NEW'], 'new', 'Proyek baru'],
   [['HELP', '?'], 'help', 'Panduan']
 ];
 const ALIAS = new Map(); CMDS.forEach(c => c[0].forEach(a => ALIAS.set(a, c)));
 const PROMPT = {
   select: 'Pilih objek:', pan: 'PAN  seret untuk menggeser:', orbit: '3DORBIT  seret kiri = putar, kanan = zoom:',
   point: 'POINT  tentukan titik (klik / x,y,z / @dx,dy):', line: 'LINE  tentukan titik berikut [C=tutup  U=batal titik]:', poly: 'POLYGON  tentukan titik berikut [U=batal titik]:',
-  clip: 'CLIP  digitize batas, Enter untuk selesai:', measure: 'DIST  tentukan titik:', section: 'SECTION  tentukan titik A lalu B:', identify: 'ID  tentukan titik / objek:',
-  vmove: 'MOVEPT  seret vertex:', vins: 'INSPT  klik pada segmen:', vdel: 'DELPT  klik vertex:', sdel: 'DELSEG  klik segmen:', brk: 'BREAK  klik vertex / segmen:', join: 'JOIN  klik ujung string pertama lalu kedua:', renum: 'RENUM  klik string:'
+  clip: 'CLIP  digitize batas, Enter untuk selesai:', pick: 'PILIH BATAS  klik polygon tertutup, Enter = selesai, Esc = batal:', measure: 'DIST  tentukan titik:', section: 'SECTION  tentukan titik A lalu B:', identify: 'ID  tentukan titik / objek:',
+  ppoint: 'TITIK  klik / ketik x,y,z atau @dx,dy [Esc batal]:', tridel: 'TRIDEL  klik segitiga / seret kotak:', vmove: 'MOVEPT  seret vertex:', vins: 'INSPT  klik pada segmen:', vdel: 'DELPT  klik vertex:', sdel: 'DELSEG  klik segmen:', brk: 'BREAK  klik vertex / segmen:', join: 'JOIN  klik ujung string pertama lalu kedua:', renum: 'RENUM  klik string:'
 };
 let lastCmd = null;
 function cmdLog(t, kind = '') {
   const h = $('#cmdHist'); const d = document.createElement('div'); d.className = 'cl ' + kind; d.textContent = t; h.appendChild(d);
   while (h.children.length > 3) h.firstChild.remove();
 }
-function setPrompt() { $('#cmdPrompt').textContent = PROMPT[S.tool] || 'Perintah:'; }
+function setPrompt() { $('#cmdPrompt').textContent = S.tool === 'ppoint' && T.getPPick() ? T.getPPick().prompt + ' [x,y,z / Esc]:' : (PROMPT[S.tool] || 'Perintah:'); }
 function parsePoint(t) {
   const last = T.lastPoint();
   const zDef = () => {
@@ -486,7 +681,7 @@ function parsePoint(t) {
   }
   return null;
 }
-const KEYS = { copy: 'Ctrl+C', paste: 'Ctrl+V', paste2: 'Ctrl+Shift+V', save: 'Ctrl+S', saveas: 'Ctrl+Shift+S', open: 'Ctrl+O', undo: 'Ctrl+Z', redo: 'Ctrl+Y', sellayer: 'Ctrl+A', goto: 'Ctrl+G', del: 'Delete', help: 'F1', osnap: 'F3', 'v-plan': 'Home' };
+const KEYS = { copy: 'Ctrl+C', paste: 'Ctrl+V', paste2: 'Ctrl+Shift+V', lsave: 'Ctrl+S', lsaveas: 'Ctrl+Shift+S', open: 'Ctrl+O', undo: 'Ctrl+Z', redo: 'Ctrl+Y', sellayer: 'Ctrl+A', goto: 'Ctrl+G', del: 'Delete', help: 'F1', osnap: 'F3', 'v-plan': 'Home' };
 function cmdHint(act) { const c = CMDS.find(c => c[1] === act); return c ? `  —  perintah: ${c[0].slice(0, 3).join(', ')}` : ''; }
 // tombol toolbar / menu: tampilkan perintah & pintasannya di baris perintah (seperti AutoCAD menampilkan _LINE)
 function runUI(act) {
@@ -499,6 +694,7 @@ function runUI(act) {
 async function execCmd(raw) {
   const t = raw.trim();
   const dig = ['line', 'point', 'poly', 'clip'].includes(S.tool);
+  if (!t && S.tool === 'pick') { cmdLog('↵ selesai memilih'); T.finishPick(true); return; }
   if (!t) {
     if (dig || S.tool === 'measure') { cmdLog('↵ selesai'); T.finishDigitize(true); return; }
     if (lastCmd) { cmdLog(`↺ ${lastCmd}`); return execCmd(lastCmd); }
@@ -518,7 +714,7 @@ async function execCmd(raw) {
   cmdLog(`${word} — ${c[2]}`, 'ok');
   lastCmd = word;
   const act = c[1];
-  if (act === 'erase') { if (!selItems().length) { setTool('select'); cmdLog('Pilih objek dulu, lalu ketik E', 'err'); return; } return run('del'); }
+  if (act === 'erase') { if (!selItems().length && !(S.selMode === 'vertex' && S.selV.length)) { setTool('select'); cmdLog('Pilih objek dulu, lalu ketik E', 'err'); return; } return run('del'); }
   if (act === 'copypaste') { if (!selItems().length) { setTool('select'); cmdLog('Pilih objek dulu, lalu ketik CO', 'err'); return; } A.copySel(); return run('paste2'); }
   if (act === 'v-w') return V.setView('w');
   return run(act);
@@ -563,10 +759,12 @@ async function osnapDialog() {
   Object.assign(S.settings.snap, v); syncSnapBtns();
 }
 function escAction() {
+  if (S.tool === 'pick') { T.finishPick(false); cmdLog('*Batal*'); return; }
+  if (S.tool === 'ppoint') { T.cancelPPick(); cmdLog('*Batal*'); return; }
   const dig = ['line', 'point', 'poly', 'clip'].includes(S.tool);
   if (dig) T.finishDigitize(false);
   else if (S.tool !== 'select') { T.resetTemp(); if (S.tool === 'measure') renderRight(); else setTool('select'); }
-  else { S.sel = []; emit('selection'); }
+  else { S.sel = []; S.selV = []; emit('selection'); }
   cmdLog('*Batal*');
 }
 
@@ -576,7 +774,7 @@ function onKey(e) {
   if (tag === 'INPUT' || tag === 'SELECT' || tag === 'TEXTAREA') return;
   const k = e.key.toLowerCase();
   if (e.ctrlKey || e.metaKey) {
-    const map = { s: e.shiftKey ? 'saveas' : 'save', o: 'open', z: 'undo', y: 'redo', c: 'copy', v: e.shiftKey ? 'paste2' : 'paste', a: 'sellayer', g: 'goto' };
+    const map = { s: e.shiftKey ? 'lsaveas' : 'lsave', o: 'open', z: 'undo', y: 'redo', c: 'copy', v: e.shiftKey ? 'paste2' : 'paste', a: 'sellayer', g: 'goto' };
     if (map[k]) { e.preventDefault(); run(map[k]); }
     return;
   }
@@ -618,7 +816,9 @@ function setupDrop() {
       else if (ext === 'dxf') await A.importDXF([obj]);
       else if (ext === 'gpx') await A.importGPX([obj]);
       else if (ext === 'ssi' || ext === 'mgs') await A.importSSI([obj]);
-      else if (['csv', 'txt', 'xyz', 'pts'].includes(ext)) await A.importCSV([obj]);
+      else if (ext === 'txt') await A.fieldImport([obj]);
+      else if (ext === 'dtm') toast('Buka DTM Surpac lewat menu DTM → Buka DTM Surpac (perlu file .str pasangannya)', 'warn');
+      else if (['csv', 'xyz', 'pts'].includes(ext)) await A.importCSV([obj]);
       else toast(`Format .${ext} belum didukung lewat drag & drop`, 'warn');
     }
   });
@@ -650,6 +850,8 @@ function init() {
   $('#btnAbout').onclick = () => run('about'); $('#btnAbout').innerHTML = ICON.info;
   $('#addLayer').innerHTML = ICON.plus; $('#addLayer').onclick = () => A.newLayer();
   $('#addDTM').innerHTML = ICON.plus; $('#addDTM').onclick = () => A.createDTM();
+  $('#addImg').innerHTML = ICON.image; $('#addImg').onclick = () => runUI('ortho');
+  $('#addSat').innerHTML = ICON.globe; $('#addSat').onclick = () => runUI('sat');
   $('#projName').ondblclick = () => A.renameProject();
   T.initTools(V);
   applyTheme(theme);
