@@ -1,0 +1,122 @@
+// MineGeo - state aplikasi, event, undo/redo
+const PALETTE = ['#22d3ee', '#a78bfa', '#34d399', '#f472b6', '#60a5fa', '#fb923c', '#f87171', '#2dd4bf', '#c084fc', '#4ade80'];
+
+export const S = {
+  project: { name: 'Proyek Baru', layers: [], dtms: [], nextId: 1 },
+  path: null,
+  dirty: false,
+  activeLayerId: null,
+  sel: null,            // { layerId, itemId }
+  tool: 'select',
+  view: '2d',
+  section: null,        // { A:[x,y], B:[x,y] }
+  report: [],           // riwayat laporan
+  settings: {
+    theme: 'dark', snap: true, defaultZ: 0, zMode: 'const',
+    zExag: 1, labels: false, grid: true, vexag: 1
+  }
+};
+
+const listeners = {};
+export function on(ev, fn) { (listeners[ev] || (listeners[ev] = [])).push(fn); }
+export function emit(ev, data) { (listeners[ev] || []).forEach(f => f(data)); }
+
+export function newId() { return S.project.nextId++; }
+export function colorFor(i) { return PALETTE[i % PALETTE.length]; }
+
+export function getLayer(id) { return S.project.layers.find(l => l.id === id) || null; }
+export function getDTM(id) { return S.project.dtms.find(d => d.id === id) || null; }
+export function activeLayer() {
+  let l = getLayer(S.activeLayerId);
+  if (!l) {
+    l = S.project.layers[0];
+    if (!l) l = addLayer('Layer 1');
+    S.activeLayerId = l.id;
+  }
+  return l;
+}
+export function addLayer(name, items = []) {
+  const l = { id: newId(), name, color: colorFor(S.project.layers.length), visible: true, items: [] };
+  items.forEach(it => addItem(l, it));
+  S.project.layers.push(l);
+  return l;
+}
+export function addItem(layer, it) {
+  const item = { id: newId(), type: it.type || 'line', sn: it.sn || 1, closed: !!it.closed, pts: it.pts.map(p => [p[0], p[1], p[2] || 0, p[3] || '']) };
+  layer.items.push(item);
+  return item;
+}
+export function addDTM(name, pts, tris) {
+  const d = { id: newId(), name, visible: true, mode: 'fill', pts, tris };
+  S.project.dtms.push(d);
+  return d;
+}
+export function selected() {
+  if (!S.sel) return null;
+  const l = getLayer(S.sel.layerId); if (!l) return null;
+  const it = l.items.find(i => i.id === S.sel.itemId);
+  return it ? { layer: l, item: it } : null;
+}
+
+// ---------- undo/redo ----------
+const undoStack = [], redoStack = [];
+function snap() {
+  return { layers: structuredClone(S.project.layers), dtms: S.project.dtms.slice(), nextId: S.project.nextId };
+}
+function restore(s) {
+  S.project.layers = s.layers; S.project.dtms = s.dtms; S.project.nextId = Math.max(S.project.nextId, s.nextId);
+  if (!selected()) S.sel = null;
+}
+export function checkpoint() {
+  undoStack.push(snap()); if (undoStack.length > 40) undoStack.shift();
+  redoStack.length = 0; S.dirty = true;
+}
+export function undo() {
+  if (!undoStack.length) return false;
+  redoStack.push(snap()); restore(undoStack.pop()); S.dirty = true; return true;
+}
+export function redo() {
+  if (!redoStack.length) return false;
+  undoStack.push(snap()); restore(redoStack.pop()); S.dirty = true; return true;
+}
+export function clearHistory() { undoStack.length = 0; redoStack.length = 0; }
+
+// ---------- proyek ----------
+export function serialize() {
+  return JSON.stringify({
+    app: 'MineGeo', format: 1, name: S.project.name, nextId: S.project.nextId,
+    layers: S.project.layers, dtms: S.project.dtms,
+    settings: { zExag: S.settings.zExag, defaultZ: S.settings.defaultZ }
+  });
+}
+export function loadProject(json) {
+  const o = JSON.parse(json);
+  if (o.app !== 'MineGeo') throw new Error('Bukan file proyek MineGeo');
+  S.project = { name: o.name || 'Proyek', layers: o.layers || [], dtms: o.dtms || [], nextId: o.nextId || 1 };
+  let maxId = 0;
+  for (const l of S.project.layers) { maxId = Math.max(maxId, l.id); for (const i of l.items) maxId = Math.max(maxId, i.id); }
+  for (const d of S.project.dtms) maxId = Math.max(maxId, d.id);
+  S.project.nextId = Math.max(S.project.nextId, maxId + 1);
+  if (o.settings) Object.assign(S.settings, o.settings);
+  S.activeLayerId = S.project.layers[0]?.id ?? null;
+  S.sel = null; S.section = null; S.dirty = false;
+  clearHistory();
+}
+export function resetProject() {
+  S.project = { name: 'Proyek Baru', layers: [], dtms: [], nextId: 1 };
+  S.path = null; S.dirty = false; S.sel = null; S.section = null; S.activeLayerId = null;
+  clearHistory();
+}
+
+// batas (extent) data
+export function extent(onlyVisible = true) {
+  const b = [Infinity, Infinity, -Infinity, -Infinity, Infinity, -Infinity];
+  const add = (p) => {
+    if (p[0] < b[0]) b[0] = p[0]; if (p[1] < b[1]) b[1] = p[1];
+    if (p[0] > b[2]) b[2] = p[0]; if (p[1] > b[3]) b[3] = p[1];
+    const z = p[2] || 0; if (z < b[4]) b[4] = z; if (z > b[5]) b[5] = z;
+  };
+  for (const l of S.project.layers) if (!onlyVisible || l.visible) for (const it of l.items) it.pts.forEach(add);
+  for (const d of S.project.dtms) if (!onlyVisible || d.visible) d.pts.forEach(add);
+  return isFinite(b[0]) ? b : null;
+}

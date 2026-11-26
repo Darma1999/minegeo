@@ -1,0 +1,61 @@
+<!DOCTYPE html>
+<html lang="id" data-theme="dark">
+<head>
+  <meta charset="UTF-8">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' data: blob:; style-src 'self' 'unsafe-inline'; script-src 'self'">
+  <title>MineGeo</title>
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <div id="app">
+    <header id="topbar">
+      <div class="brand"><img src="logo.svg" alt=""><span>Mine<b>Geo</b></span></div>
+      <nav id="menubar"></nav>
+      <div class="spacer"></div>
+      <div id="projName" title="Klik ganda untuk ganti nama proyek"></div>
+      <button id="btnTheme" class="ib" title="Tema gelap / terang"></button>
+      <button id="btnAbout" class="ib" title="Tentang MineGeo"></button>
+    </header>
+    <div id="toolbar"></div>
+    <main>
+      <aside id="left">
+        <section class="panel">
+          <div class="phead"><span>Layer</span><button id="addLayer" class="ib" title="Layer baru"></button></div>
+          <div id="layerList" class="plist"></div>
+        </section>
+        <section class="panel">
+          <div class="phead"><span>Permukaan (DTM)</span><button id="addDTM" class="ib" title="Buat DTM"></button></div>
+          <div id="dtmList" class="plist"></div>
+        </section>
+      </aside>
+      <section id="center">
+        <div id="views">
+          <div id="c2dWrap"><canvas id="c2d"></canvas></div>
+          <div id="v3d" style="display:none"></div>
+          <div id="dropOverlay">Lepaskan file .str / .dxf / .csv / .txt / .gpx / .mgp di sini</div>
+        </div>
+        <div id="sectionPanel" class="hidden">
+          <div id="secSplit"></div>
+          <div class="sechead">
+            <span>Penampang A–B</span>
+            <label>Pembesaran vertikal <input id="secVe" type="number" step="any" value="1" min="0.1"></label>
+            <button id="secPng" class="btn">Simpan PNG</button>
+            <button id="secClose" class="btn">Tutup</button>
+          </div>
+          <div class="secbody"><canvas id="secCanvas"></canvas></div>
+        </div>
+      </section>
+      <aside id="right"><div id="props"></div></aside>
+    </main>
+    <footer id="status">
+      <span id="stX">X —</span><span id="stY">Y —</span><span id="stZ">Z —</span>
+      <span id="stSnap" class="snapb">SNAP</span>
+      <span id="hint"></span>
+      <span class="spacer"></span>
+      <span id="stCount"></span>
+    </footer>
+  </div>
+  <div id="toast"></div>
+  <script src="dist/app.bundle.js"></script>
+</body>
+</html>
