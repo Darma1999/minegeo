@@ -15,8 +15,10 @@
 | **Snap** | Titik (vertex), Garis (posisi pada segmen, Z diinterpolasi), Permukaan (Z dari DTM), bisa digabung. |
 | **Edit** | Pindah / sisip / hapus titik, **hapus segmen** (seperti GIS), **break** di vertex atau di segmen, **join** (boleh beda nomor string dan beda layer), ganti nomor string (segmen / se-layer / semua layer), tutup/buka, balik arah, garis ↔ titik, offset jenjang, set/drape Z, geser XYZ, **copy–paste** (layer sama atau lain, dengan geser dan nomor baru), pilih kotak / Shift+klik, undo/redo. |
 | **Klip** | Dalam / luar batas, baik dengan string tertutup terpilih maupun batas yang didigitize manual. Berlaku untuk layer dan DTM. |
-| **Style** | Style per **nomor string** yang berlaku global: warna, tipe garis, marker, ukuran, label nomor string / deskripsi / elevasi. Sekali diterapkan, semua string bernomor sama ikut berubah. Impor `.ssi` Surpac (format teks), simpan/muat `.mgs`. |
-| **DTM** | TIN Delaunay dari layer (batas & panjang sisi maks.), tampilan warna / warna+garis / garis / polos, kontur minor/mayor, info luas 2D/3D. |
+| **Baris perintah** | Seperti AutoCAD: `L`, `PL`, `POL`, `PO`, `E`, `M`, `CO`, `O`, `BR`, `J`, `ID`, `DI`, `Z`, `P`, `3DO`, `PLAN`, `U`, `OS`/F3, dll. Spasi/Enter = jalankan atau ulangi. Koordinat `x,y,z`, `@dx,dy`, `@jarak<sudut`, `@jarak>azimuth`, atau jarak langsung. |
+| **Identifikasi** | `ID`: koordinat, layer/string/segmen, panjang datar & miring, luas & keliling, kemiringan segmen dan permukaan DTM dalam **% dan derajat**, arah turun, selisih antar DTM. |
+| **Style** | Style per **nomor string** yang berlaku global: warna, tipe garis, marker, ukuran, label nomor string / deskripsi / elevasi. Sekali diterapkan, semua string bernomor sama ikut berubah. Impor `.ssi` Surpac (format HOOPS: warna nama/RGB, pola garis, tebal, simbol marker, ssi_method, rentang mulai-akhir-langkah, default), simpan/muat `.mgs`. |
+| **DTM** | TIN Delaunay dari layer (batas & panjang sisi maks.). Warna **per level elevasi** (interval), gradasi, **kemiringan**, atau satu warna, dengan 7 palet nyaman mata dan legenda. Garis segitiga tegas yang warnanya bisa diatur, plus shading. Kontur minor/mayor, info luas 2D/3D. |
 | **Volume** | **Eksak** dengan perpotongan segitiga TIN (metode prisma segitiga, seperti DTM-ke-DTM di Surpac): DTM vs DTM, DTM vs elevasi, stockpile. Batas boleh cekung, dan hasil dilaporkan per segmen batas: cut, fill, bersih, luas, tonase, CSV. |
 | **Penampang** | Profil A–B, pembesaran vertikal, tampilan tegak lurus di jendela grafis dengan **irisan ± lebar** (slab). |
 | **Impor/Ekspor** | `.str` Surpac, `.dxf` (termasuk 3DFACE/TIN), `.csv/.txt/.xyz`, `.gpx` → UTM, PNG. Proyek `.mgp`. |
@@ -36,7 +38,10 @@
 4. Tekan **S**, lalu klik titik A dan B untuk membuat penampang. Klik **Lihat di jendela** untuk melihat irisannya.
 5. Seret dengan tombol kanan untuk memutar ke 3D, dan tekan **Home** untuk kembali ke plan. Simpan proyek dengan **Ctrl+S**.
 
-### Pintasan
+### Pintasan & perintah
+
+Ketik perintah di mana saja (seperti AutoCAD), lalu Enter/Spasi. Daftar lengkap ada di **Bantuan → Panduan** (F1).
+
 
 `V` pilih • `O` orbit • `T` pin pusat rotasi • `P` titik • `L` garis • `G` polygon • `W` pindah titik • `I` sisip titik • `D` hapus titik • `E` hapus segmen • `B` break • `J` join • `N` nomor string • `M` ukur • `S` penampang • `K` ketik koordinat • `F` zoom semua • `Home`/`1` plan • `2` `3` `4` lihat ke U/T/S • `5` isometrik • panah = putar 5° • `Ctrl+C/V` salin/tempel • `Ctrl+Shift+V` tempel khusus • `Ctrl+A` pilih semua di layer • `Ctrl+G` ke koordinat • `Ctrl+Z/Y` undo/redo • `F1` bantuan
 

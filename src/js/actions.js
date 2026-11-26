@@ -2,6 +2,7 @@
 import { S, emit, addLayer, addItem, addDTM, getLayer, getDTM, activeLayer, checkpoint, serialize, loadProject, resetProject, selected, selItems, setSel, undo, redo, extent } from './state.js';
 import * as E from './edit.js';
 import { parseSSI, newStyle, autoStyles, invalidateStyles, setStyleForSn, LINE_TYPES, MARKERS } from './styles.js';
+import { dtmStyle, PALETTES, DTM_DEFAULT } from './dtmstyle.js';
 import * as IO from './io.js';
 import { buildTIN, contours, TinIndex, volumeExact, tinStats, polyArea, polyLength, bboxOf } from './geom.js';
 import { form, message, toast, esc, fmt } from './ui.js';
@@ -568,12 +569,14 @@ export async function styleEditor() {
       <label class="frow check"><input type="radio" name="cm" value="layer" ${S.settings.colorMode !== 'style' ? 'checked' : ''}> Warnai menurut layer</label>
     </div>
     <div class="style-tools"><button class="btn" data-x="add">+ Tambah style</button><button class="btn" data-x="auto">Buat otomatis dari string yang ada</button><button class="btn" data-x="clear">Hapus semua</button></div>
-    <div class="style-table"><table class="rep"><tr><th>Dari</th><th>Sampai</th><th>Nama</th><th>Warna</th><th>Garis</th><th>Marker</th><th>Ukuran</th><th title="Label nomor string">No.</th><th title="Label deskripsi">Desk</th><th title="Label elevasi">Z</th><th title="Tampil">👁</th><th></th></tr>
+    <div class="style-table"><table class="rep"><tr><th>Dari</th><th>Sampai</th><th title="Langkah rentang (mis. 10, 99, 10)">Langkah</th><th>Nama</th><th>Warna</th><th>Garis</th><th title="Tebal garis">Tebal</th><th title="Marker di vertex garis">Marker</th><th title="Simbol untuk titik tunggal (spot height)">Simbol titik</th><th>Ukuran</th><th title="Label nomor string">No.</th><th title="Label deskripsi">Desk</th><th title="Label elevasi">Z</th><th title="Tampil">👁</th><th></th></tr>
     ${rows.map((r, i) => `<tr data-i="${i}">
-      <td><input type="number" data-k="from" value="${r.from}" style="width:64px"></td><td><input type="number" data-k="to" value="${r.to}" style="width:64px"></td>
+      ${r.isDefault ? '<td colspan="3"><b>Default</b> <small class="muted">(string lain)</small></td>' : `<td><input type="number" data-k="from" value="${r.from}" style="width:62px"></td><td><input type="number" data-k="to" value="${r.to}" style="width:62px"></td><td><input type="number" data-k="step" value="${r.step || 1}" style="width:48px"></td>`}
       <td><input data-k="name" value="${esc(r.name)}" style="width:110px"></td><td><input type="color" data-k="color" value="${r.color}" class="sw"></td>
       <td><select data-k="line">${LINE_TYPES.map(o => `<option value="${o.value}" ${o.value === r.line ? 'selected' : ''}>${o.label}</option>`).join('')}</select></td>
+      <td><input type="number" data-k="width" value="${r.width || 1}" min="1" max="10" style="width:44px"></td>
       <td><select data-k="marker">${MARKERS.map(o => `<option value="${o.value}" ${o.value === r.marker ? 'selected' : ''}>${o.label}</option>`).join('')}</select></td>
+      <td><select data-k="pointMarker">${MARKERS.filter(o => o.value !== 'none').map(o => `<option value="${o.value}" ${o.value === (r.pointMarker || 'cross') ? 'selected' : ''}>${o.label}</option>`).join('')}</select></td>
       <td><input type="number" data-k="msize" value="${r.msize}" style="width:52px"></td>
       <td><input type="checkbox" data-k="lblSn" ${r.lblSn ? 'checked' : ''}></td><td><input type="checkbox" data-k="lblDesc" ${r.lblDesc ? 'checked' : ''}></td><td><input type="checkbox" data-k="lblZ" ${r.lblZ ? 'checked' : ''}></td>
       <td><input type="checkbox" data-k="visible" ${r.visible !== false ? 'checked' : ''}></td>
@@ -595,7 +598,7 @@ export async function styleEditor() {
     const x = e.target.dataset.x, del = e.target.dataset.del;
     if (!x && del === undefined) return;
     read();
-    if (x === 'add') { const mx = rows.reduce((m, r) => Math.max(m, r.to), 0); rows.push(newStyle(mx + 1, mx + 1)); }
+    if (x === 'add') { const mx = rows.filter(r => !r.isDefault).reduce((m, r) => Math.max(m, r.from), 0); rows.unshift(newStyle(mx + 1, mx + 1)); }
     if (x === 'auto') { const cur = S.project.styles; S.project.styles = rows; rows.push(...autoStyles()); S.project.styles = cur; }
     if (x === 'clear') rows.length = 0;
     if (del !== undefined) rows.splice(+del, 1);
@@ -606,24 +609,24 @@ export async function styleEditor() {
   if (!ok) return;
   read();
   checkpoint();
-  S.project.styles = rows.sort((a, b) => a.from - b.from);
+  S.project.styles = rows;
   const cm = el.querySelector('input[name=cm]:checked'); if (cm) S.settings.colorMode = cm.value;
   invalidateStyles(); emit('styles'); toast('Style diterapkan ke semua string', 'ok');
 }
-export async function importSSI() {
-  const files = await openText([{ name: 'Styles Surpac', extensions: ['ssi'] }, { name: 'Style MineGeo', extensions: ['mgs', 'json'] }], false, 'Impor style');
+export async function importSSI(given) {
+  const files = given || await openText([{ name: 'Styles Surpac', extensions: ['ssi'] }, { name: 'Style MineGeo', extensions: ['mgs', 'json'] }], false, 'Impor style');
   const f = files[0]; if (!f) return;
   try {
     let st;
     if (/\.(mgs|json)$/i.test(f.name)) { const o = JSON.parse(f.text); st = o.styles || o; }
     else st = parseSSI(f.text);
     const v = await form('Impor style', [
-      { key: 'p', type: 'html', html: `<p>${st.length} style terbaca dari <b>${esc(f.name)}</b>.</p>` },
+      { key: 'p', type: 'html', html: `<p>${st.length} style string terbaca dari <b>${esc(f.name)}</b>${st.some(x => x.isDefault) ? ' (termasuk style default)' : ''}${st.triStyles?.length ? `, ${st.triStyles.length} style DTM (TRIOBJECTS) diabaikan` : ''}.</p>` },
       { key: 'mode', label: 'Cara', type: 'select', options: [{ value: 'replace', label: 'Ganti semua style' }, { value: 'merge', label: 'Gabungkan (style baru diprioritaskan)' }] }
     ], { okText: 'Terapkan' });
     if (!v) return;
     checkpoint();
-    S.project.styles = v.mode === 'replace' ? st : [...st, ...S.project.styles];
+    S.project.styles = v.mode === 'replace' ? [...st] : [...st, ...S.project.styles.filter(x => !(x.isDefault && st.some(y => y.isDefault)))];
     S.settings.colorMode = 'style'; invalidateStyles(); emit('styles');
     toast(`${st.length} style diterapkan`, 'ok');
   } catch (e) { message('Impor style', `<p>${esc(e.message)}</p>`); }
@@ -690,42 +693,45 @@ export function stringStatsRows(layer, it) {
 }
 
 export function help() {
+  const cmdRows = [
+    ['L / PL', 'Gambar garis (polyline)'], ['POL', 'Gambar polygon'], ['PO', 'Gambar titik'],
+    ['E', 'Hapus objek terpilih'], ['M', 'Geser ΔX ΔY ΔZ'], ['CO', 'Salin (tempel khusus)'], ['O', 'Offset'],
+    ['BR', 'Break string'], ['J', 'Join string (boleh beda nomor)'], ['MV / IV / DV', 'Pindah / sisip / hapus titik'], ['DS', 'Hapus segmen'],
+    ['SN', 'Ganti nomor string'], ['CLIP / CLIPSEL', 'Klip manual / dengan batas terpilih'], ['CL / REV', 'Tutup-buka / balik arah'],
+    ['ID (LI, AREA, SLOPE)', 'Identifikasi koordinat, objek, panjang, luas, kemiringan % dan °'], ['DI', 'Ukur jarak, azimuth, kemiringan'],
+    ['SEC', 'Penampang'], ['Z', 'Zoom semua'], ['P', 'Pan'], ['3DO', 'Orbit'], ['PIN / UNPIN', 'Pin / lepas pusat rotasi'],
+    ['PLAN, FRONT, BACK, LEFT, RIGHT, ISO', 'Arah pandang'], ['U / REDO', 'Undo / redo'], ['OS / F3', 'Object snap'],
+    ['DTM, CONT, VOL, STOCK', 'DTM, kontur, volume, stockpile'], ['STY', 'Style string'], ['GO', 'Pergi ke koordinat']
+  ];
   message('Panduan singkat MineGeo', `
   <div class="help">
-  <h4>Navigasi jendela grafis (plan &amp; 3D dalam satu jendela, tanpa distorsi perspektif)</h4>
+  <h4>Baris perintah (seperti AutoCAD)</h4>
+  <p>Ketik perintah di mana saja lalu tekan <b>Enter</b> atau <b>Spasi</b>. Enter/Spasi kosong = ulangi perintah terakhir atau selesaikan gambar. <b>Esc</b> = batal.</p>
+  <table class="rep">${cmdRows.map(r => `<tr><td><b>${r[0]}</b></td><td>${r[1]}</td></tr>`).join('')}</table>
+  <h4>Input koordinat saat menggambar / ID / PIN</h4>
   <table class="rep">
-   <tr><td>Roda mouse</td><td>Zoom di posisi kursor</td></tr>
-   <tr><td>Tombol tengah (roda) seret</td><td>Geser (pan)</td></tr>
-   <tr><td>Tombol kanan seret</td><td>Putar (rotate) — di sekitar pin bila ada</td></tr>
-   <tr><td>Shift / Ctrl + tombol tengah seret</td><td>Putar</td></tr>
-   <tr><td>Alat Orbit (O)</td><td>Seret kiri = putar, seret kanan = zoom (seperti Surpac)</td></tr>
-   <tr><td>Klik ganda tombol tengah / alat Pin (T)</td><td>Pin pusat rotasi di titik, garis atau permukaan</td></tr>
-   <tr><td>Home / 1 / 2 / 3 / 4 / 5</td><td>Plan • lihat ke Utara • ke Timur • ke Selatan • Isometrik</td></tr>
-   <tr><td>Panah kiri/kanan/atas/bawah</td><td>Putar 5° • Page Up/Down = zoom</td></tr>
-   <tr><td>F</td><td>Zoom ke semua data (reset graphics)</td></tr>
+   <tr><td><b>x,y</b> atau <b>x,y,z</b></td><td>Koordinat absolut (Easting, Northing, Elevasi)</td></tr>
+   <tr><td><b>@dx,dy[,dz]</b></td><td>Relatif terhadap titik terakhir</td></tr>
+   <tr><td><b>@jarak&lt;sudut</b></td><td>Polar AutoCAD (sudut dari Timur, berlawanan jarum jam)</td></tr>
+   <tr><td><b>@jarak&gt;azimuth</b></td><td>Polar survey (azimuth dari Utara, searah jarum jam)</td></tr>
+   <tr><td><b>angka saja</b></td><td>Jarak langsung ke arah kursor</td></tr>
+   <tr><td><b>C</b> / <b>U</b></td><td>Tutup string / batalkan titik terakhir</td></tr>
   </table>
-  <h4>Gambar &amp; edit</h4>
+  <h4>Navigasi mouse</h4>
   <table class="rep">
-   <tr><td>V</td><td>Pilih (Shift+klik tambah, seret = pilih kotak)</td></tr>
-   <tr><td>P / L / G</td><td>Gambar titik / garis / polygon</td></tr>
-   <tr><td>I / D / E</td><td>Sisip titik / hapus titik / hapus segmen</td></tr>
-   <tr><td>W</td><td>Pindah titik (seret vertex mana saja)</td></tr>
-   <tr><td>B / J / N</td><td>Break string / join string / ganti nomor string</td></tr>
-   <tr><td>Ctrl+C / Ctrl+V / Ctrl+Shift+V</td><td>Salin / tempel / tempel khusus (layer lain, geser, nomor baru)</td></tr>
-   <tr><td>K, C, Backspace, Enter</td><td>Ketik koordinat, tutup string, hapus titik terakhir, selesai</td></tr>
-   <tr><td>Delete</td><td>Hapus string terpilih • Ctrl+Z / Ctrl+Y undo / redo</td></tr>
-   <tr><td>M / S</td><td>Ukur • penampang</td></tr>
+   <tr><td>Roda mouse</td><td>Zoom di kursor</td></tr><tr><td>Tombol tengah seret</td><td>Geser</td></tr>
+   <tr><td>Tombol kanan seret</td><td>Putar (searah gerakan mouse) — di sekitar pin bila ada</td></tr>
+   <tr><td>Klik ganda tombol tengah</td><td>Pin pusat rotasi</td></tr>
+   <tr><td>Home • panah • PageUp/Down</td><td>Plan • putar 5° • zoom</td></tr>
   </table>
-  <h4>Snap</h4>
-  <p>Tombol snap di toolbar: <b>Titik</b> (vertex), <b>Garis</b> (posisi pada segmen, Z diinterpolasi), <b>Permukaan</b> (Z dari DTM). Bila tidak ada yang tertangkap, titik diletakkan di bidang Z digitize.</p>
+  <h4>DTM</h4>
+  <p>Klik tombol gaya di daftar DTM (mis. "Per level") untuk mengatur warna: <b>per level elevasi</b> dengan interval, gradasi, <b>kemiringan</b> (kelas derajat), atau satu warna. Garis segitiga bisa dipertegas dan diberi warna, dan shading membantu membaca relief. Legenda tampil di kiri atas.</p>
   <h4>Volume</h4>
-  <p>Volume dihitung <b>eksak</b> dengan memotong setiap segitiga permukaan atas terhadap segitiga permukaan acuan dan segitiga batas (metode prisma segitiga TIN, sama seperti DTM-ke-DTM di Surpac). Hasil dipisah cut/fill dan dilaporkan per segmen batas.</p>
+  <p>Volume dihitung eksak dengan perpotongan segitiga TIN (metode prisma segitiga seperti Surpac) dan dilaporkan per segmen batas.</p>
   <h4>Style</h4>
-  <p>Menu Style → Kelola style: atur warna, tipe garis, marker dan label per rentang nomor string. Sekali diatur, semua string bernomor sama di semua layer langsung mengikuti. File .ssi Surpac dapat diimpor.</p>
+  <p>Impor file <b>.ssi</b> Surpac (menu Style / seret file ke jendela). Warna, pola garis, tebal, simbol marker, metode (garis/marker/label Z) dan rentang <i>mulai, akhir, langkah</i> dibaca otomatis.</p>
   </div>`, { wide: true });
 }
-
-
 export async function about() {
   let ver = 'dev'; try { if (api) ver = await api.version(); } catch { }
   message('Tentang MineGeo', `
@@ -739,3 +745,35 @@ export async function about() {
 }
 
 export { undo, redo, extent };
+
+
+// ================= STYLE DTM =================
+export async function dtmStyleDialog(id) {
+  const d = getDTM(id); if (!d) return;
+  const st = dtmStyle(d);
+  const pal = Object.entries(PALETTES).filter(([k]) => k !== 'slope').map(([value, p]) => ({ value, label: p.label }));
+  const v = await form(`Tampilan DTM — ${d.name}`, [
+    { key: 'color', label: 'Pewarnaan permukaan', type: 'select', value: st.color, options: [
+      { value: 'band', label: 'Per level elevasi (band / interval)' }, { value: 'elev', label: 'Gradasi elevasi' },
+      { value: 'slope', label: 'Kemiringan (slope, derajat)' }, { value: 'single', label: 'Satu warna' }] },
+    { key: 'palette', label: 'Palet warna', type: 'select', value: st.palette, options: pal, show: v => v.color === 'band' || v.color === 'elev' },
+    { key: 'interval', label: 'Interval level (m), 0 = otomatis', type: 'number', value: st.interval, step: 'any', show: v => v.color === 'band' },
+    { key: 'slopeClasses', label: 'Batas kelas kemiringan (derajat, pisahkan koma)', value: (st.slopeClasses || DTM_DEFAULT.slopeClasses).join(', '), show: v => v.color === 'slope', hint: 'Contoh: 5, 10, 15, 20, 30, 45, 60' },
+    { key: 'single', label: 'Warna permukaan', type: 'color', value: st.single, show: v => v.color === 'single' },
+    { key: 'faces', label: 'Tampilkan permukaan (isi segitiga)', type: 'checkbox', value: st.faces !== false },
+    { key: 'shade', label: 'Bayangan cahaya (hillshade) — membantu membaca relief', type: 'checkbox', value: st.shade },
+    { key: 'opacity', label: 'Opasitas permukaan (0.05 – 1)', type: 'number', value: st.opacity ?? 1, step: 'any' },
+    { key: 'edges', label: 'Tampilkan garis segitiga (TIN)', type: 'checkbox', value: st.edges },
+    { key: 'edgeColor', label: 'Warna garis segitiga', type: 'color', value: st.edgeColor, show: v => v.edges },
+    { key: 'edgeOpacity', label: 'Ketegasan garis segitiga (0.05 – 1)', type: 'number', value: st.edgeOpacity, step: 'any', show: v => v.edges },
+    { key: 'all', label: 'Terapkan juga ke semua DTM lain', type: 'checkbox', value: false }
+  ], { okText: 'Terapkan', wide: true });
+  if (!v) return;
+  const classes = String(v.slopeClasses || '').split(/[,; ]+/).map(Number).filter(x => isFinite(x) && x > 0).sort((a, b) => a - b);
+  const patch = { color: v.color, palette: v.palette || st.palette, interval: v.interval > 0 ? v.interval : 0, single: v.single || st.single,
+    faces: v.faces, shade: v.shade, opacity: Math.max(0.05, Math.min(1, v.opacity || 1)), edges: v.edges, edgeColor: v.edgeColor || st.edgeColor,
+    edgeOpacity: Math.max(0.05, Math.min(1, v.edgeOpacity || 0.55)), slopeClasses: classes.length ? classes : st.slopeClasses };
+  const targets = v.all ? S.project.dtms : [d];
+  targets.forEach(x => { x.style = { ...dtmStyle(x), ...patch }; });
+  S.dirty = true; emit('visual');
+}

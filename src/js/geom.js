@@ -138,6 +138,22 @@ export class TinIndex {
   }
   ci(x) { return Math.min(this.nx - 1, Math.max(0, Math.floor((x - this.bb[0]) / this.cw))); }
   cj(y) { return Math.min(this.ny - 1, Math.max(0, Math.floor((y - this.bb[1]) / this.ch))); }
+  // segitiga yang memuat titik XY -> [A,B,C] atau null
+  locate(x, y) {
+    const bb = this.bb;
+    if (x < bb[0] || x > bb[2] || y < bb[1] || y > bb[3]) return null;
+    const list = this.cells[this.cj(y) * this.nx + this.ci(x)];
+    if (!list) return null;
+    for (const t of list) {
+      const A = this.pts[this.tris[3 * t]], B = this.pts[this.tris[3 * t + 1]], C = this.pts[this.tris[3 * t + 2]];
+      const det = (B[1] - C[1]) * (A[0] - C[0]) + (C[0] - B[0]) * (A[1] - C[1]);
+      if (det === 0) continue;
+      const l1 = ((B[1] - C[1]) * (x - C[0]) + (C[0] - B[0]) * (y - C[1])) / det;
+      const l2 = ((C[1] - A[1]) * (x - C[0]) + (A[0] - C[0]) * (y - C[1])) / det;
+      if (l1 >= -1e-9 && l2 >= -1e-9 && 1 - l1 - l2 >= -1e-9) return [A, B, C];
+    }
+    return null;
+  }
   zAt(x, y) {
     const bb = this.bb;
     if (x < bb[0] || x > bb[2] || y < bb[1] || y > bb[3]) return null;

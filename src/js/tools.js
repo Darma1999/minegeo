@@ -1,6 +1,8 @@
 // MineGeo - alat interaksi pada jendela grafis tunggal
 import { S, emit, activeLayer, addItem, checkpoint, selected, selItems, setSel, toggleSel, isSel, findItem } from './state.js';
-import { distPointSeg, dist2, dist3, azimuth, toDMS } from './geom.js';
+import { distPointSeg, dist2, dist3, azimuth, toDMS, polyLength, polyArea } from './geom.js';
+import { tinIndexOf } from './view.js';
+import { planeSlope } from './dtmstyle.js';
 import * as E from './edit.js';
 import { form, toast, fmt } from './ui.js';
 
@@ -11,6 +13,8 @@ let snapNow = null;       // hasil snap di posisi kursor
 let box = null;           // kotak seleksi
 let joinFirst = null;     // { layer, item, end, p }
 let cursorS = null;
+let idInfo = null;
+export const getIdentify = () => idInfo;
 
 export const TOOL_INFO = {
   select: 'Pilih: klik string • Shift+klik tambah/kurang • seret area kosong = pilih kotak • seret vertex string terpilih = pindah • klik ganda vertex = edit XYZ',
@@ -28,6 +32,8 @@ export const TOOL_INFO = {
   renum: 'Ganti nomor string: klik string',
   measure: 'Ukur: klik titik-titik • jarak datar, miring, azimuth, ΔZ, grade • Esc ulang',
   section: 'Penampang: klik titik A lalu B',
+  identify: 'Identifikasi (ID): klik objek / permukaan — koordinat, string, panjang, luas, kemiringan segmen & permukaan (% dan derajat)',
+  pan: 'Geser (PAN): seret kiri untuk menggeser tampilan',
   clip: 'Klip manual: gambar polygon batas, Enter / klik kanan untuk selesai'
 };
 const DIG = new Set(['point', 'line', 'poly', 'clip', 'measure', 'section']);
@@ -39,7 +45,7 @@ export function initTools(view) {
 }
 export function setTool(t) {
   if ((S.tool === 'line' || S.tool === 'point' || S.tool === 'poly') && tmp.length) finishDigitize(true);
-  S.tool = t; tmp = []; joinFirst = null; box = null;
+  S.tool = t; tmp = []; joinFirst = null; box = null; if (t !== 'identify') idInfo = null;
   emit('tool', t); V.render();
 }
 export function resetTemp() { tmp = []; joinFirst = null; V.render(); emitDig(); }
@@ -120,6 +126,8 @@ function onDown(e, sx, sy) {
     return;
   }
   if (t === 'pivot') { pivotPick(sx, sy); return; }
+  if (t === 'pan') { drag = { kind: 'pan', x: sx, y: sy }; return; }
+  if (t === 'identify') { idInfo = identifyAt(sx, sy); emit('identify', idInfo); V.render(); return; }
   if (t === 'vins') {
     const s = findSegment(sx, sy, 8);
     if (!s) { toast('Klik tepat pada segmen garis', 'warn'); return; }
@@ -177,6 +185,7 @@ function onDown(e, sx, sy) {
 }
 function onMove(e, sx, sy) {
   cursorS = [sx, sy];
+  if (drag && drag.kind === 'pan') { V.pan(sx - drag.x, sy - drag.y); drag.x = sx; drag.y = sy; return; }
   if (drag && drag.kind === 'vertex') {
     if (!drag.moved) { if (Math.abs(sx - drag.x0) + Math.abs(sy - drag.y0) < 3) return; checkpoint(); drag.moved = true; }
     const P = drag.item.pts[drag.idx];
@@ -188,7 +197,7 @@ function onMove(e, sx, sy) {
     return;
   }
   if (box) { box.x1 = sx; box.y1 = sy; if (Math.abs(sx - box.x0) + Math.abs(sy - box.y0) > 4) box.pending = false; V.render(); return; }
-  const wantSnap = DIG.has(S.tool) || S.tool === 'pivot' || S.tool === 'vmove';
+  const wantSnap = DIG.has(S.tool) || S.tool === 'pivot' || S.tool === 'vmove' || S.tool === 'identify';
   snapNow = wantSnap ? snapAt(sx, sy) : null;
   const w = snapNow ? snapNow.p : (S.project.dtms.some(d => d.visible) ? (V.surfaceAt(sx, sy) || V.planePoint(sx, sy, S.settings.defaultZ)) : V.planePoint(sx, sy, S.settings.defaultZ));
   const v = snapNow ? null : findVertex(sx, sy, 6);
@@ -298,10 +307,53 @@ export function getMeasure() {
   for (let i = 1; i < tmp.length; i++) {
     const a = tmp[i - 1], b = tmp[i];
     const d = dist2(a, b), d3 = dist3(a, b), dz = (+b[2] || 0) - (+a[2] || 0), az = azimuth(a, b);
-    segs.push({ d, d3, dz, az, azs: toDMS(az), grade: d ? dz / d * 100 : 0 });
+    segs.push({ d, d3, dz, az, azs: toDMS(az), grade: d ? dz / d * 100 : 0, deg: Math.atan2(dz, d) * 180 / Math.PI });
     total += d; total3d += d3;
   }
   return { segs, total, total3d };
+}
+
+// ---------------- identifikasi ----------------
+function segInfo(A, B) {
+  const d = dist2(A, B), d3 = dist3(A, B), dz = (+B[2] || 0) - (+A[2] || 0), az = azimuth(A, B);
+  return { d, d3, dz, az, azs: toDMS(az), pct: d ? dz / d * 100 : 0, deg: Math.atan2(dz, d) * 180 / Math.PI };
+}
+export function identifyAt(sx, sy) {
+  const s = snapAt(sx, sy);
+  let p = s.p;
+  if (s.kind === 'plane') { const w = V.surfaceAt(sx, sy); if (w) p = w; }
+  const info = { p: p.slice(0, 3), kind: s.kind, obj: null, vertex: null, seg: null, dtms: [] };
+  const v = findVertex(sx, sy, 10);
+  const sg = findSegment(sx, sy, 8);
+  const hit = v || sg || findAnyItem(sx, sy, 8);
+  if (hit) {
+    const it = hit.item, ly = hit.layer, n = it.pts.length;
+    const zs = it.pts.map(q => +q[2] || 0);
+    info.obj = {
+      layer: ly.name, sn: it.sn, seg: ly.items.filter(i => i.sn === it.sn).indexOf(it) + 1, type: it.type === 'points' ? 'Titik' : it.closed ? 'Garis tertutup (polygon)' : 'Garis terbuka',
+      n, len2d: it.type === 'line' ? polyLength(it.pts, it.closed, false) : null, len3d: it.type === 'line' ? polyLength(it.pts, it.closed, true) : null,
+      area: it.type === 'line' && it.closed && n > 2 ? polyArea(it.pts) : null, zmin: Math.min(...zs), zmax: Math.max(...zs)
+    };
+    if (v) info.vertex = { idx: v.idx + 1, p: v.p.slice(0, 3), desc: v.p[3] || '' };
+    const segHit = sg && sg.item === it ? sg : null;
+    if (segHit) {
+      const A = it.pts[segHit.seg], B = it.pts[(segHit.seg + 1) % n];
+      info.seg = { from: segHit.seg + 1, to: (segHit.seg + 1) % n + 1, ...segInfo(A, B) };
+    } else if (v && it.type === 'line' && n > 1) {
+      const i = v.idx, j = i < n - 1 ? i + 1 : (it.closed ? 0 : i - 1);
+      const A = it.pts[Math.min(i, j)], B = it.pts[Math.max(i, j)];
+      info.seg = { from: Math.min(i, j) + 1, to: Math.max(i, j) + 1, ...segInfo(A, B) };
+    }
+  }
+  for (const d of S.project.dtms) {
+    if (!d.visible) continue;
+    const idx = tinIndexOf(d);
+    const tri = idx.locate(p[0], p[1]);
+    if (!tri) continue;
+    const z = idx.zAt(p[0], p[1]);
+    info.dtms.push({ name: d.name, z, slope: planeSlope(tri[0], tri[1], tri[2]) });
+  }
+  return info;
 }
 
 // ---------------- overlay ----------------
@@ -330,6 +382,16 @@ function drawOverlay(ctx, v) {
       ctx.textAlign = 'left';
     }
   }
+  if (idInfo && S.tool === 'identify') {
+    const q = v.project(idInfo.p);
+    ctx.strokeStyle = '#f59e0b'; ctx.fillStyle = '#f59e0b'; ctx.lineWidth = 2;
+    ctx.beginPath(); ctx.arc(q[0], q[1], 6, 0, Math.PI * 2); ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(q[0] - 12, q[1]); ctx.lineTo(q[0] + 12, q[1]); ctx.moveTo(q[0], q[1] - 12); ctx.lineTo(q[0], q[1] + 12); ctx.stroke();
+    const t = `X ${fmt(idInfo.p[0], 3)}  Y ${fmt(idInfo.p[1], 3)}  Z ${fmt(idInfo.p[2], 3)}`;
+    ctx.font = '12px Consolas, monospace'; const w = ctx.measureText(t).width + 10;
+    ctx.fillStyle = v.colors.overlay; ctx.fillRect(q[0] + 12, q[1] - 26, w, 18);
+    ctx.fillStyle = v.colors.text; ctx.fillText(t, q[0] + 17, q[1] - 13);
+  }
   if (joinFirst) {
     const it = joinFirst.item; const p = joinFirst.end === 'start' ? it.pts[0] : it.pts[it.pts.length - 1];
     const s = v.project(p); ctx.strokeStyle = '#f59e0b'; ctx.lineWidth = 3; ctx.beginPath(); ctx.arc(s[0], s[1], 10, 0, Math.PI * 2); ctx.stroke();
@@ -354,3 +416,29 @@ function drawOverlay(ctx, v) {
   }
 }
 export { findItem };
+
+// ---------------- API untuk command line ----------------
+export function lastPoint() { return tmp.length ? tmp[tmp.length - 1] : null; }
+export function cursorWorld() {
+  if (!cursorS) return null;
+  return snapNow ? snapNow.p : V.planePoint(cursorS[0], cursorS[1], lastPoint() ? lastPoint()[2] : S.settings.defaultZ);
+}
+export function acceptsPoint() { return DIG.has(S.tool) || S.tool === 'pivot' || S.tool === 'identify'; }
+export function addPointWorld(p, hasZ = true) {
+  const t = S.tool;
+  if (!hasZ) { const d = S.project.dtms.find(x => x.visible); if (d) { const z = tinIndexOf(d).zAt(p[0], p[1]); if (z != null) p = [p[0], p[1], z]; } }
+  if (t === 'pivot') { V.setPivot(p); toast(`Pusat rotasi di-pin di ${fmt(p[0], 2)}, ${fmt(p[1], 2)}`, 'ok'); return; }
+  if (t === 'identify') {
+    const s = V.project(p); idInfo = identifyAt(s[0], s[1]);
+    const vz = idInfo.vertex && Math.hypot(idInfo.vertex.p[0] - p[0], idInfo.vertex.p[1] - p[1]) < 1e-3 ? idInfo.vertex.p[2] : null;
+    idInfo.p = [p[0], p[1], hasZ ? p[2] : (vz ?? p[2])];
+    emit('identify', idInfo); V.render(); return;
+  }
+  if (!DIG.has(t)) return;
+  tmp.push(p.slice(0, 3));
+  if (t === 'section' && tmp.length === 2) { S.section = { A: [tmp[0][0], tmp[0][1]], B: [tmp[1][0], tmp[1][1]] }; tmp = []; emit('section'); }
+  const s = V.project(p);
+  if (s[0] < 0 || s[1] < 0 || s[0] > V.W || s[1] > V.H) { V.ensureOrigin(); V.C = V.toLocal(p); }
+  V.render(); emitDig();
+}
+export function digCount() { return tmp.length; }

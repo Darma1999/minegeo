@@ -3,6 +3,12 @@ import * as THREE from 'three';
 import { S, extent, isSel, selItems } from './state.js';
 import { effStyle, DASH } from './styles.js';
 import { rampColor, bboxOf, TinIndex } from './geom.js';
+import { LineSegments2 } from 'three/examples/jsm/lines/LineSegments2.js';
+import { LineSegmentsGeometry } from 'three/examples/jsm/lines/LineSegmentsGeometry.js';
+import { LineMaterial } from 'three/examples/jsm/lines/LineMaterial.js';
+import { dtmStyle, paletteColor, slopeDeg } from './dtmstyle.js';
+const fmtN = (v) => (+v.toFixed(3)).toLocaleString('id-ID');
+const pct = (deg) => Math.round(Math.tan(deg * Math.PI / 180) * 100) + '%';
 
 const D2R = Math.PI / 180;
 const dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
@@ -17,7 +23,8 @@ function markerTex(kind) {
   const g = c.getContext('2d'); g.fillStyle = '#fff'; g.strokeStyle = '#fff'; g.lineWidth = 9; g.lineCap = 'round';
   switch (kind) {
     case 'circle': g.beginPath(); g.arc(32, 32, 24, 0, Math.PI * 2); g.lineWidth = 8; g.stroke(); break;
-    case 'cross': g.beginPath(); g.moveTo(32, 6); g.lineTo(32, 58); g.moveTo(6, 32); g.lineTo(58, 32); g.stroke(); break;
+    case 'circledot': g.beginPath(); g.arc(32, 32, 24, 0, Math.PI * 2); g.lineWidth = 7; g.stroke(); g.beginPath(); g.arc(32, 32, 7, 0, Math.PI * 2); g.fill(); break;
+    case 'cross': g.lineWidth = 7; g.lineCap = 'butt'; g.beginPath(); g.moveTo(32, 2); g.lineTo(32, 62); g.moveTo(2, 32); g.lineTo(62, 32); g.stroke(); break;
     case 'x': g.beginPath(); g.moveTo(10, 10); g.lineTo(54, 54); g.moveTo(54, 10); g.lineTo(10, 54); g.stroke(); break;
     case 'triangle': g.beginPath(); g.moveTo(32, 6); g.lineTo(58, 54); g.lineTo(6, 54); g.closePath(); g.fill(); break;
     case 'dot': g.beginPath(); g.arc(32, 32, 20, 0, Math.PI * 2); g.fill(); break;
@@ -47,7 +54,7 @@ export class GView {
     this.dtmG = new THREE.Group(); this.strG = new THREE.Group(); this.data.add(this.dtmG, this.strG);
     this.frameId = 0; this.needsRebuild = false; this.needsStrings = false;
     this.O = null; this.C = [0, 0, 0]; this.az = 0; this.el = 90; this.upp = 1; this.pivot = null;
-    this.dashMats = []; this.dtmMeshes = [];
+    this.dashMats = []; this.dtmMeshes = []; this.fatMats = []; this.legends = [];
     this.overlays = []; this.handlers = {};
     this.colors = {};
     this.computeBasis();
@@ -173,7 +180,7 @@ export class GView {
     }
     this.render();
   }
-  rotate(dx, dy) { this.setAngles(this.az - dx * 0.35, this.el + dy * 0.35); }
+  rotate(dx, dy) { this.setAngles(this.az + dx * 0.35, this.el + dy * 0.35); }
   setView(name) {
     const v = { plan: [0, 90], n: [0, 0], s: [180, 0], e: [90, 0], w: [270, 0], iso: [35, 35], isoNE: [215, 35] }[name];
     if (!v) return;
@@ -267,41 +274,86 @@ export class GView {
   rebuild() {
     this.ensureOrigin();
     this.needsRebuild = false;
-    this.clearGroup(this.dtmG); this.dtmMeshes = [];
+    this.clearGroup(this.dtmG); this.dtmMeshes = []; this.legends = [];
     if (!this.O) { this.clearGroup(this.strG); this.render(); return; }
     for (const d of S.project.dtms) {
       if (!d.visible) continue;
-      const bb = bboxOf(d.pts); const zr = (bb[5] - bb[4]) || 1;
-      const pos = new Float32Array(d.pts.length * 3), col = new Float32Array(d.pts.length * 3);
-      const solid = new THREE.Color(d.color || '#94a3b8');
-      d.pts.forEach((p, i) => {
-        const q = this.toLocal(p); pos[i * 3] = q[0]; pos[i * 3 + 1] = q[1]; pos[i * 3 + 2] = q[2];
-        if (d.mode === 'solid') { col[i * 3] = solid.r; col[i * 3 + 1] = solid.g; col[i * 3 + 2] = solid.b; }
-        else { const c = rampColor((p[2] - bb[4]) / zr); col[i * 3] = c[0] / 255; col[i * 3 + 1] = c[1] / 255; col[i * 3 + 2] = c[2] / 255; }
-      });
+      const ds = dtmStyle(d);
+      const bb = bboxOf(d.pts);
+      const n = d.pts.length;
+      const pos = new Float32Array(n * 3);
+      d.pts.forEach((p, i) => { const q = this.toLocal(p); pos[i * 3] = q[0]; pos[i * 3 + 1] = q[1]; pos[i * 3 + 2] = q[2]; });
       const g = new THREE.BufferGeometry();
       g.setAttribute('position', new THREE.BufferAttribute(pos, 3));
-      g.setAttribute('color', new THREE.BufferAttribute(col, 3));
-      g.setIndex(d.pts.length > 65535 ? new THREE.Uint32BufferAttribute(d.tris, 1) : new THREE.Uint16BufferAttribute(d.tris, 1));
+      g.setIndex(n > 65535 ? new THREE.Uint32BufferAttribute(d.tris, 1) : new THREE.Uint16BufferAttribute(d.tris, 1));
       g.computeVertexNormals();
-      const op = S.settings.dtmOpacity ?? 1;
-      const mesh = new THREE.Mesh(g, new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: 1, polygonOffsetUnits: 1, transparent: op < 1, opacity: op, depthWrite: op >= 1 }));
-      mesh.visible = d.mode !== 'wire';
+      const op = Math.max(0.05, Math.min(1, ds.opacity ?? 1));
+      const matOpts = { side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: 1.5, polygonOffsetUnits: 2, transparent: op < 1, opacity: op, depthWrite: op >= 1 };
+      let geom = g, mat;
+      const M = ds.shade ? THREE.MeshLambertMaterial : THREE.MeshBasicMaterial;
+      if (ds.color === 'elev' || ds.color === 'band') {
+        let z0 = bb[4], z1 = bb[5]; if (z1 - z0 < 1e-6) z1 = z0 + 1;
+        let tex, legend;
+        if (ds.color === 'band') {
+          const iv = ds.interval > 0 ? ds.interval : niceStep((z1 - z0) / 12);
+          z0 = Math.floor(z0 / iv) * iv; let nb = Math.max(1, Math.ceil((z1 - z0) / iv - 1e-9)); if (nb > 256) nb = 256;
+          z1 = z0 + nb * iv;
+          const data = new Uint8Array(nb * 4);
+          const items = [];
+          for (let k = 0; k < nb; k++) { const c = paletteColor(ds.palette, nb === 1 ? 0.5 : k / (nb - 1)); data.set([c[0], c[1], c[2], 255], k * 4); items.push({ c: `rgb(${c[0]},${c[1]},${c[2]})`, label: `${fmtN(z0 + k * iv)} – ${fmtN(z0 + (k + 1) * iv)}` }); }
+          tex = new THREE.DataTexture(data, nb, 1, THREE.RGBAFormat); tex.magFilter = THREE.NearestFilter; tex.minFilter = THREE.NearestFilter;
+          legend = { name: d.name, kind: 'band', items: items.reverse(), unit: 'Elevasi (m)' };
+        } else {
+          const N = 256, data = new Uint8Array(N * 4);
+          for (let k = 0; k < N; k++) { const c = paletteColor(ds.palette, k / (N - 1)); data.set([c[0], c[1], c[2], 255], k * 4); }
+          tex = new THREE.DataTexture(data, N, 1, THREE.RGBAFormat); tex.magFilter = THREE.LinearFilter; tex.minFilter = THREE.LinearFilter;
+          legend = { name: d.name, kind: 'grad', palette: ds.palette, min: z0, max: z1, unit: 'Elevasi (m)' };
+        }
+        tex.colorSpace = THREE.SRGBColorSpace; tex.wrapS = tex.wrapT = THREE.ClampToEdgeWrapping; tex.generateMipmaps = false; tex.needsUpdate = true;
+        const uv = new Float32Array(n * 2);
+        d.pts.forEach((p, i) => { uv[i * 2] = Math.max(0.0005, Math.min(0.9995, (p[2] - z0) / (z1 - z0))); uv[i * 2 + 1] = 0.5; });
+        g.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
+        mat = new M({ ...matOpts, map: tex });
+        this.legends.push(legend);
+      } else if (ds.color === 'slope') {
+        geom = g.toNonIndexed(); geom.computeVertexNormals();
+        const cls = (ds.slopeClasses && ds.slopeClasses.length ? ds.slopeClasses : [5, 10, 15, 20, 30, 45, 60]).slice().sort((a, b) => a - b);
+        const nc = cls.length + 1;
+        const cols = Array.from({ length: nc }, (_, k) => paletteColor(ds.slopePalette || 'slope', nc === 1 ? 0 : k / (nc - 1)));
+        const col = new Float32Array(geom.attributes.position.count * 3);
+        for (let t = 0; t < d.tris.length; t += 3) {
+          const A = d.pts[d.tris[t]], B = d.pts[d.tris[t + 1]], C = d.pts[d.tris[t + 2]];
+          const sd = slopeDeg(A, B, C);
+          let k = cls.findIndex(v => sd < v); if (k < 0) k = cls.length;
+          const c = cols[k];
+          for (let j = 0; j < 3; j++) col.set([c[0] / 255, c[1] / 255, c[2] / 255], (t + j) * 3);
+        }
+        const cAttr = new THREE.BufferAttribute(col, 3); geom.setAttribute('color', cAttr);
+        mat = new M({ ...matOpts, vertexColors: true });
+        // warna vertex di Three dianggap linear: konversi dari sRGB
+        for (let i = 0; i < col.length; i += 3) { const c = new THREE.Color().setRGB(col[i], col[i + 1], col[i + 2], THREE.SRGBColorSpace); col[i] = c.r; col[i + 1] = c.g; col[i + 2] = c.b; }
+        const items = []; for (let k = 0; k < nc; k++) { const c = cols[k]; items.push({ c: `rgb(${c[0]},${c[1]},${c[2]})`, label: k === 0 ? `< ${cls[0]}°  (${pct(cls[0])})` : k === cls.length ? `≥ ${cls[k - 1]}°  (${pct(cls[k - 1])})` : `${cls[k - 1]}° – ${cls[k]}°  (${pct(cls[k - 1])}–${pct(cls[k])})` }); }
+        this.legends.push({ name: d.name, kind: 'band', items: items.reverse(), unit: 'Kemiringan' });
+      } else {
+        mat = new M({ ...matOpts, color: new THREE.Color(ds.single || '#8fa3b8') });
+      }
+      const mesh = new THREE.Mesh(geom, mat);
+      mesh.visible = ds.faces !== false;
       mesh.userData.dtm = d;
       this.dtmG.add(mesh); this.dtmMeshes.push(mesh);
-      if (d.mode === 'wire' || d.mode === 'shadewire') {
-        const wcol = d.mode === 'wire' ? (d.color || '#22d3ee') : '#ffffff';
-        this.dtmG.add(new THREE.LineSegments(new THREE.WireframeGeometry(g), new THREE.LineBasicMaterial({ color: wcol, transparent: true, opacity: d.mode === 'wire' ? 0.85 : 0.22 })));
+      if (ds.edges) {
+        const eo = Math.max(0.05, Math.min(1, ds.edgeOpacity ?? 0.6));
+        this.dtmG.add(new THREE.LineSegments(new THREE.WireframeGeometry(g), new THREE.LineBasicMaterial({ color: ds.edgeColor || '#0b1220', transparent: eo < 1, opacity: eo })));
       }
     }
     this.buildStrings();
   }
   buildStrings() {
     this.needsStrings = false;
-    this.clearGroup(this.strG); this.dashMats = [];
+    this.clearGroup(this.strG); this.dashMats = []; this.fatMats = [];
     if (!this.O) { this.render(); return; }
     const onTop = S.settings.stringsOnTop;
-    // string: kelompokkan per gaya
+    const dpr = this.dpr || 1;
     const lineGroups = new Map(), markGroups = new Map();
     for (const ly of S.project.layers) {
       if (!ly.visible) continue;
@@ -309,7 +361,7 @@ export class GView {
         const st = effStyle(ly, it); if (!st.visible) continue;
         const n = it.pts.length;
         if (it.type === 'line' && st.line !== 'none' && n > 1) {
-          const key = st.color + '|' + st.line;
+          const key = st.color + '|' + st.line + '|' + st.width;
           let arr = lineGroups.get(key); if (!arr) lineGroups.set(key, arr = []);
           const m = n - 1 + (it.closed ? 1 : 0);
           for (let i = 0; i < m; i++) { const a = this.toLocal(it.pts[i]), b = this.toLocal(it.pts[(i + 1) % n]); arr.push(a[0], a[1], a[2], b[0], b[1], b[2]); }
@@ -322,23 +374,24 @@ export class GView {
       }
     }
     for (const [key, arr] of lineGroups) {
-      const [color, line] = key.split('|');
-      const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(arr, 3));
-      let mat;
-      if (DASH[line]) {
-        mat = new THREE.LineDashedMaterial({ color, dashSize: 1, gapSize: 1, depthTest: !onTop });
-        mat.userData.pat = DASH[line];
-        this.dashMats.push(mat);
-        const obj = new THREE.LineSegments(g, mat); obj.computeLineDistances(); obj.renderOrder = 2; this.strG.add(obj);
+      const [color, line, width] = key.split('|');
+      const w = +width || 1;
+      if (w <= 1 && !DASH[line]) {
+        const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(arr, 3));
+        const obj = new THREE.LineSegments(g, new THREE.LineBasicMaterial({ color, depthTest: !onTop })); obj.renderOrder = 2; this.strG.add(obj);
       } else {
-        mat = new THREE.LineBasicMaterial({ color, depthTest: !onTop });
-        const obj = new THREE.LineSegments(g, mat); obj.renderOrder = 2; this.strG.add(obj);
+        const g = new LineSegmentsGeometry(); g.setPositions(arr);
+        const mat = new LineMaterial({ color, linewidth: w * 1.15, dashed: !!DASH[line], depthTest: !onTop, worldUnits: false });
+        mat.resolution.set(this.W, this.H);
+        if (DASH[line]) { mat.userData.pat = DASH[line]; this.dashMats.push(mat); }
+        this.fatMats.push(mat);
+        const obj = new LineSegments2(g, mat); if (DASH[line]) obj.computeLineDistances(); obj.renderOrder = 2; this.strG.add(obj);
       }
     }
     for (const [key, arr] of markGroups) {
       const [color, marker, size] = key.split('|');
       const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(arr, 3));
-      const mat = new THREE.PointsMaterial({ color, size: +size || 5, sizeAttenuation: false, map: markerTex(marker), transparent: true, alphaTest: 0.35, depthTest: !onTop });
+      const mat = new THREE.PointsMaterial({ color, size: (+size || 5) * dpr, sizeAttenuation: false, map: markerTex(marker), transparent: true, alphaTest: 0.3, depthTest: !onTop });
       const obj = new THREE.Points(g, mat); obj.renderOrder = 3; this.strG.add(obj);
     }
     this.render();
@@ -366,6 +419,7 @@ export class GView {
       const p = m.userData.pat;
       m.dashSize = p[0] * this.upp; m.gapSize = (p[1] + (p[3] ? p[2] + p[3] : 0)) * this.upp;
     }
+    for (const m of (this.fatMats || [])) m.resolution.set(this.W, this.H);
     this.renderer.render(this.scene, this.camera);
     this.drawOverlay();
   }
@@ -393,7 +447,35 @@ export class GView {
       ctx.beginPath(); ctx.arc(p[0], p[1], 9, 0, Math.PI * 2); ctx.moveTo(p[0] - 15, p[1]); ctx.lineTo(p[0] + 15, p[1]); ctx.moveTo(p[0], p[1] - 15); ctx.lineTo(p[0], p[1] + 15); ctx.stroke();
       ctx.restore();
     }
+    this.drawLegend();
     this.drawGizmo();
+  }
+  drawLegend() {
+    if (!this.legends || !this.legends.length || S.settings.legend === false) return;
+    const ctx = this.ctx; let x = 12, y = 12;
+    ctx.save(); ctx.font = '11px Segoe UI, sans-serif';
+    for (const L of this.legends.slice(0, 3)) {
+      const rows = L.kind === 'band' ? L.items.slice(0, 24) : null;
+      const h = 34 + (rows ? rows.length * 15 : 120) + (L.kind === 'band' && L.items.length > 24 ? 14 : 0);
+      const w = 168;
+      ctx.fillStyle = this.colors.overlay; ctx.strokeStyle = this.colors.grid; ctx.lineWidth = 1;
+      ctx.beginPath(); ctx.roundRect ? ctx.roundRect(x, y, w, h, 8) : ctx.rect(x, y, w, h); ctx.fill(); ctx.stroke();
+      ctx.fillStyle = this.colors.text; ctx.font = 'bold 11px Segoe UI, sans-serif';
+      ctx.fillText(L.name.length > 24 ? L.name.slice(0, 23) + '…' : L.name, x + 10, y + 16);
+      ctx.font = '10px Segoe UI, sans-serif'; ctx.fillStyle = this.colors.muted; ctx.fillText(L.unit, x + 10, y + 28);
+      ctx.font = '11px Segoe UI, sans-serif';
+      if (rows) {
+        rows.forEach((r, i) => { ctx.fillStyle = r.c; ctx.fillRect(x + 10, y + 34 + i * 15, 18, 11); ctx.fillStyle = this.colors.text; ctx.fillText(r.label, x + 34, y + 43 + i * 15); });
+        if (L.items.length > 24) { ctx.fillStyle = this.colors.muted; ctx.fillText(`… ${L.items.length - 24} level lagi`, x + 10, y + 43 + rows.length * 15); }
+      } else {
+        const gh = 110, gx = x + 10, gy = y + 36;
+        for (let k = 0; k < gh; k++) { const c = paletteColor(L.palette, 1 - k / (gh - 1)); ctx.fillStyle = `rgb(${c[0]},${c[1]},${c[2]})`; ctx.fillRect(gx, gy + k, 18, 1); }
+        ctx.fillStyle = this.colors.text;
+        for (let k = 0; k <= 4; k++) { const v = L.max - (L.max - L.min) * k / 4; ctx.fillText(fmtN(v), gx + 26, gy + 4 + k * (gh - 1) / 4); }
+      }
+      y += h + 8;
+    }
+    ctx.restore();
   }
   drawEmpty() {
     const ctx = this.ctx;
