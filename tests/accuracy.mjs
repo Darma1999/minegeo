@@ -273,6 +273,50 @@ sec('9. Impor data lapangan (Data Studio)');
 }
 
 // ===================================================================
+sec('10. Break & join (titik mandiri, seperti Surpac)');
+{
+  const P = (x, y, z) => [x, y, z, ''];
+  const mkL = () => ({ id: 1, name: 'uji', items: [] });
+  // garis 2 vertex → 2 titik mandiri
+  let L = mkL(); let g = { id: 11, type: 'line', sn: 5, closed: false, pts: [P(0, 0, 10), P(10, 0, 11)] }; L.items.push(g);
+  let r = E.breakEdge(L, g, 0);
+  checkTrue('Break antar 2 vertex: garis 2 titik → 2 titik mandiri', r.lines.length === 0 && r.points === 2 && L.items.length === 1 && L.items[0].type === 'points' && L.items[0].sn === 5 && L.items[0].pts.length === 2);
+  // garis 4 vertex, putus di sisi pertama → titik mandiri + garis 3 titik
+  L = mkL(); g = { id: 12, type: 'line', sn: 7, closed: false, pts: [P(0, 0, 1), P(10, 0, 2), P(20, 0, 3), P(30, 0, 4)] }; L.items.push(g);
+  r = E.breakEdge(L, g, 0);
+  checkTrue('Break antar vertex di ujung: 1 titik mandiri + garis sisa', r.lines.length === 1 && r.lines[0].pts.length === 3 && r.points === 1 && L.items.some(i => i.type === 'points' && i.pts[0][0] === 0 && i.pts[0][2] === 1));
+  // putus di tengah → dua garis, koordinat tidak berubah
+  L = mkL(); g = { id: 13, type: 'line', sn: 7, closed: false, pts: [P(0, 0, 1), P(10, 0, 2), P(20, 0, 3), P(30, 0, 4)] }; L.items.push(g);
+  r = E.breakEdge(L, g, 1);
+  checkTrue('Break antar vertex di tengah: 2 garis tanpa titik ganda', r.lines.length === 2 && r.lines[0].pts.length === 2 && r.lines[1].pts.length === 2 && r.lines[1].pts[0][0] === 20);
+  // segmen / string → titik mandiri
+  L = mkL(); L.items.push({ id: 14, type: 'line', sn: 3, closed: false, pts: [P(0, 0, 0), P(1, 1, 1), P(2, 2, 2)] }, { id: 15, type: 'line', sn: 3, closed: true, pts: [P(5, 5, 0), P(6, 5, 0), P(6, 6, 0)] }, { id: 16, type: 'line', sn: 4, closed: false, pts: [P(9, 9, 0), P(8, 8, 0)] });
+  const r1 = E.explodeString(L, 3);
+  const pt3 = L.items.find(i => i.type === 'points' && i.sn === 3);
+  checkTrue('Break string → titik mandiri (semua segmen string 3)', r1.segs === 2 && r1.n === 6 && pt3.pts.length === 6 && L.items.filter(i => i.type === 'line').length === 1 && L.items.find(i => i.type === 'line').sn === 4);
+  const r2 = E.explodeToPoints(L, L.items.find(i => i.sn === 4));
+  checkTrue('Break segmen → titik mandiri (string lain tidak ikut)', r2.n === 2 && L.items.find(i => i.type === 'points' && i.sn === 4).pts.length === 2 && pt3.pts.length === 6);
+  // join titik mandiri ↔ titik mandiri (string sama)
+  L = mkL(); const pts = { id: 20, type: 'points', sn: 2, closed: false, pts: [P(0, 0, 100), P(10, 0, 101), P(20, 0, 102)] }; L.items.push(pts);
+  let j = E.joinAny({ layer: L, item: pts, idx: 0 }, { layer: L, item: pts, idx: 1 });
+  checkTrue('Join titik mandiri + titik mandiri → garis string sama', j.item.type === 'line' && j.item.sn === 2 && j.item.pts.length === 2 && j.item.pts[0][2] === 100 && j.item.pts[1][2] === 101 && pts.pts.length === 1);
+  // lanjut berantai: ujung garis + titik mandiri berikutnya
+  j = E.joinAny({ layer: L, item: j.item, end: 'end' }, { layer: L, item: pts, idx: 0 });
+  checkTrue('Join berantai ujung garis + titik mandiri', j.item.pts.length === 3 && j.item.pts[2][0] === 20 && !L.items.some(i => i.type === 'points'));
+  // join antar string berbeda: hasil memakai string yang diklik pertama
+  L = mkL(); const a = { id: 30, type: 'points', sn: 8, closed: false, pts: [P(0, 0, 0)] }, b = { id: 31, type: 'line', sn: 9, closed: false, pts: [P(5, 0, 0), P(9, 0, 0)] }; L.items.push(a, b);
+  j = E.joinAny({ layer: L, item: a, idx: 0 }, { layer: L, item: b, end: 'start' });
+  checkTrue('Join antar string: titik string 8 + garis string 9 → string 8', j.item.sn === 8 && j.item.pts.map(p => p[0]).join() === '0,5,9' && L.items.length === 1);
+  // join ujung garis ke ujung garis lain (ujung 'start' kedua dibalik dengan benar)
+  L = mkL(); const c = { id: 40, type: 'line', sn: 1, closed: false, pts: [P(0, 0, 0), P(1, 0, 0)] }, d = { id: 41, type: 'line', sn: 1, closed: false, pts: [P(5, 0, 0), P(2, 0, 0)] }; L.items.push(c, d);
+  j = E.joinAny({ layer: L, item: c, end: 'end' }, { layer: L, item: d, end: 'end' });
+  checkTrue('Join ujung akhir + ujung akhir → urutan titik benar', j.item.pts.map(p => p[0]).join() === '0,1,2,5' && L.items.length === 1);
+  // titik mandiri ikut STR Surpac sebagai segmen 1 titik dan terbaca kembali
+  const back = IO.parseSTR(IO.exportSTR([{ type: 'points', sn: 6, pts: [P(450000.123, 60000.456, 99.789), P(450001, 60001, 100)] }]), 'x').layers[0].items;
+  checkTrue('Titik mandiri → STR → baca ulang tetap titik mandiri', back.length === 1 && back[0].type === 'points' && back[0].pts.length === 2 && Math.abs(back[0].pts[0][0] - 450000.123) < 1e-9);
+}
+
+// ===================================================================
 // laporan
 const pass = R.filter(r => r.ok).length;
 const fmtN = (v) => typeof v === 'number' ? (Math.abs(v) >= 1e6 ? v.toFixed(3) : +v.toPrecision(12)).toString() : String(v);

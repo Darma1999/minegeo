@@ -336,3 +336,9 @@ pre.pylog.err { color: #fb7185; }
 .dline { min-width: 0; padding-right: 6px; gap: 6px; }
 .dline .op { width: 40px; }
 #dtmList, #imgList { overflow-x: hidden; }
+.optlist { display: flex; flex-direction: column; gap: 6px; margin: 6px 0 10px; }
+.optbtn { display: flex; flex-direction: column; gap: 2px; text-align: left; padding: 8px 10px; border-radius: 9px; border: 1px solid var(--border); background: var(--panel-2); color: var(--text); cursor: pointer; }
+.optbtn small { color: var(--muted); font-size: 11px; line-height: 1.35; }
+.optbtn:hover { border-color: color-mix(in srgb, var(--accent) 50%, var(--border)); }
+.optbtn.on { border-color: var(--accent); background: color-mix(in srgb, var(--accent) 14%, var(--panel-2)); }
+.optbtn.on b { color: var(--accent); }

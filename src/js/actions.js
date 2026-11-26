@@ -754,7 +754,7 @@ export function help() {
     ['M', 'Pindah 2 titik (dari → ke)'], ['C2', 'Salin 2 titik'], ['MXYZ', 'Geser ΔX ΔY ΔZ'], ['CO', 'Salin (tempel khusus)'],
     ['RO / SC / MI', 'Putar / skala / cermin'], ['O', 'Offset ala Surpac: jarak + ΔZ / grade / sudut, sisi diklik, bisa berulang'],
     ['LL / REC / CIRCLE / NGON', 'Garis dengan panjang & azimuth, persegi panjang, lingkaran, poligon beraturan'], ['K', 'Ketik koordinat titik'],
-    ['BR', 'Break string'], ['J', 'Join string (boleh beda nomor)'], ['MV / IV / DV', 'Pindah / sisip / hapus titik'], ['DS', 'Hapus segmen'],
+    ['BR', 'Break (opsi di panel kanan)'], ['BRP / BRE', 'Break di titik / antar 2 vertex (bagian 1 titik → titik mandiri)'], ['BRSEG / BRSTR', 'Pecah segmen / seluruh string menjadi titik mandiri'], ['J', 'Join ujung garis / titik mandiri, berantai'], ['JS / JD', 'Join string sama saja / antar string berbeda'], ['MV / IV / DV', 'Pindah / sisip / hapus titik'], ['DS', 'Hapus segmen'],
     ['SN', 'Ganti nomor string'], ['CLIP / CLIPSEL', 'Klip manual / dengan batas terpilih'], ['CL / REV', 'Tutup-buka / balik arah'],
     ['ID (LI, AREA, SLOPE)', 'Identifikasi koordinat, objek, panjang, luas, kemiringan % dan °'], ['DI', 'Ukur jarak, azimuth, kemiringan'],
     ['SEC', 'Penampang'], ['Z', 'Zoom semua'], ['P', 'Pan'], ['3DO', 'Orbit (pusat = tengah layar)'],

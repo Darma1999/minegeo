@@ -22,7 +22,9 @@ export const S = {
     labels: { sn: false, desc: false, z: false },
     colorMode: 'layer',   // 'layer' | 'style'
     stringsOnTop: false, showVertices: false, pointSize: 5, dtmOpacity: 1,
-    prec: { coord: 3, dist: 3, area: 2, angle: 'dms' }
+    prec: { coord: 3, dist: 3, area: 2, angle: 'dms' },
+    brkMode: 'point',     // 'point' | 'edge' | 'segment' | 'string'
+    joinMode: 'same'      // 'same' (string sama saja) | 'any' (antar string berbeda)
   }
 };
 
@@ -103,7 +105,7 @@ export function serialize() {
   return JSON.stringify({
     app: 'MineGeo', format: 2, name: S.project.name, nextId: S.project.nextId,
     layers: S.project.layers, dtms: S.project.dtms, styles: S.project.styles, images: S.images, crs: S.project.crs,
-    settings: { zExag: st.zExag, defaultZ: st.defaultZ, colorMode: st.colorMode, labels: st.labels, snap: st.snap, pointSize: st.pointSize, prec: st.prec, stringsOnTop: st.stringsOnTop }
+    settings: { zExag: st.zExag, defaultZ: st.defaultZ, colorMode: st.colorMode, labels: st.labels, snap: st.snap, pointSize: st.pointSize, prec: st.prec, stringsOnTop: st.stringsOnTop, brkMode: st.brkMode, joinMode: st.joinMode }
   });
 }
 export function loadProject(json) {

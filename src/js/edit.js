@@ -170,3 +170,78 @@ export function clipDTM(dtm, polyPts, mode) {
 }
 
 export { getLayer };
+
+// ---------- titik mandiri (segmen 1 titik, seperti Surpac) ----------
+// Titik mandiri disimpan dalam item 'points' per nomor string (sama dengan pembaca STR).
+export function addStandalone(layer, sn, pts, ref) {
+  let it = layer.items.find(i => i.type === 'points' && i.sn === sn);
+  if (!it) {
+    it = { id: newId(), type: 'points', sn, closed: false, pts: [] };
+    const k = ref ? layer.items.indexOf(ref) : -1;
+    layer.items.splice(k < 0 ? layer.items.length : k + 1, 0, it);
+  }
+  pts.forEach(p => it.pts.push(cp(p)));
+  return it;
+}
+export function removeStandalone(layer, item, idx) {
+  const [p] = item.pts.splice(idx, 1);
+  if (!item.pts.length) removeItem(layer, item);
+  return p;
+}
+// pecah satu segmen garis menjadi titik-titik mandiri (string tetap)
+export function explodeToPoints(layer, item) {
+  if (item.type === 'points') return { item, n: 0 };
+  const pts = item.pts.slice();
+  const pi = addStandalone(layer, item.sn, pts, item);
+  removeItem(layer, item);
+  return { item: pi, n: pts.length };
+}
+// pecah semua segmen bernomor string sama (dalam layer) menjadi titik mandiri
+export function explodeString(layer, sn) {
+  const segs = layer.items.filter(i => i.sn === sn && i.type === 'line');
+  let n = 0, pi = null;
+  for (const it of segs) { const r = explodeToPoints(layer, it); n += r.n; pi = r.item; }
+  return { item: pi, n, segs: segs.length };
+}
+// putus garis di antara 2 vertex (sisi ke-i). Bagian yang tinggal 1 titik menjadi titik mandiri.
+export function breakEdge(layer, item, i) {
+  const n = item.pts.length;
+  if (item.closed) {
+    item.pts = [...item.pts.slice(i + 1), ...item.pts.slice(0, i + 1)];
+    item.closed = false;
+    return { lines: [item], points: 0 };
+  }
+  const a = item.pts.slice(0, i + 1), b = item.pts.slice(i + 1);
+  const lines = []; let points = 0;
+  if (a.length >= 2) { item.pts = a; lines.push(item); }
+  if (b.length >= 2) { const [nb] = insertAfter(layer, item, [{ ...item, pts: b, closed: false }]); lines.push(nb); }
+  if (a.length === 1) { addStandalone(layer, item.sn, a, item); points++; }
+  if (b.length === 1) { addStandalone(layer, item.sn, b, item); points++; }
+  if (a.length < 2) removeItem(layer, item);
+  return { lines, points };
+}
+// ---------- join umum: ujung garis / titik mandiri ----------
+// A, B: { layer, item, end: 'start'|'end' } untuk garis, atau { layer, item, idx } untuk titik mandiri.
+// Hasil memakai nomor string & layer dari A (yang diklik pertama). Ujung baru hasil = 'end'.
+export function joinAny(A, B) {
+  const isPt = (X) => X.item.type === 'points';
+  if (!isPt(A) && !isPt(B) && A.item === B.item) return { item: joinStrings(A.layer, A.item, A.end, B.layer, B.item, B.end), closed: true };
+  if (isPt(A) && isPt(B) && A.item === B.item && A.idx === B.idx) return null;
+  const seqA = isPt(A) ? [A.item.pts[A.idx]] : (A.end === 'end' ? A.item.pts.slice() : A.item.pts.slice().reverse());
+  let seqB = isPt(B) ? [B.item.pts[B.idx]] : (B.end === 'start' ? B.item.pts.slice() : B.item.pts.slice().reverse());
+  if (same(seqA[seqA.length - 1], seqB[0])) seqB = seqB.slice(1);
+  const pts = [...seqA, ...seqB].map(cp);
+  const sn = A.item.sn;
+  // hapus sumber (titik mandiri: indeks besar dulu bila satu item)
+  const ptsDel = [A, B].filter(isPt).sort((x, y) => (x.item === y.item ? y.idx - x.idx : 0));
+  let res;
+  if (!isPt(A)) { res = A.item; res.pts = pts; res.closed = false; res.type = 'line'; }
+  else {
+    res = { id: newId(), type: 'line', sn, closed: false, pts };
+    const k = A.layer.items.indexOf(A.item);
+    A.layer.items.splice(k < 0 ? A.layer.items.length : k + 1, 0, res);
+  }
+  if (!isPt(B)) removeItem(B.layer, B.item);
+  for (const X of ptsDel) removeStandalone(X.layer, X.item, X.idx);
+  return { item: res, closed: false };
+}

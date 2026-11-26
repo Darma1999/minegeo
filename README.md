@@ -53,7 +53,7 @@ Ketik perintah di mana saja (seperti AutoCAD), lalu Enter/Spasi. Daftar lengkap 
 | Kategori | Perintah |
 |---|---|
 | Gambar | `L`/`PL` garis • `POL` polygon • `PO` titik • `LL` garis dengan panjang & azimuth • `REC` persegi • `CIRCLE` lingkaran • `NGON` poligon beraturan • `K` ketik koordinat |
-| Modifikasi | `M` pindah 2 titik • `C2` salin 2 titik • `MXYZ` geser ΔXYZ • `RO` putar • `SC` skala • `MI` cermin • `O` offset • `BR` break • `J` join • `MV`/`IV`/`DV` titik • `DS` hapus segmen • `SN` nomor string • `CLIP` klip |
+| Modifikasi | `M` pindah 2 titik • `C2` salin 2 titik • `MXYZ` geser ΔXYZ • `RO` putar • `SC` skala • `MI` cermin • `O` offset • `BR` break (`BRP` di titik, `BRE` antar 2 vertex, `BRSEG` segmen → titik mandiri, `BRSTR` string → titik mandiri) • `J` join ujung garis / titik mandiri berantai (`JS` string sama, `JD` antar string) • `MV`/`IV`/`DV` titik • `DS` hapus segmen • `SN` nomor string • `CLIP` klip |
 | Pilih & hapus | `SM1` per objek • `SM2` per string • `SM3` per vertex • `E` / Delete hapus |
 | DTM | `DTM` buat • `TD` hapus segitiga • `LONGTRI` • `DTMSAVE` / `DTMOPEN` Surpac • `DTMX` perpotongan • `CONT` kontur • `VOL` volume |
 | GIS & citra | `OV` overlay • `ORTHO` orthophoto • `GEOREF` • `SAT` satelit • `CRS` zona UTM |

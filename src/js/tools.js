@@ -28,8 +28,8 @@ export const TOOL_INFO = {
   vins: 'Sisip titik: klik pada segmen garis untuk menambah vertex',
   vdel: 'Hapus titik: klik vertex yang akan dihapus',
   sdel: 'Hapus segmen: klik pada segmen (seperti GIS) — string terpecah / terbuka',
-  brk: 'Break string: klik vertex atau posisi pada segmen untuk memecah string',
-  join: 'Join: klik dekat ujung string pertama, lalu dekat ujung string kedua (boleh beda nomor string)',
+  brk: 'Break: pilih opsi di panel kanan (di titik / antar 2 vertex / segmen → titik / string → titik), lalu klik garis',
+  join: 'Join: klik ujung garis / titik mandiri pertama, lalu berikutnya (berantai). Opsi string sama / antar string di panel kanan',
   renum: 'Ganti nomor string: klik string',
   measure: 'Ukur: klik titik-titik • jarak datar, miring, azimuth, ΔZ, grade • Esc ulang',
   section: 'Penampang: klik titik A lalu B',
@@ -91,6 +91,23 @@ export function findSegment(sx, sy, r = 8, exclude, filter) {
         best = { layer: ly, item: it, seg: i, t, p: [A[0] + t * (B[0] - A[0]), A[1] + t * (B[1] - A[1]), (+A[2] || 0) + t * ((+B[2] || 0) - (+A[2] || 0)), ''] };
       }
     }
+  });
+  return best;
+}
+// ujung garis terbuka atau titik mandiri terdekat (untuk join)
+export function findJoinEnd(sx, sy, first, r = 12) {
+  let best = null, bd = r;
+  visibleItems((ly, it) => {
+    const P = proj(it);
+    if (it.type === 'points') {
+      P.forEach((q, i) => { const d = Math.hypot(q[0] - sx, q[1] - sy); if (d < bd) { bd = d; best = { layer: ly, item: it, idx: i }; } });
+      return;
+    }
+    if (it.closed || P.length < 2) return;
+    [[0, 'start'], [P.length - 1, 'end']].forEach(([i, end]) => {
+      if (first && first.item === it && first.end === end) return;   // ujung yang sama tidak bisa dipilih lagi
+      const d = Math.hypot(P[i][0] - sx, P[i][1] - sy); if (d < bd) { bd = d; best = { layer: ly, item: it, end }; }
+    });
   });
   return best;
 }
@@ -158,10 +175,33 @@ function onDown(e, sx, sy) {
     checkpoint(); const r = E.deleteSegment(s.layer, s.item, s.seg); setSel(r.map(item => ({ layer: s.layer, item }))); emit('changed'); return;
   }
   if (t === 'brk') {
+    const mode = S.settings.brkMode || 'point';
+    if (mode === 'segment' || mode === 'string') {
+      const hit = findAnyItem(sx, sy, 9, it => it.type === 'line');
+      if (!hit) { toast('Klik pada garis', 'warn'); return; }
+      checkpoint();
+      if (mode === 'segment') {
+        const r = E.explodeToPoints(hit.layer, hit.item);
+        setSel([]); emit('changed'); toast(`Segmen string ${hit.item.sn} dipecah menjadi ${r.n} titik mandiri`, 'ok');
+      } else {
+        const r = E.explodeString(hit.layer, hit.item.sn);
+        setSel([]); emit('changed'); toast(`String ${hit.item.sn}: ${r.segs} segmen dipecah menjadi ${r.n} titik mandiri`, 'ok');
+      }
+      return;
+    }
+    if (mode === 'edge') {
+      const s = findSegment(sx, sy, 9);
+      if (!s) { toast('Klik pada garis di antara 2 vertex', 'warn'); return; }
+      checkpoint();
+      const r = E.breakEdge(s.layer, s.item, s.seg);
+      setSel(r.lines.map(item => ({ layer: s.layer, item }))); emit('changed');
+      toast(r.lines.length ? `Garis diputus di antara vertex ${s.seg + 1}–${s.seg + 2}${r.points ? `, ${r.points} titik menjadi titik mandiri` : ''}` : `Garis 2 vertex dipecah menjadi ${r.points} titik mandiri`, 'ok');
+      return;
+    }
     const v = findVertex(sx, sy, 9);
     if (v && v.item.type === 'line') {
       checkpoint(); const r = E.breakAtVertex(v.layer, v.item, v.idx);
-      if (!r) { toast('Tidak bisa break di ujung string terbuka', 'warn'); return; }
+      if (!r) { toast('Tidak bisa break di ujung string terbuka — pakai opsi "Antar 2 vertex" untuk memisahkan titik ujung', 'warn'); return; }
       setSel(r.map(item => ({ layer: v.layer, item }))); emit('changed'); toast('String dipecah di vertex', 'ok'); return;
     }
     const s = findSegment(sx, sy, 8);
@@ -170,17 +210,20 @@ function onDown(e, sx, sy) {
     setSel(r.map(item => ({ layer: s.layer, item }))); emit('changed'); toast('String dipecah', 'ok'); return;
   }
   if (t === 'join') {
-    const hit = findAnyItem(sx, sy, 10, it => it.type === 'line');
-    if (!hit) { toast('Klik dekat ujung sebuah garis', 'warn'); return; }
-    const P = proj(hit.item);
-    const ds = Math.hypot(P[0][0] - sx, P[0][1] - sy), de = Math.hypot(P[P.length - 1][0] - sx, P[P.length - 1][1] - sy);
-    const end = ds <= de ? 'start' : 'end';
-    if (hit.item.closed) { toast('String tertutup tidak bisa di-join (buka dulu)', 'warn'); return; }
-    if (!joinFirst) { joinFirst = { layer: hit.layer, item: hit.item, end }; setSel([hit]); emit('selection'); toast('Sekarang klik dekat ujung string kedua', 'info'); return; }
+    const hit = findJoinEnd(sx, sy, joinFirst);
+    if (!hit) { toast('Klik dekat ujung garis terbuka atau titik mandiri', 'warn'); return; }
+    if (!joinFirst) { joinFirst = hit; setSel([{ layer: hit.layer, item: hit.item }]); emit('selection'); V.render(); toast('Klik ujung garis / titik mandiri berikutnya', 'info'); return; }
+    if (S.settings.joinMode !== 'any' && hit.item.sn !== joinFirst.item.sn) {
+      toast(`String berbeda (${joinFirst.item.sn} dan ${hit.item.sn}). Mode "String sama" aktif — ganti ke "Antar string" untuk menggabungkan string berbeda`, 'warn'); return;
+    }
     checkpoint();
-    const res = E.joinStrings(joinFirst.layer, joinFirst.item, joinFirst.end, hit.layer, hit.item, end);
-    setSel([{ layer: joinFirst.layer, item: res }]); joinFirst = null;
-    emit('changed'); toast(res.closed ? 'String ditutup' : 'String digabung', 'ok'); return;
+    const res = E.joinAny(joinFirst, hit);
+    if (!res) { toast('Titik yang sama diklik dua kali', 'warn'); return; }
+    const layer = joinFirst.item.type === 'points' ? joinFirst.layer : joinFirst.layer;
+    setSel([{ layer, item: res.item }]);
+    // lanjut berantai seperti Surpac: ujung baru menjadi titik awal join berikutnya
+    joinFirst = res.closed ? null : { layer, item: res.item, end: 'end' };
+    emit('changed'); toast(res.closed ? 'String ditutup' : `Digabung menjadi string ${res.item.sn} (${res.item.pts.length} titik) — klik berikutnya untuk melanjutkan, Esc selesai`, 'ok'); return;
   }
   if (t === 'renum') {
     const hit = findAnyItem(sx, sy, 9);
@@ -481,7 +524,7 @@ function drawOverlay(ctx, v) {
     ctx.fillStyle = v.colors.text; ctx.fillText(t, q[0] + 17, q[1] - 13);
   }
   if (joinFirst) {
-    const it = joinFirst.item; const p = joinFirst.end === 'start' ? it.pts[0] : it.pts[it.pts.length - 1];
+    const it = joinFirst.item; const p = it.type === 'points' ? it.pts[joinFirst.idx] : (joinFirst.end === 'start' ? it.pts[0] : it.pts[it.pts.length - 1]);
     const s = v.project(p); ctx.strokeStyle = '#f59e0b'; ctx.lineWidth = 3; ctx.beginPath(); ctx.arc(s[0], s[1], 10, 0, Math.PI * 2); ctx.stroke();
   }
   if (box && !box.pending) {

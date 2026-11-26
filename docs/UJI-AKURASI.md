@@ -1,6 +1,6 @@
 # Laporan uji akurasi MineGeo
 
-Tanggal: 2026-11-26 • 90/90 uji lulus
+Tanggal: 2026-11-26 • 100/100 uji lulus
 
 Setiap uji membandingkan hasil MineGeo dengan nilai teoretis yang diketahui pasti (rumus geometri, bidang analitik, nilai referensi UTM). Koordinat uji memakai angka UTM besar (E 538.000, N 9.935.000) untuk memastikan tidak ada kehilangan presisi.
 
@@ -139,3 +139,18 @@ Setiap uji membandingkan hasil MineGeo dengan nilai teoretis yang diketahui past
 | Deteksi: elevasi bukan angka, lonjakan Z, koordinat ganda, no-data | benar invalid@2 spike@4 dup@6 z@7 | benar invalid@2 spike@4 dup@6 z@7 | 0.0e+0 | 0 | ✅ lulus |
 | Deteksi: kolom Northing/Easting tertukar | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
 | Format spasi + mode titik (spot height) | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+
+## 10. Break & join (titik mandiri, seperti Surpac)
+
+| Uji | Nilai seharusnya | Hasil MineGeo | Deviasi | Toleransi | Status |
+|---|---|---|---|---|---|
+| Break antar 2 vertex: garis 2 titik → 2 titik mandiri | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| Break antar vertex di ujung: 1 titik mandiri + garis sisa | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| Break antar vertex di tengah: 2 garis tanpa titik ganda | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| Break string → titik mandiri (semua segmen string 3) | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| Break segmen → titik mandiri (string lain tidak ikut) | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| Join titik mandiri + titik mandiri → garis string sama | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| Join berantai ujung garis + titik mandiri | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| Join antar string: titik string 8 + garis string 9 → string 8 | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| Join ujung akhir + ujung akhir → urutan titik benar | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| Titik mandiri → STR → baca ulang tetap titik mandiri | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
