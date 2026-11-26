@@ -21,7 +21,7 @@ function openModal(title, bodyEl, buttons, opts = {}) {
     modalOpen++;
     const root = document.createElement('div');
     root.className = 'modal-back';
-    root.innerHTML = `<div class="modal ${opts.wide ? 'wide' : ''}" role="dialog">
+    root.innerHTML = `<div class="modal ${opts.xwide ? 'xwide' : opts.wide ? 'wide' : ''}" role="dialog">
       <div class="modal-head"><span>${esc(title)}</span><button class="x" title="Tutup">✕</button></div>
       <div class="modal-body"></div><div class="modal-foot"></div></div>`;
     $('.modal-body', root).appendChild(bodyEl);
@@ -50,7 +50,7 @@ function openModal(title, bodyEl, buttons, opts = {}) {
 }
 
 export function message(title, html, opts = {}) {
-  const body = document.createElement('div'); body.innerHTML = html;
+  const body = opts.body || document.createElement('div'); if (!opts.body) body.innerHTML = html;
   const buttons = opts.buttons || [{ label: 'Tutup', primary: true, value: true }];
   return openModal(title, body, buttons, opts);
 }

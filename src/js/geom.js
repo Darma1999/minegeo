@@ -300,3 +300,189 @@ export function rampColor(t) {
   }
   return RAMP[RAMP.length - 1][1];
 }
+
+// =====================================================================
+// VOLUME EKSAK — perpotongan segitiga TIN (metode prisma segitiga)
+// Setiap segitiga permukaan atas dipotong dengan segitiga permukaan acuan
+// (dan segitiga batas). Di dalam tiap poligon hasil potongan, selisih
+// Z kedua permukaan adalah fungsi linear, sehingga volume = luas × selisih
+// di titik berat (eksak). Poligon dibelah pada garis selisih = 0 untuk
+// memisahkan cut dan fill secara tepat.
+// =====================================================================
+function clipConvex(subj, clip) {
+  let out = subj;
+  const n = clip.length;
+  for (let i = 0; i < n && out.length; i++) {
+    const A = clip[i], B = clip[(i + 1) % n];
+    const ex = B[0] - A[0], ey = B[1] - A[1];
+    const inp = out; out = [];
+    const m = inp.length;
+    for (let j = 0; j < m; j++) {
+      const P = inp[j], Q = inp[(j + 1) % m];
+      const sp = ex * (P[1] - A[1]) - ey * (P[0] - A[0]);
+      const sq = ex * (Q[1] - A[1]) - ey * (Q[0] - A[0]);
+      if (sp >= 0) out.push(P);
+      if ((sp >= 0) !== (sq >= 0)) { const t = sp / (sp - sq); out.push([P[0] + t * (Q[0] - P[0]), P[1] + t * (Q[1] - P[1])]); }
+    }
+  }
+  return out;
+}
+function halfPlane(poly, a, b, c, sgn) {
+  const out = []; const m = poly.length;
+  for (let j = 0; j < m; j++) {
+    const P = poly[j], Q = poly[(j + 1) % m];
+    const sp = sgn * (a * P[0] + b * P[1] + c), sq = sgn * (a * Q[0] + b * Q[1] + c);
+    if (sp >= 0) out.push(P);
+    if ((sp >= 0) !== (sq >= 0)) { const t = sp / (sp - sq); out.push([P[0] + t * (Q[0] - P[0]), P[1] + t * (Q[1] - P[1])]); }
+  }
+  return out;
+}
+function areaCentroid(poly) {
+  let A = 0, cx = 0, cy = 0; const m = poly.length;
+  for (let i = 0; i < m; i++) {
+    const p = poly[i], q = poly[(i + 1) % m];
+    const cr = p[0] * q[1] - q[0] * p[1];
+    A += cr; cx += (p[0] + q[0]) * cr; cy += (p[1] + q[1]) * cr;
+  }
+  if (Math.abs(A) < 1e-14) return [0, 0, 0];
+  return [Math.abs(A / 2), cx / (3 * A), cy / (3 * A)];
+}
+function planeOf(A, B, C) {
+  const det = (B[0] - A[0]) * (C[1] - A[1]) - (C[0] - A[0]) * (B[1] - A[1]);
+  if (Math.abs(det) < 1e-12) return null;
+  const a = ((B[2] - A[2]) * (C[1] - A[1]) - (C[2] - A[2]) * (B[1] - A[1])) / det;
+  const b = ((C[2] - A[2]) * (B[0] - A[0]) - (B[2] - A[2]) * (C[0] - A[0])) / det;
+  return [a, b, A[2] - a * A[0] - b * A[1]];
+}
+const ccw = (t) => (((t[1][0] - t[0][0]) * (t[2][1] - t[0][1]) - (t[2][0] - t[0][0]) * (t[1][1] - t[0][1])) < 0 ? [t[0], t[2], t[1]] : t);
+
+class TriBuckets {
+  constructor(tris) { // tris: [{p:[[x,y],..3], bb:[x0,y0,x1,y1], ...}]
+    this.tris = tris;
+    const bb = [Infinity, Infinity, -Infinity, -Infinity];
+    for (const t of tris) { bb[0] = Math.min(bb[0], t.bb[0]); bb[1] = Math.min(bb[1], t.bb[1]); bb[2] = Math.max(bb[2], t.bb[2]); bb[3] = Math.max(bb[3], t.bb[3]); }
+    this.bb = bb;
+    const n = Math.max(1, Math.ceil(Math.sqrt(tris.length / 2)));
+    this.n = n; this.cw = (bb[2] - bb[0]) / n || 1; this.ch = (bb[3] - bb[1]) / n || 1;
+    this.cells = new Array(n * n);
+    tris.forEach((t, k) => this.cellsOf(t.bb, (c) => (this.cells[c] || (this.cells[c] = [])).push(k)));
+    this.stamp = new Int32Array(tris.length); this.mark = 0;
+  }
+  cellsOf(b, fn) {
+    const n = this.n, cl = (v) => Math.max(0, Math.min(n - 1, v));
+    const i0 = cl(Math.floor((b[0] - this.bb[0]) / this.cw)), i1 = cl(Math.floor((b[2] - this.bb[0]) / this.cw));
+    const j0 = cl(Math.floor((b[1] - this.bb[1]) / this.ch)), j1 = cl(Math.floor((b[3] - this.bb[1]) / this.ch));
+    for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) fn(j * n + i);
+  }
+  query(b) {
+    const out = [];
+    if (b[2] < this.bb[0] || b[0] > this.bb[2] || b[3] < this.bb[1] || b[1] > this.bb[3]) return out;
+    this.mark++;
+    this.cellsOf(b, (c) => {
+      const L = this.cells[c]; if (!L) return;
+      for (const k of L) {
+        if (this.stamp[k] === this.mark) continue; this.stamp[k] = this.mark;
+        const t = this.tris[k].bb;
+        if (t[2] < b[0] || t[0] > b[2] || t[3] < b[1] || t[1] > b[3]) continue;
+        out.push(this.tris[k]);
+      }
+    });
+    return out;
+  }
+}
+function triList(dtm, ox, oy) {
+  const out = [];
+  for (let i = 0; i < dtm.tris.length; i += 3) {
+    const A = dtm.pts[dtm.tris[i]], B = dtm.pts[dtm.tris[i + 1]], C = dtm.pts[dtm.tris[i + 2]];
+    const a = [A[0] - ox, A[1] - oy, A[2]], b = [B[0] - ox, B[1] - oy, B[2]], c = [C[0] - ox, C[1] - oy, C[2]];
+    const pl = planeOf(a, b, c); if (!pl) continue;
+    const p = ccw([a, b, c]);
+    out.push({ p, pl, bb: [Math.min(a[0], b[0], c[0]), Math.min(a[1], b[1], c[1]), Math.max(a[0], b[0], c[0]), Math.max(a[1], b[1], c[1])] });
+  }
+  return out;
+}
+// triangulasi poligon sederhana (ear clipping) -> daftar segitiga CCW [[x,y]x3]
+export function triangulatePolygon(poly) {
+  let pts = poly.map(p => [p[0], p[1]]);
+  // buang titik duplikat berurutan
+  pts = pts.filter((p, i) => { const q = pts[(i + 1) % pts.length]; return Math.abs(p[0] - q[0]) > 1e-9 || Math.abs(p[1] - q[1]) > 1e-9; });
+  if (pts.length < 3) return [];
+  let area = 0; for (let i = 0; i < pts.length; i++) { const p = pts[i], q = pts[(i + 1) % pts.length]; area += p[0] * q[1] - q[0] * p[1]; }
+  if (area < 0) pts.reverse();
+  const idx = pts.map((_, i) => i); const out = [];
+  const isEar = (i0, i1, i2) => {
+    const A = pts[i0], B = pts[i1], C = pts[i2];
+    if ((B[0] - A[0]) * (C[1] - A[1]) - (C[0] - A[0]) * (B[1] - A[1]) <= 1e-12) return false;
+    for (const k of idx) {
+      if (k === i0 || k === i1 || k === i2) continue;
+      const P = pts[k];
+      const d1 = (B[0] - A[0]) * (P[1] - A[1]) - (B[1] - A[1]) * (P[0] - A[0]);
+      const d2 = (C[0] - B[0]) * (P[1] - B[1]) - (C[1] - B[1]) * (P[0] - B[0]);
+      const d3 = (A[0] - C[0]) * (P[1] - C[1]) - (A[1] - C[1]) * (P[0] - C[0]);
+      if (d1 >= 0 && d2 >= 0 && d3 >= 0) return false;
+    }
+    return true;
+  };
+  let guard = 0;
+  while (idx.length > 3 && guard++ < 100000) {
+    let found = false;
+    for (let i = 0; i < idx.length; i++) {
+      const a = idx[(i + idx.length - 1) % idx.length], b = idx[i], c = idx[(i + 1) % idx.length];
+      if (isEar(a, b, c)) { out.push([pts[a], pts[b], pts[c]]); idx.splice(i, 1); found = true; break; }
+    }
+    if (!found) { // poligon tidak sederhana: potong paksa
+      const a = idx[0], b = idx[1], c = idx[2];
+      out.push(ccw([pts[a], pts[b], pts[c]])); idx.splice(1, 1);
+    }
+  }
+  if (idx.length === 3) out.push(ccw([pts[idx[0]], pts[idx[1]], pts[idx[2]]]));
+  return out;
+}
+
+// top: dtm, base: dtm | number ; boundaries: [{name, pts}] (opsional)
+export function volumeExact(top, base, boundaries = null) {
+  const bbTop = bboxOf(top.pts);
+  const ox = bbTop[0], oy = bbTop[1];
+  const T = triList(top, ox, oy);
+  const basePlane = typeof base === 'number';
+  const BB = basePlane ? null : new TriBuckets(triList(base, ox, oy));
+  const bnds = boundaries && boundaries.length ? boundaries.map(b => {
+    const tris = triangulatePolygon(b.pts.map(p => [p[0] - ox, p[1] - oy]));
+    const bb = bboxOf(tris.flat());
+    return { name: b.name, tris, bb };
+  }) : null;
+  const mk = () => ({ cut: 0, fill: 0, area: 0, areaCut: 0, areaFill: 0, maxCut: 0, maxFill: 0 });
+  const parts = bnds ? bnds.map(() => mk()) : [mk()];
+  const acc = (R, poly, pl) => {
+    const a = pl[0], b = pl[1], c = pl[2];
+    const [A0] = areaCentroid(poly); if (A0 <= 0) return;
+    R.area += A0;
+    const pos = halfPlane(poly, a, b, c, 1);
+    if (pos.length > 2) { const [Ap, cx, cy] = areaCentroid(pos); if (Ap > 0) { R.cut += Ap * (a * cx + b * cy + c); R.areaCut += Ap; } }
+    const neg = halfPlane(poly, a, b, c, -1);
+    if (neg.length > 2) { const [An, cx, cy] = areaCentroid(neg); if (An > 0) { R.fill -= An * (a * cx + b * cy + c); R.areaFill += An; } }
+    for (const p of poly) { const d = a * p[0] + b * p[1] + c; if (d > R.maxCut) R.maxCut = d; if (-d > R.maxFill) R.maxFill = -d; }
+  };
+  for (const t of T) {
+    const cands = basePlane ? [{ p: t.p, pl: [0, 0, base] }] : BB.query(t.bb);
+    for (const s of cands) {
+      const poly = basePlane ? t.p.map(q => [q[0], q[1]]) : clipConvex(t.p.map(q => [q[0], q[1]]), s.p);
+      if (poly.length < 3) continue;
+      const d = [t.pl[0] - s.pl[0], t.pl[1] - s.pl[1], t.pl[2] - s.pl[2]];
+      if (!bnds) { acc(parts[0], poly, d); continue; }
+      const pb = bboxOf(poly);
+      bnds.forEach((B, k) => {
+        if (pb[2] < B.bb[0] || pb[0] > B.bb[2] || pb[3] < B.bb[1] || pb[1] > B.bb[3]) return;
+        for (const tri of B.tris) {
+          const q = clipConvex(poly, tri);
+          if (q.length > 2) acc(parts[k], q, d);
+        }
+      });
+    }
+  }
+  const total = mk();
+  parts.forEach(p => { for (const k of ['cut', 'fill', 'area', 'areaCut', 'areaFill']) total[k] += p[k]; total.maxCut = Math.max(total.maxCut, p.maxCut); total.maxFill = Math.max(total.maxFill, p.maxFill); });
+  const fin = (r) => ({ ...r, net: r.cut - r.fill });
+  if (!(total.area > 0)) throw new Error('Tidak ada area tumpang tindih antara permukaan / batas');
+  return { total: fin(total), parts: bnds ? parts.map((p, k) => ({ name: bnds[k].name, ...fin(p) })) : null };
+}

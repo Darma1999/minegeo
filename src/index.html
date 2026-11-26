@@ -30,8 +30,6 @@
       </aside>
       <section id="center">
         <div id="views">
-          <div id="c2dWrap"><canvas id="c2d"></canvas></div>
-          <div id="v3d" style="display:none"></div>
           <div id="dropOverlay">Lepaskan file .str / .dxf / .csv / .txt / .gpx / .mgp di sini</div>
         </div>
         <div id="sectionPanel" class="hidden">
@@ -39,6 +37,8 @@
           <div class="sechead">
             <span>Penampang A–B</span>
             <label>Pembesaran vertikal <input id="secVe" type="number" step="any" value="1" min="0.1"></label>
+            <label class="slab"><input id="secSlab" type="checkbox"> Irisan ± <input id="secSlabW" type="number" step="any" value="25" min="0.1"> m</label>
+            <button id="secView" class="btn">Lihat di jendela</button>
             <button id="secPng" class="btn">Simpan PNG</button>
             <button id="secClose" class="btn">Tutup</button>
           </div>

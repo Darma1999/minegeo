@@ -1,193 +1,244 @@
-// MineGeo - alat interaksi di plan 2D: pilih/edit, digitize, ukur, penampang
-import { S, emit, activeLayer, addItem, checkpoint, selected, getLayer } from './state.js';
-import { distPointSeg, dist2, dist3, azimuth, toDMS, TinIndex } from './geom.js';
+// MineGeo - alat interaksi pada jendela grafis tunggal
+import { S, emit, activeLayer, addItem, checkpoint, selected, selItems, setSel, toggleSel, isSel, findItem } from './state.js';
+import { distPointSeg, dist2, dist3, azimuth, toDMS } from './geom.js';
+import * as E from './edit.js';
 import { form, toast, fmt } from './ui.js';
 
-let V = null;           // View2D
-let tmp = [];           // titik sementara (digitize/ukur/penampang)
-let drag = null;        // { kind:'pan'|'vertex', ... }
-let hoverSnap = null;
-let dtmIdx = null;      // cache indeks DTM untuk Z otomatis
+let V = null;
+let tmp = [];             // titik sementara (digitize / ukur / penampang / klip)
+let drag = null;
+let snapNow = null;       // hasil snap di posisi kursor
+let box = null;           // kotak seleksi
+let joinFirst = null;     // { layer, item, end, p }
+let cursorS = null;
 
-export const HINTS = {
-  select: 'Klik objek untuk memilih • seret vertex untuk memindah • klik ganda vertex untuk edit XYZ • seret area kosong untuk geser peta',
-  line: 'Klik untuk menambah titik • Backspace hapus titik terakhir • K ketik koordinat • Enter/klik kanan selesai • C tutup string • Esc batal',
-  points: 'Klik untuk menambah titik (spot height) • K ketik koordinat • Enter/Esc selesai',
-  measure: 'Klik titik-titik untuk mengukur jarak, azimuth & beda tinggi • Esc ulang',
-  section: 'Klik titik A lalu titik B untuk membuat penampang',
-  boundary: 'Klik string tertutup untuk dipakai sebagai batas'
+export const TOOL_INFO = {
+  select: 'Pilih: klik string • Shift+klik tambah/kurang • seret area kosong = pilih kotak • seret vertex string terpilih = pindah • klik ganda vertex = edit XYZ',
+  orbit: 'Orbit (Surpac): seret kiri = putar • seret kanan = zoom • tombol tengah = geser',
+  pivot: 'Klik titik/garis/permukaan untuk mem-pin pusat rotasi • klik kanan = lepas pin',
+  point: 'Gambar titik: klik untuk menambah • K ketik koordinat • Enter / klik kanan = selesai',
+  line: 'Gambar garis: klik menambah titik • Backspace hapus titik terakhir • K ketik koordinat • C tutup • Enter / klik kanan = selesai • Esc batal',
+  poly: 'Gambar polygon: klik menambah titik • Enter / klik kanan = selesai (otomatis tertutup) • Esc batal',
+  vmove: 'Pindah titik: seret vertex mana pun (snap aktif untuk posisi tujuan)',
+  vins: 'Sisip titik: klik pada segmen garis untuk menambah vertex',
+  vdel: 'Hapus titik: klik vertex yang akan dihapus',
+  sdel: 'Hapus segmen: klik pada segmen (seperti GIS) — string terpecah / terbuka',
+  brk: 'Break string: klik vertex atau posisi pada segmen untuk memecah string',
+  join: 'Join: klik dekat ujung string pertama, lalu dekat ujung string kedua (boleh beda nomor string)',
+  renum: 'Ganti nomor string: klik string',
+  measure: 'Ukur: klik titik-titik • jarak datar, miring, azimuth, ΔZ, grade • Esc ulang',
+  section: 'Penampang: klik titik A lalu B',
+  clip: 'Klip manual: gambar polygon batas, Enter / klik kanan untuk selesai'
 };
+const DIG = new Set(['point', 'line', 'poly', 'clip', 'measure', 'section']);
 
 export function initTools(view) {
   V = view;
-  const cv = V.cv;
-  cv.addEventListener('contextmenu', e => e.preventDefault());
-  cv.addEventListener('wheel', e => { e.preventDefault(); V.zoomAt(e.offsetX, e.offsetY, e.deltaY < 0 ? 1.2 : 1 / 1.2); }, { passive: false });
-  cv.addEventListener('mousedown', onDown);
-  window.addEventListener('mousemove', onMove);
-  window.addEventListener('mouseup', onUp);
-  cv.addEventListener('dblclick', onDbl);
-  V.overlay = drawOverlay;
+  V.handlers = { down: onDown, move: onMove, up: onUp, dbl: onDbl, right: onRight, pivotPick, navmove: () => {}, leave: () => { cursorS = null; snapNow = null; V.render(); } };
+  V.overlays.push(drawOverlay);
 }
-
 export function setTool(t) {
-  if (S.tool === 'line' || S.tool === 'points') finishDigitize(false);
-  S.tool = t; tmp = [];
-  if (t === 'boundary') { /* dipakai oleh pickBoundary */ }
-  emit('tool', t);
-  V.draw();
+  if ((S.tool === 'line' || S.tool === 'point' || S.tool === 'poly') && tmp.length) finishDigitize(true);
+  S.tool = t; tmp = []; joinFirst = null; box = null;
+  emit('tool', t); V.render();
 }
-export function resetTemp() { tmp = []; V.draw(); }
-export function invalidateZ() { dtmIdx = null; }
+export function resetTemp() { tmp = []; joinFirst = null; V.render(); emitDig(); }
 
-function zFromDTM(x, y) {
-  const d = S.project.dtms.find(d => d.visible) || S.project.dtms[0];
-  if (!d) return null;
-  if (!dtmIdx || dtmIdx.d !== d) dtmIdx = { d, idx: new TinIndex(d) };
-  return dtmIdx.idx.zAt(x, y);
+// ---------------- hit-test & snap ----------------
+let projFrame = -1; const projCache = new Map();
+function proj(item) {
+  if (projFrame !== V.frameId) { projCache.clear(); projFrame = V.frameId; }
+  let a = projCache.get(item.id);
+  if (!a) { a = item.pts.map(p => V.project(p)); projCache.set(item.id, a); }
+  return a;
 }
-
-// cari vertex terdekat (snap) dalam radius piksel
-export function findVertex(px, py, radius = 9) {
-  let best = null, bd = radius;
-  for (const ly of S.project.layers) {
-    if (!ly.visible) continue;
-    for (const it of ly.items) {
-      for (let i = 0; i < it.pts.length; i++) {
-        const p = it.pts[i]; const [sx, sy] = V.w2s(p[0], p[1]);
-        const d = Math.abs(sx - px) + Math.abs(sy - py);
-        if (d < bd) { bd = d; best = { layer: ly, item: it, idx: i, p }; }
-      }
-    }
-  }
+export function invalidateProj() { projCache.clear(); }
+function visibleItems(fn) {
+  for (const ly of S.project.layers) { if (!ly.visible) continue; for (const it of ly.items) { if (V.slab && !it.pts.some(p => V.inSlab(p))) continue; fn(ly, it); } }
+}
+export function findVertex(sx, sy, r = 10, exclude) {
+  let best = null, bd = r;
+  visibleItems((ly, it) => {
+    if (it === exclude) return;
+    const P = proj(it);
+    for (let i = 0; i < P.length; i++) { const d = Math.hypot(P[i][0] - sx, P[i][1] - sy); if (d < bd) { bd = d; best = { layer: ly, item: it, idx: i, p: it.pts[i] }; } }
+  });
   return best;
 }
-// cari string terdekat dari posisi layar
-export function findItem(px, py, radius = 8, filter) {
-  const [wx, wy] = V.s2w(px, py);
-  const tol = radius / V.scale;
-  let best = null, bd = tol;
-  for (let li = S.project.layers.length - 1; li >= 0; li--) {
-    const ly = S.project.layers[li];
-    if (!ly.visible) continue;
-    for (const it of ly.items) {
-      if (filter && !filter(it)) continue;
-      const n = it.pts.length;
-      if (it.type === 'points' || n === 1) {
-        for (const p of it.pts) { const d = Math.hypot(p[0] - wx, p[1] - wy); if (d < bd) { bd = d; best = { layer: ly, item: it }; } }
-      } else {
-        for (let i = 0; i < n - 1 + (it.closed ? 1 : 0); i++) {
-          const r = distPointSeg(wx, wy, it.pts[i], it.pts[(i + 1) % n]);
-          if (r.d < bd) { bd = r.d; best = { layer: ly, item: it, seg: i }; }
-        }
+export function findSegment(sx, sy, r = 8, exclude, filter) {
+  let best = null, bd = r;
+  visibleItems((ly, it) => {
+    if (it === exclude || it.type !== 'line' || (filter && !filter(it))) return;
+    const P = proj(it), n = P.length;
+    for (let i = 0; i < n - 1 + (it.closed ? 1 : 0); i++) {
+      const a = P[i], b = P[(i + 1) % n];
+      const q = distPointSeg(sx, sy, a, b);
+      if (q.d < bd) {
+        bd = q.d;
+        const A = it.pts[i], B = it.pts[(i + 1) % n], t = q.t;
+        best = { layer: ly, item: it, seg: i, t, p: [A[0] + t * (B[0] - A[0]), A[1] + t * (B[1] - A[1]), (+A[2] || 0) + t * ((+B[2] || 0) - (+A[2] || 0)), ''] };
       }
     }
-  }
+  });
   return best;
 }
-
-function worldPoint(e) {
-  // posisi dengan snap
-  if (S.settings.snap) {
-    const v = findVertex(e.offsetX, e.offsetY);
-    if (v) return [v.p[0], v.p[1], v.p[2], true];
-  }
-  const [x, y] = V.s2w(e.offsetX, e.offsetY);
-  let z = S.settings.defaultZ;
-  if (S.settings.zMode === 'dtm') { const zz = zFromDTM(x, y); if (zz != null) z = zz; }
-  return [x, y, z, false];
+export function findAnyItem(sx, sy, r = 8, filter) {
+  const s = findSegment(sx, sy, r, null, filter); if (s) return s;
+  let best = null, bd = r;
+  visibleItems((ly, it) => {
+    if (filter && !filter(it)) return;
+    if (it.type !== 'points' && it.pts.length > 1) return;
+    proj(it).forEach((P, i) => { const d = Math.hypot(P[0] - sx, P[1] - sy); if (d < bd) { bd = d; best = { layer: ly, item: it, idx: i }; } });
+  });
+  return best;
+}
+// snap: titik > garis > permukaan > bidang digitize
+export function snapAt(sx, sy, exclude) {
+  const sn = S.settings.snap;
+  if (sn.point) { const v = findVertex(sx, sy, 10, exclude); if (v) return { kind: 'point', p: v.p.slice(0, 3), ref: v }; }
+  if (sn.line) { const s = findSegment(sx, sy, 7, exclude); if (s) return { kind: 'line', p: s.p.slice(0, 3), ref: s }; }
+  if (sn.surface || S.settings.zMode === 'dtm') { const w = V.surfaceAt(sx, sy); if (w) return { kind: 'surface', p: w }; }
+  return { kind: 'plane', p: V.planePoint(sx, sy, S.settings.defaultZ) };
 }
 
-function onDown(e) {
-  if (e.button === 1 || (e.button === 0 && e.shiftKey && S.tool !== 'select')) {
-    drag = { kind: 'pan', x: e.clientX, y: e.clientY }; e.preventDefault(); return;
-  }
-  if (e.button === 2) {
-    if (S.tool === 'line') finishDigitize(true);
-    else if (S.tool === 'points') finishDigitize(true);
-    else drag = { kind: 'pan', x: e.clientX, y: e.clientY };
-    return;
-  }
-  if (e.button !== 0) return;
+// ---------------- event ----------------
+function onDown(e, sx, sy) {
   const t = S.tool;
   if (t === 'select') {
-    const sel = selected();
-    if (sel) {
-      // seret vertex dari objek terpilih
-      for (let i = 0; i < sel.item.pts.length; i++) {
-        const [sx, sy] = V.w2s(sel.item.pts[i][0], sel.item.pts[i][1]);
-        if (Math.abs(sx - e.offsetX) < 7 && Math.abs(sy - e.offsetY) < 7) {
-          drag = { kind: 'vertex', item: sel.item, idx: i, moved: false, sx: e.clientX, sy: e.clientY };
-          return;
-        }
-      }
+    const sel = selItems();
+    if (sel.length === 1) {
+      const P = proj(sel[0].item);
+      for (let i = 0; i < P.length; i++) if (Math.abs(P[i][0] - sx) < 7 && Math.abs(P[i][1] - sy) < 7) { drag = { kind: 'vertex', layer: sel[0].layer, item: sel[0].item, idx: i, moved: false, x0: sx, y0: sy }; return; }
     }
-    const hit = findItem(e.offsetX, e.offsetY);
-    if (hit) { S.sel = { layerId: hit.layer.id, itemId: hit.item.id }; S.activeLayerId = hit.layer.id; emit('selection'); V.draw(); }
-    else { drag = { kind: 'pan', x: e.clientX, y: e.clientY, click: true }; }
+    // klik = pilih objek, seret = kotak seleksi (di mana pun dimulai)
+    box = { x0: sx, y0: sy, x1: sx, y1: sy, add: e.shiftKey || e.ctrlKey, pending: true };
     return;
   }
-  if (t === 'boundary') {
-    const hit = findItem(e.offsetX, e.offsetY, 8, it => it.type === 'line' && it.closed);
-    if (hit) { emit('boundary-picked', hit); }
-    else toast('Klik pada string TERTUTUP (polygon)', 'warn');
+  if (t === 'vmove') {
+    const v = findVertex(sx, sy, 10);
+    if (v) drag = { kind: 'vertex', layer: v.layer, item: v.item, idx: v.idx, moved: false, x0: sx, y0: sy };
     return;
   }
-  const p = worldPoint(e);
-  if (t === 'line' || t === 'points') { tmp.push(p); emit('measure', null); V.draw(); updateDigInfo(); }
-  else if (t === 'measure') { tmp.push(p); V.draw(); emit('measure', measureInfo()); }
-  else if (t === 'section') {
-    tmp.push(p);
-    if (tmp.length === 2) { S.section = { A: [tmp[0][0], tmp[0][1]], B: [tmp[1][0], tmp[1][1]] }; tmp = []; emit('section'); }
-    V.draw();
+  if (t === 'pivot') { pivotPick(sx, sy); return; }
+  if (t === 'vins') {
+    const s = findSegment(sx, sy, 8);
+    if (!s) { toast('Klik tepat pada segmen garis', 'warn'); return; }
+    checkpoint(); E.insertVertex(s.item, s.seg, s.p); setSel([s]); emit('changed'); return;
   }
-}
-
-function onMove(e) {
-  if (e.target !== V.cv && !drag) return;
-  const r = V.cv.getBoundingClientRect();
-  const ox = e.clientX - r.left, oy = e.clientY - r.top;
-  if (drag?.kind === 'pan') {
-    V.pan(e.clientX - drag.x, e.clientY - drag.y); drag.x = e.clientX; drag.y = e.clientY; drag.click = false;
-  } else if (drag?.kind === 'vertex') {
-    if (!drag.moved) {
-      if (Math.abs(e.clientX - drag.sx) + Math.abs(e.clientY - drag.sy) < 3) return;
-      checkpoint(); drag.moved = true;
+  if (t === 'vdel') {
+    const v = findVertex(sx, sy, 10);
+    if (!v) { toast('Klik tepat pada vertex', 'warn'); return; }
+    checkpoint(); E.deleteVertex(v.layer, v.item, v.idx); emit('changed'); return;
+  }
+  if (t === 'sdel') {
+    const s = findSegment(sx, sy, 8);
+    if (!s) { toast('Klik tepat pada segmen', 'warn'); return; }
+    checkpoint(); const r = E.deleteSegment(s.layer, s.item, s.seg); setSel(r.map(item => ({ layer: s.layer, item }))); emit('changed'); return;
+  }
+  if (t === 'brk') {
+    const v = findVertex(sx, sy, 9);
+    if (v && v.item.type === 'line') {
+      checkpoint(); const r = E.breakAtVertex(v.layer, v.item, v.idx);
+      if (!r) { toast('Tidak bisa break di ujung string terbuka', 'warn'); return; }
+      setSel(r.map(item => ({ layer: v.layer, item }))); emit('changed'); toast('String dipecah di vertex', 'ok'); return;
     }
-    const [x, y] = V.s2w(ox, oy);
-    drag.item.pts[drag.idx][0] = x; drag.item.pts[drag.idx][1] = y;
-    V.request();
+    const s = findSegment(sx, sy, 8);
+    if (!s) { toast('Klik pada vertex atau segmen garis', 'warn'); return; }
+    checkpoint(); const r = E.breakAtPoint(s.layer, s.item, s.seg, s.p);
+    setSel(r.map(item => ({ layer: s.layer, item }))); emit('changed'); toast('String dipecah', 'ok'); return;
   }
-  const [wx, wy] = V.s2w(ox, oy);
-  V.cursor = [ox, oy];
-  hoverSnap = (S.settings.snap && S.tool !== 'select') ? findVertex(ox, oy) : null;
-  let z = null;
-  const v = findVertex(ox, oy, 6);
-  if (v) z = v.p[2]; else if (S.project.dtms.length) z = zFromDTM(wx, wy);
-  emit('cursor', { x: v ? v.p[0] : wx, y: v ? v.p[1] : wy, z, snap: !!v });
-  if (S.tool !== 'select' || drag) V.request();
+  if (t === 'join') {
+    const hit = findAnyItem(sx, sy, 10, it => it.type === 'line');
+    if (!hit) { toast('Klik dekat ujung sebuah garis', 'warn'); return; }
+    const P = proj(hit.item);
+    const ds = Math.hypot(P[0][0] - sx, P[0][1] - sy), de = Math.hypot(P[P.length - 1][0] - sx, P[P.length - 1][1] - sy);
+    const end = ds <= de ? 'start' : 'end';
+    if (hit.item.closed) { toast('String tertutup tidak bisa di-join (buka dulu)', 'warn'); return; }
+    if (!joinFirst) { joinFirst = { layer: hit.layer, item: hit.item, end }; setSel([hit]); emit('selection'); toast('Sekarang klik dekat ujung string kedua', 'info'); return; }
+    checkpoint();
+    const res = E.joinStrings(joinFirst.layer, joinFirst.item, joinFirst.end, hit.layer, hit.item, end);
+    setSel([{ layer: joinFirst.layer, item: res }]); joinFirst = null;
+    emit('changed'); toast(res.closed ? 'String ditutup' : 'String digabung', 'ok'); return;
+  }
+  if (t === 'renum') {
+    const hit = findAnyItem(sx, sy, 9);
+    if (!hit) return;
+    setSel([hit]); emit('selection'); emit('renumber-request', hit); return;
+  }
+  if (DIG.has(t)) {
+    const s = snapAt(sx, sy);
+    tmp.push(s.p);
+    if (t === 'point') { /* titik dikumpulkan sampai selesai */ }
+    if (t === 'section' && tmp.length === 2) {
+      S.section = { A: [tmp[0][0], tmp[0][1]], B: [tmp[1][0], tmp[1][1]] }; tmp = []; emit('section');
+    }
+    V.render(); emitDig();
+  }
 }
-
+function onMove(e, sx, sy) {
+  cursorS = [sx, sy];
+  if (drag && drag.kind === 'vertex') {
+    if (!drag.moved) { if (Math.abs(sx - drag.x0) + Math.abs(sy - drag.y0) < 3) return; checkpoint(); drag.moved = true; }
+    const P = drag.item.pts[drag.idx];
+    const s = snapAt(sx, sy, drag.item);
+    const q = s.kind === 'point' || s.kind === 'line' || s.kind === 'surface' ? s.p : V.planePoint(sx, sy, P[2]);
+    P[0] = q[0]; P[1] = q[1]; if (s.kind !== 'plane') P[2] = q[2];
+    snapNow = s;
+    V.needsStrings = true; V.render();
+    return;
+  }
+  if (box) { box.x1 = sx; box.y1 = sy; if (Math.abs(sx - box.x0) + Math.abs(sy - box.y0) > 4) box.pending = false; V.render(); return; }
+  const wantSnap = DIG.has(S.tool) || S.tool === 'pivot' || S.tool === 'vmove';
+  snapNow = wantSnap ? snapAt(sx, sy) : null;
+  const w = snapNow ? snapNow.p : (S.project.dtms.some(d => d.visible) ? (V.surfaceAt(sx, sy) || V.planePoint(sx, sy, S.settings.defaultZ)) : V.planePoint(sx, sy, S.settings.defaultZ));
+  const v = snapNow ? null : findVertex(sx, sy, 6);
+  emit('cursor', { x: v ? v.p[0] : w[0], y: v ? v.p[1] : w[1], z: v ? v.p[2] : (snapNow && snapNow.kind !== 'plane') || S.project.dtms.length ? w[2] : null, snap: snapNow ? snapNow.kind : (v ? 'point' : null) });
+  if (DIG.has(S.tool) || wantSnap || S.tool === 'join') V.render();
+}
 function onUp() {
-  if (drag?.kind === 'vertex' && drag.moved) emit('changed');
-  if (drag?.kind === 'pan' && drag.click && S.tool === 'select') { S.sel = null; emit('selection'); V.draw(); }
-  drag = null;
-}
-
-async function onDbl(e) {
-  if (S.tool !== 'select') return;
-  const sel = selected(); if (!sel) return;
-  for (let i = 0; i < sel.item.pts.length; i++) {
-    const p = sel.item.pts[i]; const [sx, sy] = V.w2s(p[0], p[1]);
-    if (Math.abs(sx - e.offsetX) < 8 && Math.abs(sy - e.offsetY) < 8) { await editVertex(sel.item, i); return; }
+  if (drag) { if (drag.moved) emit('changed'); drag = null; snapNow = null; return; }
+  if (box) {
+    const b = box; box = null;
+    const x0 = Math.min(b.x0, b.x1), x1 = Math.max(b.x0, b.x1), y0 = Math.min(b.y0, b.y1), y1 = Math.max(b.y0, b.y1);
+    if (b.pending) {
+      const hit = findAnyItem(b.x0, b.y0);
+      if (hit) { if (b.add) toggleSel(hit.layer, hit.item); else setSel([hit]); S.activeLayerId = hit.layer.id; }
+      else if (!b.add) S.sel = [];
+      emit('selection'); V.render(); return;
+    }
+    const found = [];
+    visibleItems((ly, it) => { const P = proj(it); if (P.length && P.some(p => p[0] >= x0 && p[0] <= x1 && p[1] >= y0 && p[1] <= y1)) found.push({ layer: ly, item: it }); });
+    if (b.add) found.forEach(f => { if (!isSel(f.item.id)) toggleSel(f.layer, f.item); }); else setSel(found);
+    emit('selection'); toast(`${S.sel.length} string terpilih`); V.render();
   }
+}
+async function onDbl(e, sx, sy) {
+  if (S.tool !== 'select') return;
+  const s = selected(); if (!s) return;
+  const P = proj(s.item);
+  for (let i = 0; i < P.length; i++) if (Math.abs(P[i][0] - sx) < 8 && Math.abs(P[i][1] - sy) < 8) { await editVertex(s.item, i); return; }
+}
+function onRight(e, sx, sy) {
+  const t = S.tool;
+  if (t === 'line' || t === 'point' || t === 'poly') { finishDigitize(true); return; }
+  if (t === 'clip') { finishClip(); return; }
+  if (t === 'pivot') { V.setPivot(null); toast('Pin pusat rotasi dilepas'); return; }
+  if (t === 'measure') { resetTemp(); emit('measure'); return; }
+  if (t === 'join') { joinFirst = null; V.render(); return; }
+}
+function pivotPick(sx, sy) {
+  const s = snapAt(sx, sy);
+  let p = s.p;
+  if (s.kind === 'plane') { const w = V.surfaceAt(sx, sy); if (w) p = w; else p = V.toWorld(V.screenL(sx, sy)); }
+  V.setPivot(p);
+  toast(`Pusat rotasi di-pin: ${fmt(p[0], 2)}, ${fmt(p[1], 2)}, Z ${fmt(p[2], 2)}`, 'ok');
 }
 
 export async function editVertex(item, i) {
   const p = item.pts[i];
   const v = await form(`Edit titik #${i + 1}`, [
-    { key: 'x', label: 'X / Easting', type: 'number', value: p[0].toFixed(3), step: 'any' },
-    { key: 'y', label: 'Y / Northing', type: 'number', value: p[1].toFixed(3), step: 'any' },
+    { key: 'x', label: 'X / Easting', type: 'number', value: (+p[0]).toFixed(3), step: 'any' },
+    { key: 'y', label: 'Y / Northing', type: 'number', value: (+p[1]).toFixed(3), step: 'any' },
     { key: 'z', label: 'Z / Elevasi', type: 'number', value: (+p[2]).toFixed(3), step: 'any' },
     { key: 'd', label: 'Deskripsi', value: p[3] || '' }
   ], { okText: 'Simpan' });
@@ -196,99 +247,110 @@ export async function editVertex(item, i) {
   checkpoint(); item.pts[i] = [v.x, v.y, v.z, v.d]; emit('changed');
 }
 
-// ---------- digitize ----------
+// ---------------- digitize ----------------
 export async function typeCoordinate() {
-  if (S.tool !== 'line' && S.tool !== 'points') return;
+  if (!DIG.has(S.tool)) return;
   const last = tmp[tmp.length - 1];
   const v = await form('Ketik koordinat titik', [
-    { key: 'x', label: 'X / Easting', type: 'number', value: last ? last[0].toFixed(3) : '', step: 'any' },
-    { key: 'y', label: 'Y / Northing', type: 'number', value: last ? last[1].toFixed(3) : '', step: 'any' },
+    { key: 'x', label: 'X / Easting', type: 'number', value: last ? (+last[0]).toFixed(3) : '', step: 'any' },
+    { key: 'y', label: 'Y / Northing', type: 'number', value: last ? (+last[1]).toFixed(3) : '', step: 'any' },
     { key: 'z', label: 'Z / Elevasi', type: 'number', value: last ? (+last[2]).toFixed(3) : S.settings.defaultZ, step: 'any' }
   ], { okText: 'Tambah' });
   if (!v || !isFinite(v.x) || !isFinite(v.y)) return;
-  tmp.push([v.x, v.y, isFinite(v.z) ? v.z : 0, false]);
-  // pastikan titik terlihat
-  const [sx, sy] = V.w2s(v.x, v.y);
-  if (sx < 0 || sy < 0 || sx > V.W || sy > V.H) { V.cx = v.x; V.cy = v.y; }
-  V.draw(); updateDigInfo();
+  tmp.push([v.x, v.y, isFinite(v.z) ? v.z : 0]);
+  const s = V.project([v.x, v.y, v.z]);
+  if (s[0] < 0 || s[1] < 0 || s[0] > V.W || s[1] > V.H) V.fit([v.x - 50, v.y - 50, v.x + 50, v.y + 50, v.z, v.z]);
+  V.render(); emitDig();
 }
-export function undoLastPoint() {
-  if (tmp.length) { tmp.pop(); V.draw(); updateDigInfo(); }
-}
+export function undoLastPoint() { if (tmp.length) { tmp.pop(); V.render(); emitDig(); } }
 export function finishDigitize(save, closeIt = false) {
-  if ((S.tool === 'line' || S.tool === 'points') && save) {
-    const need = S.tool === 'line' ? 2 : 1;
+  const t = S.tool;
+  if (t === 'clip') { finishClip(); return; }
+  if (save && (t === 'line' || t === 'point' || t === 'poly')) {
+    const need = t === 'point' ? 1 : t === 'poly' ? 3 : 2;
     if (tmp.length >= need) {
       checkpoint();
       const ly = activeLayer();
-      const sn = S.tool === 'line' ? nextSn(ly) : (ly.items.find(i => i.type === 'points')?.sn || nextSn(ly));
-      const it = addItem(ly, { type: S.tool === 'line' ? 'line' : 'points', sn, closed: closeIt && tmp.length > 2, pts: tmp.map(p => [p[0], p[1], p[2], '']) });
-      S.sel = { layerId: ly.id, itemId: it.id };
-      toast(`String ${sn} disimpan ke layer "${ly.name}" (${tmp.length} titik)`, 'ok');
-      emit('changed'); emit('selection');
-    } else if (tmp.length) toast(S.tool === 'line' ? 'Garis butuh minimal 2 titik' : 'Belum ada titik', 'warn');
+      const sn = t === 'point' ? (ly.items.find(i => i.type === 'points')?.sn || nextSn(ly)) : nextSn(ly);
+      const it = addItem(ly, { type: t === 'point' ? 'points' : 'line', sn, closed: t === 'poly' || (closeIt && tmp.length > 2), pts: tmp.map(p => [p[0], p[1], p[2], '']) });
+      setSel([{ layer: ly, item: it }]);
+      toast(`${t === 'poly' ? 'Polygon' : t === 'point' ? 'Titik' : 'Garis'} disimpan: string ${sn}, layer "${ly.name}" (${tmp.length} titik)`, 'ok');
+      tmp = []; emit('changed'); emit('selection'); emitDig(); return;
+    } else if (tmp.length) toast(t === 'poly' ? 'Polygon butuh minimal 3 titik' : t === 'line' ? 'Garis butuh minimal 2 titik' : 'Belum ada titik', 'warn');
   }
-  tmp = []; updateDigInfo(); V.draw();
+  tmp = []; emitDig(); V.render();
+}
+function finishClip() {
+  if (tmp.length < 3) { toast('Batas klip butuh minimal 3 titik', 'warn'); return; }
+  const poly = tmp.slice(); tmp = []; V.render();
+  emit('clip-request', poly);
 }
 function nextSn(ly) { return ly.items.reduce((m, i) => Math.max(m, i.sn || 0), 0) + 1; }
-function updateDigInfo() {
-  if (S.tool !== 'line' && S.tool !== 'points') { emit('dig', null); return; }
-  if (!tmp.length) { emit('dig', null); return; }
-  const last = tmp[tmp.length - 1];
+function emitDig() {
+  if (!['line', 'point', 'poly', 'clip'].includes(S.tool) || !tmp.length) { emit('dig', null); if (S.tool === 'measure') emit('measure'); return; }
   let L = 0; for (let i = 1; i < tmp.length; i++) L += dist2(tmp[i - 1], tmp[i]);
-  emit('dig', { n: tmp.length, len: L, last });
+  emit('dig', { n: tmp.length, len: L, last: tmp[tmp.length - 1] });
 }
 
-// ---------- ukur ----------
-function measureInfo() {
-  if (tmp.length < 2) return tmp.length ? { segs: [], total: 0, total3d: 0 } : null;
+export function getMeasure() {
+  if (S.tool !== 'measure' || tmp.length < 2) return tmp.length ? { segs: [], total: 0, total3d: 0 } : null;
   const segs = []; let total = 0, total3d = 0;
   for (let i = 1; i < tmp.length; i++) {
     const a = tmp[i - 1], b = tmp[i];
-    const d = dist2(a, b), d3 = dist3(a, b), dz = (b[2] || 0) - (a[2] || 0);
-    const az = azimuth(a, b);
+    const d = dist2(a, b), d3 = dist3(a, b), dz = (+b[2] || 0) - (+a[2] || 0), az = azimuth(a, b);
     segs.push({ d, d3, dz, az, azs: toDMS(az), grade: d ? dz / d * 100 : 0 });
     total += d; total3d += d3;
   }
   return { segs, total, total3d };
 }
 
-// ---------- overlay ----------
+// ---------------- overlay ----------------
 function drawOverlay(ctx, v) {
   const accent = v.colors.accent;
-  if (tmp.length && ['line', 'points', 'measure', 'section'].includes(S.tool)) {
-    ctx.strokeStyle = S.tool === 'section' ? '#f43f5e' : accent; ctx.fillStyle = ctx.strokeStyle; ctx.lineWidth = 2;
-    if (S.tool !== 'points') {
-      ctx.beginPath();
-      tmp.forEach((p, i) => { const [x, y] = v.w2s(p[0], p[1]); i ? ctx.lineTo(x, y) : ctx.moveTo(x, y); });
-      if (v.cursor) { ctx.setLineDash([5, 4]); ctx.lineTo(v.cursor[0], v.cursor[1]); }
+  if (tmp.length && DIG.has(S.tool)) {
+    const col = S.tool === 'section' ? '#f43f5e' : S.tool === 'clip' ? '#f59e0b' : accent;
+    ctx.strokeStyle = col; ctx.fillStyle = col; ctx.lineWidth = 2;
+    const P = tmp.map(p => v.project(p));
+    if (S.tool !== 'point') {
+      ctx.beginPath(); P.forEach((s, i) => i ? ctx.lineTo(s[0], s[1]) : ctx.moveTo(s[0], s[1]));
+      if (cursorS) { ctx.setLineDash([5, 4]); const c = snapNow ? v.project(snapNow.p) : cursorS; ctx.lineTo(c[0], c[1]); if (S.tool === 'poly' || S.tool === 'clip') ctx.lineTo(P[0][0], P[0][1]); }
       ctx.stroke(); ctx.setLineDash([]);
+      if ((S.tool === 'poly' || S.tool === 'clip') && P.length > 2) { ctx.globalAlpha = 0.12; ctx.beginPath(); P.forEach((s, i) => i ? ctx.lineTo(s[0], s[1]) : ctx.moveTo(s[0], s[1])); ctx.closePath(); ctx.fill(); ctx.globalAlpha = 1; }
     }
-    tmp.forEach(p => { const [x, y] = v.w2s(p[0], p[1]); ctx.fillRect(x - 3, y - 3, 6, 6); });
-    if (S.tool === 'measure' && tmp.length > 1) {
-      ctx.font = '12px Segoe UI, sans-serif';
-      for (let i = 1; i < tmp.length; i++) {
-        const a = v.w2s(tmp[i - 1][0], tmp[i - 1][1]), b = v.w2s(tmp[i][0], tmp[i][1]);
+    P.forEach(s => ctx.fillRect(s[0] - 3, s[1] - 3, 6, 6));
+    if (S.tool === 'measure' && P.length > 1) {
+      ctx.font = '12px Segoe UI, sans-serif'; ctx.textAlign = 'center';
+      for (let i = 1; i < P.length; i++) {
         const txt = fmt(dist2(tmp[i - 1], tmp[i]), 2) + ' m';
-        const mx = (a[0] + b[0]) / 2, my = (a[1] + b[1]) / 2;
+        const mx = (P[i - 1][0] + P[i][0]) / 2, my = (P[i - 1][1] + P[i][1]) / 2;
         const w = ctx.measureText(txt).width + 8;
         ctx.fillStyle = v.colors.overlay; ctx.fillRect(mx - w / 2, my - 18, w, 18);
-        ctx.fillStyle = v.colors.text; ctx.textAlign = 'center'; ctx.fillText(txt, mx, my - 5); ctx.textAlign = 'left';
+        ctx.fillStyle = v.colors.text; ctx.fillText(txt, mx, my - 5);
       }
+      ctx.textAlign = 'left';
     }
   }
-  if (hoverSnap && S.tool !== 'select') {
-    const [x, y] = v.w2s(hoverSnap.p[0], hoverSnap.p[1]);
-    ctx.strokeStyle = '#f43f5e'; ctx.lineWidth = 2;
-    ctx.beginPath(); ctx.arc(x, y, 7, 0, Math.PI * 2); ctx.stroke();
+  if (joinFirst) {
+    const it = joinFirst.item; const p = joinFirst.end === 'start' ? it.pts[0] : it.pts[it.pts.length - 1];
+    const s = v.project(p); ctx.strokeStyle = '#f59e0b'; ctx.lineWidth = 3; ctx.beginPath(); ctx.arc(s[0], s[1], 10, 0, Math.PI * 2); ctx.stroke();
   }
-  if (v.cursor && S.tool !== 'select') {
-    const [x, y] = v.cursor;
-    ctx.strokeStyle = v.colors.text; ctx.globalAlpha = 0.5; ctx.lineWidth = 1;
-    ctx.beginPath(); ctx.moveTo(x - 14, y); ctx.lineTo(x + 14, y); ctx.moveTo(x, y - 14); ctx.lineTo(x, y + 14); ctx.stroke();
+  if (box && !box.pending) {
+    ctx.strokeStyle = accent; ctx.fillStyle = accent; ctx.lineWidth = 1; ctx.setLineDash([4, 3]);
+    const x = Math.min(box.x0, box.x1), y = Math.min(box.y0, box.y1), w = Math.abs(box.x1 - box.x0), h = Math.abs(box.y1 - box.y0);
+    ctx.strokeRect(x, y, w, h); ctx.globalAlpha = 0.08; ctx.fillRect(x, y, w, h); ctx.globalAlpha = 1; ctx.setLineDash([]);
+  }
+  if (snapNow && cursorS && snapNow.kind !== 'plane') {
+    const s = v.project(snapNow.p);
+    ctx.lineWidth = 2;
+    if (snapNow.kind === 'point') { ctx.strokeStyle = '#f43f5e'; ctx.strokeRect(s[0] - 7, s[1] - 7, 14, 14); }
+    else if (snapNow.kind === 'line') { ctx.strokeStyle = '#f59e0b'; ctx.beginPath(); ctx.moveTo(s[0] - 7, s[1] - 7); ctx.lineTo(s[0] + 7, s[1] + 7); ctx.moveTo(s[0] + 7, s[1] - 7); ctx.lineTo(s[0] - 7, s[1] + 7); ctx.stroke(); }
+    else { ctx.strokeStyle = '#10b981'; ctx.beginPath(); ctx.arc(s[0], s[1], 7, 0, Math.PI * 2); ctx.stroke(); }
+  }
+  if (cursorS && S.tool !== 'select' && S.tool !== 'orbit') {
+    const [x, y] = cursorS;
+    ctx.strokeStyle = v.colors.text; ctx.globalAlpha = 0.45; ctx.lineWidth = 1;
+    ctx.beginPath(); ctx.moveTo(x - 16, y); ctx.lineTo(x + 16, y); ctx.moveTo(x, y - 16); ctx.lineTo(x, y + 16); ctx.stroke();
     ctx.globalAlpha = 1;
   }
 }
-
-export function getMeasure() { return measureInfo(); }
-export { getLayer };
+export { findItem };

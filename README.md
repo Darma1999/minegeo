@@ -9,15 +9,17 @@
 
 | Kategori | Fitur |
 |---|---|
-| **Impor** | String Surpac `.str`, AutoCAD `.dxf` (POINT, LINE, POLYLINE, LWPOLYLINE, 3DFACE/TIN), titik `.csv/.txt/.xyz` (pilih kolom), GPS `.gpx` → UTM. File juga bisa di-drag & drop ke jendela. |
-| **Ekspor** | `.str` Surpac, `.dxf` (polyline 3D + DTM sebagai 3DFACE), `.csv`, gambar PNG (plan, 3D, penampang) |
-| **String** | Digitize garis & titik, snap ke vertex, ketik koordinat (K), tutup/buka, balik arah, nomor string, pindah layer, offset jenjang (jarak + beda tinggi), set/drape Z dari DTM, edit XYZ tiap titik, undo/redo |
-| **DTM** | Membuat TIN (Delaunay) dari layer, batas (boundary) & panjang sisi maksimum, info luas 2D/3D, impor TIN dari DXF |
-| **Kontur** | Kontur minor/mayor dari DTM (mayor = string 2) |
-| **Volume** | Cut/fill DTM vs DTM atau DTM vs elevasi, dengan batas polygon, plus tonase (SG). Volume stockpile dengan dasar dari batas kaki. Laporan bisa disimpan ke CSV. |
-| **Analisis** | Penampang A–B (profil semua DTM + titik potong string, pembesaran vertikal), ukur jarak datar/miring, azimuth (DMS), beda tinggi, grade |
-| **Tampilan** | Plan 2D dengan grid koordinat, panah utara & skala; 3D (orbit, pembesaran Z, tampak atas/selatan/isometrik); tema gelap & terang |
-| **Proyek** | Simpan/buka `.mgp` (semua layer + DTM dalam satu file), asosiasi file `.mgp` di Windows |
+| **Jendela grafis** | Plan dan 3D dalam **satu jendela** seperti Surpac. Kamera **ortografik**, jadi tidak ada distorsi perspektif dan jarak di layar selalu proporsional. Preset Plan / Utara / Timur / Selatan / Isometrik, gizmo arah, skala, grid koordinat. |
+| **Navigasi** | Roda mouse = zoom di kursor. Tombol tengah = geser. Tombol kanan seret = putar. Alat **Orbit** (O): seret kiri = putar, seret kanan = zoom. **Pin pusat rotasi** (T, atau klik ganda tombol tengah) di titik, garis atau permukaan; titik pin tetap diam di layar saat diputar. |
+| **Gambar** | Titik, garis, polygon. Ketik koordinat (K), tutup string (C), selesai dengan Enter / klik kanan. |
+| **Snap** | Titik (vertex), Garis (posisi pada segmen, Z diinterpolasi), Permukaan (Z dari DTM), bisa digabung. |
+| **Edit** | Pindah / sisip / hapus titik, **hapus segmen** (seperti GIS), **break** di vertex atau di segmen, **join** (boleh beda nomor string dan beda layer), ganti nomor string (segmen / se-layer / semua layer), tutup/buka, balik arah, garis ↔ titik, offset jenjang, set/drape Z, geser XYZ, **copy–paste** (layer sama atau lain, dengan geser dan nomor baru), pilih kotak / Shift+klik, undo/redo. |
+| **Klip** | Dalam / luar batas, baik dengan string tertutup terpilih maupun batas yang didigitize manual. Berlaku untuk layer dan DTM. |
+| **Style** | Style per **nomor string** yang berlaku global: warna, tipe garis, marker, ukuran, label nomor string / deskripsi / elevasi. Sekali diterapkan, semua string bernomor sama ikut berubah. Impor `.ssi` Surpac (format teks), simpan/muat `.mgs`. |
+| **DTM** | TIN Delaunay dari layer (batas & panjang sisi maks.), tampilan warna / warna+garis / garis / polos, kontur minor/mayor, info luas 2D/3D. |
+| **Volume** | **Eksak** dengan perpotongan segitiga TIN (metode prisma segitiga, seperti DTM-ke-DTM di Surpac): DTM vs DTM, DTM vs elevasi, stockpile. Batas boleh cekung, dan hasil dilaporkan per segmen batas: cut, fill, bersih, luas, tonase, CSV. |
+| **Penampang** | Profil A–B, pembesaran vertikal, tampilan tegak lurus di jendela grafis dengan **irisan ± lebar** (slab). |
+| **Impor/Ekspor** | `.str` Surpac, `.dxf` (termasuk 3DFACE/TIN), `.csv/.txt/.xyz`, `.gpx` → UTM, PNG. Proyek `.mgp`. |
 
 ## Cara install di Windows
 
@@ -31,12 +33,12 @@
 1. **Impor → String Surpac** → pilih `contoh/topo_contoh.str` dan `contoh/desain_pit_contoh.str`.
 2. **DTM → Buat DTM**: centang layer *topo_contoh*, beri nama "Topo". Ulangi untuk desain pit.
 3. **Analisis → Volume cut/fill**: Permukaan 1 = Topo, Permukaan 2 = Desain.
-4. Tekan **S**, lalu klik titik A dan B di peta untuk membuat penampang.
-5. Tekan **Tab** untuk tampilan 3D. Simpan proyek dengan **Ctrl+S**.
+4. Tekan **S**, lalu klik titik A dan B untuk membuat penampang. Klik **Lihat di jendela** untuk melihat irisannya.
+5. Seret dengan tombol kanan untuk memutar ke 3D, dan tekan **Home** untuk kembali ke plan. Simpan proyek dengan **Ctrl+S**.
 
 ### Pintasan
 
-`V` pilih • `L` digitize garis • `P` titik • `M` ukur • `S` penampang • `K` ketik koordinat • `C` tutup string • `Enter`/klik kanan selesai • `Backspace` hapus titik terakhir • `Del` hapus • `F` zoom semua • `G` pergi ke koordinat • `Tab` 2D/3D • `Ctrl+Z/Y` undo/redo • `Ctrl+S/O` simpan/buka • `F1` bantuan
+`V` pilih • `O` orbit • `T` pin pusat rotasi • `P` titik • `L` garis • `G` polygon • `W` pindah titik • `I` sisip titik • `D` hapus titik • `E` hapus segmen • `B` break • `J` join • `N` nomor string • `M` ukur • `S` penampang • `K` ketik koordinat • `F` zoom semua • `Home`/`1` plan • `2` `3` `4` lihat ke U/T/S • `5` isometrik • panah = putar 5° • `Ctrl+C/V` salin/tempel • `Ctrl+Shift+V` tempel khusus • `Ctrl+A` pilih semua di layer • `Ctrl+G` ke koordinat • `Ctrl+Z/Y` undo/redo • `F1` bantuan
 
 ## Build otomatis
 

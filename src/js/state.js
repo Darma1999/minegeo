@@ -1,19 +1,23 @@
-// MineGeo - state aplikasi, event, undo/redo
+// MineGeo - state aplikasi, event, undo/redo, seleksi, clipboard
 const PALETTE = ['#22d3ee', '#a78bfa', '#34d399', '#f472b6', '#60a5fa', '#fb923c', '#f87171', '#2dd4bf', '#c084fc', '#4ade80'];
 
 export const S = {
-  project: { name: 'Proyek Baru', layers: [], dtms: [], nextId: 1 },
+  project: { name: 'Proyek Baru', layers: [], dtms: [], styles: [], nextId: 1 },
   path: null,
   dirty: false,
   activeLayerId: null,
-  sel: null,            // { layerId, itemId }
+  sel: [],              // [{ layerId, itemId }]
   tool: 'select',
-  view: '2d',
   section: null,        // { A:[x,y], B:[x,y] }
-  report: [],           // riwayat laporan
+  report: [],
+  clip: [],             // clipboard: [{type,sn,closed,pts}]
   settings: {
-    theme: 'dark', snap: true, defaultZ: 0, zMode: 'const',
-    zExag: 1, labels: false, grid: true, vexag: 1
+    theme: 'dark', defaultZ: 0, zMode: 'const',
+    zExag: 1, grid: true, vexag: 1,
+    snap: { point: true, line: true, surface: false },
+    labels: { sn: false, desc: false, z: false },
+    colorMode: 'layer',   // 'layer' | 'style'
+    stringsOnTop: true, pointSize: 5, dtmOpacity: 1
   }
 };
 
@@ -42,79 +46,91 @@ export function addLayer(name, items = []) {
   return l;
 }
 export function addItem(layer, it) {
-  const item = { id: newId(), type: it.type || 'line', sn: it.sn || 1, closed: !!it.closed, pts: it.pts.map(p => [p[0], p[1], p[2] || 0, p[3] || '']) };
+  const item = { id: newId(), type: it.type || 'line', sn: it.sn || 1, closed: !!it.closed, pts: it.pts.map(p => [+p[0], +p[1], +p[2] || 0, p[3] || '']) };
   layer.items.push(item);
   return item;
 }
 export function addDTM(name, pts, tris) {
-  const d = { id: newId(), name, visible: true, mode: 'fill', pts, tris };
+  const d = { id: newId(), name, visible: true, mode: 'shade', pts, tris };
   S.project.dtms.push(d);
   return d;
 }
-export function selected() {
-  if (!S.sel) return null;
-  const l = getLayer(S.sel.layerId); if (!l) return null;
-  const it = l.items.find(i => i.id === S.sel.itemId);
-  return it ? { layer: l, item: it } : null;
+export function findItem(itemId) {
+  for (const l of S.project.layers) { const it = l.items.find(i => i.id === itemId); if (it) return { layer: l, item: it }; }
+  return null;
 }
+
+// ---------- seleksi ----------
+export function selItems() {
+  const out = [];
+  for (const r of S.sel) { const f = findItem(r.itemId); if (f) out.push(f); }
+  return out;
+}
+export function selected() { const a = selItems(); return a.length ? a[a.length - 1] : null; }
+export function isSel(itemId) { return S.sel.some(r => r.itemId === itemId); }
+export function setSel(list) { S.sel = list.map(x => ({ layerId: x.layer ? x.layer.id : x.layerId, itemId: x.item ? x.item.id : x.itemId })); }
+export function toggleSel(layer, item) {
+  const i = S.sel.findIndex(r => r.itemId === item.id);
+  if (i >= 0) S.sel.splice(i, 1); else S.sel.push({ layerId: layer.id, itemId: item.id });
+}
+export function cleanSel() { S.sel = S.sel.filter(r => findItem(r.itemId)); }
 
 // ---------- undo/redo ----------
 const undoStack = [], redoStack = [];
 function snap() {
-  return { layers: structuredClone(S.project.layers), dtms: S.project.dtms.slice(), nextId: S.project.nextId };
+  return { layers: structuredClone(S.project.layers), dtms: S.project.dtms.slice(), styles: structuredClone(S.project.styles), nextId: S.project.nextId };
 }
 function restore(s) {
-  S.project.layers = s.layers; S.project.dtms = s.dtms; S.project.nextId = Math.max(S.project.nextId, s.nextId);
-  if (!selected()) S.sel = null;
+  S.project.layers = s.layers; S.project.dtms = s.dtms; S.project.styles = s.styles; S.project.nextId = Math.max(S.project.nextId, s.nextId);
+  cleanSel();
 }
 export function checkpoint() {
-  undoStack.push(snap()); if (undoStack.length > 40) undoStack.shift();
+  undoStack.push(snap()); if (undoStack.length > 50) undoStack.shift();
   redoStack.length = 0; S.dirty = true;
 }
-export function undo() {
-  if (!undoStack.length) return false;
-  redoStack.push(snap()); restore(undoStack.pop()); S.dirty = true; return true;
-}
-export function redo() {
-  if (!redoStack.length) return false;
-  undoStack.push(snap()); restore(redoStack.pop()); S.dirty = true; return true;
-}
+export function undo() { if (!undoStack.length) return false; redoStack.push(snap()); restore(undoStack.pop()); S.dirty = true; return true; }
+export function redo() { if (!redoStack.length) return false; undoStack.push(snap()); restore(redoStack.pop()); S.dirty = true; return true; }
 export function clearHistory() { undoStack.length = 0; redoStack.length = 0; }
 
 // ---------- proyek ----------
 export function serialize() {
+  const st = S.settings;
   return JSON.stringify({
-    app: 'MineGeo', format: 1, name: S.project.name, nextId: S.project.nextId,
-    layers: S.project.layers, dtms: S.project.dtms,
-    settings: { zExag: S.settings.zExag, defaultZ: S.settings.defaultZ }
+    app: 'MineGeo', format: 2, name: S.project.name, nextId: S.project.nextId,
+    layers: S.project.layers, dtms: S.project.dtms, styles: S.project.styles,
+    settings: { zExag: st.zExag, defaultZ: st.defaultZ, colorMode: st.colorMode, labels: st.labels, snap: st.snap, pointSize: st.pointSize }
   });
 }
 export function loadProject(json) {
   const o = JSON.parse(json);
   if (o.app !== 'MineGeo') throw new Error('Bukan file proyek MineGeo');
-  S.project = { name: o.name || 'Proyek', layers: o.layers || [], dtms: o.dtms || [], nextId: o.nextId || 1 };
+  S.project = { name: o.name || 'Proyek', layers: o.layers || [], dtms: o.dtms || [], styles: o.styles || [], nextId: o.nextId || 1 };
   let maxId = 0;
   for (const l of S.project.layers) { maxId = Math.max(maxId, l.id); for (const i of l.items) maxId = Math.max(maxId, i.id); }
-  for (const d of S.project.dtms) maxId = Math.max(maxId, d.id);
+  for (const d of S.project.dtms) { maxId = Math.max(maxId, d.id); if (d.mode === 'fill') d.mode = 'shade'; if (d.mode === 'both') d.mode = 'shadewire'; }
   S.project.nextId = Math.max(S.project.nextId, maxId + 1);
-  if (o.settings) Object.assign(S.settings, o.settings);
+  if (o.settings) {
+    const s = o.settings;
+    for (const k of ['zExag', 'defaultZ', 'colorMode', 'pointSize']) if (s[k] !== undefined) S.settings[k] = s[k];
+    if (s.labels && typeof s.labels === 'object') S.settings.labels = { ...S.settings.labels, ...s.labels };
+    if (s.snap && typeof s.snap === 'object') S.settings.snap = { ...S.settings.snap, ...s.snap };
+  }
   S.activeLayerId = S.project.layers[0]?.id ?? null;
-  S.sel = null; S.section = null; S.dirty = false;
+  S.sel = []; S.section = null; S.dirty = false;
   clearHistory();
 }
 export function resetProject() {
-  S.project = { name: 'Proyek Baru', layers: [], dtms: [], nextId: 1 };
-  S.path = null; S.dirty = false; S.sel = null; S.section = null; S.activeLayerId = null;
+  S.project = { name: 'Proyek Baru', layers: [], dtms: [], styles: [], nextId: 1 };
+  S.path = null; S.dirty = false; S.sel = []; S.section = null; S.activeLayerId = null;
   clearHistory();
 }
 
-// batas (extent) data
 export function extent(onlyVisible = true) {
   const b = [Infinity, Infinity, -Infinity, -Infinity, Infinity, -Infinity];
   const add = (p) => {
     if (p[0] < b[0]) b[0] = p[0]; if (p[1] < b[1]) b[1] = p[1];
     if (p[0] > b[2]) b[2] = p[0]; if (p[1] > b[3]) b[3] = p[1];
-    const z = p[2] || 0; if (z < b[4]) b[4] = z; if (z > b[5]) b[5] = z;
+    const z = +p[2] || 0; if (z < b[4]) b[4] = z; if (z > b[5]) b[5] = z;
   };
   for (const l of S.project.layers) if (!onlyVisible || l.visible) for (const it of l.items) it.pts.forEach(add);
   for (const d of S.project.dtms) if (!onlyVisible || d.visible) d.pts.forEach(add);

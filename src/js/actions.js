@@ -1,7 +1,9 @@
 // MineGeo - perintah: file, impor/ekspor, DTM, kontur, volume, dsb.
-import { S, emit, addLayer, addItem, addDTM, getLayer, getDTM, activeLayer, checkpoint, serialize, loadProject, resetProject, selected, undo, redo, extent } from './state.js';
+import { S, emit, addLayer, addItem, addDTM, getLayer, getDTM, activeLayer, checkpoint, serialize, loadProject, resetProject, selected, selItems, setSel, undo, redo, extent } from './state.js';
+import * as E from './edit.js';
+import { parseSSI, newStyle, autoStyles, invalidateStyles, setStyleForSn, LINE_TYPES, MARKERS } from './styles.js';
 import * as IO from './io.js';
-import { buildTIN, contours, TinIndex, volumeGrid, tinStats, polyArea, polyLength, bboxOf } from './geom.js';
+import { buildTIN, contours, TinIndex, volumeExact, tinStats, polyArea, polyLength, bboxOf } from './geom.js';
 import { form, message, toast, esc, fmt } from './ui.js';
 
 const api = window.mg || null;
@@ -219,7 +221,7 @@ export async function deleteLayer(id) {
   if (!ok) return;
   checkpoint();
   S.project.layers = S.project.layers.filter(x => x.id !== id);
-  if (S.sel?.layerId === id) S.sel = null;
+  S.sel = S.sel.filter(r => r.layerId !== id);
   if (S.activeLayerId === id) S.activeLayerId = S.project.layers[0]?.id ?? null;
   emit('changed');
 }
@@ -236,41 +238,106 @@ export async function renameDTM(id) {
 }
 
 // ================= EDIT STRING =================
+// ================= EDIT STRING =================
+const selOrWarn = () => { const a = selItems(); if (!a.length) toast('Pilih string terlebih dulu (alat Pilih)', 'warn'); return a; };
 export function deleteSelected() {
-  const s = selected(); if (!s) { toast('Tidak ada objek terpilih', 'warn'); return; }
-  checkpoint(); s.layer.items = s.layer.items.filter(i => i !== s.item); S.sel = null; emit('changed'); emit('selection');
+  const a = selOrWarn(); if (!a.length) return;
+  checkpoint(); a.forEach(({ layer, item }) => { layer.items = layer.items.filter(i => i !== item); });
+  S.sel = []; emit('changed'); emit('selection'); toast(`${a.length} string dihapus`);
 }
-export function toggleClosed() { const s = selected(); if (!s || s.item.type !== 'line') return; checkpoint(); s.item.closed = !s.item.closed; emit('changed'); emit('selection'); }
-export function reverseSel() { const s = selected(); if (!s) return; checkpoint(); s.item.pts.reverse(); emit('changed'); emit('selection'); }
-export function toggleType() { const s = selected(); if (!s) return; checkpoint(); s.item.type = s.item.type === 'line' ? 'points' : 'line'; if (s.item.type === 'points') s.item.closed = false; emit('changed'); emit('selection'); }
+export function toggleClosed() { const a = selOrWarn().filter(x => x.item.type === 'line' && x.item.pts.length > 2); if (!a.length) return; checkpoint(); a.forEach(x => x.item.closed = !x.item.closed); emit('changed'); emit('selection'); }
+export function reverseSel() { const a = selOrWarn(); if (!a.length) return; checkpoint(); a.forEach(x => x.item.pts.reverse()); emit('changed'); emit('selection'); }
+export function toggleType() { const a = selOrWarn(); if (!a.length) return; checkpoint(); a.forEach(({ item }) => { item.type = item.type === 'line' ? 'points' : 'line'; if (item.type === 'points') item.closed = false; }); emit('changed'); emit('selection'); }
 export async function setSelZ() {
-  const s = selected(); if (!s) return;
-  const v = await form('Set elevasi semua titik', [
+  const a = selOrWarn(); if (!a.length) return;
+  const v = await form(`Set elevasi (${a.length} string)`, [
     { key: 'mode', label: 'Cara', type: 'select', options: [{ value: 'set', label: 'Ganti Z menjadi' }, { value: 'add', label: 'Tambah / kurangi Z sebesar' }, ...(S.project.dtms.length ? [{ value: 'dtm', label: 'Ambil Z dari DTM (drape)' }] : [])] },
-    { key: 'z', label: 'Nilai (m)', type: 'number', value: s.item.pts[0]?.[2] ?? 0, step: 'any', show: v => v.mode !== 'dtm' },
+    { key: 'z', label: 'Nilai (m)', type: 'number', value: a[0].item.pts[0]?.[2] ?? 0, step: 'any', show: v => v.mode !== 'dtm' },
     { key: 'd', label: 'DTM', type: 'select', options: dtmOptions(), show: v => v.mode === 'dtm' }
   ]);
   if (!v) return;
   checkpoint();
-  if (v.mode === 'dtm') {
-    const idx = new TinIndex(getDTM(+v.d)); let miss = 0;
-    s.item.pts.forEach(p => { const z = idx.zAt(p[0], p[1]); if (z == null) miss++; else p[2] = z; });
-    if (miss) toast(`${miss} titik di luar DTM (Z tidak berubah)`, 'warn');
-  } else s.item.pts.forEach(p => { p[2] = v.mode === 'set' ? v.z : (+p[2] || 0) + v.z; });
+  let miss = 0; const idx = v.mode === 'dtm' ? new TinIndex(getDTM(+v.d)) : null;
+  for (const { item } of a) item.pts.forEach(p => {
+    if (idx) { const z = idx.zAt(p[0], p[1]); if (z == null) miss++; else p[2] = z; }
+    else p[2] = v.mode === 'set' ? v.z : (+p[2] || 0) + v.z;
+  });
+  if (miss) toast(`${miss} titik di luar DTM (Z tidak berubah)`, 'warn');
   emit('changed'); emit('selection');
 }
-export async function moveSelToLayer() {
-  const s = selected(); if (!s) return;
-  const v = await form('Pindah ke layer', [{ key: 'l', label: 'Layer tujuan', type: 'select', value: String(s.layer.id), options: S.project.layers.map(l => ({ value: String(l.id), label: l.name })) }]);
+export async function moveSelToLayer(copyOnly = false) {
+  const a = selOrWarn(); if (!a.length) return;
+  const v = await form(copyOnly ? 'Salin ke layer' : 'Pindah ke layer', [
+    { key: 'l', label: 'Layer tujuan', type: 'select', value: String(a[0].layer.id), options: [...S.project.layers.map(l => ({ value: String(l.id), label: l.name })), { value: 'new', label: '+ Layer baru…' }] },
+    { key: 'nm', label: 'Nama layer baru', value: 'Layer ' + (S.project.layers.length + 1), show: v => v.l === 'new' }
+  ]);
   if (!v) return;
-  const to = getLayer(+v.l); if (!to || to === s.layer) return;
-  checkpoint(); s.layer.items = s.layer.items.filter(i => i !== s.item); to.items.push(s.item); S.sel = { layerId: to.id, itemId: s.item.id }; emit('changed'); emit('selection');
+  checkpoint();
+  const to = v.l === 'new' ? addLayer(v.nm || 'Layer baru') : getLayer(+v.l);
+  if (copyOnly) { const made = E.pasteItems(to, E.copyItems(a)); setSel(made.map(item => ({ layer: to, item }))); }
+  else { a.forEach(({ layer, item }) => { if (layer === to) return; layer.items = layer.items.filter(i => i !== item); to.items.push(item); }); setSel(a.map(x => ({ layer: to, item: x.item }))); }
+  S.activeLayerId = to.id;
+  emit('changed'); emit('selection'); toast(`${a.length} string ${copyOnly ? 'disalin' : 'dipindah'} ke "${to.name}"`, 'ok');
 }
-export async function setSelSn() {
-  const s = selected(); if (!s) return;
-  const v = await form('Nomor string', [{ key: 'sn', label: 'Nomor string (1–32000)', type: 'number', value: s.item.sn }]);
+export async function renumberDialog(hit) {
+  const s = hit || selected(); if (!s) { toast('Pilih string dulu', 'warn'); return; }
+  const cnt = (scope) => scope === 'item' ? 1 : (scope === 'layer' ? s.layer.items : S.project.layers.flatMap(l => l.items)).filter(i => i.sn === s.item.sn).length;
+  const v = await form(`Ganti nomor string ${s.item.sn}`, [
+    { key: 'sn', label: 'Nomor string baru (1–32000)', type: 'number', value: s.item.sn },
+    { key: 'scope', label: 'Terapkan ke', type: 'select', value: 'layer', options: [
+      { value: 'item', label: 'Hanya segmen ini (1)' },
+      { value: 'layer', label: `Seluruh string ${s.item.sn} di layer ini (${cnt('layer')} segmen)` },
+      { value: 'all', label: `Seluruh string ${s.item.sn} di semua layer (${cnt('all')} segmen)` }] },
+    ...(selItems().length > 1 ? [{ key: 'multi', label: `Terapkan juga ke semua ${selItems().length} string terpilih`, type: 'checkbox', value: false }] : [])
+  ], { okText: 'Ganti' });
   if (!v || !(v.sn >= 1)) return;
-  checkpoint(); s.item.sn = Math.min(32000, v.sn | 0); emit('changed'); emit('selection');
+  checkpoint();
+  const sn = Math.min(32000, v.sn | 0);
+  let n = 0;
+  if (v.multi) selItems().forEach(x => { x.item.sn = sn; n++; });
+  else n = E.renumber(s.item, s.layer, sn, v.scope);
+  emit('changed'); emit('selection'); toast(`${n} segmen menjadi string ${sn}`, 'ok');
+}
+export function selectBySn() {
+  const s = selected(); if (!s) { toast('Pilih satu segmen dulu', 'warn'); return; }
+  const list = s.layer.items.filter(i => i.sn === s.item.sn).map(item => ({ layer: s.layer, item }));
+  setSel(list); emit('selection'); toast(`${list.length} segmen string ${s.item.sn} terpilih`);
+}
+export function selectLayerAll() {
+  const ly = activeLayer(); setSel(ly.items.map(item => ({ layer: ly, item }))); emit('selection'); toast(`${ly.items.length} string di "${ly.name}" terpilih`);
+}
+export function copySel() {
+  const a = selOrWarn(); if (!a.length) return;
+  S.clip = E.copyItems(a); emit('clipboard'); toast(`${a.length} string disalin (Ctrl+V untuk tempel)`, 'ok');
+}
+export async function pasteClip(withOptions = false) {
+  if (!S.clip.length) { toast('Clipboard kosong — salin string dulu (Ctrl+C)', 'warn'); return; }
+  let dx = 0, dy = 0, dz = 0, ly = activeLayer(), sn = null;
+  if (withOptions) {
+    const v = await form('Tempel khusus', [
+      { key: 'l', label: 'Tempel ke layer', type: 'select', value: String(ly.id), options: [...S.project.layers.map(l => ({ value: String(l.id), label: l.name })), { value: 'new', label: '+ Layer baru…' }] },
+      { key: 'nm', label: 'Nama layer baru', value: 'Salinan', show: v => v.l === 'new' },
+      { key: 'dx', label: 'Geser X (m)', type: 'number', value: 0, step: 'any' },
+      { key: 'dy', label: 'Geser Y (m)', type: 'number', value: 0, step: 'any' },
+      { key: 'dz', label: 'Geser Z (m)', type: 'number', value: 0, step: 'any' },
+      { key: 'sn', label: 'Nomor string baru (kosong = tetap)', value: '' }
+    ], { okText: 'Tempel' });
+    if (!v) return;
+    dx = v.dx || 0; dy = v.dy || 0; dz = v.dz || 0; sn = v.sn ? (parseInt(v.sn, 10) || null) : null;
+    checkpoint();
+    ly = v.l === 'new' ? addLayer(v.nm || 'Salinan') : getLayer(+v.l);
+  } else checkpoint();
+  const made = E.pasteItems(ly, S.clip, dx, dy, dz, sn);
+  S.activeLayerId = ly.id; setSel(made.map(item => ({ layer: ly, item })));
+  emit('changed'); emit('selection'); toast(`${made.length} string ditempel ke "${ly.name}"`, 'ok');
+}
+export async function moveSel() {
+  const a = selOrWarn(); if (!a.length) return;
+  const v = await form(`Geser ${a.length} string`, [
+    { key: 'dx', label: 'ΔX (m)', type: 'number', value: 0, step: 'any' }, { key: 'dy', label: 'ΔY (m)', type: 'number', value: 0, step: 'any' }, { key: 'dz', label: 'ΔZ (m)', type: 'number', value: 0, step: 'any' }
+  ], { okText: 'Geser' });
+  if (!v) return;
+  checkpoint(); E.moveItems(a, v.dx || 0, v.dy || 0, v.dz || 0); emit('changed'); emit('selection');
 }
 export async function offsetSel() {
   const s = selected(); if (!s || s.item.type !== 'line' || s.item.pts.length < 2) { toast('Pilih string garis terlebih dulu', 'warn'); return; }
@@ -287,16 +354,49 @@ export async function offsetSel() {
     const add = (a, b) => { const dx = b[0] - a[0], dy = b[1] - a[1], L = Math.hypot(dx, dy) || 1; nx += dy / L; ny += -dx / L; };
     if (prev) add(prev, P[i]); if (next) add(P[i], next);
     const L = Math.hypot(nx, ny) || 1; nx /= L; ny /= L;
-    // koreksi miter
     let k = 1;
     if (prev && next) { const dx = next[0] - P[i][0], dy = next[1] - P[i][1], Ls = Math.hypot(dx, dy) || 1; const c = Math.abs(nx * (dy / Ls) + ny * (-dx / Ls)); k = c > 0.2 ? 1 / c : 5; }
     normals.push([nx * k, ny * k]);
   }
   checkpoint();
   const it = addItem(s.layer, { type: 'line', sn: s.item.sn, closed, pts: P.map((p, i) => [p[0] + normals[i][0] * v.d, p[1] + normals[i][1] * v.d, (+p[2] || 0) + (v.dz || 0), p[3]]) });
-  S.sel = { layerId: s.layer.id, itemId: it.id };
+  setSel([{ layer: s.layer, item: it }]);
   emit('changed'); emit('selection');
 }
+
+// ================= KLIP =================
+export async function clipDialog(polyPts) {
+  let polys = [];
+  if (polyPts) polys = [polyPts];
+  else {
+    const sel = selItems().filter(x => x.item.type === 'line' && x.item.closed);
+    if (!sel.length) { toast('Pilih string batas TERTUTUP dulu, atau gunakan Klip manual (digitize)', 'warn'); return; }
+    polys = sel.map(x => x.item.pts);
+  }
+  const bndIds = polyPts ? [] : selItems().map(x => x.item.id);
+  const v = await form('Klip data dengan batas', [
+    { key: 'mode', label: 'Bagian yang DISIMPAN', type: 'select', value: 'inside', options: [{ value: 'inside', label: 'Di dalam batas (hapus yang di luar)' }, { value: 'outside', label: 'Di luar batas (hapus yang di dalam)' }] },
+    { key: 'layers', label: 'Layer yang diklip', type: 'checklist', value: [String(activeLayer().id)], options: S.project.layers.map(l => ({ value: String(l.id), label: l.name })) },
+    { key: 'dtms', label: 'DTM yang diklip (segitiga)', type: 'checklist', value: [], options: dtmOptions() },
+    ...(polyPts ? [] : [{ key: 'keepB', label: 'Jangan klip string batas itu sendiri', type: 'checkbox', value: true }])
+  ], { okText: 'Klip' });
+  if (!v) return;
+  checkpoint();
+  let rem = 0, cre = 0;
+  // simpan string batas agar tidak ikut terpotong
+  const saved = [];
+  if (v.keepB) for (const ly of S.project.layers) ly.items = ly.items.filter(it => { if (bndIds.includes(it.id)) { saved.push([ly, it]); return false; } return true; });
+  for (const poly of polys) {
+    const r = E.clipLayers(S.project.layers.filter(l => v.layers.includes(String(l.id))), poly, v.mode);
+    rem += r.removed; cre += r.created;
+    for (const id of v.dtms) { const d = getDTM(+id); if (d) { const nt = E.clipDTM(d, poly, v.mode); const nd = { ...d, id: d.id, tris: nt }; S.project.dtms = S.project.dtms.map(x => x === d ? nd : x); } }
+  }
+  saved.forEach(([ly, it]) => ly.items.push(it));
+  S.sel = [];
+  emit('changed'); emit('selection');
+  toast(`Klip selesai: ${rem} string/titik terpotong atau terhapus, ${cre} potongan baru`, 'ok');
+}
+
 
 // ================= DTM =================
 export async function createDTM() {
@@ -366,99 +466,218 @@ export async function makeContours() {
   } catch (e) { toast(e.message, 'error'); }
 }
 
-// ================= VOLUME =================
+// ================= VOLUME (EKSAK, METODE SEGITIGA TIN) =================
+function boundaryChoices() {
+  const opts = [{ value: '', label: '(tanpa batas — seluruh area tumpang)' }];
+  const sel = selItems().filter(x => x.item.type === 'line' && x.item.closed);
+  if (sel.length) opts.push({ value: 'sel', label: `String tertutup terpilih (${sel.length} batas)` });
+  for (const ly of S.project.layers) {
+    const bySn = new Map();
+    ly.items.forEach(it => { if (it.type === 'line' && it.closed && it.pts.length > 2) bySn.set(it.sn, (bySn.get(it.sn) || 0) + 1); });
+    for (const [sn, c] of bySn) opts.push({ value: `sn:${ly.id}:${sn}`, label: `${ly.name} — string ${sn} (${c} segmen tertutup)` });
+  }
+  return opts;
+}
+function resolveBoundaries(key) {
+  if (!key) return null;
+  if (key === 'sel') return selItems().filter(x => x.item.type === 'line' && x.item.closed).map((x, k) => ({ name: `${x.layer.name} / str ${x.item.sn} seg ${x.layer.items.indexOf(x.item) + 1}`, pts: x.item.pts }));
+  const [, l, sn] = key.split(':'); const ly = getLayer(+l);
+  return ly.items.filter(it => it.type === 'line' && it.closed && it.sn === +sn).map((it, k) => ({ name: `${ly.name} / str ${sn} seg ${k + 1}`, pts: it.pts }));
+}
 export async function volume(stockpile = false) {
   if (!S.project.dtms.length) { toast('Butuh minimal 1 DTM', 'warn'); return; }
-  const cs = closedStrings();
-  const sel = selected();
-  const selKey = sel && sel.item.closed ? `${sel.layer.id}:${sel.item.id}` : '';
-  if (stockpile && !cs.length) { toast('Volume stockpile butuh string batas tertutup (toe stockpile)', 'warn'); return; }
+  const bopts = boundaryChoices();
+  const selKey = bopts.find(o => o.value === 'sel') ? 'sel' : '';
+  if (stockpile && bopts.length < 2) { toast('Volume stockpile butuh string batas kaki yang tertutup', 'warn'); return; }
   const fields = stockpile ? [
     { key: 'top', label: 'DTM permukaan stockpile', type: 'select', options: dtmOptions() },
-    { key: 'bnd', label: 'Batas kaki stockpile (string tertutup)', type: 'select', value: selKey || cs[0].value, options: cs, hint: 'Dasar dihitung dari bidang TIN yang dibentuk vertex batas' },
+    { key: 'bnd', label: 'Batas kaki stockpile (string tertutup)', type: 'select', value: selKey || bopts[1].value, options: bopts.slice(1) },
     { key: 'drape', label: 'Ambil elevasi batas dari DTM (drape) — disarankan', type: 'checkbox', value: true },
-    { key: 'cell', label: 'Ukuran grid hitung (m), 0 = otomatis', type: 'number', value: 0, step: 'any' },
     { key: 'dens', label: 'Densitas / SG (ton/m³), 0 = abaikan', type: 'number', value: 0, step: 'any' }
   ] : [
     { key: 'top', label: 'Permukaan 1 (atas / terbaru, mis. topo aktual)', type: 'select', options: dtmOptions() },
-    { key: 'mode', label: 'Dibandingkan dengan', type: 'select', value: S.project.dtms.length > 1 ? 'dtm' : 'elev', options: [{ value: 'dtm', label: 'DTM lain' }, { value: 'elev', label: 'Elevasi datar' }] },
+    { key: 'mode', label: 'Dibandingkan dengan', type: 'select', value: S.project.dtms.length > 1 ? 'dtm' : 'elev', options: [{ value: 'dtm', label: 'DTM lain' }, { value: 'elev', label: 'Bidang elevasi datar' }] },
     { key: 'base', label: 'Permukaan 2 (acuan, mis. desain / topo awal)', type: 'select', value: S.project.dtms[1] ? String(S.project.dtms[1].id) : undefined, options: dtmOptions(), show: v => v.mode === 'dtm' },
     { key: 'elev', label: 'Elevasi acuan (m)', type: 'number', value: 0, step: 'any', show: v => v.mode === 'elev' },
-    { key: 'bnd', label: 'Batas perhitungan', type: 'select', value: selKey, options: [{ value: '', label: '(seluruh area tumpang)' }, ...cs] },
-    { key: 'cell', label: 'Ukuran grid hitung (m), 0 = otomatis', type: 'number', value: 0, step: 'any', hint: 'Lebih kecil = lebih teliti tetapi lebih lama' },
+    { key: 'bnd', label: 'Batas perhitungan', type: 'select', value: selKey, options: bopts, hint: 'Batas tertutup boleh cekung (non-convex). Setiap segmen batas dilaporkan terpisah.' },
     { key: 'dens', label: 'Densitas / SG (ton/m³), 0 = abaikan', type: 'number', value: 0, step: 'any' }
   ];
-  const v = await form(stockpile ? 'Volume stockpile' : 'Hitung volume cut / fill', fields, { okText: 'Hitung', wide: true });
+  const v = await form(stockpile ? 'Volume stockpile (eksak)' : 'Volume cut / fill antar permukaan (eksak)', fields, { okText: 'Hitung', wide: true });
   if (!v) return;
   try {
     const topD = getDTM(+v.top);
-    const top = new TinIndex(topD);
-    const bndItem = itemByKey(v.bnd);
-    let base, baseName = '';
-    if (stockpile) {
-      let bp = bndItem.pts.map(p => [p[0], p[1], +p[2] || 0]);
-      if (v.drape) {
-        let miss = 0;
-        bp = bp.map(p => { const z = top.zAt(p[0], p[1]); if (z == null) { miss++; return p; } return [p[0], p[1], z]; });
-        if (miss) toast(`${miss} vertex batas di luar DTM, memakai Z string`, 'warn');
-      }
-      const tin = buildTIN(bp, { boundary: bp });
-      base = new TinIndex(tin); baseName = v.drape ? 'Bidang dasar dari batas (Z dari DTM)' : 'Bidang dasar dari batas (Z string)';
-    } else if (v.mode === 'dtm') {
-      const bd = getDTM(+v.base); if (!bd) throw new Error('Pilih DTM acuan');
-      if (bd === topD) throw new Error('Permukaan 1 dan 2 tidak boleh sama');
-      base = new TinIndex(bd); baseName = bd.name;
-    } else { base = +v.elev; baseName = `Elevasi ${fmt(base, 2)} m`; }
-    toast('Menghitung volume…');
+    const bnds = resolveBoundaries(v.bnd);
+    let base, baseName;
+    toast('Menghitung volume (perpotongan segitiga)…');
     await new Promise(r => setTimeout(r, 30));
-    const r = volumeGrid(top, base, { boundary: bndItem ? bndItem.pts : null, cell: v.cell });
-    const rows = stockpile ? [
-      ['DTM stockpile', topD.name], ['Batas', bndItem ? `string ${bndItem.sn}` : '-'], ['Dasar', baseName],
-      ['Volume stockpile', fmt(r.cut, 2) + ' m³'], ['Volume di bawah dasar (cekungan)', fmt(r.fill, 2) + ' m³'],
-      ['Volume bersih', fmt(r.net, 2) + ' m³'],
-      ...(v.dens > 0 ? [['Tonase (bersih)', fmt(r.net * v.dens, 1) + ' ton']] : []),
-      ['Luas dasar', fmt(r.area, 2) + ' m²'], ['Tinggi maksimum', fmt(r.maxUp, 2) + ' m'], ['Ukuran grid', fmt(r.cell, 3) + ' m (' + r.cells.toLocaleString('id-ID') + ' sel)']
-    ] : [
-      ['Permukaan 1 (atas)', topD.name], ['Permukaan 2 (acuan)', baseName], ['Batas', bndItem ? `string ${bndItem.sn}` : 'seluruh area tumpang'],
-      ['CUT (P1 di atas acuan)', fmt(r.cut, 2) + ' m³'], ['FILL (P1 di bawah acuan)', fmt(r.fill, 2) + ' m³'], ['Bersih (cut − fill)', fmt(r.net, 2) + ' m³'],
-      ...(v.dens > 0 ? [['Tonase cut', fmt(r.cut * v.dens, 1) + ' ton'], ['Tonase fill', fmt(r.fill * v.dens, 1) + ' ton']] : []),
-      ['Luas dihitung', fmt(r.area, 2) + ' m² (' + fmt(r.area / 10000, 4) + ' ha)'], ['Luas area cut', fmt(r.areaCut, 2) + ' m²'], ['Luas area fill', fmt(r.areaFill, 2) + ' m²'],
-      ['Tebal cut maks.', fmt(r.maxUp, 2) + ' m'], ['Tebal fill maks.', fmt(r.maxDown, 2) + ' m'],
-      ['Ukuran grid', fmt(r.cell, 3) + ' m (' + r.cells.toLocaleString('id-ID') + ' sel)']
-    ];
-    const title = stockpile ? 'Volume stockpile' : 'Volume cut/fill';
-    const html = report(title, rows);
-    const res = await message(title, html, { wide: true, buttons: [{ label: 'Simpan CSV', value: 'csv' }, { label: 'Tutup', primary: true, value: true }] });
-    if (res === 'csv') await saveText('volume.csv', [{ name: 'CSV', extensions: ['csv'] }], rows.map(r => `"${r[0]}","${r[1]}"`).join('\r\n'));
+    const t0 = performance.now();
+    if (stockpile) {
+      // dasar stockpile = TIN dari vertex batas (per segmen batas)
+      const idx = new TinIndex(topD);
+      const results = [];
+      for (const b of bnds) {
+        let bp = b.pts.map(p => [p[0], p[1], +p[2] || 0]);
+        if (v.drape) bp = bp.map(p => { const z = idx.zAt(p[0], p[1]); return z == null ? p : [p[0], p[1], z]; });
+        const tin = buildTIN(bp, { boundary: bp });
+        const r = volumeExact(topD, tin, [{ name: b.name, pts: bp }]);
+        results.push({ name: b.name, ...r.total });
+      }
+      base = 'Bidang dasar dari batas' + (v.drape ? ' (Z dari DTM)' : ' (Z string)');
+      const tot = results.reduce((a, r) => { for (const k of ['cut', 'fill', 'net', 'area']) a[k] += r[k]; a.maxCut = Math.max(a.maxCut, r.maxCut); return a; }, { cut: 0, fill: 0, net: 0, area: 0, maxCut: 0 });
+      showVolume('Volume stockpile', [['DTM stockpile', topD.name], ['Dasar', base], ['Metode', 'Eksak — perpotongan segitiga TIN']], tot, results, v.dens, true, performance.now() - t0);
+    } else {
+      if (v.mode === 'dtm') { const bd = getDTM(+v.base); if (!bd) throw new Error('Pilih DTM acuan'); if (bd === topD) throw new Error('Permukaan 1 dan 2 tidak boleh sama'); base = bd; baseName = bd.name; }
+      else { base = +v.elev; baseName = `Bidang elevasi ${fmt(base, 3)} m`; }
+      const r = volumeExact(topD, base, bnds);
+      showVolume('Volume cut / fill', [['Permukaan 1 (atas)', topD.name], ['Permukaan 2 (acuan)', baseName], ['Batas', bnds ? `${bnds.length} segmen batas` : 'seluruh area tumpang'], ['Metode', 'Eksak — perpotongan segitiga TIN']], r.total, r.parts, v.dens, false, performance.now() - t0);
+    }
   } catch (e) { toast(e.message, 'error'); }
+}
+async function showVolume(title, head, tot, parts, dens, stockpile, ms) {
+  const m3 = (x) => fmt(x, 3) + ' m³';
+  const rows = [...head,
+    [stockpile ? 'Volume stockpile' : 'CUT (P1 di atas acuan)', m3(tot.cut)],
+    [stockpile ? 'Volume di bawah dasar' : 'FILL (P1 di bawah acuan)', m3(tot.fill)],
+    ['Bersih (cut − fill)', m3(tot.net)],
+    ...(dens > 0 ? [['Tonase cut', fmt(tot.cut * dens, 2) + ' ton'], ['Tonase fill', fmt(tot.fill * dens, 2) + ' ton'], ['Tonase bersih', fmt(tot.net * dens, 2) + ' ton']] : []),
+    ['Luas plan dihitung', fmt(tot.area, 3) + ' m² (' + fmt(tot.area / 10000, 4) + ' ha)'],
+    ...(tot.areaCut !== undefined ? [['Luas area cut', fmt(tot.areaCut, 3) + ' m²'], ['Luas area fill', fmt(tot.areaFill, 3) + ' m²']] : []),
+    ['Tebal cut maks.', fmt(tot.maxCut, 3) + ' m'], ...(tot.maxFill !== undefined ? [['Tebal fill maks.', fmt(tot.maxFill, 3) + ' m']] : []),
+    ['Waktu hitung', (ms / 1000).toFixed(2) + ' dtk']
+  ];
+  let extra = '';
+  if (parts && parts.length > 1) {
+    extra = `<h4>Per segmen batas</h4><table class="rep"><tr><th>Batas</th><th>Cut (m³)</th><th>Fill (m³)</th><th>Bersih (m³)</th><th>Luas (m²)</th></tr>` +
+      parts.map(p => `<tr><td>${esc(p.name)}</td><td>${fmt(p.cut, 3)}</td><td>${fmt(p.fill, 3)}</td><td>${fmt(p.net, 3)}</td><td>${fmt(p.area, 2)}</td></tr>`).join('') + '</table>';
+  }
+  const html = report(title, rows, extra);
+  const res = await message(title, html, { wide: true, buttons: [{ label: 'Simpan CSV', value: 'csv' }, { label: 'Tutup', primary: true, value: true }] });
+  if (res === 'csv') {
+    let csv = rows.map(r => `"${r[0]}","${r[1]}"`).join('\r\n');
+    if (parts && parts.length > 1) csv += '\r\n\r\n"Batas","Cut m3","Fill m3","Bersih m3","Luas m2"\r\n' + parts.map(p => `"${p.name}",${p.cut.toFixed(3)},${p.fill.toFixed(3)},${p.net.toFixed(3)},${p.area.toFixed(3)}`).join('\r\n');
+    await saveText('volume.csv', [{ name: 'CSV', extensions: ['csv'] }], csv);
+  }
+}
+
+// ================= STYLE =================
+export async function styleEditor() {
+  const rows = structuredClone(S.project.styles);
+  const body = () => `
+    <div class="style-top">
+      <label class="frow check"><input type="radio" name="cm" value="style" ${S.settings.colorMode === 'style' ? 'checked' : ''}> Warnai menurut style nomor string</label>
+      <label class="frow check"><input type="radio" name="cm" value="layer" ${S.settings.colorMode !== 'style' ? 'checked' : ''}> Warnai menurut layer</label>
+    </div>
+    <div class="style-tools"><button class="btn" data-x="add">+ Tambah style</button><button class="btn" data-x="auto">Buat otomatis dari string yang ada</button><button class="btn" data-x="clear">Hapus semua</button></div>
+    <div class="style-table"><table class="rep"><tr><th>Dari</th><th>Sampai</th><th>Nama</th><th>Warna</th><th>Garis</th><th>Marker</th><th>Ukuran</th><th title="Label nomor string">No.</th><th title="Label deskripsi">Desk</th><th title="Label elevasi">Z</th><th title="Tampil">👁</th><th></th></tr>
+    ${rows.map((r, i) => `<tr data-i="${i}">
+      <td><input type="number" data-k="from" value="${r.from}" style="width:64px"></td><td><input type="number" data-k="to" value="${r.to}" style="width:64px"></td>
+      <td><input data-k="name" value="${esc(r.name)}" style="width:110px"></td><td><input type="color" data-k="color" value="${r.color}" class="sw"></td>
+      <td><select data-k="line">${LINE_TYPES.map(o => `<option value="${o.value}" ${o.value === r.line ? 'selected' : ''}>${o.label}</option>`).join('')}</select></td>
+      <td><select data-k="marker">${MARKERS.map(o => `<option value="${o.value}" ${o.value === r.marker ? 'selected' : ''}>${o.label}</option>`).join('')}</select></td>
+      <td><input type="number" data-k="msize" value="${r.msize}" style="width:52px"></td>
+      <td><input type="checkbox" data-k="lblSn" ${r.lblSn ? 'checked' : ''}></td><td><input type="checkbox" data-k="lblDesc" ${r.lblDesc ? 'checked' : ''}></td><td><input type="checkbox" data-k="lblZ" ${r.lblZ ? 'checked' : ''}></td>
+      <td><input type="checkbox" data-k="visible" ${r.visible !== false ? 'checked' : ''}></td>
+      <td><button class="ib" data-del="${i}" title="Hapus">✕</button></td></tr>`).join('')}</table>
+      ${rows.length ? '' : '<p class="muted">Belum ada style. Klik "Buat otomatis" atau impor file .ssi Surpac.</p>'}</div>
+    <p class="muted">Style berlaku global per nomor string: semua string bernomor sama di semua layer langsung mengikuti.</p>`;
+  const el = document.createElement('div'); el.className = 'style-editor';
+  const read = () => {
+    el.querySelectorAll('tr[data-i]').forEach(tr => {
+      const r = rows[+tr.dataset.i];
+      tr.querySelectorAll('[data-k]').forEach(inp => {
+        const k = inp.dataset.k;
+        r[k] = inp.type === 'checkbox' ? inp.checked : (inp.type === 'number' ? (parseFloat(inp.value) || 0) : inp.value);
+      });
+    });
+  };
+  const draw = () => { el.innerHTML = body(); };
+  el.addEventListener('click', e => {
+    const x = e.target.dataset.x, del = e.target.dataset.del;
+    if (!x && del === undefined) return;
+    read();
+    if (x === 'add') { const mx = rows.reduce((m, r) => Math.max(m, r.to), 0); rows.push(newStyle(mx + 1, mx + 1)); }
+    if (x === 'auto') { const cur = S.project.styles; S.project.styles = rows; rows.push(...autoStyles()); S.project.styles = cur; }
+    if (x === 'clear') rows.length = 0;
+    if (del !== undefined) rows.splice(+del, 1);
+    draw();
+  });
+  draw();
+  const ok = await message('Style string (seperti styles Surpac)', '', { wide: true, xwide: true, body: el, buttons: [{ label: 'Batal', value: false }, { label: 'Terapkan ke semua', primary: true, value: true }] });
+  if (!ok) return;
+  read();
+  checkpoint();
+  S.project.styles = rows.sort((a, b) => a.from - b.from);
+  const cm = el.querySelector('input[name=cm]:checked'); if (cm) S.settings.colorMode = cm.value;
+  invalidateStyles(); emit('styles'); toast('Style diterapkan ke semua string', 'ok');
+}
+export async function importSSI() {
+  const files = await openText([{ name: 'Styles Surpac', extensions: ['ssi'] }, { name: 'Style MineGeo', extensions: ['mgs', 'json'] }], false, 'Impor style');
+  const f = files[0]; if (!f) return;
+  try {
+    let st;
+    if (/\.(mgs|json)$/i.test(f.name)) { const o = JSON.parse(f.text); st = o.styles || o; }
+    else st = parseSSI(f.text);
+    const v = await form('Impor style', [
+      { key: 'p', type: 'html', html: `<p>${st.length} style terbaca dari <b>${esc(f.name)}</b>.</p>` },
+      { key: 'mode', label: 'Cara', type: 'select', options: [{ value: 'replace', label: 'Ganti semua style' }, { value: 'merge', label: 'Gabungkan (style baru diprioritaskan)' }] }
+    ], { okText: 'Terapkan' });
+    if (!v) return;
+    checkpoint();
+    S.project.styles = v.mode === 'replace' ? st : [...st, ...S.project.styles];
+    S.settings.colorMode = 'style'; invalidateStyles(); emit('styles');
+    toast(`${st.length} style diterapkan`, 'ok');
+  } catch (e) { message('Impor style', `<p>${esc(e.message)}</p>`); }
+}
+export async function exportStyles() {
+  if (!S.project.styles.length) { toast('Belum ada style', 'warn'); return; }
+  const p = await saveText((S.project.name || 'style') + '.mgs', [{ name: 'Style MineGeo', extensions: ['mgs'] }], JSON.stringify({ app: 'MineGeo', styles: S.project.styles }, null, 1));
+  if (p) toast('Style disimpan', 'ok');
+}
+export function quickStyle(patch) {
+  const a = selItems(); if (!a.length) return;
+  checkpoint();
+  const sns = [...new Set(a.map(x => x.item.sn))];
+  sns.forEach(sn => setStyleForSn(sn, patch));
+  emit('styles');
 }
 
 // ================= LAIN-LAIN =================
 export async function gotoCoord(view) {
+  const c = view.toWorld(view.C);
   const v = await form('Pergi ke koordinat', [
-    { key: 'x', label: 'X / Easting', type: 'number', value: view.cx.toFixed(2), step: 'any' },
-    { key: 'y', label: 'Y / Northing', type: 'number', value: view.cy.toFixed(2), step: 'any' },
+    { key: 'x', label: 'X / Easting', type: 'number', value: c[0].toFixed(2), step: 'any' },
+    { key: 'y', label: 'Y / Northing', type: 'number', value: c[1].toFixed(2), step: 'any' },
+    { key: 'z', label: 'Z', type: 'number', value: c[2].toFixed(2), step: 'any' },
     { key: 'mark', label: 'Tambahkan titik di lokasi ini (layer aktif)', type: 'checkbox', value: false },
-    { key: 'z', label: 'Z titik', type: 'number', value: S.settings.defaultZ, step: 'any', show: v => v.mark }
+    { key: 'pin', label: 'Jadikan pusat rotasi', type: 'checkbox', value: false }
   ], { okText: 'Pergi' });
   if (!v || !isFinite(v.x) || !isFinite(v.y)) return;
-  view.cx = v.x; view.cy = v.y; if (view.scale < 0.5) view.scale = 2;
-  if (v.mark) { checkpoint(); const ly = activeLayer(); addItem(ly, { type: 'points', sn: 99, pts: [[v.x, v.y, isFinite(v.z) ? v.z : 0, 'GOTO']] }); emit('changed'); }
-  view.draw();
+  const z = isFinite(v.z) ? v.z : 0;
+  view.ensureOrigin();
+  view.C = view.toLocal([v.x, v.y, z]);
+  if (v.pin) view.setPivot([v.x, v.y, z]);
+  if (v.mark) { checkpoint(); const ly = activeLayer(); addItem(ly, { type: 'points', sn: 99, pts: [[v.x, v.y, z, 'GOTO']] }); emit('changed'); }
+  view.render();
 }
 export async function settingsDialog() {
+  const st = S.settings;
   const v = await form('Pengaturan tampilan', [
-    { key: 'zExag', label: 'Pembesaran vertikal 3D (Z exaggeration)', type: 'number', value: S.settings.zExag, step: 'any' },
-    { key: 'vexag', label: 'Pembesaran vertikal penampang', type: 'number', value: S.settings.vexag, step: 'any' },
-    { key: 'defaultZ', label: 'Z default untuk digitize', type: 'number', value: S.settings.defaultZ, step: 'any' },
-    { key: 'grid', label: 'Tampilkan grid koordinat', type: 'checkbox', value: S.settings.grid },
-    { key: 'labels', label: 'Tampilkan label titik/elevasi', type: 'checkbox', value: S.settings.labels }
+    { key: 'zExag', label: 'Pembesaran vertikal (Z exaggeration)', type: 'number', value: st.zExag, step: 'any' },
+    { key: 'vexag', label: 'Pembesaran vertikal panel penampang', type: 'number', value: st.vexag, step: 'any' },
+    { key: 'defaultZ', label: 'Z default untuk digitize', type: 'number', value: st.defaultZ, step: 'any' },
+    { key: 'pointSize', label: 'Ukuran marker titik (piksel)', type: 'number', value: st.pointSize },
+    { key: 'dtmOpacity', label: 'Opasitas DTM (0.1 – 1)', type: 'number', value: st.dtmOpacity, step: 'any' },
+    { key: 'stringsOnTop', label: 'String selalu terlihat di atas DTM', type: 'checkbox', value: st.stringsOnTop },
+    { key: 'grid', label: 'Tampilkan grid koordinat', type: 'checkbox', value: st.grid }
   ], { okText: 'Terapkan' });
   if (!v) return;
-  S.settings.zExag = v.zExag > 0 ? v.zExag : 1; S.settings.vexag = v.vexag > 0 ? v.vexag : 1;
-  S.settings.defaultZ = isFinite(v.defaultZ) ? v.defaultZ : 0; S.settings.grid = v.grid; S.settings.labels = v.labels;
+  st.zExag = v.zExag > 0 ? v.zExag : 1; st.vexag = v.vexag > 0 ? v.vexag : 1;
+  st.defaultZ = isFinite(v.defaultZ) ? v.defaultZ : 0; st.grid = v.grid;
+  st.pointSize = v.pointSize > 0 ? v.pointSize : 5; st.dtmOpacity = Math.max(0.1, Math.min(1, v.dtmOpacity || 1)); st.stringsOnTop = v.stringsOnTop;
   emit('settings');
 }
+
+
 export function stringStatsRows(layer, it) {
   const rows = [['Layer', layer.name], ['Nomor string', it.sn], ['Tipe', it.type === 'line' ? (it.closed ? 'Garis tertutup (polygon)' : 'Garis terbuka') : 'Titik'], ['Jumlah titik', it.pts.length]];
   if (it.type === 'line' && it.pts.length > 1) {
@@ -473,28 +692,40 @@ export function stringStatsRows(layer, it) {
 export function help() {
   message('Panduan singkat MineGeo', `
   <div class="help">
-  <h4>Alur kerja umum</h4>
-  <ol>
-    <li><b>Impor data</b> lewat menu <i>Impor</i>: string Surpac (.str), DXF, titik CSV/TXT, atau GPX.</li>
-    <li><b>Buat DTM</b> (menu DTM → Buat DTM). Gunakan batas tertutup atau panjang sisi maksimum agar tepi rapi.</li>
-    <li><b>Kontur</b>: DTM → Buat kontur. <b>Volume</b>: Analisis → Volume cut/fill atau Volume stockpile.</li>
-    <li><b>Penampang</b>: pilih alat Penampang (S), klik A lalu B di peta.</li>
-    <li>Simpan proyek (.mgp) dengan Ctrl+S. Ekspor kembali ke STR / DXF / CSV.</li>
-  </ol>
-  <h4>Pintasan keyboard</h4>
+  <h4>Navigasi jendela grafis (plan &amp; 3D dalam satu jendela, tanpa distorsi perspektif)</h4>
   <table class="rep">
-   <tr><td>V</td><td>Pilih / edit</td></tr><tr><td>L</td><td>Digitize garis</td></tr><tr><td>P</td><td>Digitize titik</td></tr>
-   <tr><td>M</td><td>Ukur jarak & azimuth</td></tr><tr><td>S</td><td>Penampang</td></tr><tr><td>F</td><td>Zoom ke semua data</td></tr>
-   <tr><td>K</td><td>Ketik koordinat saat digitize</td></tr><tr><td>C</td><td>Tutup string saat digitize</td></tr>
-   <tr><td>Enter / klik kanan</td><td>Selesai digitize</td></tr><tr><td>Backspace</td><td>Hapus titik terakhir saat digitize</td></tr>
-   <tr><td>Delete</td><td>Hapus objek terpilih</td></tr><tr><td>Ctrl+Z / Ctrl+Y</td><td>Undo / Redo</td></tr>
-   <tr><td>Ctrl+S / Ctrl+O</td><td>Simpan / Buka proyek</td></tr><tr><td>Tab</td><td>Ganti tampilan 2D ↔ 3D</td></tr>
-   <tr><td>Roda mouse</td><td>Zoom • tombol tengah/kanan seret = geser peta</td></tr>
+   <tr><td>Roda mouse</td><td>Zoom di posisi kursor</td></tr>
+   <tr><td>Tombol tengah (roda) seret</td><td>Geser (pan)</td></tr>
+   <tr><td>Tombol kanan seret</td><td>Putar (rotate) — di sekitar pin bila ada</td></tr>
+   <tr><td>Shift / Ctrl + tombol tengah seret</td><td>Putar</td></tr>
+   <tr><td>Alat Orbit (O)</td><td>Seret kiri = putar, seret kanan = zoom (seperti Surpac)</td></tr>
+   <tr><td>Klik ganda tombol tengah / alat Pin (T)</td><td>Pin pusat rotasi di titik, garis atau permukaan</td></tr>
+   <tr><td>Home / 1 / 2 / 3 / 4 / 5</td><td>Plan • lihat ke Utara • ke Timur • ke Selatan • Isometrik</td></tr>
+   <tr><td>Panah kiri/kanan/atas/bawah</td><td>Putar 5° • Page Up/Down = zoom</td></tr>
+   <tr><td>F</td><td>Zoom ke semua data (reset graphics)</td></tr>
   </table>
-  <h4>Catatan koordinat</h4>
-  <p>MineGeo memakai koordinat proyeksi (UTM / lokal) dalam meter. Format .str mengikuti Surpac: kolom Y (Northing) lalu X (Easting).</p>
+  <h4>Gambar &amp; edit</h4>
+  <table class="rep">
+   <tr><td>V</td><td>Pilih (Shift+klik tambah, seret = pilih kotak)</td></tr>
+   <tr><td>P / L / G</td><td>Gambar titik / garis / polygon</td></tr>
+   <tr><td>I / D / E</td><td>Sisip titik / hapus titik / hapus segmen</td></tr>
+   <tr><td>W</td><td>Pindah titik (seret vertex mana saja)</td></tr>
+   <tr><td>B / J / N</td><td>Break string / join string / ganti nomor string</td></tr>
+   <tr><td>Ctrl+C / Ctrl+V / Ctrl+Shift+V</td><td>Salin / tempel / tempel khusus (layer lain, geser, nomor baru)</td></tr>
+   <tr><td>K, C, Backspace, Enter</td><td>Ketik koordinat, tutup string, hapus titik terakhir, selesai</td></tr>
+   <tr><td>Delete</td><td>Hapus string terpilih • Ctrl+Z / Ctrl+Y undo / redo</td></tr>
+   <tr><td>M / S</td><td>Ukur • penampang</td></tr>
+  </table>
+  <h4>Snap</h4>
+  <p>Tombol snap di toolbar: <b>Titik</b> (vertex), <b>Garis</b> (posisi pada segmen, Z diinterpolasi), <b>Permukaan</b> (Z dari DTM). Bila tidak ada yang tertangkap, titik diletakkan di bidang Z digitize.</p>
+  <h4>Volume</h4>
+  <p>Volume dihitung <b>eksak</b> dengan memotong setiap segitiga permukaan atas terhadap segitiga permukaan acuan dan segitiga batas (metode prisma segitiga TIN, sama seperti DTM-ke-DTM di Surpac). Hasil dipisah cut/fill dan dilaporkan per segmen batas.</p>
+  <h4>Style</h4>
+  <p>Menu Style → Kelola style: atur warna, tipe garis, marker dan label per rentang nomor string. Sekali diatur, semua string bernomor sama di semua layer langsung mengikuti. File .ssi Surpac dapat diimpor.</p>
   </div>`, { wide: true });
 }
+
+
 export async function about() {
   let ver = 'dev'; try { if (api) ver = await api.version(); } catch { }
   message('Tentang MineGeo', `
