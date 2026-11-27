@@ -13,20 +13,27 @@ export function toast(msg, kind = 'info') {
 }
 
 // ---------- modal ----------
-let modalOpen = 0;
+// Dialog MELAYANG: tidak menutupi layar, bisa digeser lewat judulnya, posisi terakhir diingat.
+// Selama dialog terbuka, area gambar tetap bisa di-pan / zoom / orbit dan alat baca-saja (pilih, identifikasi,
+// ukur, tampilan, visibilitas layer) tetap jalan; perintah yang mengubah data dikunci (lihat app.js: SAFE_WHILE_DIALOG).
+let modalOpen = 0, dlgZ = 100;
 export const isModalOpen = () => modalOpen > 0;
+let dlgPos = (() => { try { return JSON.parse(localStorage.getItem('mg-dlg-pos') || 'null'); } catch { return null; } })();
+const syncDlgClass = () => document.body.classList.toggle('dlg-open', modalOpen > 0);
 
 function openModal(title, bodyEl, buttons, opts = {}) {
   return new Promise(resolve => {
-    modalOpen++;
+    modalOpen++; syncDlgClass();
     const root = document.createElement('div');
-    root.className = 'modal-back';
+    root.className = 'modal-back' + (opts.block ? '' : ' float');
+    root.style.zIndex = String(++dlgZ);
     root.innerHTML = `<div class="modal ${opts.xwide ? 'xwide' : opts.wide ? 'wide' : ''}" role="dialog">
-      <div class="modal-head"><span>${esc(title)}</span><button class="x" title="Tutup">✕</button></div>
+      <div class="modal-head" title="Seret judul untuk memindah dialog"><span>${esc(title)}</span><button class="x" title="Tutup (Esc)">✕</button></div>
       <div class="modal-body"></div><div class="modal-foot"></div></div>`;
     $('.modal-body', root).appendChild(bodyEl);
+    const dlg = $('.modal', root);
     const foot = $('.modal-foot', root);
-    const close = (v) => { root.remove(); modalOpen--; document.removeEventListener('keydown', onKey, true); resolve(v); };
+    const close = (v) => { root.remove(); modalOpen--; syncDlgClass(); document.removeEventListener('keydown', onKey, true); resolve(v); };
     buttons.forEach(b => {
       const el = document.createElement('button');
       el.className = 'btn ' + (b.primary ? 'primary' : '');
@@ -35,19 +42,38 @@ function openModal(title, bodyEl, buttons, opts = {}) {
       foot.appendChild(el);
     });
     $('.x', root).onclick = () => close(null);
+    // tombol keyboard hanya untuk dialog paling atas, dan tidak mengambil Enter dari baris perintah / input lain
     const onKey = (e) => {
-      if (e.key === 'Escape') { e.stopPropagation(); close(null); }
-      if (e.key === 'Enter' && e.target.tagName !== 'TEXTAREA' && !opts.noEnter) {
+      if (+root.style.zIndex !== dlgTop()) return;
+      const inside = root.contains(e.target), free = e.target === document.body || e.target.tagName === 'CANVAS';
+      if (e.key === 'Escape' && (inside || free || e.target.id === 'cmdIn')) { e.stopPropagation(); close(null); }
+      if (e.key === 'Enter' && (inside || free) && e.target.tagName !== 'TEXTAREA' && e.target.tagName !== 'BUTTON' && !opts.noEnter) {
         e.stopPropagation(); e.preventDefault();
         const p = buttons.find(b => b.primary); if (p) { if (p.onClick) { const v = p.onClick(); if (v !== undefined && v !== false) close(v); } else close(p.value ?? null); }
       }
     };
     document.addEventListener('keydown', onKey, true);
     document.body.appendChild(root);
+    if (!opts.block) {
+      // posisi: terakhir dipakai, atau tengah agak ke atas
+      const r = dlg.getBoundingClientRect();
+      const place = (x, y) => { x = Math.max(4, Math.min(innerWidth - Math.min(r.width, innerWidth) - 4, x)); y = Math.max(4, Math.min(innerHeight - 60, y)); dlg.style.left = x + 'px'; dlg.style.top = y + 'px'; };
+      if (dlgPos && !opts.center) place(dlgPos[0], dlgPos[1]); else place((innerWidth - r.width) / 2, Math.max(60, (innerHeight - r.height) / 2 - 60));
+      dlg.addEventListener('mousedown', () => { root.style.zIndex = String(++dlgZ); });
+      $('.modal-head', root).addEventListener('mousedown', (e) => {
+        if (e.target.closest('button')) return;
+        e.preventDefault(); const b = dlg.getBoundingClientRect(); const ox = e.clientX - b.left, oy = e.clientY - b.top;
+        dlg.classList.add('dragging');
+        const mv = (ev) => { const x = Math.max(-b.width + 80, Math.min(innerWidth - 80, ev.clientX - ox)), y = Math.max(0, Math.min(innerHeight - 40, ev.clientY - oy)); dlg.style.left = x + 'px'; dlg.style.top = y + 'px'; dlgPos = [x, y]; };
+        const up = () => { dlg.classList.remove('dragging'); removeEventListener('mousemove', mv); removeEventListener('mouseup', up); try { localStorage.setItem('mg-dlg-pos', JSON.stringify(dlgPos)); } catch { } };
+        addEventListener('mousemove', mv); addEventListener('mouseup', up);
+      });
+    }
     const first = root.querySelector('input:not([type=checkbox]),select,textarea');
     if (first) setTimeout(() => { first.focus(); first.select?.(); }, 30);
   });
 }
+const dlgTop = () => Math.max(0, ...[...document.querySelectorAll('.modal-back')].map(e => +e.style.zIndex || 0));
 
 export function message(title, html, opts = {}) {
   const body = opts.body || document.createElement('div'); if (!opts.body) body.innerHTML = html;

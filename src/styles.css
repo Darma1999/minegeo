@@ -213,6 +213,16 @@ summary small { color: var(--muted); font-weight: 400; }
 
 /* ---------- modal ---------- */
 .modal-back { position: fixed; inset: 0; background: rgba(2, 6, 23, 0.55); display: grid; place-items: center; z-index: 100; backdrop-filter: blur(2px); }
+/* dialog melayang: layar di belakang tetap terlihat & bisa di-pan / zoom */
+.modal-back.float { background: transparent; backdrop-filter: none; pointer-events: none; display: block; }
+.modal-back.float .modal { position: fixed; pointer-events: auto; box-shadow: 0 18px 48px rgba(0,0,0,.55), 0 0 0 1px color-mix(in srgb, var(--accent) 25%, transparent); }
+.modal-back.float .modal-head { cursor: move; user-select: none; }
+.modal.dragging { opacity: .92; }
+/* selama dialog terbuka: perintah yang mengubah data dikunci, navigasi & tampilan tetap aktif */
+body.dlg-open #menubar, body.dlg-open #btnFind { opacity: .45; pointer-events: none; }
+body.dlg-open #toolbar button:not([data-safe]), body.dlg-open #toolbar input { opacity: .3; pointer-events: none; }
+body.dlg-open #left .del, body.dlg-open #left .sv, body.dlg-open #left .msdel, body.dlg-open #left .geo, body.dlg-open #addLayer, body.dlg-open #addDTM, body.dlg-open #addImg, body.dlg-open #addSat, body.dlg-open #props button { opacity: .35; pointer-events: none; }
+body.dlg-open #shapePanel { opacity: .5; pointer-events: none; }
 .modal { width: 440px; max-width: 94vw; max-height: 88vh; display: flex; flex-direction: column; background: var(--panel); border: 1px solid var(--border); border-radius: 14px; box-shadow: var(--shadow); user-select: text; }
 .modal.wide { width: 620px; }
 .modal.xwide { width: 1080px; }
@@ -505,3 +515,18 @@ input[type=range], input[type=checkbox] { accent-color: var(--accent); }
 .lmeta small.warnc, .lmeta .warnc { color: #f59e0b; }
 .ctag { display: inline-block; padding: 0 5px; border-radius: 4px; font-size: 10px; background: color-mix(in srgb, #f59e0b 18%, transparent); color: #f59e0b; margin-right: 2px; }
 .fsec { margin: 10px 0 2px; font-size: 11px; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); }
+/* panel parameter alat bentuk (melayang di area gambar, bisa digeser) */
+.shapepanel { position: absolute; left: 14px; top: 14px; z-index: 15; width: 286px; background: color-mix(in srgb, var(--panel) 94%, transparent); border: 1px solid var(--border); border-radius: 10px; box-shadow: 0 10px 28px rgba(0,0,0,.4); font-size: 12px; backdrop-filter: blur(6px); }
+.shapepanel .sphead { display: flex; align-items: center; gap: 6px; padding: 7px 8px 6px 10px; border-bottom: 1px solid var(--border); cursor: move; user-select: none; }
+.shapepanel .sphead b { color: var(--accent); }
+.shapepanel .spcmd { flex: 1; color: var(--muted); font-family: ui-monospace, Consolas, monospace; font-size: 11px; }
+.shapepanel .sphead .ib { width: 22px; height: 22px; font-size: 13px; }
+.shapepanel .spprompt { padding: 6px 10px; color: var(--text); font-family: ui-monospace, Consolas, monospace; font-size: 11px; background: color-mix(in srgb, var(--accent) 10%, transparent); }
+.shapepanel .spchips { display: flex; flex-wrap: wrap; gap: 4px; padding: 6px 10px 0; }
+.shapepanel .spchips .chip { font-size: 11px; padding: 2px 8px; }
+.shapepanel .spgrid { display: grid; grid-template-columns: 1fr 1fr; gap: 6px 8px; padding: 8px 10px 2px; }
+.shapepanel .spf { display: flex; flex-direction: column; gap: 2px; color: var(--muted); font-size: 11px; }
+.shapepanel .spf input { width: 100%; padding: 4px 6px; font-size: 12px; }
+.shapepanel .sphint { margin: 4px 10px 0; color: var(--muted); font-size: 11px; line-height: 1.35; }
+.shapepanel .spz { padding: 2px 0 0; }
+.shapepanel .spfoot { padding: 6px 10px 8px; color: var(--muted); font-size: 11px; border-top: 1px solid var(--border); margin-top: 8px; }

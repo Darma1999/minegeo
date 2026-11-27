@@ -11,7 +11,11 @@
 |---|---|
 | **Jendela grafis** | Plan dan 3D dalam **satu jendela** seperti Surpac. Kamera **ortografik**, jadi tidak ada distorsi perspektif dan jarak di layar selalu proporsional. Preset Plan / Utara / Timur / Selatan / Isometrik, gizmo arah, skala, grid koordinat. |
 | **Navigasi** | Roda mouse = zoom di kursor. Tombol tengah = geser. Tombol kanan seret = putar. Alat **Orbit** (O): seret kiri = putar, seret kanan = zoom. Putaran selalu berpusat pada titik data di **tengah layar**, termasuk setelah digeser. Klik ganda tombol tengah = zoom semua. |
-| **Gambar** | Titik, garis, polygon. Ketik koordinat (K), tutup string (C), selesai dengan Enter / klik kanan. **Gambar dengan ukuran**: garis dengan panjang + azimuth + grade/ΔZ/sudut (bisa bersambung), persegi panjang (lebar × tinggi, azimuth), lingkaran (jari-jari), poligon beraturan n sisi. Titik awal diklik (snap) atau diketik. |
+| **Gambar** | Titik, garis, polygon. Ketik koordinat (K), tutup string (C), selesai dengan Enter / klik kanan. Garis dengan panjang + azimuth + grade/ΔZ/sudut (LL). |
+| **Bentuk ala AutoCAD** | **Persegi panjang** (2 sudut / dari tengah, lebar-tinggi terkunci, azimuth, radius sudut), **lingkaran** (pusat-R, diameter, 2P, 3P), **busur** (3 titik, pusat-awal-akhir, arah), **poligon beraturan** (inscribed, circumscribed, dari sisi), **elips**. Pratinjau mengikuti kursor dengan ukuran & luas di dekat kursor, opsi diketik seperti AutoCAD, parameter di **panel melayang** yang bisa digeser dan tetap terbuka selama menggambar. `REC`, `CI`, `ARC`, `NGON`, `EL`, Alt+1…5. |
+| **Dialog melayang** | Dialog pengaturan tidak menutupi layar dan bisa digeser. Selama dialog terbuka tetap bisa zoom, geser, orbit, ganti arah pandang, nyalakan/matikan layer, pilih, identifikasi dan ukur; perintah pengubah data dikunci sampai dialog ditutup. |
+| **Kontur** | Dari DTM atau langsung dari layer titik & string (TIN dengan breakline otomatis): interval minor/mayor, rentang elevasi, penghalusan, penyederhanaan, buang kontur pendek, batas polygon, label elevasi sejajar garis, warna/tebal sendiri. Layer kontur bisa diubah ulang dan **diperbarui otomatis** saat DTM berubah. `CONT`, Alt+A. |
+| **Panel** | Panel Layer / DTM / Citra / Properti bisa disembunyikan, diciutkan, diubah lebar & tinggi, atau **disembunyikan otomatis (pin)** menjadi tab di tepi layar. Pilih banyak layer / DTM / citra (Ctrl/Shift+klik) lalu hapus / sembunyikan sekaligus. |
 | **Modifikasi** | Pindah & salin dengan 2 titik (M, C2), **putar** (RO) searah/berlawanan jarum jam, **skala** (SC, opsional Z), **cermin** (MI), **offset ala Surpac** (O): jarak horizontal + ΔZ / grade % / sudut lereng, sisi dipilih dengan klik, bisa berulang untuk desain jenjang. Titik dasar = klik, titik tengah objek, atau ketik koordinat. |
 | **Mode pilih** | Per **objek** (segmen) atau per **string** (semua segmen bernomor sama). Kotak ala AutoCAD: kiri→kanan hanya objek yang seluruhnya di dalam kotak, kanan→kiri objek yang tersentuh. |
 | **Snap** | Titik (vertex), Garis (posisi pada segmen, Z diinterpolasi), Permukaan (Z dari DTM), bisa digabung. |
@@ -31,7 +35,7 @@
 | **Cari perintah** | `Ctrl+K`: cari semua perintah berdasarkan nama, menu, atau singkatan. Menu & toolbar dikelompokkan per fungsi. |
 | **GIS & citra** | **Overlay** polygon (intersect / union / erase / XOR) dengan elevasi dari string asal, drape DTM, atau tetap, termasuk luas permukaan 3D. **Orthophoto** GeoTIFF / JPG-PNG + world file, citra tanpa georeferensi + **georeferensi 2 titik**, tampil datar atau **drape di DTM**, opasitas. **Citra satelit online** (Esri World Imagery, Google, OSM) sesuai zona UTM proyek. |
 | **Impor/Ekspor** | `.str` Surpac, `.dtm` Surpac, `.dxf` (termasuk 3DFACE/TIN), Shapefile 3D, GeoJSON, `.csv/.txt/.xyz`, `.gpx` → UTM, PNG. Proyek `.mgp`. |
-| **Akurasi** | `npm test` menjalankan 90 uji akurasi terhadap nilai teoretis (jarak, luas, volume, DTM, offset, putar, file Surpac, UTM, data lapangan). Hasil: [docs/UJI-AKURASI.md](docs/UJI-AKURASI.md). |
+| **Akurasi** | `npm test` menjalankan 155 uji akurasi terhadap nilai teoretis (jarak, luas, volume, DTM, offset, putar, file Surpac, UTM, data lapangan). Hasil: [docs/UJI-AKURASI.md](docs/UJI-AKURASI.md). |
 
 ## Cara install di Windows
 
@@ -55,7 +59,7 @@ Ketik perintah di mana saja (seperti AutoCAD), lalu Enter/Spasi. Daftar lengkap 
 
 | Kategori | Perintah |
 |---|---|
-| Gambar | `L`/`PL` garis • `POL` polygon • `PO` titik • `LL` garis dengan panjang & azimuth • `REC` persegi • `CIRCLE` lingkaran • `NGON` poligon beraturan • `K` ketik koordinat |
+| Gambar | `L`/`PL` garis • `POL` polygon • `PO` titik • `LL` garis dengan panjang & azimuth • `REC` persegi • `CI` lingkaran • `ARC` busur • `NGON` poligon beraturan • `EL` elips • `K` ketik koordinat |
 | Modifikasi | `M` pindah 2 titik • `C2` salin 2 titik • `MXYZ` geser ΔXYZ • `RO` putar • `SC` skala • `MI` cermin • `O` offset • `BR` break (`BRP` di titik, `BRE` antar 2 vertex, `BRSEG` segmen → titik mandiri, `BRSTR` string → titik mandiri) • `DUP` duplikat vertex (`EXT` tambah titik dari ujung / titik mandiri → garis / cabang, `DPT` gandakan di tempat, `DSP` salin jadi titik mandiri) • `J` join ujung garis / titik mandiri berantai (`JS` string sama, `JD` antar string) • `MV`/`IV`/`DV` titik • `DS` hapus segmen • `SN` nomor string • `CLIP` klip |
 | Boundary | `BND` boundary otomatis dari titik terluar objek (concave / convex, opsi perlebar) atau tepi DTM • `CLIPB` klip dengan batas terpilih (juga tombol di toolbar) |
 | Pilih & hapus | `SM1` per objek • `SM2` per string • kotak kiri→kanan = window, kanan→kiri = crossing • `E` / Delete hapus. Pindah/putar/skala/cermin/offset hanya untuk objek terpilih (tanpa seleksi → diminta memilih dulu) |

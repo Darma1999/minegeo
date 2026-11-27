@@ -6,6 +6,7 @@ import { planeSlope } from './dtmstyle.js';
 import * as E from './edit.js';
 import { effStyle } from './styles.js';
 import { form, toast, fmt } from './ui.js';
+import * as SH from './shapes.js';
 
 let V = null;
 let tmp = [];             // titik sementara (digitize / ukur / penampang / klip)
@@ -20,6 +21,11 @@ let ppick = null;  // { prompt, resolve, prevTool }
 export const getIdentify = () => idInfo;
 
 export const TOOL_INFO = {
+  rect: 'Persegi panjang: klik sudut pertama lalu sudut berlawanan • ketik @dx,dy • opsi T=dari tengah, D=dimensi, R=rotasi, F=fillet • panel parameter bisa digeser • klik kanan / Esc = ulang / selesai',
+  circle: 'Lingkaran: klik pusat lalu jari-jari (atau ketik angka) • opsi 2P, 3P, D=diameter • Esc = selesai',
+  arc: 'Busur: 3 titik (awal, di busur, akhir) • opsi P=pusat-awal-akhir, A=arah • Esc = selesai',
+  ngon: 'Poligon beraturan: klik pusat lalu jari-jari • opsi I=inscribed, C=circumscribed, E=dari sisi, ketik angka sisi (mis. 8) sebelum klik',
+  ellipse: 'Elips: klik pusat, ujung sumbu pertama, lalu jarak sumbu kedua (atau ketik angka)',
   select: 'Pilih: klik objek • Shift+klik tambah/kurang • seret kiri→kanan = objek di dalam kotak, kanan→kiri = yang tersentuh • seret vertex objek terpilih = pindah • klik ganda vertex = edit XYZ • Ctrl+K cari perintah',
   orbit: 'Orbit (Surpac): seret kiri = putar • seret kanan = zoom • tombol tengah = geser',
   point: 'Gambar titik: klik untuk menambah • K ketik koordinat • Enter / klik kanan = selesai',
@@ -48,6 +54,7 @@ export const getCont = () => cont;
 
 export function initTools(view) {
   V = view;
+  SH.initShapes({ render: () => { V.render(); emit('dig'); }, zOf: (p) => p[2] });
   V.handlers = { down: onDown, move: onMove, up: onUp, dbl: onDbl, right: onRight, navmove: () => {}, leave: () => { cursorS = null; snapNow = null; V.render(); } };
   V.overlays.push(drawOverlay);
 }
@@ -55,7 +62,9 @@ export function setTool(t) {
   if (S.tool === 'pick' && pick && t !== 'pick') { finishPick(false); }
   if (S.tool === 'ppoint' && ppick && t !== 'ppoint') { const r = ppick; ppick = null; r.resolve(null); }
   if ((S.tool === 'line' || S.tool === 'point' || S.tool === 'poly') && tmp.length) finishDigitize(true);
+  const wasShape = SH.isShapeTool(S.tool);
   S.tool = t; tmp = []; joinFirst = null; box = null; cont = null; stackPick = null; hoverV = null; if (t !== 'identify') idInfo = null;
+  if (SH.isShapeTool(t)) SH.beginShape(t); else if (wasShape) SH.endShape();
   emit('tool', t); V.render();
 }
 export function resetTemp() { tmp = []; joinFirst = null; cont = null; V.render(); emitDig(); }
@@ -219,6 +228,25 @@ function drawStackPick(ctx, v) {
   const iw = ctx.measureText(info).width + 14; const ix = Math.max(6, Math.min(V.W - iw - 6, c[0] - iw / 2)); const iy = y + 28 > V.H - 22 ? c[1] - 140 : y + 28;
   ctx.fillStyle = 'rgba(15,23,42,.94)'; ctx.fillRect(ix, iy, iw, 20); ctx.fillStyle = '#e2e8f0'; ctx.fillText(info, ix + 7, iy + 10.5);
 }
+// pratinjau bentuk (persegi, lingkaran, busur, poligon, elips) + info ukuran di dekat kursor (ala dynamic input AutoCAD)
+function drawShapePreview(ctx, v, accent) {
+  const pv = SH.shapePreview(); if (!pv) return;
+  ctx.strokeStyle = accent; ctx.fillStyle = accent;
+  for (const p of pv.fixed) { const q = v.project(p); ctx.beginPath(); ctx.arc(q[0], q[1], 3.5, 0, Math.PI * 2); ctx.fill(); }
+  if (pv.fixed.length && pv.cursor) { const a = v.project(pv.fixed[pv.fixed.length - 1]), b = v.project(pv.cursor); ctx.globalAlpha = 0.45; ctx.setLineDash([2, 4]); ctx.lineWidth = 1; ctx.beginPath(); ctx.moveTo(a[0], a[1]); ctx.lineTo(b[0], b[1]); ctx.stroke(); ctx.setLineDash([]); ctx.globalAlpha = 1; }
+  const g = pv.geom; if (!g) return;
+  const P = g.pts.map(p => v.project(p));
+  ctx.lineWidth = 1.6; ctx.setLineDash([7, 4]);
+  ctx.beginPath(); P.forEach((q, i) => i ? ctx.lineTo(q[0], q[1]) : ctx.moveTo(q[0], q[1])); if (g.closed) ctx.closePath(); ctx.stroke(); ctx.setLineDash([]);
+  ctx.globalAlpha = 0.08; if (g.closed) ctx.fill(); ctx.globalAlpha = 1;
+  if (cursorS && g.info) {
+    ctx.font = '11px Segoe UI, sans-serif'; ctx.textBaseline = 'middle';
+    const w = ctx.measureText(g.info).width + 12; const x = Math.min(V.W - w - 4, cursorS[0] + 16), y = Math.max(12, cursorS[1] + 26);
+    ctx.fillStyle = 'rgba(15,23,42,.92)'; ctx.fillRect(x, y - 10, w, 20); ctx.strokeStyle = accent; ctx.lineWidth = 1; ctx.strokeRect(x + 0.5, y - 9.5, w - 1, 19);
+    ctx.fillStyle = '#e2e8f0'; ctx.fillText(g.info, x + 6, y + 0.5);
+  }
+}
+export { SH };
 // sorotan sambungan saat kursor di atas vertex (alat hapus/pindah/duplikat vertex, break, join)
 let hoverV = null;
 export const getHover = () => hoverV && { n: hoverV.n, sn: hoverV.item.sn, idx: hoverV.idx };
@@ -303,7 +331,7 @@ function onDown(e, sx, sy) {
   const t = S.tool;
   if (t === 'select') {
     const sel = selItems();
-    if (sel.length === 1) {
+    if (sel.length === 1 && !document.body.classList.contains('dlg-open')) {   // saat dialog terbuka vertex tidak bisa diseret
       const P = proj(sel[0].item);
       for (let i = 0; i < P.length; i++) if (Math.abs(P[i][0] - sx) < 7 && Math.abs(P[i][1] - sy) < 7) { drag = { kind: 'vertex', layer: sel[0].layer, item: sel[0].item, idx: i, moved: false, x0: sx, y0: sy }; return; }
     }
@@ -317,6 +345,7 @@ function onDown(e, sx, sy) {
     return;
   }
   if (t === 'pan') { drag = { kind: 'pan', x: sx, y: sy }; return; }
+  if (SH.isShapeTool(t)) { const s = snapAt(sx, sy); let p = s.p; if (s.kind === 'plane' && S.project.dtms.some(d => d.visible)) { const w = V.surfaceAt(sx, sy); if (w) p = [p[0], p[1], w[2]]; } SH.shapeClick(p); emitDig(); return; }
   if (t === 'ppoint' && ppick) { const s = snapAt(sx, sy); let p = s.p; if (s.kind === 'plane') { const w = V.surfaceAt(sx, sy); if (w) p = w; } const r = ppick; ppick = null; S.tool = r.prevTool || 'select'; emit('tool', S.tool); V.render(); r.resolve(p.slice(0, 3)); return; }
   if (t === 'tridel') { box = { x0: sx, y0: sy, x1: sx, y1: sy, pending: true, tri: true }; return; }
   if (t === 'pick' && pick && pick.objects) { box = { x0: sx, y0: sy, x1: sx, y1: sy, pending: true, pick: true }; return; }
@@ -448,11 +477,12 @@ function onMove(e, sx, sy) {
     return;
   }
   if (box) { box.x1 = sx; box.y1 = sy; if (Math.abs(sx - box.x0) + Math.abs(sy - box.y0) > 4) box.pending = false; V.render(); return; }
-  const wantSnap = DIG.has(S.tool) || S.tool === 'vmove' || S.tool === 'identify' || S.tool === 'ppoint';
+  const wantSnap = DIG.has(S.tool) || S.tool === 'vmove' || S.tool === 'identify' || S.tool === 'ppoint' || SH.isShapeTool(S.tool);
   snapNow = wantSnap ? snapAt(sx, sy) : null;
   const w = snapNow ? snapNow.p : (S.project.dtms.some(d => d.visible) ? (V.surfaceAt(sx, sy) || V.planePoint(sx, sy, S.settings.defaultZ)) : V.planePoint(sx, sy, S.settings.defaultZ));
   const v = snapNow ? null : findVertex(sx, sy, 6);
   emit('cursor', { x: v ? v.p[0] : w[0], y: v ? v.p[1] : w[1], z: v ? v.p[2] : (snapNow && snapNow.kind !== 'plane') || S.project.dtms.length ? w[2] : null, snap: snapNow ? snapNow.kind : (v ? 'point' : null) });
+  if (SH.isShapeTool(S.tool)) SH.setCursor(snapNow ? snapNow.p : V.planePoint(sx, sy, S.settings.defaultZ));
   if (DIG.has(S.tool) || wantSnap || S.tool === 'join') V.render();
 }
 function onUp() {
@@ -558,6 +588,7 @@ async function onDbl(e, sx, sy) {
 }
 function onRight(e, sx, sy) {
   if (cancelStackPick()) return;
+  if (SH.isShapeTool(S.tool)) { if (SH.shapeCount()) { SH.resetShape(); emitDig(); } else setTool('select'); return; }
   const t = S.tool;
   if (t === 'select' || t === 'pan' || t === 'orbit' || t === 'identify') { const hit = findAnyItem(sx, sy, 9); emit('ctxmenu', { x: e.clientX, y: e.clientY, hit }); return; }
   if (t === 'line' || t === 'point' || t === 'poly') { finishDigitize(true); return; }
@@ -798,6 +829,7 @@ function drawOverlay(ctx, v) {
     ctx.restore();
   }
   if (stackPick) { ctx.save(); drawStackPick(ctx, v); ctx.restore(); }
+  if (SH.isShapeTool(S.tool)) { ctx.save(); drawShapePreview(ctx, v, accent); ctx.restore(); }
   if (tmp.length && DIG.has(S.tool)) {
     const col = S.tool === 'section' ? '#f43f5e' : S.tool === 'clip' ? '#f59e0b' : accent;
     ctx.strokeStyle = col; ctx.fillStyle = col; ctx.lineWidth = 2;
@@ -878,12 +910,12 @@ function drawOverlay(ctx, v) {
 export { findItem };
 
 // ---------------- API untuk command line ----------------
-export function lastPoint() { return tmp.length ? tmp[tmp.length - 1] : null; }
+export function lastPoint() { if (SH.isShapeTool(S.tool)) { const st = SH.shapeState(); return st.pts.length ? st.pts[st.pts.length - 1] : null; } return tmp.length ? tmp[tmp.length - 1] : null; }
 export function cursorWorld() {
   if (!cursorS) return null;
   return snapNow ? snapNow.p : V.planePoint(cursorS[0], cursorS[1], lastPoint() ? lastPoint()[2] : S.settings.defaultZ);
 }
-export function acceptsPoint() { return DIG.has(S.tool) || S.tool === 'identify' || S.tool === 'ppoint'; }
+export function acceptsPoint() { return DIG.has(S.tool) || S.tool === 'identify' || S.tool === 'ppoint' || SH.isShapeTool(S.tool); }
 export function addPointWorld(p, hasZ = true) {
   const t = S.tool;
   if (t === 'ppoint') { if (!hasZ) { const d = S.project.dtms.find(x => x.visible); if (d) { const z = tinIndexOf(d).zAt(p[0], p[1]); if (z != null) p = [p[0], p[1], z]; } } feedPPick(p.slice(0, 3)); return; }
@@ -894,6 +926,7 @@ export function addPointWorld(p, hasZ = true) {
     idInfo.p = [p[0], p[1], hasZ ? p[2] : (vz ?? p[2])];
     emit('identify', idInfo); V.render(); return;
   }
+  if (SH.isShapeTool(t)) { SH.shapeClick(p.slice(0, 3)); emitDig(); return; }
   if (!DIG.has(t)) return;
   tmp.push(p.slice(0, 3));
   if (t === 'section' && tmp.length === 2) { S.section = { A: [tmp[0][0], tmp[0][1]], B: [tmp[1][0], tmp[1][1]] }; tmp = []; emit('section'); }

@@ -16,6 +16,7 @@ import { S, addLayer } from '../src/js/state.js';
 import * as DS from '../src/js/datastudio.js';
 import * as IMG from '../src/js/imagery.js';
 import { layerSig } from '../src/js/layerfile.js';
+import * as SHP from '../src/js/shapes.js';
 
 const R = [];
 let section = '';
@@ -416,6 +417,36 @@ sec('12. Foto udara: kamera & titik kontrol');
 }
 
 // ===================================================================
+sec('14. Bentuk ala AutoCAD (persegi, lingkaran, busur, poligon, elips)');
+{
+  const r1 = SHP.rectPts([1000, 2000, 50], [1030, 2020, 0]);
+  checkTrue('Persegi 2 sudut: 4 titik, Z = titik pertama', r1.pts.length === 4 && r1.pts.every(p => p[2] === 50));
+  check('Persegi 2 sudut: luas 30 × 20', 600, SHP.areaOf(r1.pts), 1e-9, 'm²');
+  const r2 = SHP.rectPts([0, 0, 0], [-5, 9, 0], { center: true, W: 12, H: 6, az: 30 });
+  check('Persegi dari tengah, ukuran dikunci 12 × 6', 72, SHP.areaOf(r2.pts), 1e-9, 'm²');
+  check('Persegi dari tengah: titik berat = pusat', 0, Math.hypot(r2.pts.reduce((a, p) => a + p[0], 0) / 4, r2.pts.reduce((a, p) => a + p[1], 0) / 4), 1e-9, 'm');
+  check('Persegi azimuth 30°: arah sisi lebar', 30, (SHP.azOf(r2.pts[0], r2.pts[1]) + 180) % 180, 1e-9, '°');
+  const r3 = SHP.rectPts([0, 0, 0], [12, 6, 0], { fillet: 2, fsegs: 64 });
+  check('Persegi radius sudut 2 m: luas = 72 − (4−π)·r²', 72 - (4 - Math.PI) * 4, SHP.areaOf(r3.pts), 0.01, 'm²');
+  const c3 = SHP.circle3([10, 0], [0, 10], [-10, 0]);
+  checkTrue('Lingkaran 3 titik: pusat (0,0) R 10', Math.hypot(c3.c[0], c3.c[1]) < 1e-9 && Math.abs(c3.r - 10) < 1e-9);
+  const cc = SHP.circlePts([5, 5, 1], 4, 360);
+  check('Lingkaran 360 segmen: luas ≈ π·r²', Math.PI * 16, SHP.areaOf(cc), 0.01, 'm²');
+  const a3 = SHP.arc3([-10, 0, 0], [0, 10, 0], [10, 0, 0], 360);
+  checkTrue('Busur 3 titik: lewat titik tengah, setengah lingkaran (180°)', Math.abs(Math.abs(a3.sweep) - Math.PI) < 1e-9 && a3.pts.some(p => p[1] > 9.99) && a3.pts.every(p => p[1] >= -1e-9));
+  check('Panjang busur setengah lingkaran R 10', Math.PI * 10, SHP.perimOf(a3.pts, false), 0.01, 'm');
+  const a4 = SHP.arc3([-10, 0, 0], [0, -10, 0], [10, 0, 0], 360);
+  checkTrue('Busur 3 titik arah sebaliknya: lewat bawah', a4.pts.every(p => p[1] <= 1e-9));
+  const ng = SHP.ngonPts([0, 0, 0], [10, 0, 0], 6, 'I');
+  check('Heksagon inscribed R 10: sisi = R', 10, ng.side, 1e-9, 'm');
+  const nc = SHP.ngonPts([0, 0, 0], [10, 0, 0], 4, 'C');
+  check('Bujur sangkar circumscribed apotema 10: luas 400', 400, SHP.areaOf(nc.pts), 1e-9, 'm²');
+  const ne = SHP.ngonEdge([0, 0, 0], [10, 0, 0], 6);
+  checkTrue('Poligon dari sisi: semua sisi 10 m, di kiri arah', ne.pts.every((p, i) => Math.abs(Math.hypot(ne.pts[(i + 1) % 6][0] - p[0], ne.pts[(i + 1) % 6][1] - p[1]) - 10) < 1e-9) && ne.pts.every(p => p[1] >= -1e-9));
+  const el = SHP.ellipsePts([0, 0, 0], [20, 0, 0], 8, 720);
+  check('Elips a 20 b 8: luas ≈ π·a·b', Math.PI * 160, SHP.areaOf(el.pts), 0.1, 'm²');
+}
+
 sec('13. Citra besar & satelit');
 {
   // memisah titik mandiri (saat dipilih per objek) tidak dianggap perubahan layer

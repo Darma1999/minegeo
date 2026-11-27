@@ -1,6 +1,6 @@
 # Laporan uji akurasi MineGeo
 
-Tanggal: 2026-11-27 • 140/140 uji lulus
+Tanggal: 2026-11-27 • 155/155 uji lulus
 
 Setiap uji membandingkan hasil MineGeo dengan nilai teoretis yang diketahui pasti (rumus geometri, bidang analitik, nilai referensi UTM). Koordinat uji memakai angka UTM besar (E 538.000, N 9.935.000) untuk memastikan tidak ada kehilangan presisi.
 
@@ -48,7 +48,7 @@ Setiap uji membandingkan hasil MineGeo dengan nilai teoretis yang diketahui past
 | Penyederhanaan 5 cm: vertex berkurang, bentuk menyimpang < 5 cm | benar 208 → 64 | benar 208 → 64 | 0.0e+0 | 0 | ✅ lulus |
 | Batas polygon: kontur tertutup terpotong jadi 1 busur di dalam batas | benar 1 | benar 1 | 0.0e+0 | 0 | ✅ lulus |
 | Panjang busur setengah lingkaran r 20 m | 62.8318530718 m | 62.8224029779 m | 9.5e-3 | 0.5 | ✅ lulus |
-| Kontur 500 rb segitiga, 99 level < 4 dtk (0.49 dtk) | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| Kontur 500 rb segitiga, 99 level < 4 dtk (0.46 dtk) | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
 
 ## 4. Volume (metode eksak segitiga TIN)
 
@@ -195,6 +195,26 @@ Setiap uji membandingkan hasil MineGeo dengan nilai teoretis yang diketahui past
 | EXIF ketinggian | 312.5 m | 312.5 m | 0.0e+0 | 1e-9 | ✅ lulus |
 | XMP DJI: yaw/pitch gimbal, ketinggian absolut & relatif, fokus 35 mm | benar {"GimbalYawDegree":-63.4,"GimbalPitchDegree":-35.2,"GimbalRollDegree":0,"AbsoluteAltitude":412.53,"RelativeAltitude":120.1,"focal35":24,"lat":-0.9075,"lon":123.21000000000001,"alt":312.5} | benar {"GimbalYawDegree":-63.4,"GimbalPitchDegree":-35.2,"GimbalRollDegree":0,"AbsoluteAltitude":412.53,"RelativeAltitude":120.1,"focal35":24,"lat":-0.9075,"lon":123.21000000000001,"alt":312.5} | 0.0e+0 | 0 | ✅ lulus |
 | Fokus piksel dari 24 mm ekuivalen (foto 5472×3648) | 3648.00129048 px | 3648.00129048 px | 0.0e+0 | 1e-9 | ✅ lulus |
+
+## 14. Bentuk ala AutoCAD (persegi, lingkaran, busur, poligon, elips)
+
+| Uji | Nilai seharusnya | Hasil MineGeo | Deviasi | Toleransi | Status |
+|---|---|---|---|---|---|
+| Persegi 2 sudut: 4 titik, Z = titik pertama | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| Persegi 2 sudut: luas 30 × 20 | 600 m² | 600 m² | 0.0e+0 | 1e-9 | ✅ lulus |
+| Persegi dari tengah, ukuran dikunci 12 × 6 | 72 m² | 72 m² | 0.0e+0 | 1e-9 | ✅ lulus |
+| Persegi dari tengah: titik berat = pusat | 0 m | 0 m | 0.0e+0 | 1e-9 | ✅ lulus |
+| Persegi azimuth 30°: arah sisi lebar | 30 ° | 30 ° | 0.0e+0 | 1e-9 | ✅ lulus |
+| Persegi radius sudut 2 m: luas = 72 − (4−π)·r² | 68.5663706144 m² | 68.5651090037 m² | 1.3e-3 | 0.01 | ✅ lulus |
+| Lingkaran 3 titik: pusat (0,0) R 10 | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| Lingkaran 360 segmen: luas ≈ π·r² | 50.2654824574 m² | 50.2629305394 m² | 2.6e-3 | 0.01 | ✅ lulus |
+| Busur 3 titik: lewat titik tengah, setengah lingkaran (180°) | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| Panjang busur setengah lingkaran R 10 | 31.4159265359 m | 31.4155277941 m | 4.0e-4 | 0.01 | ✅ lulus |
+| Busur 3 titik arah sebaliknya: lewat bawah | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| Heksagon inscribed R 10: sisi = R | 10 m | 10 m | 1.8e-15 | 1e-9 | ✅ lulus |
+| Bujur sangkar circumscribed apotema 10: luas 400 | 400 m² | 400 m² | 5.7e-14 | 1e-9 | ✅ lulus |
+| Poligon dari sisi: semua sisi 10 m, di kiri arah | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| Elips a 20 b 8: luas ≈ π·a·b | 502.654824574 m² | 502.648444706 m² | 6.4e-3 | 0.1 | ✅ lulus |
 
 ## 13. Citra besar & satelit
 

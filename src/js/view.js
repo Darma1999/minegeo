@@ -286,8 +286,23 @@ export class GView {
       }
       if (e.button === 2) { if (S.tool !== 'orbit') this.recenterDepth(); nav = { kind: S.tool === 'orbit' ? 'zoom' : 'rot', x: e.clientX, y: e.clientY, x0: e.clientX, y0: e.clientY, sx, sy, moved: false, right: true }; return; }
       if (e.button === 0 && S.tool === 'orbit') { this.recenterDepth(); nav = { kind: 'rot', x: e.clientX, y: e.clientY }; return; }
+      // dialog parameter terbuka & alat aktif bisa mengubah data → seret kiri = geser tampilan saja
+      if (e.button === 0 && document.body.classList.contains('dlg-open') && !['select', 'pan', 'identify', 'measure'].includes(S.tool)) { nav = { kind: 'pan', x: e.clientX, y: e.clientY }; return; }
       if (e.button === 0) this.handlers.down?.(e, sx, sy);
     });
+    // navigasi tetap jalan walau kursor melewati dialog / panel melayang selama tombol ditahan
+    const navMove = (e) => {
+      const dx = e.clientX - nav.x, dy = e.clientY - nav.y;
+      if (nav.right && !nav.moved && Math.abs(e.clientX - nav.x0) + Math.abs(e.clientY - nav.y0) < 4) return;
+      if (nav.right) nav.moved = true;
+      nav.x = e.clientX; nav.y = e.clientY;
+      if (nav.kind === 'pan') this.pan(dx, dy);
+      else if (nav.kind === 'rot') this.rotate(dx, dy);
+      else if (nav.kind === 'zoom') this.zoomAt(this.W / 2, this.H / 2, Math.pow(1.01, -dy));
+      this.handlers.navmove?.();
+    };
+    window.addEventListener('pointermove', e => { if (nav && e.target !== ov) navMove(e); }, true);
+    window.addEventListener('pointerup', e => { if (nav && e.target !== ov) nav = null; }, true);
     ov.addEventListener('pointermove', e => {
       const sx = e.offsetX, sy = e.offsetY;
       if (nav) {
