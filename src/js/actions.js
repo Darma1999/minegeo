@@ -959,7 +959,7 @@ export async function saveAllLayers() {
   if (!dl.length) { toast('Semua layer sudah tersimpan', 'ok'); return; }
   for (const l of dl) { if (!(await saveLayer(l.id))) return; }
 }
-export { isDirty, dirtyLayers };
+export { isDirty, dirtyLayers, markClean };
 
 // ================= DTM: bangun dari sumber + perbarui otomatis =================
 function srcBoundaries(src) {

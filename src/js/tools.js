@@ -1,5 +1,5 @@
 // MineGeo - alat interaksi pada jendela grafis tunggal
-import { S, emit, activeLayer, addItem, checkpoint, selected, selItems, setSel, toggleSel, isSel, findItem } from './state.js';
+import { S, emit, activeLayer, addItem, checkpoint, selected, selItems, setSel, toggleSel, isSel, findItem, newId } from './state.js';
 import { distPointSeg, dist2, dist3, azimuth, toDMS, polyLength, polyArea } from './geom.js';
 import { tinIndexOf } from './view.js';
 import { planeSlope } from './dtmstyle.js';
@@ -492,6 +492,7 @@ function onUp() {
     if (b.pending) {
       const hit = findAnyItem(b.x0, b.y0);
       if (hit) {
+        if (mode !== 'string' && hit.item.type === 'points' && hit.idx !== undefined) hit.item = isolatePoints(hit.layer, hit.item, [hit.idx]);
         const list = expand([hit]);
         if (b.add) list.forEach(f => toggleSel(f.layer, f.item)); else setSel(list);
         S.activeLayerId = hit.layer.id;
@@ -503,6 +504,19 @@ function onUp() {
     if (b.add) found.forEach(f => { if (!isSel(f.item.id)) toggleSel(f.layer, f.item); }); else setSel(found);
     emit('selection'); toast(`${S.sel.length} ${mode === 'string' ? 'segmen (per string)' : 'objek'} terpilih`); V.render();
   }
+}
+// Titik mandiri disimpan per nomor string dalam satu item 'points' (bisa ribuan titik). Pada mode pilih
+// per objek, titik yang diklik / dikotak dipisah menjadi item sendiri (nomor string & layer sama) sehingga
+// hanya titik itu yang terpilih — seperti Surpac: tiap titik mandiri adalah segmen sendiri.
+export function isolatePoints(layer, item, idxs) {
+  if (item.type !== 'points' || !idxs.length || idxs.length >= item.pts.length) return item;
+  const set = new Set(idxs);
+  const pts = item.pts.filter((_, i) => set.has(i));
+  item.pts = item.pts.filter((_, i) => !set.has(i));
+  const ni = { ...item, id: newId(), pts };
+  layer.items.splice(layer.items.indexOf(item) + 1, 0, ni);
+  projCache.clear();
+  return ni;
 }
 // seleksi kotak ala AutoCAD: seret kiri → kanan = WINDOW (objek harus seluruhnya di dalam kotak),
 // seret kanan → kiri = CROSSING (objek yang tersentuh / terpotong kotak ikut terpilih)
@@ -516,14 +530,24 @@ function boxItems(b, x0, y0, x1, y1) {
     return E.some(([p, q]) => { const d1 = cr(p, q, a), d2 = cr(p, q, c), d3 = cr(a, c, p), d4 = cr(a, c, q); return ((d1 > 0) !== (d2 > 0)) && ((d3 > 0) !== (d4 > 0)); });
   };
   const found = [];
+  const perObj = (S.selMode || 'segment') !== 'string';
+  const split = [];
   visibleItems((ly, it) => {
     const P = proj(it); if (!P.length) return;
     let ok;
+    if (it.type === 'points') {
+      // titik mandiri: yang berada di dalam kotak saja (kotak kiri→kanan maupun kanan→kiri)
+      const idx = []; P.forEach((q, i) => { if (inside(q)) idx.push(i); });
+      if (!idx.length) return;
+      if (perObj && idx.length < P.length) split.push({ layer: ly, item: it, idx }); else found.push({ layer: ly, item: it });
+      return;
+    }
     if (windowMode) ok = P.every(inside);
     else if (it.type === 'points') ok = P.some(inside);
     else { ok = P.some(inside); for (let i = 0; !ok && i < P.length - 1 + (it.closed ? 1 : 0); i++) ok = segHit(P[i], P[(i + 1) % P.length]); }
     if (ok) found.push({ layer: ly, item: it });
   });
+  for (const x of split) found.push({ layer: x.layer, item: isolatePoints(x.layer, x.item, x.idx) });
   return found;
 }
 async function onDbl(e, sx, sy) {

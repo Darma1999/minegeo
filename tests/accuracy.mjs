@@ -15,6 +15,7 @@ import * as CAM from '../src/js/camera.js';
 import { S, addLayer } from '../src/js/state.js';
 import * as DS from '../src/js/datastudio.js';
 import * as IMG from '../src/js/imagery.js';
+import { layerSig } from '../src/js/layerfile.js';
 
 const R = [];
 let section = '';
@@ -397,6 +398,15 @@ sec('12. Foto udara: kamera & titik kontrol');
 
 // ===================================================================
 sec('13. Citra besar & satelit');
+{
+  // memisah titik mandiri (saat dipilih per objek) tidak dianggap perubahan layer
+  const pts = Array.from({ length: 50 }, (_, i) => [1000 + i, 2000, 100, i % 3 ? '' : 'X']);
+  const A = { items: [{ type: 'points', sn: 23, pts: pts.map(p => p.slice()) }, { type: 'line', sn: 5, closed: false, pts: [[0, 0, 0, ''], [1, 1, 1, '']] }] };
+  const B = { items: [{ type: 'points', sn: 23, pts: pts.slice(0, 20).concat(pts.slice(21)).map(p => p.slice()) }, { type: 'points', sn: 23, pts: [pts[20].slice()] }, { type: 'line', sn: 5, closed: false, pts: [[0, 0, 0, ''], [1, 1, 1, '']] }] };
+  const C = { items: [{ type: 'points', sn: 23, pts: pts.map((p, i) => i === 7 ? [p[0] + 0.01, p[1], p[2], p[3]] : p.slice()) }, A.items[1]] };
+  checkTrue('Tanda tangan layer sama setelah 1 titik mandiri dipisah jadi item sendiri', layerSig(A) === layerSig(B));
+  checkTrue('Tanda tangan layer berubah bila titik mandiri digeser 1 cm', layerSig(A) !== layerSig(C));
+}
 {
   // polygon Surpac tertutup yang titik akhirnya berbeda Z sangat kecil tetap dikenali tertutup (bukan titik ganda)
   const str = 'x,01/01/2026,,\n0, 0.000, 0.000, 0.000, 0.000, 0.000, 0.000\n93, 2000.000, 1000.000, 100.000, A\n93, 2000.000, 1010.000, 100.000,\n93, 2010.000, 1010.000, 100.000,\n93, 2000.000, 1000.000, 100.0004,\n0, 0.000, 0.000, 0.000,\n0, 0.000, 0.000, 0.000, END\n';
