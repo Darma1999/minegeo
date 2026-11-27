@@ -11,6 +11,7 @@ import { dtmIntersection, polygonOverlay } from '../src/js/dtmops.js';
 import { planeSlope } from '../src/js/dtmstyle.js';
 import * as E from '../src/js/edit.js';
 import * as BND from '../src/js/boundary.js';
+import * as CAM from '../src/js/camera.js';
 import { S, addLayer } from '../src/js/state.js';
 import * as DS from '../src/js/datastudio.js';
 
@@ -344,6 +345,53 @@ sec('11. Boundary otomatis');
   const L = { id: 1, items: [] }; const g = { id: 5, type: 'line', sn: 4, closed: false, pts: [[0, 0, 1, ''], [5, 0, 2, '']] }; L.items.push(g);
   E.deleteVertex(L, g, 0);
   checkTrue('Hapus titik dari garis 2 titik → sisa jadi titik mandiri (tidak ikut hilang)', L.items.length === 1 && L.items[0].type === 'points' && L.items[0].pts[0][0] === 5);
+}
+
+// ===================================================================
+sec('12. Foto udara: kamera & titik kontrol');
+{
+  const truth = { x: 450320.5, y: 9900180.2, z: 260, yaw: 37.5, pitch: -38, roll: 1.2, f: 3650, cx: 2736, cy: 1824 };
+  const W = [[450400, 9900300, 110], [450500, 9900250, 95], [450450, 9900420, 130], [450600, 9900380, 102], [450380, 9900450, 140], [450550, 9900500, 120], [450420, 9900350, 105], [450520, 9900320, 98]];
+  const g = W.map(P => { const q = CAM.project(truth, P); return { u: q[0], v: q[1], X: P[0], Y: P[1], Z: P[2] }; });
+  // proyeksi: titik tepat di depan kamera jatuh di pusat foto
+  const B = CAM.basis(truth); const ahead = [truth.x + B.f[0] * 100, truth.y + B.f[1] * 100, truth.z + B.f[2] * 100];
+  const q0 = CAM.project(truth, ahead);
+  check('Titik di sumbu kamera → pusat foto (u)', truth.cx, q0[0], 1e-6, 'px'); check('Titik di sumbu kamera → pusat foto (v)', truth.cy, q0[1], 1e-6, 'px');
+  const r = CAM.solvePose({ x: 0, y: 0, z: 0, yaw: 0, pitch: -45, roll: 0, f: 3500, cx: 2736, cy: 1824 }, g);
+  check('Pose dari 8 titik kontrol, tebakan awal buruk: posisi', 0, Math.hypot(r.cam.x - truth.x, r.cam.y - truth.y, r.cam.z - truth.z), 1e-4, 'm');
+  check('Pose: heading', truth.yaw, r.cam.yaw, 1e-6, '°'); check('Pose: pitch', truth.pitch, r.cam.pitch, 1e-6, '°'); check('Pose: roll', truth.roll, r.cam.roll, 1e-6, '°');
+  check('Pose: panjang fokus', truth.f, r.cam.f, 1e-3, 'px');
+  check('RMS reproyeksi (data tanpa galat)', 0, r.rms, 1e-6, 'px');
+  let seed = 7; const rnd = () => { seed = (seed * 16807) % 2147483647; return seed / 2147483647 - 0.5; };
+  const rn = CAM.solvePose(truth, g.map(p => ({ ...p, u: p.u + rnd(), v: p.v + rnd() })));
+  checkTrue('Galat klik ±0,5 px → RMS < 1 px, posisi kamera < 1 m', rn.rms < 1 && Math.hypot(rn.cam.x - truth.x, rn.cam.y - truth.y, rn.cam.z - truth.z) < 1, `RMS ${rn.rms.toFixed(3)} px`);
+  const segs = CAM.projectPolyline(truth, [[450400, 9900300, 110], [450000, 9899800, 100], [450500, 9900250, 95]], false);
+  checkTrue('Garis yang melewati belakang kamera dipotong (tidak tergambar terbalik)', segs.length === 2 && segs.every(s => s.length === 2));
+  // EXIF + XMP DJI sintetis
+  const tiff = []; const w16 = (v) => tiff.push(v & 255, v >> 8); const w32 = (v) => { w16(v & 65535); w16(v >>> 16); };
+  // header II*, IFD0 di 8: 2 entri (ExifIFD, GPS)
+  tiff.push(0x49, 0x49); w16(42); w32(8);
+  w16(2); w16(0x8769); w16(4); w32(1); w32(38); w16(0x8825); w16(4); w32(1); w32(56); w32(0);
+  // Exif IFD @38: FocalLengthIn35mmFilm = 24
+  w16(1); w16(0xA405); w16(3); w32(1); w32(24); w32(0);
+  // GPS IFD @56: LatRef S, Lat, LonRef E, Lon, Alt
+  w16(5); const dataOff = 56 + 2 + 5 * 12 + 4;
+  w16(1); w16(2); w32(2); tiff.push(83, 0, 0, 0);
+  w16(2); w16(5); w32(3); w32(dataOff);
+  w16(3); w16(2); w32(2); tiff.push(69, 0, 0, 0);
+  w16(4); w16(5); w32(3); w32(dataOff + 24);
+  w16(6); w16(5); w32(1); w32(dataOff + 48); w32(0);
+  for (const [n, d] of [[0, 1], [54, 1], [2700, 100], [123, 1], [12, 1], [3600, 100], [3125, 10]]) { w32(n); w32(d); }
+  const exif = [0x45, 0x78, 0x69, 0x66, 0, 0, ...tiff];
+  const xmp = new TextEncoder().encode('<x:xmpmeta xmlns:x="adobe:ns:meta/"><rdf:Description drone-dji:GimbalYawDegree="-63.40" drone-dji:GimbalPitchDegree="-35.20" drone-dji:GimbalRollDegree="0.00" drone-dji:AbsoluteAltitude="+412.53" drone-dji:RelativeAltitude="+120.10"/></x:xmpmeta>');
+  const seg = (mk, body) => [0xFF, mk, (body.length + 2) >> 8, (body.length + 2) & 255, ...body];
+  const jpg = new Uint8Array([0xFF, 0xD8, ...seg(0xE1, exif), ...seg(0xE1, [...new TextEncoder().encode('http://ns.adobe.com/xap/1.0/\0'), ...xmp]), 0xFF, 0xDA, 0, 2, 0xFF, 0xD9]);
+  const e = CAM.readExif(jpg);
+  check('EXIF GPS lintang (0°54′27″ S)', -(0 + 54 / 60 + 27 / 3600), e.lat, 1e-9, '°');
+  check('EXIF GPS bujur (123°12′36″ E)', 123 + 12 / 60 + 36 / 3600, e.lon, 1e-9, '°');
+  check('EXIF ketinggian', 312.5, e.alt, 1e-9, 'm');
+  checkTrue('XMP DJI: yaw/pitch gimbal, ketinggian absolut & relatif, fokus 35 mm', e.GimbalYawDegree === -63.4 && e.GimbalPitchDegree === -35.2 && e.AbsoluteAltitude === 412.53 && e.RelativeAltitude === 120.1 && e.focal35 === 24, JSON.stringify(e));
+  check('Fokus piksel dari 24 mm ekuivalen (foto 5472×3648)', 24 * Math.hypot(5472, 3648) / 43.2666, CAM.focalPx(24, 5472, 3648), 1e-9, 'px');
 }
 
 // ===================================================================

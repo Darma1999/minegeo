@@ -126,6 +126,7 @@ export function buildMenus(host, menus, run) {
     const dd = document.createElement('div'); dd.className = 'dropdown';
     for (const it of m.items) {
       if (it === '-') { const hr = document.createElement('div'); hr.className = 'sep'; dd.appendChild(hr); continue; }
+      if (it.h) { const h = document.createElement('div'); h.className = 'dd-head'; h.textContent = it.h; dd.appendChild(h); continue; }
       const b = document.createElement('button'); b.className = 'dd-item';
       b.innerHTML = `<span>${esc(it.label)}</span><kbd>${esc(it.key || '')}</kbd>`;
       b.onclick = () => { closeAll(); run(it.cmd); };
@@ -140,3 +141,47 @@ export function buildMenus(host, menus, run) {
 
 // panel layar penuh (mis. Data Studio) memakai penanda modal agar shortcut utama tidak aktif
 export function holdModal() { modalOpen++; let done = false; return () => { if (!done) { done = true; modalOpen--; } }; }
+
+// ---------- Cari perintah (Ctrl+K) ----------
+// entries: [{ label, path, key, aliases, cmd }]
+let palOpen = false;
+export function commandPalette(entries, run) {
+  if (palOpen) return; palOpen = true;
+  const release = holdModal();
+  const back = document.createElement('div'); back.className = 'pal-back';
+  back.innerHTML = `<div class="pal"><input class="pal-in" placeholder="Cari perintah… (nama, menu, atau singkatan seperti RO, BND, FOTO)" spellcheck="false"><div class="pal-list"></div><div class="pal-foot">↑ ↓ pilih • Enter jalankan • Esc tutup</div></div>`;
+  document.body.appendChild(back);
+  const inp = back.querySelector('.pal-in'), list = back.querySelector('.pal-list');
+  let shown = [], cur = 0;
+  const norm = (s) => String(s || '').toLowerCase();
+  const score = (e, q) => {
+    if (!q) return 1;
+    const words = q.split(/\s+/).filter(Boolean); let s = 0;
+    const hay = norm(e.label + ' ' + e.path), al = (e.aliases || []).map(norm);
+    for (const w of words) {
+      if (al.includes(w)) s += 50; else if (al.some(a => a.startsWith(w))) s += 20;
+      if (hay.includes(w)) s += norm(e.label).startsWith(w) ? 15 : 8; else if (!al.some(a => a.startsWith(w))) return 0;
+    }
+    return s;
+  };
+  const render = () => {
+    const q = norm(inp.value.trim());
+    shown = entries.map(e => [score(e, q), e]).filter(x => x[0] > 0).sort((a, b) => b[0] - a[0]).slice(0, 60).map(x => x[1]);
+    cur = Math.min(cur, Math.max(0, shown.length - 1));
+    list.innerHTML = shown.length ? shown.map((e, i) => `<button class="pal-item ${i === cur ? 'on' : ''}" data-i="${i}"><span class="pl">${esc(e.label)}</span><span class="pp">${esc(e.path)}</span><span class="pa">${esc((e.aliases || []).slice(0, 3).join(' · '))}${e.key ? `${e.aliases && e.aliases.length ? ' · ' : ''}${esc(e.key)}` : ''}</span></button>`).join('') : '<div class="pal-none">Tidak ada perintah yang cocok</div>';
+    const on = list.querySelector('.on'); if (on) on.scrollIntoView({ block: 'nearest' });
+  };
+  const close = () => { back.remove(); release(); palOpen = false; };
+  const go = (i) => { const e = shown[i]; close(); if (e) run(e.cmd); };
+  inp.addEventListener('input', () => { cur = 0; render(); });
+  inp.addEventListener('keydown', (e) => {
+    e.stopPropagation();
+    if (e.key === 'ArrowDown') { e.preventDefault(); cur = Math.min(shown.length - 1, cur + 1); render(); }
+    else if (e.key === 'ArrowUp') { e.preventDefault(); cur = Math.max(0, cur - 1); render(); }
+    else if (e.key === 'Enter') { e.preventDefault(); go(cur); }
+    else if (e.key === 'Escape') { e.preventDefault(); close(); }
+  });
+  list.addEventListener('click', (e) => { const b = e.target.closest('[data-i]'); if (b) go(+b.dataset.i); });
+  back.addEventListener('mousedown', (e) => { if (e.target === back) close(); });
+  render(); setTimeout(() => inp.focus(), 10);
+}

@@ -19,5 +19,22 @@ contextBridge.exposeInMainWorld('mg', {
   version: () => ipcRenderer.invoke('app:version'),
   forceClose: () => ipcRenderer.send('app:force-close'),
   onCloseRequest: (fn) => ipcRenderer.on('app:close-request', () => fn()),
-  onOpenProject: (fn) => ipcRenderer.on('app:open-project', (_e, p) => fn(p))
+  onOpenProject: (fn) => ipcRenderer.on('app:open-project', (_e, p) => fn(p)),
+  // jendela Foto Udara
+  overlay: {
+    open: () => ipcRenderer.invoke('overlay:open'),
+    // dipakai jendela desain
+    send: (d) => ipcRenderer.send('overlay:data', d),
+    onReady: (fn) => ipcRenderer.on('overlay:ready', () => fn()),
+    onState: (fn) => ipcRenderer.on('overlay:state', (_e, s) => fn(s)),
+    onClosed: (fn) => ipcRenderer.on('overlay:closed', () => fn()),
+    onRequestPoint: (fn) => ipcRenderer.on('overlay:request-point', () => fn()),
+    sendPoint: (p) => ipcRenderer.send('overlay:point', p),
+    // dipakai jendela foto
+    ready: () => ipcRenderer.send('overlay:ready'),
+    onData: (fn) => ipcRenderer.on('overlay:data', (_e, d) => fn(d)),
+    sendState: (s) => ipcRenderer.send('overlay:state', s),
+    requestPoint: () => ipcRenderer.send('overlay:request-point'),
+    onPoint: (fn) => ipcRenderer.on('overlay:point', (_e, p) => fn(p))
+  }
 });

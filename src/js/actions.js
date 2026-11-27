@@ -757,6 +757,8 @@ export function stringStatsRows(layer, it) {
 
 export function help() {
   const cmdRows = [
+    ['Ctrl+K / CARI', 'Cari perintah apa saja berdasarkan nama, menu, atau singkatan'],
+    ['FOTO', 'Jendela Foto Udara: desain/situasi tampil di foto drone sudut bebas, georeferensi dengan titik kontrol'],
     ['L / PL', 'Gambar garis (polyline)'], ['POL', 'Gambar polygon'], ['PO', 'Gambar titik'],
     ['E / Delete', 'Hapus objek terpilih'], ['SM1 / SM2', 'Mode pilih: per objek / per string'], ['Kotak pilih', 'Seret kiri → kanan = objek seluruhnya di dalam kotak; kanan → kiri = objek yang tersentuh'],
     ['M', 'Pindah 2 titik (dari → ke)'], ['C2', 'Salin 2 titik'], ['MXYZ', 'Geser ΔX ΔY ΔZ'], ['CO', 'Salin (tempel khusus)'],
@@ -799,6 +801,10 @@ export function help() {
   <h4>DTM & breakline</h4>
   <p>DTM dibuat dengan <b>Constrained Delaunay</b>: setiap string garis menjadi breakline sehingga tidak ada sisi segitiga yang memotong crest, toe, jalan, dll. Persilangan breakline dengan beda Z di atas toleransi dilaporkan sebagai <b>error</b> (lingkaran merah bernomor di layar, daftar di panel kanan, klik untuk zoom). Breakline yang error tidak dipakai sebagai constraint. Perbaiki stringnya, lalu buat ulang DTM. <b>DTM → Potong DTM</b> memotong permukaan tepat di garis polygon tanpa mengubah bentuk permukaan. Batas dipilih langsung dengan <b>klik polygon di layar</b>, lalu Enter. DTM <b>diperbarui otomatis</b> setiap kali string sumber atau batasnya diedit (bisa dimatikan di pengaturan DTM). Tombol <b>Vertex</b> (VTX) menampilkan titik vertex pada semua string.</p>
   <p>Klik tombol gaya di daftar DTM (mis. "Per level") untuk mengatur warna: <b>per level elevasi</b> dengan interval, gradasi, <b>kemiringan</b> (kelas derajat), atau satu warna. Garis segitiga bisa dipertegas dan diberi warna, dan shading membantu membaca relief. Legenda tampil di kiri atas.</p>
+  <h4>Mencari perintah</h4>
+  <p>Menu tersusun per fungsi: <b>File</b> (proyek & layer), <b>Data</b> (impor, data lapangan, ekspor), <b>Edit</b>, <b>Gambar</b>, <b>Titik & String</b>, <b>Modifikasi</b>, <b>DTM</b>, <b>Analisis</b>, <b>GIS & Citra</b>, <b>Tampilan</b>. Tombol toolbar mengikuti urutan yang sama. Tekan <b>Ctrl+K</b> (atau tombol <i>Cari perintah</i> di kanan atas) lalu ketik sebagian nama, misalnya “offset”, “boundary”, “foto”, atau singkatannya seperti RO, BND.</p>
+  <h4>Foto udara (overlay desain)</h4>
+  <p>Menu <b>GIS & Citra → Foto udara</b> (FOTO) membuka jendela terpisah. Buka foto drone (sudut bebas); posisi & sudut kamera awal dibaca dari EXIF/XMP (GPS, ketinggian, gimbal). Tambah <b>titik kontrol</b>: klik fitur di foto lalu ambil koordinatnya dari jendela desain (snap), klik vertex desain di foto, atau ketik X,Y,Z. <b>Hitung kamera</b> menyelesaikan posisi, heading, pitch, roll dan panjang fokus (minimal 4 titik, ideal 6–10 yang menyebar); selisih tiap titik ditampilkan dalam piksel. Kamera juga bisa diatur bebas dengan angka atau Shift/Alt + seret. Semua yang digambar / diedit di jendela desain langsung tampil di foto; objek terpilih disorot kuning. Kamera, titik kontrol & lokasi foto ikut tersimpan di proyek. <b>Simpan PNG</b> menghasilkan foto + overlay resolusi penuh.</p>
   <h4>DTM ke / dari Surpac</h4>
   <p><b>DTMSAVE</b> menyimpan DTM menjadi pasangan <b>.dtm + .str</b> (object 1, trisolation 1, dengan tetangga segitiga) yang bisa langsung dibuka di Surpac. DTM yang dibuat atau diedit tetapi belum disimpan ditandai ● seperti layer, dan ikut ditanyakan saat keluar. <b>TD</b> menghapus segitiga dengan klik atau kotak; <b>LONGTRI</b> menghapus segitiga panjang / tipis dari tepi luar. <b>DTMX</b> membuat layer baru berisi garis perpotongan dua DTM (string 1), polygon cut (2), fill (3), dan batas area tumpang tindih (4).</p>
   <h4>Data lapangan (Data Studio)</h4>
@@ -1111,19 +1117,6 @@ export async function drawShape(kind) {
 // HAPUS VERTEX TERPILIH / HAPUS SESUAI MODE SELEKSI
 // =====================================================================
 export function deleteBySelMode() {
-  if (S.selMode === 'vertex') {
-    if (!S.selV.length) { toast('Pilih vertex dulu (mode seleksi Vertex)', 'warn'); return; }
-    checkpoint();
-    const by = new Map(); S.selV.forEach(v => { const l = by.get(v.itemId) || []; l.push(v.idx); by.set(v.itemId, l); });
-    let n = 0;
-    for (const [id, idxs] of by) {
-      for (const ly of S.project.layers) {
-        const it = ly.items.find(i => i.id === id); if (!it) continue;
-        idxs.sort((a, b) => b - a).forEach(i => { if (it.pts[i]) { E.deleteVertex(ly, it, i); n++; } });
-      }
-    }
-    S.selV = []; emit('changed'); emit('selection'); toast(`${n} vertex dihapus`, 'ok'); return;
-  }
   deleteSelected();
 }
 

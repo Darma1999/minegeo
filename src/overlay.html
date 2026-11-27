@@ -1,0 +1,53 @@
+<!DOCTYPE html>
+<html lang="id" data-theme="dark">
+<head>
+  <meta charset="UTF-8">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' data: blob:; style-src 'self' 'unsafe-inline'; script-src 'self'">
+  <title>MineGeo — Foto Udara</title>
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body class="ov-body">
+  <div id="ovApp">
+    <header class="ov-head">
+      <div class="brand"><img src="logo.svg" alt=""><span>Mine<b>Geo</b></span><small class="ov-sub">Foto Udara · overlay desain</small></div>
+      <div class="ov-tools">
+        <button class="btn" data-a="open" title="Buka foto drone (JPG dengan EXIF/XMP)">Buka foto</button>
+        <span class="ds-sep"></span>
+        <div class="seg"><button class="chip on" data-mode="nav" title="Geser & zoom foto">Navigasi</button><button class="chip" data-mode="gcp" title="Klik fitur di foto untuk membuat titik kontrol">+ Titik kontrol</button></div>
+        <button class="btn primary" data-a="solve" title="Hitung posisi & sudut kamera dari titik kontrol (minimal 4, ideal 6–10 yang menyebar)">Hitung kamera</button>
+        <span class="ds-sep"></span>
+        <label class="ds-inl" title="Transparansi garis desain">Garis <input type="range" id="opLine" min="0.1" max="1" step="0.05" value="0.95"></label>
+        <label class="ds-inl" title="Tebal garis">Tebal <input type="range" id="lw" min="0.5" max="6" step="0.5" value="2"></label>
+        <label class="ds-inl" title="Kecerahan foto">Foto <input type="range" id="opPhoto" min="0.1" max="1" step="0.05" value="1"></label>
+        <label class="ds-inl"><input type="checkbox" id="lblSn"> No. string</label>
+        <label class="ds-inl"><input type="checkbox" id="showDtm"> Jaring DTM</label>
+        <span class="ds-sep"></span>
+        <button class="btn" data-a="fit" title="Tampilkan seluruh foto (F)">Seluruh foto</button>
+        <button class="btn" data-a="png" title="Simpan foto + overlay sebagai PNG resolusi penuh">Simpan PNG</button>
+      </div>
+    </header>
+    <main class="ov-main">
+      <div class="ov-stage" id="stage"><canvas id="cv"></canvas>
+        <div class="ov-empty" id="empty"><div><b>Belum ada foto.</b><p>Klik <b>Buka foto</b> lalu pilih foto drone (sudut bebas / oblique). Data desain & situasi dari jendela utama langsung tampil di atas foto dan ikut berubah saat Anda menggambar.</p></div></div>
+      </div>
+      <aside class="ov-side">
+        <section><h3>Foto</h3><div id="photoInfo" class="muted">—</div></section>
+        <section>
+          <h3>Kamera <small class="muted">(sudut bebas)</small></h3>
+          <div id="camForm" class="ov-cam"></div>
+          <div class="btnrow"><button class="btn" data-a="exif" title="Isi ulang dari EXIF/XMP foto">Dari EXIF</button><button class="btn" data-a="lookdata" title="Arahkan kamera ke tengah data desain">Arahkan ke data</button></div>
+        </section>
+        <section>
+          <h3>Titik kontrol <small class="muted" id="gcpStat"></small></h3>
+          <div id="pending"></div>
+          <div id="gcpList"></div>
+        </section>
+        <section><h3>Layer</h3><div id="layerList" class="ov-layers"></div></section>
+      </aside>
+    </main>
+    <footer class="ov-foot"><span id="sync" class="muted">Menunggu data dari jendela desain…</span><span class="ds-flex"></span><span id="cursor" class="muted"></span></footer>
+  </div>
+  <div id="toast"></div>
+  <script src="dist/overlay.bundle.js"></script>
+</body>
+</html>

@@ -19,7 +19,7 @@ let ppick = null;  // { prompt, resolve, prevTool }
 export const getIdentify = () => idInfo;
 
 export const TOOL_INFO = {
-  select: 'Pilih: klik string • Shift+klik tambah/kurang • seret area kosong = pilih kotak • seret vertex string terpilih = pindah • klik ganda vertex = edit XYZ',
+  select: 'Pilih: klik objek • Shift+klik tambah/kurang • seret kiri→kanan = objek di dalam kotak, kanan→kiri = yang tersentuh • seret vertex objek terpilih = pindah • klik ganda vertex = edit XYZ • Ctrl+K cari perintah',
   orbit: 'Orbit (Surpac): seret kiri = putar • seret kanan = zoom • tombol tengah = geser',
   point: 'Gambar titik: klik untuk menambah • K ketik koordinat • Enter / klik kanan = selesai',
   line: 'Gambar garis: klik menambah titik • Backspace hapus titik terakhir • K ketik koordinat • C tutup • Enter / klik kanan = selesai • Esc batal',
@@ -341,18 +341,6 @@ function onUp() {
       emit('pick'); V.render(); return;
     }
     const mode = S.selMode || 'segment';
-    if (mode === 'vertex') {
-      if (!b.add) S.selV = [];
-      const has = (id, i) => S.selV.findIndex(v => v.itemId === id && v.idx === i);
-      if (b.pending) {
-        const v = findVertex(b.x0, b.y0, 10);
-        if (v) { const k = has(v.item.id, v.idx); if (k >= 0 && b.add) S.selV.splice(k, 1); else if (k < 0) S.selV.push({ itemId: v.item.id, idx: v.idx }); S.activeLayerId = v.layer.id; }
-      } else {
-        visibleItems((ly, it) => proj(it).forEach((p, i) => { if (p[0] >= x0 && p[0] <= x1 && p[1] >= y0 && p[1] <= y1 && has(it.id, i) < 0) S.selV.push({ itemId: it.id, idx: i }); }));
-        toast(`${S.selV.length} vertex terpilih`);
-      }
-      emit('selection'); V.render(); return;
-    }
     const expand = (list) => {
       if (mode !== 'string') return list;
       const out = []; const seen = new Set();
@@ -598,15 +586,18 @@ function drawOverlay(ctx, v) {
       ctx.textAlign = 'left';
     }
   }
-  if (S.selV && S.selV.length) {
-    ctx.fillStyle = '#f43f5e'; ctx.strokeStyle = '#fff'; ctx.lineWidth = 1.5;
-    for (const v of S.selV) { const f = findItem(v.itemId); if (!f || !f.item.pts[v.idx]) continue; const q = V.project(f.item.pts[v.idx]); ctx.beginPath(); ctx.arc(q[0], q[1], 5.5, 0, Math.PI * 2); ctx.fill(); ctx.stroke(); }
-  }
+
   if (pick && pick.list.length) {
     ctx.strokeStyle = '#f59e0b'; ctx.fillStyle = 'rgba(245,158,11,0.13)'; ctx.lineWidth = 3.5;
     pick.list.forEach(({ item }, k) => {
       const P = item.pts.map(q => v.project(q));
-      ctx.beginPath(); P.forEach((q, i) => i ? ctx.lineTo(q[0], q[1]) : ctx.moveTo(q[0], q[1])); ctx.closePath(); ctx.fill(); ctx.stroke();
+      ctx.beginPath();
+      if (item.type === 'points') { P.forEach(q => { ctx.moveTo(q[0] + 6, q[1]); ctx.arc(q[0], q[1], 6, 0, Math.PI * 2); }); ctx.stroke(); }
+      else {
+        P.forEach((q, i) => (i ? ctx.lineTo(q[0], q[1]) : ctx.moveTo(q[0], q[1])));
+        if (item.closed) { ctx.closePath(); ctx.fill(); }
+        ctx.stroke();
+      }
       const c = P.reduce((a, q) => [a[0] + q[0] / P.length, a[1] + q[1] / P.length], [0, 0]);
       ctx.fillStyle = '#f59e0b'; ctx.beginPath(); ctx.arc(c[0], c[1], 11, 0, Math.PI * 2); ctx.fill();
       ctx.fillStyle = '#111'; ctx.font = 'bold 12px Segoe UI, sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillText(String(k + 1), c[0], c[1]); ctx.textAlign = 'left'; ctx.textBaseline = 'alphabetic';

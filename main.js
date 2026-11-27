@@ -72,10 +72,11 @@ if (!gotLock) {
 app.on('window-all-closed', () => app.quit());
 
 // ---------- IPC ----------
+const senderWin = (e) => (e && BrowserWindow.fromWebContents(e.sender)) || win;
 const toFilters = (filters) => (filters && filters.length ? filters : [{ name: 'Semua file', extensions: ['*'] }]);
 
 ipcMain.handle('file:open', async (_e, opts = {}) => {
-  const r = await dialog.showOpenDialog(win, {
+  const r = await dialog.showOpenDialog(senderWin(_e), {
     title: opts.title || 'Buka file',
     filters: toFilters(opts.filters),
     properties: opts.multi ? ['openFile', 'multiSelections'] : ['openFile']
@@ -90,7 +91,7 @@ ipcMain.handle('file:open', async (_e, opts = {}) => {
 
 // file biner (orthophoto, GeoTIFF)
 ipcMain.handle('file:openBinary', async (_e, opts = {}) => {
-  const r = await dialog.showOpenDialog(win, { title: opts.title || 'Buka file', filters: toFilters(opts.filters), properties: ['openFile'] });
+  const r = await dialog.showOpenDialog(senderWin(_e), { title: opts.title || 'Buka file', filters: toFilters(opts.filters), properties: ['openFile'] });
   if (r.canceled || !r.filePaths[0]) return null;
   const p = r.filePaths[0];
   return { path: p, name: path.basename(p), data: fs.readFileSync(p) };
@@ -99,7 +100,7 @@ ipcMain.handle('file:readBinary', async (_e, p) => (fs.existsSync(p) ? { path: p
 ipcMain.handle('file:exists', async (_e, p) => fs.existsSync(p));
 ipcMain.handle('file:readText', async (_e, p) => (fs.existsSync(p) ? fs.readFileSync(p, 'utf8') : null));
 ipcMain.handle('file:pick', async (_e, opts = {}) => {
-  const r = await dialog.showOpenDialog(win, { title: opts.title || 'Pilih file', filters: toFilters(opts.filters), properties: ['openFile'] });
+  const r = await dialog.showOpenDialog(senderWin(_e), { title: opts.title || 'Pilih file', filters: toFilters(opts.filters), properties: ['openFile'] });
   return r.canceled ? null : r.filePaths[0];
 });
 // unduh tile peta online (lewat proses utama: tanpa batasan CORS)
@@ -146,7 +147,7 @@ ipcMain.handle('file:read', async (_e, p) => {
 ipcMain.handle('file:save', async (_e, opts = {}) => {
   let target = opts.path;
   if (!target) {
-    const r = await dialog.showSaveDialog(win, {
+    const r = await dialog.showSaveDialog(senderWin(_e), {
       title: opts.title || 'Simpan file',
       defaultPath: opts.defaultPath || 'untitled',
       filters: toFilters(opts.filters)
@@ -173,7 +174,7 @@ ipcMain.handle('file:siblings', async (_e, base, files = []) => {
 });
 
 ipcMain.handle('app:confirm', async (_e, opts = {}) => {
-  const r = await dialog.showMessageBox(win, {
+  const r = await dialog.showMessageBox(senderWin(_e), {
     type: opts.type || 'question',
     buttons: opts.buttons || ['Ya', 'Batal'],
     defaultId: 0,
@@ -193,7 +194,28 @@ ipcMain.handle('app:startup-file', () => {
 
 ipcMain.handle('app:version', () => app.getVersion());
 
+// ---------- jendela Foto Udara (overlay desain di foto drone) ----------
+let overlayWin = null;
+ipcMain.handle('overlay:open', async () => {
+  if (overlayWin && !overlayWin.isDestroyed()) { if (overlayWin.isMinimized()) overlayWin.restore(); overlayWin.focus(); return true; }
+  overlayWin = new BrowserWindow({
+    width: 1400, height: 880, minWidth: 900, minHeight: 560, title: 'MineGeo — Foto Udara', backgroundColor: '#0b1220',
+    icon: path.join(__dirname, 'build', 'icon.png'), autoHideMenuBar: true,
+    webPreferences: { preload: path.join(__dirname, 'preload.js'), contextIsolation: true, nodeIntegration: false, sandbox: false }
+  });
+  overlayWin.setMenu(null);
+  overlayWin.loadFile(path.join(__dirname, 'src', 'overlay.html'));
+  overlayWin.on('closed', () => { overlayWin = null; if (win && !win.isDestroyed()) win.webContents.send('overlay:closed'); });
+  return true;
+});
+ipcMain.on('overlay:ready', () => { if (win) win.webContents.send('overlay:ready'); });
+ipcMain.on('overlay:data', (_e, d) => { if (overlayWin && !overlayWin.isDestroyed()) overlayWin.webContents.send('overlay:data', d); });
+ipcMain.on('overlay:state', (_e, s) => { if (win) win.webContents.send('overlay:state', s); });
+ipcMain.on('overlay:request-point', () => { if (win) { if (win.isMinimized()) win.restore(); win.focus(); win.webContents.send('overlay:request-point'); } });
+ipcMain.on('overlay:point', (_e, p) => { if (overlayWin && !overlayWin.isDestroyed()) { overlayWin.webContents.send('overlay:point', p); overlayWin.focus(); } });
+
 ipcMain.on('app:force-close', () => {
+  if (overlayWin && !overlayWin.isDestroyed()) overlayWin.destroy();
   forceClose = true;
   if (win) win.close();
 });

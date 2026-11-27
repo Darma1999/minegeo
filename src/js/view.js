@@ -638,17 +638,6 @@ export class GView {
     ctx.restore();
   }
   drawSelection() {
-    if (S.selV && S.selV.length) {
-      const ctx = this.ctx; ctx.save(); ctx.fillStyle = '#f43f5e'; ctx.strokeStyle = '#fff'; ctx.lineWidth = 1.5;
-      const byId = new Map(); for (const ly of S.project.layers) if (ly.visible) for (const it of ly.items) byId.set(it.id, it);
-      let n = 0;
-      for (const v of S.selV) {
-        const it = byId.get(v.itemId); const p = it && it.pts[v.idx]; if (!p) continue;
-        const s = this.project(p); if (++n > 20000) break;
-        ctx.beginPath(); ctx.arc(s[0], s[1], 5, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
-      }
-      ctx.restore();
-    }
     const sel = selItems(); if (!sel.length) return;
     const ctx = this.ctx; ctx.save();
     ctx.strokeStyle = this.colors.sel; ctx.fillStyle = this.colors.sel; ctx.lineWidth = 2.6;

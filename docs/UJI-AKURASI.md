@@ -1,6 +1,6 @@
 # Laporan uji akurasi MineGeo
 
-Tanggal: 2026-11-27 • 109/109 uji lulus
+Tanggal: 2026-11-27 • 124/124 uji lulus
 
 Setiap uji membandingkan hasil MineGeo dengan nilai teoretis yang diketahui pasti (rumus geometri, bidang analitik, nilai referensi UTM). Koordinat uji memakai angka UTM besar (E 538.000, N 9.935.000) untuk memastikan tidak ada kehilangan presisi.
 
@@ -168,3 +168,23 @@ Setiap uji membandingkan hasil MineGeo dengan nilai teoretis yang diketahui past
 | Tepi DTM: luas batas luar | 900 m² | 900 m² | 0.0e+0 | 1e-9 | ✅ lulus |
 | Tepi DTM: luas lubang | 100 m² | 100 m² | 0.0e+0 | 1e-9 | ✅ lulus |
 | Hapus titik dari garis 2 titik → sisa jadi titik mandiri (tidak ikut hilang) | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+
+## 12. Foto udara: kamera & titik kontrol
+
+| Uji | Nilai seharusnya | Hasil MineGeo | Deviasi | Toleransi | Status |
+|---|---|---|---|---|---|
+| Titik di sumbu kamera → pusat foto (u) | 2736 px | 2736.00000001 px | 7.9e-9 | 0.000001 | ✅ lulus |
+| Titik di sumbu kamera → pusat foto (v) | 1824 px | 1824.00000001 px | 6.9e-9 | 0.000001 | ✅ lulus |
+| Pose dari 8 titik kontrol, tebakan awal buruk: posisi | 0 m | 1.70530256582e-13 m | 1.7e-13 | 0.0001 | ✅ lulus |
+| Pose: heading | 37.5 ° | 37.5 ° | 0.0e+0 | 0.000001 | ✅ lulus |
+| Pose: pitch | -38 ° | -38 ° | 1.4e-14 | 0.000001 | ✅ lulus |
+| Pose: roll | 1.2 ° | 1.2 ° | 2.4e-15 | 0.000001 | ✅ lulus |
+| Pose: panjang fokus | 3650 px | 3650 px | 4.5e-12 | 0.001 | ✅ lulus |
+| RMS reproyeksi (data tanpa galat) | 0 px | 2.9054161104e-12 px | 2.9e-12 | 0.000001 | ✅ lulus |
+| Galat klik ±0,5 px → RMS < 1 px, posisi kamera < 1 m | benar RMS 0.268 px | benar RMS 0.268 px | 0.0e+0 | 0 | ✅ lulus |
+| Garis yang melewati belakang kamera dipotong (tidak tergambar terbalik) | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| EXIF GPS lintang (0°54′27″ S) | -0.9075 ° | -0.9075 ° | 0.0e+0 | 1e-9 | ✅ lulus |
+| EXIF GPS bujur (123°12′36″ E) | 123.21 ° | 123.21 ° | 0.0e+0 | 1e-9 | ✅ lulus |
+| EXIF ketinggian | 312.5 m | 312.5 m | 0.0e+0 | 1e-9 | ✅ lulus |
+| XMP DJI: yaw/pitch gimbal, ketinggian absolut & relatif, fokus 35 mm | benar {"GimbalYawDegree":-63.4,"GimbalPitchDegree":-35.2,"GimbalRollDegree":0,"AbsoluteAltitude":412.53,"RelativeAltitude":120.1,"focal35":24,"lat":-0.9075,"lon":123.21000000000001,"alt":312.5} | benar {"GimbalYawDegree":-63.4,"GimbalPitchDegree":-35.2,"GimbalRollDegree":0,"AbsoluteAltitude":412.53,"RelativeAltitude":120.1,"focal35":24,"lat":-0.9075,"lon":123.21000000000001,"alt":312.5} | 0.0e+0 | 0 | ✅ lulus |
+| Fokus piksel dari 24 mm ekuivalen (foto 5472×3648) | 3648.00129048 px | 3648.00129048 px | 0.0e+0 | 1e-9 | ✅ lulus |

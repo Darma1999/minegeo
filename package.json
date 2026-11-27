@@ -7,7 +7,7 @@
   "license": "MIT",
   "main": "main.js",
   "scripts": {
-    "bundle": "esbuild src/js/app.js --bundle --format=iife --target=chrome120 --outfile=src/dist/app.bundle.js --minify --sourcemap",
+    "bundle": "esbuild src/js/app.js --bundle --format=iife --target=chrome120 --outfile=src/dist/app.bundle.js --minify --sourcemap && esbuild src/js/overlay.js --bundle --format=iife --target=chrome120 --outfile=src/dist/overlay.bundle.js --minify --sourcemap",
     "start": "npm run bundle && electron .",
     "dist": "npm run bundle && electron-builder --win nsis --x64 --publish never",
     "test": "node tests/accuracy.mjs"
@@ -37,7 +37,8 @@
       "src/styles.css",
       "src/logo.svg",
       "src/dist/**/*",
-      "build/icon.png"
+      "build/icon.png",
+      "src/overlay.html"
     ],
     "win": {
       "target": [

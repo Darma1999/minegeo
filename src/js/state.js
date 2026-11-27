@@ -12,8 +12,7 @@ export const S = {
   report: [],
   clip: [],             // clipboard: [{type,sn,closed,pts}]
   dtmErrors: [],
-  selMode: 'segment',   // 'segment' (objek) | 'string' | 'vertex'
-  selV: [],             // vertex terpilih [{itemId, idx}]
+  selMode: 'segment',   // 'segment' (per objek) | 'string' (semua segmen se-nomor)
   images: [],           // citra / orthophoto
   settings: {
     theme: 'dark', defaultZ: 0, zMode: 'const',
@@ -105,14 +104,14 @@ export function serialize() {
   const st = S.settings;
   return JSON.stringify({
     app: 'MineGeo', format: 2, name: S.project.name, nextId: S.project.nextId,
-    layers: S.project.layers, dtms: S.project.dtms, styles: S.project.styles, images: S.images, crs: S.project.crs,
+    layers: S.project.layers, dtms: S.project.dtms, styles: S.project.styles, images: S.images, crs: S.project.crs, oblique: S.project.oblique || null,
     settings: { zExag: st.zExag, defaultZ: st.defaultZ, colorMode: st.colorMode, labels: st.labels, snap: st.snap, pointSize: st.pointSize, prec: st.prec, stringsOnTop: st.stringsOnTop, brkMode: st.brkMode, joinMode: st.joinMode, dupMode: st.dupMode }
   });
 }
 export function loadProject(json) {
   const o = JSON.parse(json);
   if (o.app !== 'MineGeo') throw new Error('Bukan file proyek MineGeo');
-  S.project = { name: o.name || 'Proyek', layers: o.layers || [], dtms: o.dtms || [], styles: o.styles || [], nextId: o.nextId || 1, crs: o.crs || null };
+  S.project = { name: o.name || 'Proyek', layers: o.layers || [], dtms: o.dtms || [], styles: o.styles || [], nextId: o.nextId || 1, crs: o.crs || null, oblique: o.oblique || null };
   S.images = o.images || [];
   let maxId = 0;
   for (const l of S.project.layers) { maxId = Math.max(maxId, l.id); for (const i of l.items) maxId = Math.max(maxId, i.id); }
@@ -126,7 +125,7 @@ export function loadProject(json) {
     if (s.snap && typeof s.snap === 'object') S.settings.snap = { ...S.settings.snap, ...s.snap };
   }
   S.activeLayerId = S.project.layers[0]?.id ?? null;
-  S.sel = []; S.selV = []; S.section = null; S.dirty = false;
+  S.sel = []; S.section = null; S.dirty = false;
   clearHistory();
 }
 export function resetProject() {
