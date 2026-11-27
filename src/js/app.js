@@ -53,6 +53,8 @@ const ICON = {
   eyeoff: I('<path d="M3 3l18 18"/><path d="M10.6 5.1A10 10 0 0112 5c6 0 10 7 10 7a17 17 0 01-3 3.7M6.6 6.6C3.8 8.4 2 12 2 12s4 7 10 7a9.6 9.6 0 004.4-1"/>'),
   plus: I('<path d="M12 5v14M5 12h14"/>'),
   close: I('<path d="M6 6l12 12M18 6L6 18"/>'),
+  pin: I('<path d="M9 4h6l-1 5 3 3v2H7v-2l3-3z"/><path d="M12 14v6"/>'),
+  unpin: I('<path d="M9 4h6l-1 5 3 3v2H7v-2l3-3z" transform="rotate(45 12 12)"/><path d="M12 14v6" transform="rotate(45 12 12)"/>'),
   panels: I('<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M9 4v16M15 4v16" opacity=".6"/>'),
   trash: I('<path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13"/>'),
   info: I('<circle cx="12" cy="12" r="9"/><path d="M12 11v6M12 7.5v.5"/>'),
@@ -181,6 +183,7 @@ const MENUS = [
     { label: 'Label nomor string', cmd: 'lbl-sn' }, { label: 'Label deskripsi', cmd: 'lbl-desc' }, { label: 'Label elevasi', cmd: 'lbl-z' }, { label: 'Tampilkan vertex', cmd: 'vtx' },
     { h: 'Panel' },
     { label: 'Panel Layer (tampil / sembunyi)', cmd: 'pnl-layers' }, { label: 'Panel DTM (tampil / sembunyi)', cmd: 'pnl-dtm' }, { label: 'Panel Citra (tampil / sembunyi)', cmd: 'pnl-img' }, { label: 'Panel Properti (tampil / sembunyi)', cmd: 'pnl-props' },
+    { label: 'Sematkan / sembunyi otomatis panel kiri', cmd: 'pin-left' }, { label: 'Sematkan / sembunyi otomatis panel Properti', cmd: 'pin-right' },
     { label: 'Atur tata letak panel…', cmd: 'panels' },
     { h: 'Layar' },
     { label: 'Grid', cmd: 'grid' }, { label: 'Legenda DTM', cmd: 'legend' }, { label: 'Tema gelap / terang', cmd: 'theme' }] },
@@ -301,7 +304,7 @@ async function run(cmd) {
     case 'join-sel': return A.joinSelected();
     case 'join-same': case 'join-any': S.settings.joinMode = cmd.slice(5); if (S.tool !== 'join') setTool('join'); return setToolOpt('join', S.settings.joinMode);
     case 'overlay': return A.overlayDialog(); case 'ortho': return A.loadOrtho(); case 'georef': V.setView('plan'); return A.georef2(); case 'sat': return A.loadSatellite(V); case 'imgcache': return A.imageCacheDialog();
-    case 'pnl-layers': return togglePanel('layers'); case 'pnl-dtm': return togglePanel('dtm'); case 'pnl-img': return togglePanel('img'); case 'pnl-props': return togglePanel('props'); case 'panels': return panelDialog(); case 'crs': return A.crsDialog();
+    case 'pnl-layers': return togglePanel('layers'); case 'pnl-dtm': return togglePanel('dtm'); case 'pnl-img': return togglePanel('img'); case 'pnl-props': return togglePanel('props'); case 'panels': return panelDialog(); case 'pin-left': return togglePin('left'); case 'pin-right': return togglePin('right'); case 'crs': return A.crsDialog();
     case 'layer-new': return A.newLayer();
     case 'styles': return A.styleEditor();
     case 'colormode': S.settings.colorMode = S.settings.colorMode === 'style' ? 'layer' : 'style'; if (S.settings.colorMode === 'style' && !S.project.styles.length) toast('Belum ada style — buka Style → Kelola style', 'warn'); emit('styles'); return;
@@ -428,8 +431,8 @@ on('tool', (t) => {
 // ---------- tata letak panel: sembunyikan, ciutkan, ubah lebar & tinggi (disimpan) ----------
 const LAYOUT_KEY = 'mg-layout';
 const PANELS = { layers: 'Layer', dtm: 'Permukaan (DTM)', img: 'Citra / Orthophoto', props: 'Properti' };
-const LAYOUT0 = () => ({ lw: 270, rw: 300, hide: {}, col: {}, w: { layers: 1.4, dtm: 1, img: 1 } });
-let LY = (() => { try { const o = JSON.parse(localStorage.getItem(LAYOUT_KEY) || 'null'); return o ? { ...LAYOUT0(), ...o, w: { ...LAYOUT0().w, ...(o.w || {}) } } : LAYOUT0(); } catch { return LAYOUT0(); } })();
+const LAYOUT0 = () => ({ lw: 270, rw: 300, hide: {}, col: {}, w: { layers: 1.4, dtm: 1, img: 1 }, pin: { left: true, right: true } });
+let LY = (() => { try { const o = JSON.parse(localStorage.getItem(LAYOUT_KEY) || 'null'); return o ? { ...LAYOUT0(), ...o, w: { ...LAYOUT0().w, ...(o.w || {}) }, pin: { ...LAYOUT0().pin, ...(o.pin || {}) } } : LAYOUT0(); } catch { return LAYOUT0(); } })();
 function saveLayout() { try { localStorage.setItem(LAYOUT_KEY, JSON.stringify(LY)); } catch { } }
 function applyLayout() {
   const main = $('main'); if (!main) return;
@@ -443,9 +446,46 @@ function applyLayout() {
     const hs = $('.hsplit', sec); if (hs) hs.style.display = prev && !LY.col[prev.dataset.panel] && !LY.col[k] ? 'block' : 'none';
     prev = sec;
   }
-  main.classList.toggle('noleft', ['layers', 'dtm', 'img'].every(k => LY.hide[k]));
-  main.classList.toggle('noright', !!LY.hide.props);
+  const noL = ['layers', 'dtm', 'img'].every(k => LY.hide[k]), noR = !!LY.hide.props;
+  const autoL = !noL && !LY.pin.left, autoR = !noR && !LY.pin.right;
+  main.classList.toggle('noleft', noL); main.classList.toggle('noright', noR);
+  main.classList.toggle('autoleft', autoL); main.classList.toggle('autoright', autoR);
+  const set = (k, v) => main.style.setProperty(k, v);
+  set('--ltc', autoL ? '30px' : '0px'); set('--lwc', noL || autoL ? '0px' : LY.lw + 'px'); set('--lsc', noL || autoL ? '0px' : '5px');
+  set('--rtc', autoR ? '30px' : '0px'); set('--rwc', noR || autoR ? '0px' : LY.rw + 'px'); set('--rsc', noR || autoR ? '0px' : '5px');
+  if (!autoL) $('#left')?.classList.remove('open');
+  if (!autoR) $('#right')?.classList.remove('open');
+  // tab di strip samping untuk panel yang disembunyikan otomatis
+  const lt = $('#leftTabs'), rt = $('#rightTabs');
+  if (lt) lt.innerHTML = autoL ? ['layers', 'dtm', 'img'].filter(k => !LY.hide[k]).map(k => `<button class="sidetab" data-tab="${k}" title="${PANELS[k]} — arahkan kursor / klik untuk membuka">${PANELS[k].replace(' / Orthophoto', '')}</button>`).join('') : '';
+  if (rt) rt.innerHTML = autoR ? `<button class="sidetab" data-tab="props" title="Properti — arahkan kursor / klik untuk membuka">Properti</button>` : '';
+  for (const b of $$('.ppin')) { const side = b.closest('#right') ? 'right' : 'left'; b.innerHTML = LY.pin[side] ? ICON.pin : ICON.unpin; b.title = LY.pin[side] ? 'Sembunyikan otomatis ke samping (panel menjadi tab di tepi, muncul saat disentuh)' : 'Sematkan panel (tetap terbuka)'; }
   saveLayout();
+}
+// ---- panel melayang (tidak disematkan): buka saat tab disentuh, tutup saat kursor pergi ----
+const fly = { left: { t: 0 }, right: { t: 0 } };
+function flyOpen(side, tab) {
+  const el = side === 'left' ? $('#left') : $('#right'); if (!el) return;
+  clearTimeout(fly[side].t);
+  el.classList.add('open');
+  $$(`#${side}Tabs .sidetab`).forEach(b => b.classList.toggle('on', b.dataset.tab === tab));
+  if (side === 'left' && tab) {
+    if (LY.col[tab]) { LY.col[tab] = false; applyLayout(); el.classList.add('open'); }
+    $(`[data-panel="${tab}"]`)?.scrollIntoView({ block: 'nearest' });
+  }
+}
+function flyCloseSoon(side, ms = 380) {
+  clearTimeout(fly[side].t);
+  fly[side].t = setTimeout(() => {
+    const el = side === 'left' ? $('#left') : $('#right'); if (!el) return;
+    // tetap terbuka selama ada dialog / menu klik kanan / sedang mengetik di dalamnya / kursor masih di atasnya
+    if (document.querySelector('.modal, .ctxmenu') || el.contains(document.activeElement) && /INPUT|SELECT|TEXTAREA/.test(document.activeElement.tagName) || el.matches(':hover') || $(`#${side}Tabs`)?.matches(':hover')) { flyCloseSoon(side, 500); return; }
+    el.classList.remove('open'); $$(`#${side}Tabs .sidetab`).forEach(b => b.classList.remove('on'));
+  }, ms);
+}
+function togglePin(side) {
+  LY.pin[side] = !LY.pin[side]; applyLayout();
+  cmdLog(`Panel ${side === 'left' ? 'kiri' : 'kanan'} ${LY.pin[side] ? 'disematkan' : 'disembunyikan otomatis ke samping (arahkan kursor ke tab untuk membuka)'}`);
 }
 function togglePanel(k, show) {
   LY.hide[k] = show === undefined ? !LY.hide[k] : !show;
@@ -457,11 +497,14 @@ async function panelDialog() {
   const v = await form('Tata letak panel', [
     { key: 'h', type: 'html', html: '<p class="muted">Pilih panel yang ditampilkan. Panel juga bisa diciutkan (klik judulnya), diubah lebarnya (seret tepi panel) dan tingginya (seret batas antar panel). Klik ganda tepi panel = lebar semula.</p>' },
     ...Object.entries(PANELS).map(([k, label]) => ({ key: k, label: 'Tampilkan panel ' + label, type: 'checkbox', value: !LY.hide[k] })),
+    { key: 'pinL', label: 'Sematkan panel kiri (tidak dicentang = sembunyi otomatis jadi tab di tepi kiri)', type: 'checkbox', value: LY.pin.left },
+    { key: 'pinR', label: 'Sematkan panel Properti (tidak dicentang = sembunyi otomatis jadi tab di tepi kanan)', type: 'checkbox', value: LY.pin.right },
     { key: 'reset', label: 'Kembalikan ukuran & posisi panel ke semula', type: 'checkbox', value: false }
   ], { okText: 'Terapkan' });
   if (!v) return;
   if (v.reset) { const keep = LY.hide; LY = LAYOUT0(); LY.hide = keep; }
   for (const k of Object.keys(PANELS)) LY.hide[k] = !v[k];
+  LY.pin.left = v.pinL; LY.pin.right = v.pinR;
   applyLayout();
 }
 function initLayout() {
@@ -484,6 +527,17 @@ function initLayout() {
     };
   }
   const rh = $('#right .phide'); if (rh) { rh.innerHTML = ICON.close; rh.onclick = () => togglePanel('props', false); }
+  for (const b of $$('.ppin')) b.onclick = (e) => { e.stopPropagation(); togglePin(b.closest('#right') ? 'right' : 'left'); };
+  for (const side of ['left', 'right']) {
+    const tabs = $(`#${side}Tabs`), el = side === 'left' ? $('#left') : $('#right');
+    tabs.addEventListener('mouseover', (e) => { const b = e.target.closest('.sidetab'); if (b) flyOpen(side, b.dataset.tab); });
+    tabs.addEventListener('click', (e) => { const b = e.target.closest('.sidetab'); if (b) flyOpen(side, b.dataset.tab); });
+    tabs.addEventListener('mouseleave', () => flyCloseSoon(side));
+    el.addEventListener('mouseenter', () => { if ($('main').classList.contains(side === 'left' ? 'autoleft' : 'autoright')) clearTimeout(fly[side].t); });
+    el.addEventListener('mouseleave', () => { if ($('main').classList.contains(side === 'left' ? 'autoleft' : 'autoright')) flyCloseSoon(side); });
+  }
+  // klik di area gambar menutup panel melayang
+  $('#views').addEventListener('mousedown', () => { for (const side of ['left', 'right']) { const el = side === 'left' ? $('#left') : $('#right'); if (el.classList.contains('open')) { el.classList.remove('open'); $$(`#${side}Tabs .sidetab`).forEach(b => b.classList.remove('on')); } } }, true);
   const drag = (el, key, sign) => {
     el.onmousedown = (e) => {
       e.preventDefault(); el.classList.add('drag');
@@ -771,7 +825,7 @@ function renderRight() {
   } else if (sel.length > 1) {
     const nPts = sel.reduce((a, x) => a + x.item.pts.length, 0);
     const sns = [...new Set(sel.map(x => x.item.sn))].sort((a, b) => a - b);
-    html += `<h3>${sel.length} string terpilih</h3><table class="rep"><tr><td>Jumlah titik</td><td>${nPts.toLocaleString('id-ID')}</td></tr><tr><td>Nomor string</td><td>${sns.slice(0, 20).join(', ')}${sns.length > 20 ? '…' : ''}</td></tr>
+    html += `<h3>${sns.length === 1 ? `String ${sns[0]} terpilih <small class="muted">(${sel.length} segmen${sel.some(x => x.item.type === 'points') ? ' / kelompok titik' : ''})</small>` : `${sel.length} segmen terpilih <small class="muted">(${sns.length} nomor string)</small>`}</h3><table class="rep"><tr><td>Jumlah titik</td><td>${nPts.toLocaleString('id-ID')}</td></tr><tr><td>Nomor string</td><td>${sns.slice(0, 20).join(', ')}${sns.length > 20 ? '…' : ''}</td></tr>
       <tr><td>Layer</td><td>${esc([...new Set(sel.map(x => x.layer.name))].join(', '))}</td></tr></table>
       <div class="btnrow wrap"><button class="btn" data-a="copy">Salin</button><button class="btn" data-a="copyto">Salin ke layer</button><button class="btn" data-a="moveto">Pindah layer</button>
       <button class="btn" data-a="movexyz">Geser XYZ</button><button class="btn" data-a="renum">No. string</button><button class="btn" data-a="setz">Set Z</button><button class="btn" data-a="reverse">Balik arah</button>

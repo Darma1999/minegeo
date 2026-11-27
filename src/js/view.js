@@ -733,6 +733,7 @@ export class GView {
     const sel = selItems(); if (!sel.length) return;
     const ctx = this.ctx; ctx.save();
     const many = sel.length > 1;
+    let budget = 60000;
     ctx.lineJoin = 'round'; ctx.lineCap = 'round';
     for (const { item: it } of sel) {
       const P = it.pts.map(p => this.project(p));
@@ -742,6 +743,12 @@ export class GView {
         ctx.globalAlpha = 0.9; ctx.lineWidth = 1; ctx.setLineDash([5, 4]); ctx.stroke(); ctx.setLineDash([]);
       }
       ctx.globalAlpha = 1; ctx.strokeStyle = this.colors.sel; ctx.fillStyle = this.colors.sel;
+      if (it.type === 'points' || P.length === 1) {
+        // titik mandiri: SEMUA titik terpilih ditandai (tidak ada garis untuk disorot)
+        const r = budget > 4000 ? 4.5 : 3.5; ctx.lineWidth = 1.4;
+        for (const s of P) { if (s[0] < -10 || s[1] < -10 || s[0] > this.W + 10 || s[1] > this.H + 10) continue; if (--budget < 0) break; ctx.strokeRect(s[0] - r, s[1] - r, 2 * r, 2 * r); }
+        continue;
+      }
       if (!many || P.length < 400) { ctx.lineWidth = 1.2; for (const s of P) ctx.strokeRect(s[0] - 5.5, s[1] - 5.5, 11, 11); }
       if (P.length) { ctx.lineWidth = 2; ctx.strokeRect(P[0][0] - 6.5, P[0][1] - 6.5, 13, 13); }
       // arah string

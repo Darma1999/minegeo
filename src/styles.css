@@ -95,11 +95,27 @@ svg { width: 18px; height: 18px; display: block; }
 .tgroup { flex: none; }
 
 /* ---------- layout ---------- */
-main { display: grid; grid-template-columns: var(--lw, 270px) 5px 1fr 5px var(--rw, 300px); min-height: 0; }
-main.noleft { grid-template-columns: 0 0 1fr 5px var(--rw, 300px); }
-main.noright { grid-template-columns: var(--lw, 270px) 5px 1fr 0 0; }
-main.noleft.noright { grid-template-columns: 0 0 1fr 0 0; }
-main.noleft #left, main.noright #right, main.noleft #splitL, main.noright #splitR { display: none; }
+main { display: grid; position: relative; min-height: 0;
+  grid-template-columns: var(--ltc, 0px) var(--lwc, 270px) var(--lsc, 5px) minmax(0, 1fr) var(--rsc, 5px) var(--rwc, 300px) var(--rtc, 0px); grid-template-rows: minmax(0, 1fr); }
+#leftTabs { grid-column: 1; grid-row: 1; } #left { grid-column: 2; grid-row: 1; } #splitL { grid-column: 3; grid-row: 1; }
+#center { grid-column: 4; grid-row: 1; } #splitR { grid-column: 5; grid-row: 1; } #right { grid-column: 6; grid-row: 1; } #rightTabs { grid-column: 7; grid-row: 1; }
+main.noleft #left, main.noright #right, main.noleft #splitL, main.noright #splitR, main.autoleft #splitL, main.autoright #splitR { display: none; }
+/* panel tersembunyi otomatis (tidak disematkan): strip tab di tepi, panel muncul melayang saat disentuh */
+.sidetabs { display: none; background: var(--panel); flex-direction: column; gap: 4px; padding: 6px 0; align-items: center; z-index: 21; }
+main.autoleft #leftTabs { display: flex; border-right: 1px solid var(--border); }
+main.autoright #rightTabs { display: flex; border-left: 1px solid var(--border); }
+.sidetab { writing-mode: vertical-rl; transform: rotate(180deg); border: 1px solid var(--border); background: var(--bg2, var(--panel)); color: var(--muted); font-family: inherit; font-weight: 600; font-size: 11px; line-height: 1; letter-spacing: .04em; padding: 10px 5px; border-radius: 6px; cursor: pointer; white-space: nowrap; }
+.sidetabs.right .sidetab { transform: none; }
+.sidetab:hover, .sidetab.on { color: var(--text); border-color: var(--accent); background: color-mix(in srgb, var(--accent) 15%, transparent); }
+main.autoleft #left, main.autoright #right { position: absolute; top: 0; bottom: 0; z-index: 20; display: none; box-shadow: 0 12px 32px rgba(0,0,0,.45); }
+main.autoleft #left { left: 30px; width: var(--lw, 270px); }
+main.autoright #right { right: 30px; width: var(--rw, 300px); }
+main.autoleft #left.open { display: flex; animation: flyL .14s ease-out; }
+main.autoright #right.open { display: block; animation: flyR .14s ease-out; }
+@keyframes flyL { from { transform: translateX(-12px); opacity: .4; } to { transform: none; opacity: 1; } }
+@keyframes flyR { from { transform: translateX(12px); opacity: .4; } to { transform: none; opacity: 1; } }
+.ib.ppin { opacity: .55; } .ib.ppin:hover { opacity: 1; }
+main.autoleft #left .ppin, main.autoright #right .ppin { color: var(--accent); opacity: 1; }
 aside { background: var(--panel); min-height: 0; overflow: auto; }
 #left { border-right: 1px solid var(--border); display: flex; flex-direction: column; }
 #right { border-left: 1px solid var(--border); padding: 10px 12px; user-select: text; }

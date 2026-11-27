@@ -19,19 +19,20 @@
     </header>
     <div id="toolbar"></div>
     <main>
+      <div id="leftTabs" class="sidetabs left" aria-label="Panel tersembunyi kiri"></div>
       <aside id="left">
         <section class="panel" data-panel="layers">
-          <div class="phead"><button class="pcol" title="Ciutkan / bentangkan"></button><span class="ptitle">Layer</span><span class="pmsel"></span><span class="phbtns"><button id="addLayer" class="ib" title="Layer baru"></button><button class="ib phide" title="Sembunyikan panel (tampilkan lagi: Ctrl+B / menu Tampilan → Panel)"></button></span></div>
+          <div class="phead"><button class="pcol" title="Ciutkan / bentangkan"></button><span class="ptitle">Layer</span><span class="pmsel"></span><span class="phbtns"><button id="addLayer" class="ib" title="Layer baru"></button><button class="ib ppin" title="Sematkan / sembunyikan otomatis ke samping"></button><button class="ib phide" title="Tutup panel (tampilkan lagi: Ctrl+B / menu Tampilan → Panel)"></button></span></div>
           <div id="layerList" class="plist" tabindex="-1"></div>
         </section>
         <section class="panel" data-panel="dtm">
           <div class="hsplit" title="Seret untuk mengubah tinggi panel"></div>
-          <div class="phead"><button class="pcol" title="Ciutkan / bentangkan"></button><span class="ptitle">Permukaan (DTM)</span><span class="pmsel"></span><span class="phbtns"><button id="addDTM" class="ib" title="Buat DTM"></button><button class="ib phide" title="Sembunyikan panel (tampilkan lagi: Ctrl+B / menu Tampilan → Panel)"></button></span></div>
+          <div class="phead"><button class="pcol" title="Ciutkan / bentangkan"></button><span class="ptitle">Permukaan (DTM)</span><span class="pmsel"></span><span class="phbtns"><button id="addDTM" class="ib" title="Buat DTM"></button><button class="ib ppin" title="Sematkan / sembunyikan otomatis ke samping"></button><button class="ib phide" title="Tutup panel (tampilkan lagi: Ctrl+B / menu Tampilan → Panel)"></button></span></div>
           <div id="dtmList" class="plist" tabindex="-1"></div>
         </section>
         <section class="panel" data-panel="img">
           <div class="hsplit" title="Seret untuk mengubah tinggi panel"></div>
-          <div class="phead"><button class="pcol" title="Ciutkan / bentangkan"></button><span class="ptitle">Citra / Orthophoto</span><span class="pmsel"></span><span class="phbtns"><button id="addSat" class="ib" title="Citra satelit online (SAT)"></button><button id="addImg" class="ib" title="Muat orthophoto / citra (ORTHO)"></button><button class="ib phide" title="Sembunyikan panel (tampilkan lagi: Ctrl+B / menu Tampilan → Panel)"></button></span></div>
+          <div class="phead"><button class="pcol" title="Ciutkan / bentangkan"></button><span class="ptitle">Citra / Orthophoto</span><span class="pmsel"></span><span class="phbtns"><button id="addSat" class="ib" title="Citra satelit online (SAT)"></button><button id="addImg" class="ib" title="Muat orthophoto / citra (ORTHO)"></button><button class="ib ppin" title="Sematkan / sembunyikan otomatis ke samping"></button><button class="ib phide" title="Tutup panel (tampilkan lagi: Ctrl+B / menu Tampilan → Panel)"></button></span></div>
           <div id="imgList" class="plist" tabindex="-1"></div>
         </section>
       </aside>
@@ -54,7 +55,8 @@
         </div>
       </section>
       <div class="vsplit" id="splitR" title="Seret untuk mengubah lebar panel"></div>
-      <aside id="right" data-panel="props"><div class="rtools"><button class="ib phide" title="Sembunyikan panel Properti (tampilkan lagi: Ctrl+B / menu Tampilan → Panel)"></button></div><div id="props"></div></aside>
+      <aside id="right" data-panel="props"><div class="rtools"><button class="ib ppin" title="Sematkan / sembunyikan otomatis panel ke samping"></button><button class="ib phide" title="Sembunyikan panel Properti (tampilkan lagi: Ctrl+B / menu Tampilan → Panel)"></button></div><div id="props"></div></aside>
+      <div id="rightTabs" class="sidetabs right" aria-label="Panel tersembunyi kanan"></div>
     </main>
     <div id="cmdbar">
       <div id="cmdHist"></div>
