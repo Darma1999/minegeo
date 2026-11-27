@@ -1,10 +1,10 @@
 // MineGeo - aplikasi utama (renderer)
-import { S, on, emit, selected, selItems, activeLayer, undo, redo, extent } from './state.js';
+import { S, on, emit, selected, selItems, activeLayer, undo, redo, extent, checkpoint } from './state.js';
 import { GView } from './view.js';
 import * as T from './tools.js';
 import * as A from './actions.js';
 import { computeSection, drawSection } from './section.js';
-import { $, $$, esc, fmt, toast, buildMenus, isModalOpen, form, commandPalette } from './ui.js';
+import { $, $$, esc, fmt, toast, buildMenus, isModalOpen, form, commandPalette, contextMenu, message } from './ui.js';
 import { tinIndexOf } from './view.js';
 import { bboxOf } from './geom.js';
 import { styleForSn, effStyle, invalidateStyles, LINE_TYPES, MARKERS } from './styles.js';
@@ -18,6 +18,8 @@ const api = window.mg || null;
 // ---------- ikon ----------
 const I = (d) => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">${d}</svg>`;
 const ICON = {
+  cont: I('<path d="M3 18l6-8 5 4"/><circle cx="14" cy="14" r="2"/><path d="M16 12l5-6" stroke-dasharray="2.5 2"/><path d="M18 6h3v3"/>'),
+  strvis: I('<path d="M3 6h11M3 12h8M3 18h11"/><path d="M15 12s2-3 4-3 4 3 4 3-2 3-4 3-4-3-4-3z" transform="translate(-2 0)"/><circle cx="19" cy="12" r="1"/>'),
   camera: I('<path d="M4 8h3l2-3h6l2 3h3v11H4z"/><circle cx="12" cy="13" r="3.5"/><path d="M17.5 4.5l2-1.5"/>'),
   dtm: I('<path d="M3 18l5-9 4 5 3-4 6 8z"/><path d="M8 9l4 9M12 14l3-4M15 10l-3 8" opacity=".55"/>'),
   vol: I('<path d="M3 17l5-6 4 3 3-5 6 8z"/><path d="M3 17v3h18v-3" /><path d="M7 20v-3M11 20v-3M15 20v-3" opacity=".5"/>'),
@@ -118,7 +120,8 @@ const MENUS = [
     { label: 'Salin ke layer…', cmd: 'copyto' }, { label: 'Pindah ke layer…', cmd: 'moveto' }, { label: 'Hapus objek terpilih', cmd: 'del', key: 'Del' }] },
   { label: 'Gambar', items: [
     { h: 'Digitize' },
-    { label: 'Titik', cmd: 'tool-point' }, { label: 'Garis / polyline', cmd: 'tool-line' }, { label: 'Polygon', cmd: 'tool-poly' }, { label: 'Ketik koordinat titik…', cmd: 'typecoord' },
+    { label: 'Titik', cmd: 'tool-point' }, { label: 'Garis / polyline', cmd: 'tool-line' }, { label: 'Polygon', cmd: 'tool-poly' },
+    { label: 'Lanjutkan garis dari ujung / titik mandiri', cmd: 'dup-extend' }, { label: 'Ketik koordinat titik…', cmd: 'typecoord' }, { label: 'Nomor string & deskripsi digitasi…', cmd: 'digsn' },
     { h: 'Dengan ukuran' },
     { label: 'Garis dengan panjang, azimuth & grade…', cmd: 'draw-line' }, { label: 'Persegi panjang (lebar × tinggi, azimuth)…', cmd: 'draw-rect' },
     { label: 'Lingkaran (jari-jari)…', cmd: 'draw-circle' }, { label: 'Poligon beraturan (n sisi)…', cmd: 'draw-ngon' }] },
@@ -167,13 +170,13 @@ const MENUS = [
     { label: 'Zoom ke semua data', cmd: 'fit' }, { label: 'Plan / Top (P atau T)', cmd: 'v-plan', key: 'Home' }, { label: 'Lihat ke Utara', cmd: 'v-n' }, { label: 'Lihat ke Timur', cmd: 'v-e' },
     { label: 'Lihat ke Selatan', cmd: 'v-s' }, { label: 'Isometrik', cmd: 'v-iso' },
     { h: 'Tampil / sembunyi' },
-    { label: 'Sembunyikan objek terpilih', cmd: 'hide', key: 'Ctrl+H' }, { label: 'Tampilkan hanya objek terpilih (isolasi)', cmd: 'isolate', key: 'Ctrl+Shift+H' }, { label: 'Tampilkan semua objek tersembunyi', cmd: 'unhide', key: 'Ctrl+G' },
+    { label: 'Sembunyikan objek terpilih', cmd: 'hide' }, { label: 'Tampilkan hanya objek terpilih (isolasi)', cmd: 'isolate' }, { label: 'Tampilkan semua objek tersembunyi', cmd: 'unhide' }, { label: 'Tampil / sembunyi per nomor string…', cmd: 'strvis' },
     { h: 'Style & label' },
     { label: 'Kelola style string…', cmd: 'styles' }, { label: 'Impor style .ssi / .mgs…', cmd: 'imp-ssi' }, { label: 'Ekspor style .mgs…', cmd: 'exp-style' }, { label: 'Warna menurut style / layer', cmd: 'colormode' },
     { label: 'Label nomor string', cmd: 'lbl-sn' }, { label: 'Label deskripsi', cmd: 'lbl-desc' }, { label: 'Label elevasi', cmd: 'lbl-z' }, { label: 'Tampilkan vertex', cmd: 'vtx' },
     { h: 'Layar' },
     { label: 'Grid', cmd: 'grid' }, { label: 'Legenda DTM', cmd: 'legend' }, { label: 'Tema gelap / terang', cmd: 'theme' }] },
-  { label: 'Bantuan', items: [{ label: 'Cari perintah…', cmd: 'palette', key: 'Ctrl+K' }, { label: 'Panduan singkat', cmd: 'help', key: 'F1' }, { label: 'Tentang MineGeo', cmd: 'about' }] }
+  { label: 'Bantuan', items: [{ label: 'Cari perintah…', cmd: 'palette' }, { label: 'Daftar pintasan keyboard', cmd: 'keys' }, { label: 'Panduan singkat', cmd: 'help', key: 'F1' }, { label: 'Tentang MineGeo', cmd: 'about' }] }
 ];
 
 const BRK_NAMES = { point: 'Break di titik', edge: 'Break antar 2 vertex', segment: 'Break segmen → titik mandiri', string: 'Break string → titik mandiri' };
@@ -193,6 +196,39 @@ function openPalette() {
   }
   for (const [al, cmd, desc] of CMDS) if (!seen.has(cmd)) { out.push({ label: desc, path: 'Baris perintah', key: KEYS[cmd] || '', aliases: al, cmd }); seen.add(cmd); }
   commandPalette(out, (cmd) => runUI(cmd));
+}
+// ---------- menu klik kanan di layar ----------
+on('ctxmenu', ({ x, y, hit }) => {
+  if (hit && !S.sel.some(r => r.itemId === hit.item.id)) { S.sel = [{ layerId: hit.layer.id, itemId: hit.item.id }]; S.activeLayerId = hit.layer.id; emit('selection'); }
+  const sel = selItems(); const k = (c) => [KEYS[c], (CMDS.find(x => x[1] === c) || [[]])[0][0]].filter(Boolean).join(' · ');
+  const it = (label, cmd) => ({ label, key: k(cmd), fn: () => runUI(cmd) });
+  const items = [];
+  if (sel.length) {
+    const sns = [...new Set(sel.map(s => s.item.sn))]; const one = sel.length === 1 ? sel[0].item : null;
+    items.push({ h: sel.length === 1 ? `String ${one.sn} • ${one.type === 'points' ? one.pts.length + ' titik mandiri' : one.pts.length + ' titik' + (one.closed ? ', tertutup' : '')}` : `${sel.length} objek terpilih` });
+    items.push(it('Pindah (2 titik)', 'move2'), it('Salin (2 titik)', 'copy2'), it('Putar…', 'rotate'), it('Skala…', 'scale'), it('Cermin…', 'mirror'));
+    if (one && one.type === 'line') items.push(it('Offset…', 'offset'));
+    items.push('-', it('Ganti nomor string…', 'renum'), it('Tutup / buka string', 'close'), it('Balik arah', 'reverse'), it('Set / drape elevasi…', 'setz'));
+    items.push('-', it('Sembunyikan objek ini', 'hide'), it('Tampilkan hanya objek ini', 'isolate'),
+      { label: `Sembunyikan string ${sns.join(', ')}`, key: '', fn: () => { checkpoint(); const n = A.hideStrings(sns, true); toast(`${n} segmen string ${sns.join(', ')} disembunyikan — Ctrl+G tampilkan semua`, 'ok'); } },
+      { label: `Tampilkan hanya string ${sns.join(', ')}`, key: '', fn: () => { checkpoint(); const n = A.showOnlyStrings(sns); toast(`Hanya string ${sns.join(', ')} yang tampil (${n} segmen lain disembunyikan)`, 'ok'); } });
+    if (sel.some(s => s.item.type === 'line' && s.item.closed)) items.push('-', it('Klip data dengan batas ini…', 'clip-sel'));
+    items.push('-', it('Salin', 'copy'), { label: 'Hapus', key: 'Delete', danger: true, fn: () => run('del') });
+    items.push('-');
+  }
+  if (!sel.length) items.push({ h: 'Gambar' }, it('Garis', 'tool-line'), it('Polygon', 'tool-poly'), it('Titik', 'tool-point'), it('Lanjutkan garis', 'dup-extend'), it('Ketik koordinat…', 'typecoord'), { h: 'Tampilan' });
+  items.push(it('Tampilkan semua yang tersembunyi', 'unhide'), it('Tampil / sembunyi per string…', 'strvis'), it('Zoom ke semua data', 'fit'));
+  if (!sel.length) items.push(it('Plan / Top', 'v-plan'), it('Cari perintah…', 'palette'));
+  else items.push({ label: 'Batal pilih', key: 'Esc', fn: () => { S.sel = []; emit('selection'); } });
+  contextMenu(x, y, items);
+});
+function showShortcuts() {
+  const name = (c) => { for (const m of MENUS) for (const x of m.items) if (x.cmd === c) return x.label; const d = CMDS.find(x => x[1] === c); return d ? d[2] : c; };
+  const groups = [['File & edit', /^Ctrl\+(N|O|I|S|Shift\+S|Alt\+S|Z|Y|Shift\+Z|C|V|Shift\+V|A|K|D)$|^Delete$/], ['Tampil / sembunyi', /^Ctrl\+(H|Shift\+H|G|Shift\+G)$|^F4$/], ['Tombol fungsi', /^F\d|^Home$/], ['Alat (Alt + huruf)', /^Alt\+/]];
+  const used = new Set();
+  const html = groups.map(([t, rx]) => `<h4>${t}</h4><table class="rep keys">${SHORTCUTS.filter(([k]) => rx.test(k) && !used.has(k) && used.add(k)).map(([k, c]) => `<tr><td><kbd>${k}</kbd></td><td>${esc(name(c))}</td></tr>`).join('')}</table>`).join('') +
+    `<h4>Baris perintah</h4><p class="muted">Ketik singkatan lalu <b>Spasi / Enter</b>, mis. <b>L</b> garis, <b>P</b> / <b>T</b> plan, <b>M</b> pindah, <b>RO</b> putar, <b>O</b> offset, <b>BND</b> boundary, <b>HS</b> tampil per string, <b>LJ</b> lanjutkan garis, <b>NS</b> nomor string. <b>Ctrl+K</b> untuk mencari semua perintah. Klik kanan di layar untuk menu cepat.</p>`;
+  message('Daftar pintasan keyboard', html, { wide: true });
 }
 function setToolOpt(tool, v) {
   if (tool === 'brk') { S.settings.brkMode = v; toast(BRK_NAMES[v]); }
@@ -281,6 +317,9 @@ async function run(cmd) {
     case 'settings': return A.settingsDialog();
     case 'help': return A.help();
     case 'palette': return openPalette();
+    case 'strvis': return A.stringVisibility();
+    case 'keys': return showShortcuts();
+    case 'digsn': { const v = await form('Nomor string & deskripsi digitasi', [{ key: 'sn', label: 'Nomor string (kosong = otomatis)', type: 'number', value: S.settings.digSn || '' }, { key: 'd', label: 'Deskripsi', value: S.settings.digDesc || '' }]); if (v) { S.settings.digSn = v.sn > 0 ? Math.round(v.sn) : null; S.settings.digDesc = v.d || ''; emit('dig-opts'); renderRight(); } return; }
     case 'erase': return run('del');
     case 'copypaste': if (!selItems().length) { toast('Pilih objek dulu', 'warn'); return; } A.copySel(); return run('paste2');
     case 'about': return A.about();
@@ -293,11 +332,11 @@ async function run(cmd) {
 const TOOLBAR = [
   { name: 'File', items: [{ cmd: 'imp-str', icon: 'open', title: 'Impor string Surpac (.str)' }, { cmd: 'lsave', icon: 'save', title: 'Simpan layer aktif (Ctrl+S) — Shift+klik = simpan sebagai', shift: 'lsaveas' }, { cmd: 'field', icon: 'table', title: 'Data Studio: buka & edit data lapangan TXT (TXT)' }] },
   { name: 'Pilih & navigasi', items: [{ tool: 'select', title: 'Pilih / edit — klik objek, seret kotak kiri→kanan (window) atau kanan→kiri (crossing)' }, { selmodes: true }, { tool: 'pan', title: 'Geser tampilan (PAN)' }, { tool: 'orbit', title: 'Orbit 3D — seret kiri putar, kanan zoom (3DO)' }] },
-  { name: 'Gambar', items: [{ tool: 'point', title: 'Gambar titik (PO)' }, { tool: 'line', title: 'Gambar garis (L / PL)' }, { tool: 'poly', title: 'Gambar polygon (POL)' }, { cmd: 'draw-line', icon: 'ruler2', title: 'Garis dengan panjang & azimuth (LL)' }, { cmd: 'draw-rect', icon: 'rect', title: 'Persegi panjang dengan ukuran (REC)' }, { cmd: 'draw-circle', icon: 'circle', title: 'Lingkaran (CIRCLE)' }] },
+  { name: 'Gambar', items: [{ tool: 'point', title: 'Gambar titik (PO)' }, { tool: 'line', title: 'Gambar garis (L / PL)' }, { tool: 'poly', title: 'Gambar polygon (POL)' }, { cmd: 'dup-extend', icon: 'cont', title: 'Lanjutkan garis dari ujung / titik mandiri (LJ)' }, { cmd: 'typecoord', icon: 'key', title: 'Ketik koordinat titik (K)' }, { digopts: true }, { cmd: 'draw-line', icon: 'ruler2', title: 'Garis dengan panjang & azimuth (LL)' }, { cmd: 'draw-rect', icon: 'rect', title: 'Persegi panjang dengan ukuran (REC)' }, { cmd: 'draw-circle', icon: 'circle', title: 'Lingkaran (CIRCLE)' }] },
   { name: 'Titik & string', items: [{ tool: 'vmove', title: 'Pindah titik (MV)' }, { tool: 'vins', title: 'Sisip titik (IV)' }, { tool: 'vdup', title: 'Duplikat vertex / tambah titik dari ujung (DUP)' }, { tool: 'vdel', title: 'Hapus titik — pilih bila bertumpuk (DV)' }, { tool: 'sdel', title: 'Hapus segmen (DS)' }, { tool: 'brk', title: 'Break: di titik / antar vertex / segmen / string (BR)' }, { tool: 'join', title: 'Join: string sama / antar string (J)' }, { tool: 'renum', title: 'Ganti nomor string (SN)' }] },
   { name: 'Modifikasi', items: [{ cmd: 'move2', icon: 'move2', title: 'Pindah 2 titik (M)' }, { cmd: 'rotate', icon: 'rotate', title: 'Putar (RO)' }, { cmd: 'scale', icon: 'scale', title: 'Skala (SC)' }, { cmd: 'mirror', icon: 'mirror', title: 'Cermin (MI)' }, { cmd: 'offset', icon: 'offset', title: 'Offset ala Surpac (O)' }] },
   { name: 'Boundary & klip', items: [{ cmd: 'bnd', icon: 'boundary', title: 'Buat boundary otomatis dari titik terluar / DTM (BND)' }, { cmd: 'clip-sel', icon: 'clipb', title: 'Klip data dengan string batas terpilih (CLIPB)' }, { tool: 'clip', title: 'Klip manual — digitize batas (CLIP)' }] },
-  { name: 'Tampil / sembunyi', items: [{ cmd: 'hide', icon: 'hide', title: 'Sembunyikan objek terpilih (Ctrl+H)' }, { cmd: 'isolate', icon: 'isolate', title: 'Tampilkan hanya objek terpilih (Ctrl+Shift+H)' }, { cmd: 'unhide', icon: 'unhide', title: 'Tampilkan semua objek tersembunyi (Ctrl+G)' }] },
+  { name: 'Tampil / sembunyi', items: [{ cmd: 'hide', icon: 'hide', title: 'Sembunyikan objek terpilih' }, { cmd: 'isolate', icon: 'isolate', title: 'Tampilkan hanya objek terpilih' }, { cmd: 'unhide', icon: 'unhide', title: 'Tampilkan semua objek tersembunyi' }, { cmd: 'strvis', icon: 'strvis', title: 'Tampil / sembunyi per nomor string (HS)' }] },
   { name: 'DTM & analisis', items: [{ cmd: 'dtm-new', icon: 'dtm', title: 'Buat DTM dari layer (DTM)' }, { tool: 'tridel', title: 'Hapus segitiga DTM — klik / seret kotak (TD)' }, { cmd: 'vol', icon: 'vol', title: 'Volume cut / fill (VOL)' }, { tool: 'identify', title: 'Identifikasi: koordinat, objek, panjang, luas, slope (ID)' }, { tool: 'measure', title: 'Ukur jarak, azimuth & kemiringan (DI)' }, { tool: 'section', title: 'Penampang (SEC)' }] },
   { name: 'Citra', items: [{ cmd: 'photo', icon: 'camera', title: 'Foto udara: overlay desain di foto drone, jendela terpisah (FOTO)' }, { cmd: 'ortho', icon: 'image', title: 'Muat orthophoto / citra (ORTHO)' }] }
 ];
@@ -315,11 +354,21 @@ function buildToolbar() {
         });
         g.appendChild(sm); continue;
       }
-      const ttl = `${G.name} — ${it.title}`;
+      if (it.digopts) {
+        const d = document.createElement('div'); d.className = 'diggroup';
+        d.innerHTML = `<span class="lbl" title="Nomor string & deskripsi untuk titik / garis / polygon berikutnya">Str</span><input id="digSn" type="number" min="1" max="32000" placeholder="auto" title="Nomor string untuk digitasi berikutnya (kosong = otomatis)"><input id="digDesc" placeholder="deskripsi" title="Deskripsi titik untuk digitasi berikutnya">`;
+        g.appendChild(d); continue;
+      }
+      const sk = KEYS[it.tool ? 'tool-' + it.tool : it.cmd];
+      const ttl = `${G.name} — ${it.title}${sk ? '   [' + sk + ']' : ''}`;
       if (it.tool) { const b = btn(g, ICON[it.tool], ttl, () => runUI('tool-' + it.tool)); b.dataset.tool = it.tool; }
       else btn(g, ICON[it.icon], ttl, (e) => runUI(e && e.shiftKey && it.shift ? it.shift : it.cmd));
     }
   }
+  const syncDig = () => { $('#digSn').value = S.settings.digSn || ''; $('#digDesc').value = S.settings.digDesc || ''; };
+  $('#digSn').onchange = (e) => { const v = parseInt(e.target.value, 10); S.settings.digSn = v > 0 ? Math.min(32000, v) : null; e.target.value = S.settings.digSn || ''; renderRight(); };
+  $('#digDesc').onchange = (e) => { S.settings.digDesc = e.target.value.trim(); renderRight(); };
+  on('dig-opts', syncDig); syncDig();
   const gv = grp('views');
   [['plan', 'Plan', 'Plan / Top — dari atas (P atau T lalu Spasi, atau Home)'], ['n', 'Utara', 'Lihat ke Utara'], ['e', 'Timur', 'Lihat ke Timur'], ['iso', 'Iso', 'Isometrik']].forEach(([k, l, t]) => {
     const b = document.createElement('button'); b.className = 'vbtn'; b.textContent = l; b.title = t + cmdHint('v-' + k); b.onclick = () => runUI('v-' + k); gv.appendChild(b);
@@ -341,7 +390,6 @@ function buildToolbar() {
   { const b = document.createElement('button'); b.className = 'chip lblc'; b.textContent = 'Vertex'; b.title = 'Tampilkan titik vertex pada semua string (VTX)'; b.dataset.lbl = 'vtx'; b.onclick = () => runUI('vtx'); gl.appendChild(b); }
   btn(gl, ICON.style, 'Kelola style string (STY)', () => runUI('styles'));
   const gu = grp();
-  btn(gu, ICON.key, 'Ketik koordinat (K)', () => T.typeCoordinate());
   btn(gu, ICON.undo, 'Undo (U / Ctrl+Z)', () => runUI('undo'));
   btn(gu, ICON.redo, 'Redo (REDO / Ctrl+Y)', () => runUI('redo'));
   const gz = grp('zgroup');
@@ -527,9 +575,14 @@ function renderRight() {
   } else if (['line', 'point', 'poly', 'clip'].includes(S.tool) && digInfo) {
     const cn = T.getCont();
     const cTitle = cn ? { end: `Tambah titik di ujung akhir string ${cn.item.sn}`, start: `Tambah titik di ujung awal string ${cn.item.sn}`, point: `Titik mandiri → garis string ${cn.item.sn}`, branch: `Cabang baru string ${cn.item.sn}` }[cn.kind] : null;
-    html += `<h3>${cTitle || (S.tool === 'clip' ? 'Batas klip' : 'Menggambar')}</h3><table class="rep"><tr><td>Layer</td><td>${esc(cn ? cn.layer.name : activeLayer().name)}</td></tr><tr><td>${cn ? 'Titik baru' : 'Jumlah titik'}</td><td>${cn ? digInfo.n - 1 : digInfo.n}</td></tr>
+    html += `<h3>${cTitle || (S.tool === 'clip' ? 'Batas klip' : 'Menggambar')}</h3><table class="rep"><tr><td>Layer</td><td>${esc(cn ? cn.layer.name : activeLayer().name)}</td></tr>${cn || S.tool === 'clip' ? '' : `<tr><td>String</td><td><b>${S.settings.digSn || 'otomatis'}</b>${S.settings.digDesc ? ' • ' + esc(S.settings.digDesc) : ''}</td></tr>`}<tr><td>${cn ? 'Titik baru' : 'Jumlah titik'}</td><td>${cn ? digInfo.n - 1 : digInfo.n}</td></tr>
       <tr><td>Panjang</td><td>${fD(digInfo.len)} m</td></tr><tr><td>Titik terakhir</td><td>${fC(digInfo.last[0])}<br>${fC(digInfo.last[1])}<br>Z ${fC(digInfo.last[2])}</td></tr></table>
-      <div class="btnrow"><button class="btn primary" id="digDone">Selesai</button>${S.tool === 'line' ? '<button class="btn" id="digClose">Tutup (C)</button>' : ''}<button class="btn" id="digUndo">Hapus titik</button></div>`;
+      <div class="btnrow"><button class="btn primary" id="digDone">Selesai</button>${S.tool === 'line' ? '<button class="btn" id="digClose">Tutup (C)</button>' : ''}<button class="btn" id="digUndo">Hapus titik</button><button class="btn" data-a="typecoord">Ketik koordinat (F2)</button></div>`;
+  } else if (['line', 'point', 'poly'].includes(S.tool)) {
+    const nm = { line: 'Gambar garis', point: 'Gambar titik', poly: 'Gambar polygon' }[S.tool];
+    html += `<h3>${nm}</h3><div class="form"><label class="frow"><span>Nomor string (kosong = otomatis)</span><input type="number" min="1" max="32000" id="rpSn" value="${S.settings.digSn || ''}" placeholder="otomatis"></label><label class="frow"><span>Deskripsi titik</span><input id="rpDesc" value="${esc(S.settings.digDesc || '')}" placeholder="mis. TOE, CREST, SPOT"></label></div>
+      <p class="muted">Klik di layar untuk menambah titik (snap aktif), atau <b>F2</b> untuk mengetik koordinat / jarak & azimuth. <b>Enter</b> / klik kanan = selesai, <b>Backspace</b> = mundur 1 titik${S.tool === 'line' ? ', ketik <b>C</b> = tutup' : ''}.</p>
+      <div class="btnrow"><button class="btn" data-a="typecoord">Ketik koordinat (F2)</button>${S.tool !== 'point' ? '<button class="btn" data-a="dup-extend">Lanjutkan garis yang ada (Alt+C)</button>' : ''}</div>`;
   } else if (sel.length === 1) {
     const s = sel[0];
     const rows = A.stringStatsRows(s.layer, s.item);
@@ -571,6 +624,7 @@ function renderRight() {
   R.innerHTML = html;
   $$('[data-a]', R).forEach(b => b.onclick = () => run(b.dataset.a));
   $$('[data-opt]', R).forEach(b => b.onclick = () => setToolOpt(S.tool, b.dataset.opt));
+  if ($('#rpSn', R)) { $('#rpSn', R).onchange = (e) => { const v = parseInt(e.target.value, 10); S.settings.digSn = v > 0 ? Math.min(32000, v) : null; emit('dig-opts'); }; $('#rpDesc', R).onchange = (e) => { S.settings.digDesc = e.target.value.trim(); emit('dig-opts'); }; }
   $$('tr[data-err]', R).forEach(tr => tr.onclick = () => emit('zoom-error', +tr.dataset.err));
   $$('tr[data-i]', R).forEach(tr => tr.onclick = () => { const s = selected(); if (s) T.editVertex(s.item, +tr.dataset.i); });
   $$('[data-q]', R).forEach(inp => inp.addEventListener('change', () => A.quickStyle({ [inp.dataset.q]: inp.type === 'checkbox' ? inp.checked : inp.value })));
@@ -692,7 +746,6 @@ const CMDS = [
   [['BRSTR', 'BRS'], 'brk-string', 'Break string → titik mandiri'],
   [['J', 'JOIN'], 'tool-join', 'Join ujung garis / titik mandiri (opsi terakhir)'],
   [['DUP', 'DUPV', 'VDUP'], 'tool-vdup', 'Duplikat vertex (opsi terakhir)'],
-  [['EXT', 'EXTEND', 'ADDV'], 'dup-extend', 'Tambah titik dari ujung garis / titik mandiri / cabang'],
   [['DPT', 'DUP2'], 'dup-dup', 'Duplikat vertex di tempat (1 → 2 titik)'],
   [['DSP', 'DUPPT'], 'dup-standalone', 'Salin vertex jadi titik mandiri'],
   [['JS', 'JOINS'], 'join-same', 'Join hanya string yang sama'],
@@ -753,6 +806,10 @@ const CMDS = [
   [['RE', 'REGEN'], 'regen', 'Gambar ulang'],
   [['GO', 'GOTO'], 'goto', 'Pergi ke koordinat'],
   [['CARI', 'FIND', 'CMD'], 'palette', 'Cari perintah'],
+  [['HS', 'STRVIS', 'TAMPILSTR'], 'strvis', 'Tampil / sembunyi per nomor string'],
+  [['LJ', 'CONT', 'LANJUT', 'EXT', 'EXTEND'], 'dup-extend', 'Lanjutkan garis dari ujung / titik mandiri / cabang'],
+  [['NS', 'STRNO', 'DIGSN'], 'digsn', 'Nomor string & deskripsi untuk digitasi berikutnya'],
+  [['KEYS', 'PINTASAN'], 'keys', 'Daftar pintasan keyboard'],
   [['LBLZ'], 'lbl-z', 'Label elevasi on/off'], [['LBLSN'], 'lbl-sn', 'Label nomor string on/off'], [['LBLD'], 'lbl-desc', 'Label deskripsi on/off'],
   [['LS', 'QSAVE', 'SAVE', 'LSAVE', 'SAVELAYER'], 'lsave', 'Simpan layer aktif ke filenya'],
   [['LSA', 'SAVEAS', 'LSAVEAS'], 'lsaveas', 'Simpan layer aktif sebagai (STR/DXF/SHP/CSV/GeoJSON)'],
@@ -805,7 +862,25 @@ function parsePoint(t) {
   }
   return null;
 }
-const KEYS = { copy: 'Ctrl+C', paste: 'Ctrl+V', paste2: 'Ctrl+Shift+V', lsave: 'Ctrl+S', lsaveas: 'Ctrl+Shift+S', open: 'Ctrl+O', undo: 'Ctrl+Z', redo: 'Ctrl+Y', sellayer: 'Ctrl+A', goto: 'Ctrl+Shift+G', palette: 'Ctrl+K', hide: 'Ctrl+H', unhide: 'Ctrl+G', isolate: 'Ctrl+Shift+H', del: 'Delete', help: 'F1', osnap: 'F3', 'v-plan': 'Home' };
+// ---------- pintasan keyboard (satu sumber untuk menu, toolbar, Cari perintah & daftar pintasan) ----------
+// Huruf tanpa modifier masuk ke baris perintah (alias ala AutoCAD); pintasan langsung memakai Ctrl / Alt / F.
+const SHORTCUTS = [
+  // file & edit
+  ['Ctrl+N', 'new'], ['Ctrl+O', 'open'], ['Ctrl+I', 'imp-str'], ['Ctrl+S', 'lsave'], ['Ctrl+Shift+S', 'lsaveas'], ['Ctrl+Alt+S', 'save'],
+  ['Ctrl+Z', 'undo'], ['Ctrl+Y', 'redo'], ['Ctrl+Shift+Z', 'redo'], ['Ctrl+C', 'copy'], ['Ctrl+V', 'paste'], ['Ctrl+Shift+V', 'paste2'],
+  ['Ctrl+A', 'sellayer'], ['Delete', 'del'], ['Ctrl+K', 'palette'], ['Ctrl+D', 'field'],
+  // tampil / sembunyi
+  ['Ctrl+H', 'hide'], ['Ctrl+Shift+H', 'isolate'], ['Ctrl+G', 'unhide'], ['F4', 'strvis'], ['Ctrl+Shift+G', 'goto'],
+  // tombol fungsi
+  ['F1', 'help'], ['F2', 'typecoord'], ['F3', 'osnap'], ['F5', 'fit'], ['F6', 'v-plan'], ['F7', 'v-iso'], ['F8', 'grid'], ['F9', 'photo'], ['Home', 'v-plan'],
+  // alat gambar & edit (Alt + huruf)
+  ['Alt+V', 'tool-select'], ['Alt+P', 'tool-point'], ['Alt+L', 'tool-line'], ['Alt+G', 'tool-poly'], ['Alt+C', 'dup-extend'],
+  ['Alt+W', 'tool-vmove'], ['Alt+N', 'tool-vins'], ['Alt+D', 'tool-vdup'], ['Alt+X', 'tool-vdel'], ['Alt+B', 'tool-brk'], ['Alt+J', 'tool-join'], ['Alt+T', 'tool-renum'],
+  ['Alt+M', 'move2'], ['Alt+R', 'rotate'], ['Alt+S', 'scale'], ['Alt+I', 'mirror'], ['Alt+O', 'offset'],
+  ['Alt+Y', 'bnd'], ['Alt+K', 'clip-sel'], ['Alt+Q', 'tool-identify'], ['Alt+U', 'tool-measure'], ['Alt+E', 'tool-section'], ['Alt+H', 'strvis'], ['Alt+Z', 'fit']
+];
+const SC_MAP = new Map(SHORTCUTS);
+const KEYS = {}; for (const [k, c] of SHORTCUTS) if (!KEYS[c]) KEYS[c] = k;
 function cmdHint(act) { const c = CMDS.find(c => c[1] === act); return c ? `  —  perintah: ${c[0].slice(0, 3).join(', ')}` : ''; }
 // tombol toolbar / menu: tampilkan perintah & pintasannya di baris perintah (seperti AutoCAD menampilkan _LINE)
 function runUI(act) {
@@ -899,19 +974,21 @@ function onKey(e) {
   // pintasan Ctrl tetap berlaku saat kursor di baris perintah (kecuali edit teks bila ada isinya)
   const inCmd = e.target.id === 'cmdIn' && (e.ctrlKey || e.metaKey) && !(e.target.value && 'cvxazy'.includes(k));
   if ((tag === 'INPUT' || tag === 'SELECT' || tag === 'TEXTAREA') && !inCmd) return;
-  if (e.ctrlKey || e.metaKey) {
-    const map = { s: e.shiftKey ? 'lsaveas' : 'lsave', o: 'open', z: 'undo', y: 'redo', c: 'copy', v: e.shiftKey ? 'paste2' : 'paste', a: 'sellayer', k: 'palette', g: e.shiftKey ? 'goto' : 'unhide', h: e.shiftKey ? 'isolate' : 'hide' };
-    if (map[k]) { e.preventDefault(); run(map[k]); }
-    return;
+  // kombinasi tombol → perintah (Ctrl / Alt / F-key)
+  const code = e.code || '';
+  const base = /^Key[A-Z]$/.test(code) ? code.slice(3) : /^Digit\d$/.test(code) ? code.slice(5) : /^F\d{1,2}$/.test(code) ? code : null;
+  if (base && (e.ctrlKey || e.metaKey || e.altKey || /^F/.test(base))) {
+    const combo = [(e.ctrlKey || e.metaKey) && 'Ctrl', e.altKey && 'Alt', e.shiftKey && 'Shift', base].filter(Boolean).join('+');
+    const cmd = SC_MAP.get(combo);
+    if (cmd) { e.preventDefault(); if (cmd === 'osnap') { const on = !(S.settings.snap.point || S.settings.snap.line); S.settings.snap.point = on; S.settings.snap.line = on; syncSnapBtns(); cmdLog(on ? '<Osnap aktif>' : '<Osnap mati>'); return; } if (/^(undo|redo|copy|paste|del)$/.test(cmd)) run(cmd); else runUI(cmd); return; }
+    if (e.ctrlKey || e.metaKey || e.altKey) { if (e.altKey) e.preventDefault(); return; }
   }
-  if (e.altKey) return;
+  if (e.ctrlKey || e.metaKey || e.altKey) return;
   const dig = ['line', 'point', 'poly', 'clip'].includes(S.tool);
   if (k === 'escape') { escAction(); return; }
   if (k === 'enter' || k === ' ') { e.preventDefault(); execCmd(''); return; }
   if (k === 'backspace' && (dig || S.tool === 'measure')) { e.preventDefault(); T.undoLastPoint(); return; }
   if (k === 'delete') { run('del'); return; }
-  if (k === 'f1') { e.preventDefault(); run('help'); return; }
-  if (k === 'f3') { e.preventDefault(); const on = !(S.settings.snap.point || S.settings.snap.line); S.settings.snap.point = on; S.settings.snap.line = on; syncSnapBtns(); cmdLog(on ? '<Osnap aktif>' : '<Osnap mati>'); return; }
   if (k === 'home') { V.setView('plan'); return; }
   if (k === 'arrowleft') { e.preventDefault(); V.setAngles(V.az - 5, V.el); return; }
   if (k === 'arrowright') { e.preventDefault(); V.setAngles(V.az + 5, V.el); return; }
@@ -969,7 +1046,7 @@ function init() {
   let theme = 'dark'; try { theme = localStorage.getItem('mg-theme') || 'dark'; } catch { }
   try { const eo = JSON.parse(localStorage.getItem('mg-edit-opts') || '{}'); if (eo.brkMode) S.settings.brkMode = eo.brkMode; if (eo.joinMode) S.settings.joinMode = eo.joinMode; if (eo.dupMode) S.settings.dupMode = eo.dupMode; } catch { }
   document.documentElement.dataset.theme = theme; S.settings.theme = theme;
-  MENUS.forEach(m => m.items.forEach(it => { if (it !== '-' && !it.key) { const c = CMDS.find(c => c[1] === it.cmd); if (c) it.key = c[0][0]; } }));
+  MENUS.forEach(m => m.items.forEach(it => { if (it === '-' || it.h) return; const c = CMDS.find(c => c[1] === it.cmd); it.key = [KEYS[it.cmd], c && c[0][0]].filter(Boolean).join('  ·  '); }));
   buildMenus($('#menubar'), MENUS, runUI);
   V = new GView($('#views'));
   buildToolbar();

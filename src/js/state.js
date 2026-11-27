@@ -24,7 +24,9 @@ export const S = {
     prec: { coord: 3, dist: 3, area: 2, angle: 'dms' },
     brkMode: 'point',     // 'point' | 'edge' | 'segment' | 'string'
     joinMode: 'same',     // 'same' (string sama saja) | 'any' (antar string berbeda)
-    dupMode: 'extend'     // 'extend' | 'dup' | 'standalone'
+    dupMode: 'extend',    // 'extend' | 'dup' | 'standalone'
+    digSn: null,          // nomor string untuk digitasi berikutnya (null = otomatis)
+    digDesc: ''           // deskripsi titik untuk digitasi berikutnya
   }
 };
 

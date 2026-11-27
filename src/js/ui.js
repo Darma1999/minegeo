@@ -110,9 +110,9 @@ export function form(title, fields, opts = {}) {
   refresh();
   if (opts.onMount) opts.onMount(body, inputs);
   return openModal(title, body, [
-    { label: 'Batal', value: null, onClick: () => null },
+    { label: opts.cancelText || 'Batal', value: null, cancel: true },
     { label: opts.okText || 'OK', primary: true, onClick: () => { const v = read(); if (opts.validate) { const err = opts.validate(v); if (err) { toast(err, 'error'); return false; } } return v; } }
-  ].map(b => b.label === 'Batal' ? { ...b, onClick: undefined, value: null } : b), opts).then(v => v || null);
+  ], opts).then(v => v || null);
 }
 
 // ---------- menu dropdown ----------
@@ -184,4 +184,29 @@ export function commandPalette(entries, run) {
   list.addEventListener('click', (e) => { const b = e.target.closest('[data-i]'); if (b) go(+b.dataset.i); });
   back.addEventListener('mousedown', (e) => { if (e.target === back) close(); });
   render(); setTimeout(() => inp.focus(), 10);
+}
+
+// ---------- menu klik kanan ----------
+// items: { label, key, fn, danger } | '-' | { h: 'judul' }
+let ctxEl = null;
+export function closeContextMenu() { if (ctxEl) { ctxEl.remove(); ctxEl = null; } }
+export function contextMenu(x, y, items) {
+  closeContextMenu();
+  const m = document.createElement('div'); m.className = 'ctxmenu';
+  for (const it of items) {
+    if (it === '-') { const s = document.createElement('div'); s.className = 'sep'; m.appendChild(s); continue; }
+    if (it.h) { const h = document.createElement('div'); h.className = 'dd-head'; h.textContent = it.h; m.appendChild(h); continue; }
+    const b = document.createElement('button'); b.className = 'dd-item' + (it.danger ? ' danger' : '');
+    b.innerHTML = `<span>${esc(it.label)}</span><kbd>${esc(it.key || '')}</kbd>`;
+    b.onclick = () => { closeContextMenu(); it.fn(); };
+    m.appendChild(b);
+  }
+  document.body.appendChild(m); ctxEl = m;
+  const W = m.offsetWidth, H = m.offsetHeight;
+  m.style.left = Math.max(4, Math.min(x, innerWidth - W - 6)) + 'px'; m.style.top = Math.max(4, Math.min(y, innerHeight - H - 6)) + 'px';
+  setTimeout(() => {
+    const off = (e) => { if (ctxEl && !ctxEl.contains(e.target)) { closeContextMenu(); document.removeEventListener('mousedown', off, true); document.removeEventListener('keydown', esc2, true); } };
+    const esc2 = (e) => { if (e.key === 'Escape') { e.stopPropagation(); closeContextMenu(); document.removeEventListener('mousedown', off, true); document.removeEventListener('keydown', esc2, true); } };
+    document.addEventListener('mousedown', off, true); document.addEventListener('keydown', esc2, true);
+  }, 0);
 }

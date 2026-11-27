@@ -758,6 +758,12 @@ export function stringStatsRows(layer, it) {
 export function help() {
   const cmdRows = [
     ['Ctrl+K / CARI', 'Cari perintah apa saja berdasarkan nama, menu, atau singkatan'],
+    ['Klik kanan', 'Menu cepat: pindah, putar, offset, sembunyikan string, hapus, gambar, tampilkan semua'],
+    ['KEYS', 'Daftar lengkap pintasan keyboard (Alt+huruf untuk alat, F-key, Ctrl)'],
+    ['F2 / K', 'Ketik koordinat: X,Y,Z, relatif ΔX ΔY, atau jarak & azimuth; jendela tetap terbuka untuk titik berikutnya'],
+    ['NS / kolom Str di toolbar', 'Nomor string & deskripsi untuk titik / garis / polygon berikutnya'],
+    ['LJ / Alt+C', 'Lanjutkan garis dari ujung / titik mandiri / cabang'],
+    ['HS / F4', 'Tampil / sembunyi per nomor string'],
     ['FOTO', 'Jendela Foto Udara: desain/situasi tampil di foto drone sudut bebas, georeferensi dengan titik kontrol'],
     ['L / PL', 'Gambar garis (polyline)'], ['POL', 'Gambar polygon'], ['PO', 'Gambar titik'],
     ['E / Delete', 'Hapus objek terpilih'], ['SM1 / SM2', 'Mode pilih: per objek / per string'], ['Kotak pilih', 'Seret kiri → kanan = objek seluruhnya di dalam kotak; kanan → kiri = objek yang tersentuh'],
@@ -1535,4 +1541,42 @@ export async function autoBoundary() {
   const A = loops.filter(l => !l.hole).reduce((s, l) => s + BND.polygonArea(l.pts), 0);
   toast(`Boundary dibuat: ${made.length} string, luas ${fA(A)} m² (${fmt(A / 10000, 4)} ha) — ${info}`, 'ok');
   if (v.clip) await clipDialog();
+}
+
+// =====================================================================
+// TAMPIL / SEMBUNYI PER NOMOR STRING (F4)
+// =====================================================================
+export function hideStrings(sns, hide = true) {
+  const set = new Set(sns.map(Number)); let n = 0;
+  S.project.layers.forEach(l => { if (l.visible) l.items.forEach(i => { if (set.has(i.sn) && !!i.hidden !== hide) { if (hide) i.hidden = true; else delete i.hidden; n++; } }); });
+  S.sel = S.sel.filter(r => { const f = findItemById(r.itemId); return f && !f.hidden; });
+  S.dirty = true; emit('visual'); emit('selection'); return n;
+}
+export function showOnlyStrings(sns) {
+  const set = new Set(sns.map(Number)); let n = 0;
+  S.project.layers.forEach(l => { if (l.visible) l.items.forEach(i => { const h = !set.has(i.sn); if (h) { i.hidden = true; n++; } else delete i.hidden; }); });
+  S.sel = S.sel.filter(r => { const f = findItemById(r.itemId); return f && !f.hidden; });
+  S.dirty = true; emit('visual'); emit('selection'); return n;
+}
+function findItemById(id) { for (const l of S.project.layers) for (const i of l.items) if (i.id === id) return i; return null; }
+export async function stringVisibility() {
+  const L = S.project.layers.filter(l => l.visible);
+  if (!L.length) { toast('Belum ada layer yang tampil', 'warn'); return; }
+  const rows = new Map();
+  L.forEach(l => l.items.forEach(i => { const r = rows.get(i.sn) || { sn: i.sn, n: 0, hid: 0, pts: 0, layers: new Set() }; r.n++; r.pts += i.pts.length; if (i.hidden) r.hid++; r.layers.add(l.name); rows.set(i.sn, r); }));
+  const list = [...rows.values()].sort((a, b) => a.sn - b.sn);
+  const { styleForSn } = await import('./styles.js');
+  const body = document.createElement('div');
+  body.innerHTML = `<div class="btnrow" style="margin-bottom:8px"><button class="btn" data-q="all">Tampilkan semua</button><button class="btn" data-q="none">Sembunyikan semua</button><button class="btn" data-q="inv">Balik</button><input class="sv-f" placeholder="Filter nomor, mis. 1-5, 20" style="flex:1;min-width:140px"></div>
+    <div class="sv-list">${list.map(r => { const st = styleForSn(r.sn); const col = (st && st.color) || '#94a3b8'; return `<label class="sv-row" data-sn="${r.sn}"><input type="checkbox" ${r.hid < r.n ? 'checked' : ''}><i style="background:${col}"></i><b>String ${r.sn}</b><span class="muted">${r.n} segmen • ${r.pts.toLocaleString('id-ID')} titik${r.hid ? ` • ${r.hid} tersembunyi` : ''} • ${esc([...r.layers].join(', '))}</span></label>`; }).join('')}</div>`;
+  const boxes = () => [...body.querySelectorAll('.sv-row')];
+  body.querySelectorAll('[data-q]').forEach(b => b.onclick = () => boxes().forEach(r => { if (r.style.display === 'none') return; const c = r.querySelector('input'); c.checked = b.dataset.q === 'all' ? true : b.dataset.q === 'none' ? false : !c.checked; }));
+  const inRange = (sn, q) => q.split(/[,;\s]+/).filter(Boolean).some(t => { const m = t.match(/^(\d+)\s*-\s*(\d+)$/); return m ? sn >= +m[1] && sn <= +m[2] : +t === sn; });
+  body.querySelector('.sv-f').oninput = (e) => { const q = e.target.value.trim(); boxes().forEach(r => { r.style.display = !q || inRange(+r.dataset.sn, q) ? '' : 'none'; }); };
+  const ok = await message('Tampil / sembunyi per string', '', { body, wide: true, buttons: [{ label: 'Batal', value: null }, { label: 'Terapkan', primary: true, value: true }] });
+  if (!ok) return;
+  const show = boxes().filter(r => r.querySelector('input').checked).map(r => +r.dataset.sn);
+  const hide = boxes().filter(r => !r.querySelector('input').checked).map(r => +r.dataset.sn);
+  checkpoint(); hideStrings(show, false); hideStrings(hide, true);
+  toast(`${show.length} string tampil, ${hide.length} string disembunyikan`, 'ok');
 }

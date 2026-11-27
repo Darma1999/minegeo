@@ -74,9 +74,11 @@ function visibleItems(fn) {
 export function findVertex(sx, sy, r = 10, exclude) {
   let best = null, bd = r;
   visibleItems((ly, it) => {
+    // exclude: item (seluruhnya) atau { item, idx } (hanya vertex yang sedang diseret)
     if (it === exclude) return;
+    const skip = exclude && exclude.item === it ? exclude.idx : -1;
     const P = proj(it);
-    for (let i = 0; i < P.length; i++) { const d = Math.hypot(P[i][0] - sx, P[i][1] - sy); if (d < bd) { bd = d; best = { layer: ly, item: it, idx: i, p: it.pts[i] }; } }
+    for (let i = 0; i < P.length; i++) { if (i === skip) continue; const d = Math.hypot(P[i][0] - sx, P[i][1] - sy); if (d < bd) { bd = d; best = { layer: ly, item: it, idx: i, p: it.pts[i] }; } }
   });
   return best;
 }
@@ -104,7 +106,9 @@ export function findSegment(sx, sy, r = 8, exclude, filter) {
   visibleItems((ly, it) => {
     if (it === exclude || it.type !== 'line' || (filter && !filter(it))) return;
     const P = proj(it), n = P.length;
+    const skip = exclude && exclude.item === it ? exclude.idx : -1;   // segmen yang menempel ke vertex yang diseret
     for (let i = 0; i < n - 1 + (it.closed ? 1 : 0); i++) {
+      if (skip >= 0 && (i === skip || (i + 1) % n === skip)) continue;
       const a = P[i], b = P[(i + 1) % n];
       const q = distPointSeg(sx, sy, a, b);
       if (q.d < bd) {
@@ -298,7 +302,7 @@ function onMove(e, sx, sy) {
   if (drag && drag.kind === 'vertex') {
     if (!drag.moved) { if (Math.abs(sx - drag.x0) + Math.abs(sy - drag.y0) < 3) return; if (!drag.dup) checkpoint(); drag.moved = true; }
     const P = drag.item.pts[drag.idx];
-    const s = snapAt(sx, sy, drag.item);
+    const s = snapAt(sx, sy, { item: drag.item, idx: drag.idx });
     const q = s.kind === 'point' || s.kind === 'line' || s.kind === 'surface' ? s.p : V.planePoint(sx, sy, P[2]);
     P[0] = q[0]; P[1] = q[1]; if (s.kind !== 'plane') P[2] = q[2];
     snapNow = s;
@@ -392,6 +396,7 @@ async function onDbl(e, sx, sy) {
 }
 function onRight(e, sx, sy) {
   const t = S.tool;
+  if (t === 'select' || t === 'pan' || t === 'orbit' || t === 'identify') { const hit = findAnyItem(sx, sy, 9); emit('ctxmenu', { x: e.clientX, y: e.clientY, hit }); return; }
   if (t === 'line' || t === 'point' || t === 'poly') { finishDigitize(true); return; }
   if (t === 'clip') { finishClip(); return; }
   if (t === 'pick') { finishPick(true); return; }
@@ -412,26 +417,71 @@ export async function editVertex(item, i) {
 }
 
 // ---------------- digitize ----------------
+// ---------------- ketik koordinat (F2 / K) ----------------
+// Bila belum menggambar: pilih dulu titik / garis / polygon + nomor string. Lalu jendela input tetap terbuka
+// untuk titik berikutnya (absolut, relatif, atau jarak & azimuth) sampai ditutup.
+const parseAz = (s) => {
+  s = String(s ?? '').trim().replace(',', '.'); if (!s) return NaN;
+  const m = s.match(/^(-?\d+(?:\.\d+)?)(?:[°\s:]+(\d+(?:\.\d+)?))?(?:['\s:]+(\d+(?:\.\d+)?))?"?$/);
+  if (!m) return NaN; const d = +m[1], mi = +(m[2] || 0), se = +(m[3] || 0);
+  return Math.sign(d || 1) * (Math.abs(d) + mi / 60 + se / 3600);
+};
+let typing = false;
 export async function typeCoordinate() {
-  if (!DIG.has(S.tool)) return;
-  const last = tmp[tmp.length - 1];
-  const v = await form('Ketik koordinat titik', [
-    { key: 'x', label: 'X / Easting', type: 'number', value: last ? (+last[0]).toFixed(3) : '', step: 'any' },
-    { key: 'y', label: 'Y / Northing', type: 'number', value: last ? (+last[1]).toFixed(3) : '', step: 'any' },
-    { key: 'z', label: 'Z / Elevasi', type: 'number', value: last ? (+last[2]).toFixed(3) : S.settings.defaultZ, step: 'any' }
-  ], { okText: 'Tambah' });
-  if (!v || !isFinite(v.x) || !isFinite(v.y)) return;
-  tmp.push([v.x, v.y, isFinite(v.z) ? v.z : 0]);
-  const s = V.project([v.x, v.y, v.z]);
-  if (s[0] < 0 || s[1] < 0 || s[0] > V.W || s[1] > V.H) V.fit([v.x - 50, v.y - 50, v.x + 50, v.y + 50, v.z, v.z]);
-  V.render(); emitDig();
+  if (typing) return;
+  if (!DIG.has(S.tool)) {
+    const v = await form('Ketik koordinat — buat objek baru', [
+      { key: 'kind', label: 'Buat', type: 'select', value: S.settings.typeKind || 'line', options: [{ value: 'point', label: 'Titik' }, { value: 'line', label: 'Garis' }, { value: 'poly', label: 'Polygon' }] },
+      { key: 'sn', label: 'Nomor string (kosong = otomatis)', type: 'number', value: S.settings.digSn || '' },
+      { key: 'd', label: 'Deskripsi (opsional)', value: S.settings.digDesc || '' }
+    ], { okText: 'Lanjut ketik koordinat' });
+    if (!v) return;
+    S.settings.typeKind = v.kind; S.settings.digSn = v.sn > 0 ? Math.round(v.sn) : null; S.settings.digDesc = v.d || '';
+    setTool(v.kind); emit('dig-opts');
+  }
+  typing = true;
+  try {
+    for (;;) {
+      const last = tmp[tmp.length - 1];
+      const mode = S.settings.typeMode || 'abs';
+      const n = tmp.length;
+      const v = await form(`Ketik koordinat — titik ke-${n + 1}`, [
+        { key: 'mode', label: 'Cara input', type: 'select', value: last ? mode : 'abs', options: [{ value: 'abs', label: 'Koordinat X, Y, Z' }, ...(last ? [{ value: 'rel', label: 'Relatif dari titik terakhir (ΔX, ΔY, ΔZ)' }, { value: 'pol', label: 'Jarak & azimuth dari titik terakhir' }] : [])] },
+        { key: 'x', label: 'X / Easting', type: 'number', step: 'any', value: last ? (+last[0]).toFixed(3) : '', show: f => f.mode === 'abs' },
+        { key: 'y', label: 'Y / Northing', type: 'number', step: 'any', value: last ? (+last[1]).toFixed(3) : '', show: f => f.mode === 'abs' },
+        { key: 'z', label: 'Z / Elevasi', type: 'number', step: 'any', value: last ? (+last[2]).toFixed(3) : S.settings.defaultZ, show: f => f.mode === 'abs' },
+        { key: 'dx', label: 'ΔX (m)', type: 'number', step: 'any', value: 0, show: f => f.mode === 'rel' },
+        { key: 'dy', label: 'ΔY (m)', type: 'number', step: 'any', value: 0, show: f => f.mode === 'rel' },
+        { key: 'dist', label: 'Jarak horizontal (m)', type: 'number', step: 'any', value: '', show: f => f.mode === 'pol' },
+        { key: 'az', label: 'Azimuth (° dari Utara, mis. 45.5 atau 45 30 00)', value: '', show: f => f.mode === 'pol' },
+        { key: 'zm', label: 'Elevasi', type: 'select', value: 'dz', options: [{ value: 'dz', label: 'ΔZ (m)' }, { value: 'grade', label: 'Grade (%)' }], show: f => f.mode === 'pol' || f.mode === 'rel' },
+        { key: 'dz', label: 'Nilai ΔZ / grade', type: 'number', step: 'any', value: 0, show: f => f.mode === 'pol' || f.mode === 'rel' },
+        { key: 'info', type: 'html', html: `<p class="muted small">${n ? `${n} titik sudah dimasukkan • terakhir X ${(+last[0]).toFixed(3)} Y ${(+last[1]).toFixed(3)} Z ${(+last[2]).toFixed(3)}` : 'Titik pertama'} • alat: <b>${({ point: 'Titik', line: 'Garis', poly: 'Polygon', clip: 'Batas klip', measure: 'Ukur', section: 'Penampang' })[S.tool] || S.tool}</b>. Enter = tambah, Esc = tutup (lanjutkan dengan mouse / Enter untuk selesai).</p>` },
+        { key: 'done', label: 'Selesai & simpan setelah titik ini', type: 'checkbox', value: false }
+      ], { okText: 'Tambah titik', cancelText: 'Tutup' });
+      if (!v) break;
+      let p = null;
+      if (v.mode === 'abs') { if (!isFinite(v.x) || !isFinite(v.y)) { toast('X dan Y harus diisi', 'warn'); continue; } p = [v.x, v.y, isFinite(v.z) ? v.z : 0]; }
+      else {
+        let dx, dy;
+        if (v.mode === 'rel') { dx = v.dx || 0; dy = v.dy || 0; }
+        else { const az = parseAz(v.az); if (!(v.dist > 0) || !isFinite(az)) { toast('Isi jarak dan azimuth', 'warn'); continue; } dx = v.dist * Math.sin(az * Math.PI / 180); dy = v.dist * Math.cos(az * Math.PI / 180); }
+        const dz = v.zm === 'grade' ? Math.hypot(dx, dy) * (v.dz || 0) / 100 : (v.dz || 0);
+        p = [last[0] + dx, last[1] + dy, (+last[2] || 0) + dz];
+      }
+      S.settings.typeMode = v.mode;
+      addPointWorld(p, true);
+      const s = V.project(p); if (s[0] < 0 || s[1] < 0 || s[0] > V.W || s[1] > V.H) { V.ensureOrigin(); V.C = V.toLocal(p); V.render(); }
+      if (v.done || !DIG.has(S.tool)) { if (v.done) finishDigitize(true); break; }
+    }
+  } finally { typing = false; }
 }
 export function undoLastPoint() { if (tmp.length) { tmp.pop(); V.render(); emitDig(); } }
 export function finishDigitize(save, closeIt = false) {
   const t = S.tool;
   if (cont && t === 'line') {
     const c = cont; cont = null;
-    const add = tmp.slice(1).map(p => [p[0], p[1], p[2], '']);
+    const add = tmp.slice(1).map(p => [p[0], p[1], p[2], S.settings.digDesc || '']);
     tmp = [];
     if (save && add.length) {
       checkpoint();
@@ -455,8 +505,9 @@ export function finishDigitize(save, closeIt = false) {
     if (tmp.length >= need) {
       checkpoint();
       const ly = activeLayer();
-      const sn = t === 'point' ? (ly.items.find(i => i.type === 'points')?.sn || nextSn(ly)) : nextSn(ly);
-      const it = addItem(ly, { type: t === 'point' ? 'points' : 'line', sn, closed: t === 'poly' || (closeIt && tmp.length > 2), pts: tmp.map(p => [p[0], p[1], p[2], '']) });
+      const want = S.settings.digSn > 0 ? Math.round(S.settings.digSn) : null, desc = S.settings.digDesc || '';
+      const sn = want || (t === 'point' ? (ly.items.find(i => i.type === 'points')?.sn || nextSn(ly)) : nextSn(ly));
+      const it = addItem(ly, { type: t === 'point' ? 'points' : 'line', sn, closed: t === 'poly' || (closeIt && tmp.length > 2), pts: tmp.map(p => [p[0], p[1], p[2], desc]) });
       setSel([{ layer: ly, item: it }]);
       toast(`${t === 'poly' ? 'Polygon' : t === 'point' ? 'Titik' : 'Garis'} disimpan: string ${sn}, layer "${ly.name}" (${tmp.length} titik)`, 'ok');
       tmp = []; emit('changed'); emit('selection'); emitDig(); return;
