@@ -63,6 +63,11 @@ export function styleForSn(sn) {
 
 // gaya efektif untuk menggambar sebuah string
 export function effStyle(layer, item) {
+  // layer kontur: warna & tebal dari parameter kontur (tidak terpengaruh style nomor string data lain)
+  if (layer && layer.contour && item.type === 'line' && item.pts.length > 1) {
+    const c = layer.contour, mj = !!item.major;
+    return { color: mj ? c.cMajor : c.cMinor, line: 'solid', marker: 'none', width: mj ? (+c.wMajor || 2) : 1, msize: S.settings.pointSize, lblSn: false, lblDesc: false, lblZ: false, visible: true, contour: true };
+  }
   const st = styleForSn(item.sn);
   const use = S.settings.colorMode === 'style' && st;
   const L = S.settings.labels;

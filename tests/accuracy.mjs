@@ -74,6 +74,25 @@ sec('3. DTM / TIN');
   check('Posisi kontur pada bidang (deviasi Z maks)', 0, maxDev, 1e-6, 'm');
   check('Jumlah level kontur pada Z 101..121 interval 5 (105,110,115,120)', 4, new Set(cs.map(c => c.z)).size, 0, 'level');
   const c110 = cs.find(c => c.z === 110); check('Kontur 110 tepat di X = 45 m', E0 + 45, c110.pts[0][0], 1e-9, 'm');
+  // kerucut: kontur tertutup, rentang elevasi, penghalusan, penyederhanaan, batas polygon
+  const cp = [], n = 80; for (let j = 0; j <= n; j++) for (let i = 0; i <= n; i++) cp.push([E0 + i, N0 + j, 200 - Math.hypot(i - 40, j - 40) * 0.5]);
+  const cone = G.buildTIN(cp);
+  const cc = G.contours(cone, 1, { zMin: 185, zMax: 195 });
+  checkTrue('Rentang elevasi 185–195 → 11 level, tiap level 1 garis tertutup', new Set(cc.map(c => c.z)).size === 11 && cc.every(c => c.closed) && cc.length === 11, JSON.stringify(cc.map(c => [c.z, c.closed])));
+  const r190 = cc.find(c => c.z === 190); const rad = r190.pts.map(p => Math.hypot(p[0] - E0 - 40, p[1] - N0 - 40));
+  check('Kontur 190 pada kerucut: jari-jari 20 m (maks deviasi linear TIN)', 20, Math.max(...rad), 0.15, 'm');
+  const sm = G.smoothLine(r190.pts, true, 2);
+  checkTrue('Penghalusan: Z tetap 190 & garis tetap tertutup di sekitar jari-jari 20 m', sm.every(p => p[2] === 190) && sm.every(p => Math.abs(Math.hypot(p[0] - E0 - 40, p[1] - N0 - 40) - 20) < 0.3));
+  const sp = G.simplifyLine(r190.pts, true, 0.05);
+  checkTrue('Penyederhanaan 5 cm: vertex berkurang, bentuk menyimpang < 5 cm', sp.length < r190.pts.length && r190.pts.every(p => sp.some((q, i) => { const a = sp[i], b = sp[(i + 1) % sp.length]; const dx = b[0] - a[0], dy = b[1] - a[1]; let t = ((p[0] - a[0]) * dx + (p[1] - a[1]) * dy) / (dx * dx + dy * dy); t = Math.max(0, Math.min(1, t)); return Math.hypot(p[0] - a[0] - t * dx, p[1] - a[1] - t * dy) <= 0.05 + 1e-9; })), `${r190.pts.length} → ${sp.length}`);
+  const box = [[E0 + 40, N0], [E0 + 80, N0], [E0 + 80, N0 + 80], [E0 + 40, N0 + 80]];
+  const half = G.clipPolyline(r190.pts, true, [box], 'inside');
+  checkTrue('Batas polygon: kontur tertutup terpotong jadi 1 busur di dalam batas', half.length === 1 && half[0].pts.every(p => p[0] >= E0 + 40 - 1e-9), half.length);
+  check('Panjang busur setengah lingkaran r 20 m', Math.PI * 20, G.lineLength(half[0].pts, false), 0.5, 'm');
+  // kecepatan: 500 ribu segitiga, 100 level
+  const bp = [], m = 500; for (let j = 0; j <= m; j++) for (let i = 0; i <= m; i++) bp.push([i, j, 100 + 50 * Math.sin(i / 60) * Math.cos(j / 70)]);
+  const big = G.buildTIN(bp); const t0 = performance.now(); const bc = G.contours(big, 1); const dt = performance.now() - t0;
+  checkTrue(`Kontur 500 rb segitiga, ${new Set(bc.map(c => c.z)).size} level < 4 dtk (${(dt / 1000).toFixed(2)} dtk)`, dt < 4000);
 }
 
 // ===================================================================

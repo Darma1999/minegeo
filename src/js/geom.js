@@ -175,66 +175,165 @@ export class TinIndex {
 
 // ---------- kontur ----------
 // hasil: [{z, pts:[[x,y,z]...], closed}]
+// opts: zMin, zMax (batas level), base (level acuan, default 0)
+export function contourLevels(zlo, zhi, interval, opts = {}) {
+  const base = opts.base || 0;
+  const lo = Math.max(zlo, opts.zMin ?? -Infinity), hi = Math.min(zhi, opts.zMax ?? Infinity);
+  const k0 = Math.ceil((lo - base) / interval - 1e-9), k1 = Math.floor((hi - base) / interval + 1e-9);
+  const out = []; for (let k = k0; k <= k1; k++) out.push(+(base + k * interval).toFixed(6));
+  return out;
+}
 export function contours(dtm, interval, opts = {}) {
   const { pts, tris } = dtm;
   if (!(interval > 0)) throw new Error('Interval kontur harus > 0');
   const bb = bboxOf(pts);
-  const zMin = opts.zMin ?? Math.ceil(bb[4] / interval) * interval;
-  const zMax = opts.zMax ?? bb[5];
-  const levels = [];
-  for (let z = zMin; z <= zMax + 1e-9; z += interval) levels.push(+z.toFixed(6));
-  if (levels.length > 2000) throw new Error('Terlalu banyak level kontur, perbesar interval');
-  const out = [];
-  for (const L of levels) {
-    // segmen per segitiga, kunci endpoint = id sisi
-    const segs = []; // [keyA, ptA, keyB, ptB]
-    for (let t = 0; t < tris.length; t += 3) {
-      const ids = [tris[t], tris[t + 1], tris[t + 2]];
-      const hits = [];
+  const levels = contourLevels(bb[4], bb[5], interval, opts);
+  if (levels.length > 5000) throw new Error(`Terlalu banyak level kontur (${levels.length}), perbesar interval`);
+  if (!levels.length) return [];
+  const L0 = levels[0], NL = levels.length;
+  // segmen dikumpulkan per level: tiap segitiga hanya diperiksa untuk level di rentang Z-nya
+  const segsBy = Array.from({ length: NL }, () => []);
+  for (let t = 0; t < tris.length; t += 3) {
+    const ia = tris[t], ib = tris[t + 1], ic = tris[t + 2];
+    const za = pts[ia][2], zb = pts[ib][2], zc = pts[ic][2];
+    const lo = Math.min(za, zb, zc), hi = Math.max(za, zb, zc);
+    if (hi < L0) continue;
+    let k0 = Math.max(0, Math.ceil((lo - L0) / interval - 1e-9)), k1 = Math.min(NL - 1, Math.floor((hi - L0) / interval + 1e-9));
+    for (let k = k0; k <= k1; k++) {
+      const L = levels[k];
+      // titik tepat di level dianggap sedikit di atas → tidak ada segmen ganda / nol
+      const ids = [ia, ib, ic]; let h0 = null, h1 = null;
       for (let e = 0; e < 3; e++) {
         const i = ids[e], j = ids[(e + 1) % 3];
         const zi = pts[i][2], zj = pts[j][2];
-        const ai = zi > L, aj = zj > L;
+        const ai = zi >= L, aj = zj >= L;
         if (ai === aj) continue;
         const r = (L - zi) / (zj - zi);
         const P = [pts[i][0] + r * (pts[j][0] - pts[i][0]), pts[i][1] + r * (pts[j][1] - pts[i][1]), L];
-        hits.push([i < j ? i + '_' + j : j + '_' + i, P]);
+        const key = i < j ? i * 4194304 + j : j * 4194304 + i;
+        if (h0 === null) h0 = [key, P]; else h1 = [key, P];
       }
-      if (hits.length === 2) segs.push([hits[0][0], hits[0][1], hits[1][0], hits[1][1]]);
+      if (h0 && h1) segsBy[k].push(h0[0], h0[1], h1[0], h1[1]);
     }
-    if (!segs.length) continue;
-    // gabungkan segmen jadi polyline
-    const adj = new Map();
-    segs.forEach((s, idx) => {
-      for (const k of [s[0], s[2]]) { (adj.get(k) || adj.set(k, []).get(k)).push(idx); }
-    });
-    const used = new Uint8Array(segs.length);
-    const ptOf = new Map(); segs.forEach(s => { ptOf.set(s[0], s[1]); ptOf.set(s[2], s[3]); });
+  }
+  const out = [];
+  for (let k = 0; k < NL; k++) {
+    const S = segsBy[k]; const n = S.length / 4; if (!n) continue;
+    const L = levels[k];
+    const adj = new Map(), ptOf = new Map();
+    for (let i = 0; i < n; i++) {
+      for (const o of [0, 2]) { const key = S[4 * i + o]; const a = adj.get(key); if (a) a.push(i); else adj.set(key, [i]); ptOf.set(key, S[4 * i + o + 1]); }
+    }
+    const used = new Uint8Array(n);
     const walk = (startKey, line) => {
       let key = startKey;
       for (;;) {
-        const nexts = (adj.get(key) || []).filter(i => !used[i]);
-        if (!nexts.length) break;
-        const si = nexts[0]; used[si] = 1;
-        const s = segs[si];
-        key = s[0] === key ? s[2] : s[0];
+        const a = adj.get(key); let si = -1;
+        if (a) for (const c of a) if (!used[c]) { si = c; break; }
+        if (si < 0) break;
+        used[si] = 1;
+        key = S[4 * si] === key ? S[4 * si + 2] : S[4 * si];
         line.push(key);
       }
       return line;
     };
-    for (let i = 0; i < segs.length; i++) {
+    for (let i = 0; i < n; i++) {
       if (used[i]) continue;
       used[i] = 1;
-      const s = segs[i];
-      const fwd = walk(s[2], [s[0], s[2]]);
-      const back = walk(s[0], []);
+      const fwd = walk(S[4 * i + 2], [S[4 * i], S[4 * i + 2]]);
+      const back = walk(S[4 * i], []);
       const keys = back.reverse().concat(fwd);
       const closed = keys.length > 3 && keys[0] === keys[keys.length - 1];
       if (closed) keys.pop();
-      out.push({ z: L, closed, pts: keys.map(k => ptOf.get(k).slice()) });
+      const P = [];
+      for (const key of keys) { const q = ptOf.get(key); const l = P[P.length - 1]; if (!l || Math.abs(l[0] - q[0]) > 1e-9 || Math.abs(l[1] - q[1]) > 1e-9) P.push([q[0], q[1], L]); }
+      if (P.length >= 2) out.push({ z: L, closed: closed && P.length > 2, pts: P });
     }
   }
   return out;
+}
+export function lineLength(pts, closed) {
+  let s = 0; for (let i = 1; i < pts.length; i++) s += Math.hypot(pts[i][0] - pts[i - 1][0], pts[i][1] - pts[i - 1][1]);
+  if (closed && pts.length > 2) s += Math.hypot(pts[0][0] - pts[pts.length - 1][0], pts[0][1] - pts[pts.length - 1][1]);
+  return s;
+}
+// penghalusan Chaikin (Z tetap); ujung garis terbuka dipertahankan
+export function smoothLine(pts, closed, iter = 2) {
+  let P = pts;
+  for (let it = 0; it < iter; it++) {
+    if (P.length < 3) break;
+    const out = []; const n = P.length, m = closed ? n : n - 1;
+    if (!closed) out.push(P[0]);
+    for (let i = 0; i < m; i++) {
+      const a = P[i], b = P[(i + 1) % n];
+      if (closed || i > 0) out.push([0.75 * a[0] + 0.25 * b[0], 0.75 * a[1] + 0.25 * b[1], a[2]]);
+      if (closed || i < m - 1) out.push([0.25 * a[0] + 0.75 * b[0], 0.25 * a[1] + 0.75 * b[1], b[2]]);
+    }
+    if (!closed) out.push(P[n - 1]);
+    P = out;
+  }
+  return P;
+}
+// penyederhanaan Douglas–Peucker (toleransi dalam meter)
+export function simplifyLine(pts, closed, tol) {
+  if (!(tol > 0) || pts.length < 4) return pts;
+  const dp = (P) => {
+    const keep = new Uint8Array(P.length); keep[0] = keep[P.length - 1] = 1;
+    const st = [[0, P.length - 1]];
+    while (st.length) {
+      const [a, b] = st.pop(); let md = -1, mi = -1;
+      const A = P[a], B = P[b], dx = B[0] - A[0], dy = B[1] - A[1], L2 = dx * dx + dy * dy;
+      for (let i = a + 1; i < b; i++) {
+        let t = L2 ? ((P[i][0] - A[0]) * dx + (P[i][1] - A[1]) * dy) / L2 : 0; t = Math.max(0, Math.min(1, t));
+        const d = Math.hypot(P[i][0] - A[0] - t * dx, P[i][1] - A[1] - t * dy);
+        if (d > md) { md = d; mi = i; }
+      }
+      if (md > tol) { keep[mi] = 1; st.push([a, mi], [mi, b]); }
+    }
+    return P.filter((_, i) => keep[i]);
+  };
+  if (!closed) return dp(pts);
+  // tertutup: bagi di titik terjauh dari titik awal
+  let far = 0, fd = -1; for (let i = 1; i < pts.length; i++) { const d = Math.hypot(pts[i][0] - pts[0][0], pts[i][1] - pts[0][1]); if (d > fd) { fd = d; far = i; } }
+  const a = dp(pts.slice(0, far + 1)), b = dp(pts.slice(far).concat([pts[0]]));
+  const r = a.concat(b.slice(1, -1));
+  return r.length >= 3 ? r : pts;
+}
+const pip = (x, y, poly) => { let c = false; for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) { const a = poly[i], b = poly[j]; if ((a[1] > y) !== (b[1] > y) && x < (b[0] - a[0]) * (y - a[1]) / (b[1] - a[1]) + a[0]) c = !c; } return c; };
+const inAny = (x, y, polys) => { let c = false; for (const p of polys) if (pip(x, y, p)) c = !c; return c; };
+// potong polyline dengan polygon batas → bagian di dalam (mode 'inside') / di luar ('outside')
+export function clipPolyline(pts, closed, polys, mode = 'inside') {
+  const want = mode !== 'outside';
+  const P = closed ? pts.concat([pts[0]]) : pts;
+  const pieces = []; let cur = null;
+  const flush = () => { if (cur && cur.length >= 2) pieces.push(cur); cur = null; };
+  for (let i = 0; i < P.length - 1; i++) {
+    const a = P[i], b = P[i + 1];
+    const ts = [0, 1];
+    for (const poly of polys) for (let j = 0, k = poly.length - 1; j < poly.length; k = j++) {
+      const c = poly[k], d = poly[j];
+      const r = [b[0] - a[0], b[1] - a[1]], q = [d[0] - c[0], d[1] - c[1]];
+      const den = r[0] * q[1] - r[1] * q[0]; if (Math.abs(den) < 1e-15) continue;
+      const t = ((c[0] - a[0]) * q[1] - (c[1] - a[1]) * q[0]) / den, u = ((c[0] - a[0]) * r[1] - (c[1] - a[1]) * r[0]) / den;
+      if (t > 1e-12 && t < 1 - 1e-12 && u >= 0 && u <= 1) ts.push(t);
+    }
+    ts.sort((x, y) => x - y);
+    for (let m = 0; m < ts.length - 1; m++) {
+      const t0 = ts[m], t1 = ts[m + 1]; if (t1 - t0 < 1e-12) continue;
+      const tm = (t0 + t1) / 2;
+      const ins = inAny(a[0] + tm * (b[0] - a[0]), a[1] + tm * (b[1] - a[1]), polys) === want;
+      const at = (t) => [a[0] + t * (b[0] - a[0]), a[1] + t * (b[1] - a[1]), a[2] + t * (b[2] - a[2])];
+      if (ins) { if (!cur) cur = [at(t0)]; cur.push(at(t1)); } else flush();
+    }
+  }
+  flush();
+  // garis tertutup yang seluruhnya di dalam → tetap tertutup
+  if (closed && pieces.length === 1 && pieces[0].length === P.length) return [{ pts: pts.map(p => p.slice()), closed: true }];
+  if (closed && pieces.length > 1) {
+    const f = pieces[0], l = pieces[pieces.length - 1];
+    if (Math.hypot(f[0][0] - l[l.length - 1][0], f[0][1] - l[l.length - 1][1]) < 1e-9) { pieces[0] = l.concat(f.slice(1)); pieces.pop(); }
+  }
+  return pieces.map(p => ({ pts: p, closed: false }));
 }
 
 // ---------- volume ----------

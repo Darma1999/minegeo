@@ -1,6 +1,6 @@
 # Laporan uji akurasi MineGeo
 
-Tanggal: 2026-11-27 • 133/133 uji lulus
+Tanggal: 2026-11-27 • 140/140 uji lulus
 
 Setiap uji membandingkan hasil MineGeo dengan nilai teoretis yang diketahui pasti (rumus geometri, bidang analitik, nilai referensi UTM). Koordinat uji memakai angka UTM besar (E 538.000, N 9.935.000) untuk memastikan tidak ada kehilangan presisi.
 
@@ -35,13 +35,20 @@ Setiap uji membandingkan hasil MineGeo dengan nilai teoretis yang diketahui past
 
 | Uji | Nilai seharusnya | Hasil MineGeo | Deviasi | Toleransi | Status |
 |---|---|---|---|---|---|
-| Interpolasi Z pada bidang (200 titik acak, deviasi maks) | 0 m | 5.54223333893e-13 m | 5.5e-13 | 0.000001 | ✅ lulus |
+| Interpolasi Z pada bidang (200 titik acak, deviasi maks) | 0 m | 5.68434188608e-13 m | 5.7e-13 | 0.000001 | ✅ lulus |
 | Z sepanjang breakline crest (deviasi maks) | 0 m | 0 m | 0.0e+0 | 0.000001 | ✅ lulus |
 | Sisi segitiga yang memotong breakline | 0 buah | 0 buah | 0.0e+0 | 0 | ✅ lulus |
 | Persilangan breakline beda Z terdeteksi sebagai error | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
 | Posisi kontur pada bidang (deviasi Z maks) | 0 m | 0 m | 0.0e+0 | 0.000001 | ✅ lulus |
 | Jumlah level kontur pada Z 101..121 interval 5 (105,110,115,120) | 4 level | 4 level | 0.0e+0 | 0 | ✅ lulus |
 | Kontur 110 tepat di X = 45 m | 538045 m | 538045 m | 0.0e+0 | 1e-9 | ✅ lulus |
+| Rentang elevasi 185–195 → 11 level, tiap level 1 garis tertutup | benar [[185,true],[186,true],[187,true],[188,true],[189,true],[190,true],[191,true],[192,true],[193,true],[194,true],[195,true]] | benar [[185,true],[186,true],[187,true],[188,true],[189,true],[190,true],[191,true],[192,true],[193,true],[194,true],[195,true]] | 0.0e+0 | 0 | ✅ lulus |
+| Kontur 190 pada kerucut: jari-jari 20 m (maks deviasi linear TIN) | 20 m | 20 m | 0.0e+0 | 0.15 | ✅ lulus |
+| Penghalusan: Z tetap 190 & garis tetap tertutup di sekitar jari-jari 20 m | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| Penyederhanaan 5 cm: vertex berkurang, bentuk menyimpang < 5 cm | benar 208 → 64 | benar 208 → 64 | 0.0e+0 | 0 | ✅ lulus |
+| Batas polygon: kontur tertutup terpotong jadi 1 busur di dalam batas | benar 1 | benar 1 | 0.0e+0 | 0 | ✅ lulus |
+| Panjang busur setengah lingkaran r 20 m | 62.8318530718 m | 62.8224029779 m | 9.5e-3 | 0.5 | ✅ lulus |
+| Kontur 500 rb segitiga, 99 level < 4 dtk (0.46 dtk) | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
 
 ## 4. Volume (metode eksak segitiga TIN)
 

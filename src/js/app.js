@@ -22,6 +22,7 @@ const ICON = {
   cont: I('<path d="M3 18l6-8 5 4"/><circle cx="14" cy="14" r="2"/><path d="M16 12l5-6" stroke-dasharray="2.5 2"/><path d="M18 6h3v3"/>'),
   strvis: I('<path d="M3 6h11M3 12h8M3 18h11"/><path d="M15 12s2-3 4-3 4 3 4 3-2 3-4 3-4-3-4-3z" transform="translate(-2 0)"/><circle cx="19" cy="12" r="1"/>'),
   camera: I('<path d="M4 8h3l2-3h6l2 3h3v11H4z"/><circle cx="12" cy="13" r="3.5"/><path d="M17.5 4.5l2-1.5"/>'),
+  contour: I('<path d="M4 15c2-5 6-8 10-7s6 4 6 7"/><path d="M8 15c1-3 3-4.5 5-4s3 2 3 4"/><path d="M12 15c.5-1 1-1.5 1.5-1.5"/><path d="M3 19h18" opacity=".55"/>'),
   dtm: I('<path d="M3 18l5-9 4 5 3-4 6 8z"/><path d="M8 9l4 9M12 14l3-4M15 10l-3 8" opacity=".55"/>'),
   vol: I('<path d="M3 17l5-6 4 3 3-5 6 8z"/><path d="M3 17v3h18v-3" /><path d="M7 20v-3M11 20v-3M15 20v-3" opacity=".5"/>'),
   ruler2: I('<path d="M4 18L18 4"/><path d="M4 18h5M18 4v5" opacity=".6"/><circle cx="4" cy="18" r="1.6"/><path d="M14 14a6 6 0 00-2.5-4.9" stroke-dasharray="2 2"/>'),
@@ -154,7 +155,7 @@ const MENUS = [
     { h: 'File Surpac' },
     { label: 'Simpan DTM (.dtm + .str)', cmd: 'dtm-save' }, { label: 'Simpan DTM sebagai…', cmd: 'dtm-saveas' }, { label: 'Buka DTM Surpac…', cmd: 'imp-dtm' },
     { h: 'Turunan' },
-    { label: 'Kontur…', cmd: 'contour' }, { label: 'Boundary dari tepi DTM…', cmd: 'bnd' }, { label: 'Perpotongan 2 DTM → garis & batas cut/fill…', cmd: 'dtm-x' }, { label: 'Info DTM', cmd: 'dtm-info' }] },
+    { label: 'Buat kontur…', cmd: 'contour' }, { label: 'Ubah / perbarui kontur (layer aktif)…', cmd: 'contour-edit' }, { label: 'Boundary dari tepi DTM…', cmd: 'bnd' }, { label: 'Perpotongan 2 DTM → garis & batas cut/fill…', cmd: 'dtm-x' }, { label: 'Info DTM', cmd: 'dtm-info' }] },
   { label: 'Analisis', items: [
     { h: 'Volume' },
     { label: 'Volume cut / fill (eksak)…', cmd: 'vol' }, { label: 'Volume stockpile (eksak)…', cmd: 'vol-sp' },
@@ -310,7 +311,8 @@ async function run(cmd) {
     case 'dtm-clip': return A.clipDTMDialog();
     case 'dtm-errors': return A.showDtmErrors();
     case 'dtm-errclear': S.dtmErrors = []; emit('dtm-errors'); return;
-    case 'dtm-new': return A.createDTM(); case 'contour': return A.makeContours(); case 'dtm-info': return A.dtmInfo();
+    case 'dtm-new': return A.createDTM(); case 'contour': return A.makeContours();
+    case 'contour-edit': { const ly = S.project.layers.find(l => l.id === S.activeLayerId); if (!ly || !ly.contour) { toast('Layer aktif bukan layer kontur. Klik layer kontur di panel Layer dulu.', 'warn'); return; } return A.makeContours(ly.id); } case 'dtm-info': return A.dtmInfo();
     case 'vol': return A.volume(false); case 'vol-sp': return A.volume(true);
     case 'goto': return A.gotoCoord(V);
     case 'hide': return A.hideSel(); case 'unhide': return A.unhideAll(); case 'isolate': return A.isolateSel();
@@ -348,7 +350,7 @@ const TOOLBAR = [
   { name: 'Modifikasi', items: [{ cmd: 'move2', icon: 'move2', title: 'Pindah 2 titik (M)' }, { cmd: 'rotate', icon: 'rotate', title: 'Putar (RO)' }, { cmd: 'scale', icon: 'scale', title: 'Skala (SC)' }, { cmd: 'mirror', icon: 'mirror', title: 'Cermin (MI)' }, { cmd: 'offset', icon: 'offset', title: 'Offset ala Surpac (O)' }] },
   { name: 'Boundary & klip', items: [{ cmd: 'bnd', icon: 'boundary', title: 'Buat boundary otomatis dari titik terluar / DTM (BND)' }, { cmd: 'clip-sel', icon: 'clipb', title: 'Klip data dengan string batas terpilih (CLIPB)' }, { tool: 'clip', title: 'Klip manual — digitize batas (CLIP)' }] },
   { name: 'Tampil / sembunyi', items: [{ cmd: 'hide', icon: 'hide', title: 'Sembunyikan objek terpilih' }, { cmd: 'isolate', icon: 'isolate', title: 'Tampilkan hanya objek terpilih' }, { cmd: 'unhide', icon: 'unhide', title: 'Tampilkan semua objek tersembunyi' }, { cmd: 'strvis', icon: 'strvis', title: 'Tampil / sembunyi per nomor string (HS)' }] },
-  { name: 'DTM & analisis', items: [{ cmd: 'dtm-new', icon: 'dtm', title: 'Buat DTM dari layer (DTM)' }, { tool: 'tridel', title: 'Hapus segitiga DTM — klik / seret kotak (TD)' }, { cmd: 'vol', icon: 'vol', title: 'Volume cut / fill (VOL)' }, { tool: 'identify', title: 'Identifikasi: koordinat, objek, panjang, luas, slope (ID)' }, { tool: 'measure', title: 'Ukur jarak, azimuth & kemiringan (DI)' }, { tool: 'section', title: 'Penampang (SEC)' }] },
+  { name: 'DTM & analisis', items: [{ cmd: 'dtm-new', icon: 'dtm', title: 'Buat DTM dari layer (DTM)' }, { cmd: 'contour', icon: 'contour', title: 'Buat kontur dari DTM / langsung dari layer (CONT, Alt+A)' }, { tool: 'tridel', title: 'Hapus segitiga DTM — klik / seret kotak (TD)' }, { cmd: 'vol', icon: 'vol', title: 'Volume cut / fill (VOL)' }, { tool: 'identify', title: 'Identifikasi: koordinat, objek, panjang, luas, slope (ID)' }, { tool: 'measure', title: 'Ukur jarak, azimuth & kemiringan (DI)' }, { tool: 'section', title: 'Penampang (SEC)' }] },
   { name: 'Citra', items: [{ cmd: 'photo', icon: 'camera', title: 'Foto udara: overlay desain di foto drone, jendela terpisah (FOTO)' }, { cmd: 'ortho', icon: 'image', title: 'Muat orthophoto / citra (ORTHO)' }] }
 ];
 function buildToolbar() {
@@ -546,6 +548,7 @@ function msMenu(kind, id, e) {
     { label: 'Sembunyikan', fn: () => msSetVisible(kind, false) },
     { label: `Pilih semua ${nm}`, key: 'Ctrl+A', fn: () => { msIds(kind).forEach(i => MS[kind].add(i)); renderLeft(); } },
     { label: 'Batal pilih', key: 'Esc', fn: () => { MS[kind].clear(); renderLeft(); } },
+    ...(kind === 'layers' && n === 1 && S.project.layers.find(l => l.id === id)?.contour ? ['-', { label: 'Ubah parameter kontur…', fn: () => A.makeContours(id) }, { label: 'Perbarui kontur dari permukaan sumber', fn: () => A.updateContourLayer(id) }] : []),
     '-',
     { label: `Hapus ${n > 1 ? n + ' ' + nm + ' terpilih' : nm + ' ini'}`, key: 'Delete', danger: true, fn: () => msDelete(kind) }
   ]);
@@ -575,7 +578,7 @@ function renderLeft() {
     row.innerHTML = `<button class="ib vis" title="Tampil / sembunyi">${ly.visible ? ICON.eye : ICON.eyeoff}</button>
       <input type="color" class="sw" value="${ly.color}" title="Warna layer (mode warna layer)">
       <div class="lname" title="${esc(ly.name)}${fname ? ' — file: ' + esc(ly.file.path) : ''}${dirty ? ' — BELUM DISIMPAN' : ''} • klik = layer aktif, Ctrl/Shift+klik = pilih banyak, klik ganda = ganti nama"><span>${dirty ? '<b class="dot">●</b> ' : ''}${esc(ly.name)}</span></div>
-      <div class="lmeta"><small>${ly.items.length} segmen • ${n.toLocaleString('id-ID')} titik${A.hiddenCount(ly) ? ` • <span class="warnc" title="Ctrl+G untuk menampilkan">${A.hiddenCount(ly)} disembunyikan</span>` : ''}${fname ? ' • ' + esc(fname) : ''}</small>
+      <div class="lmeta"><small>${ly.contour ? `<span class="ctag" title="Layer kontur — klik kanan untuk ubah / perbarui">kontur ${ly.contour.iv} m</span> ` : ''}${ly.items.length} segmen • ${n.toLocaleString('id-ID')} titik${A.hiddenCount(ly) ? ` • <span class="warnc" title="Ctrl+G untuk menampilkan">${A.hiddenCount(ly)} disembunyikan</span>` : ''}${fname ? ' • ' + esc(fname) : ''}</small>
       <button class="ib sv ${dirty ? 'need' : ''}" title="${dirty ? 'Belum disimpan — klik untuk simpan' : 'Tersimpan'} (Shift+klik = simpan sebagai format lain)">${ICON.save}</button>
       <button class="ib zm" title="Zoom ke layer">${ICON.fit}</button>
       <button class="ib del" title="Hapus layer">${ICON.trash}</button></div>`;
@@ -963,7 +966,8 @@ const CMDS = [
   [['DTM', 'TIN', 'SURFACE'], 'dtm-new', 'Buat DTM dengan breakline'],
   [['DTMCLIP', 'CLIPDTM', 'TRIMDTM'], 'dtm-clip', 'Potong DTM dengan polygon batas'],
   [['DTMERR', 'CHECKDTM'], 'dtm-errors', 'Daftar error breakline'],
-  [['CONT', 'CONTOUR', 'KONTUR'], 'contour', 'Buat kontur'],
+  [['CONT', 'CONTOUR', 'KONTUR', 'CTR'], 'contour', 'Buat kontur dari DTM / layer'],
+  [['CONTE', 'EDITCONT'], 'contour-edit', 'Ubah / perbarui kontur layer aktif'],
   [['TD', 'TRIDEL', 'DELTRI'], 'tool-tridel', 'Hapus segitiga DTM (klik / kotak)'],
   [['LONGTRI', 'TRILONG'], 'dtm-longtri', 'Hapus segitiga panjang / tipis di tepi DTM'],
   [['DTMSAVE', 'SDTM', 'SAVEDTM'], 'dtm-save', 'Simpan DTM ke Surpac (.dtm + .str)'],
@@ -987,7 +991,7 @@ const CMDS = [
   [['GO', 'GOTO'], 'goto', 'Pergi ke koordinat'],
   [['CARI', 'FIND', 'CMD'], 'palette', 'Cari perintah'],
   [['HS', 'STRVIS', 'TAMPILSTR'], 'strvis', 'Tampil / sembunyi per nomor string'],
-  [['LJ', 'CONT', 'LANJUT', 'EXT', 'EXTEND'], 'dup-extend', 'Lanjutkan garis dari ujung / titik mandiri / cabang'],
+  [['LJ', 'LANJUT', 'EXT', 'EXTEND'], 'dup-extend', 'Lanjutkan garis dari ujung / titik mandiri / cabang'],
   [['NS', 'STRNO', 'DIGSN'], 'digsn', 'Nomor string & deskripsi untuk digitasi berikutnya'],
   [['KEYS', 'PINTASAN'], 'keys', 'Daftar pintasan keyboard'],
   [['LBLZ'], 'lbl-z', 'Label elevasi on/off'], [['LBLSN'], 'lbl-sn', 'Label nomor string on/off'], [['LBLD'], 'lbl-desc', 'Label deskripsi on/off'],
@@ -1006,6 +1010,7 @@ const PROMPT = {
   ppoint: 'TITIK  klik / ketik x,y,z atau @dx,dy [Esc batal]:', tridel: 'TRIDEL  klik segitiga / seret kotak:', vmove: 'MOVEPT  seret vertex:', vins: 'INSPT  klik pada segmen:', vdel: 'DELPT  klik vertex:', vdup: 'DUP  klik vertex:', sdel: 'DELSEG  klik segmen:', brk: 'BREAK  klik vertex / segmen:', join: 'JOIN  klik ujung string pertama lalu kedua:', renum: 'RENUM  klik string:'
 };
 let lastCmd = null;
+on('log', (t) => cmdLog(t));
 function cmdLog(t, kind = '') {
   const h = $('#cmdHist'); const d = document.createElement('div'); d.className = 'cl ' + kind; d.textContent = t; h.appendChild(d);
   while (h.children.length > 3) h.firstChild.remove();
@@ -1050,7 +1055,7 @@ const SHORTCUTS = [
   ['Ctrl+Z', 'undo'], ['Ctrl+Y', 'redo'], ['Ctrl+Shift+Z', 'redo'], ['Ctrl+C', 'copy'], ['Ctrl+V', 'paste'], ['Ctrl+Shift+V', 'paste2'],
   ['Ctrl+A', 'sellayer'], ['Delete', 'del'], ['Ctrl+K', 'palette'], ['Ctrl+D', 'field'],
   // tampil / sembunyi
-  ['Ctrl+H', 'hide'], ['Ctrl+Shift+H', 'isolate'], ['Ctrl+G', 'unhide'], ['F4', 'strvis'], ['Ctrl+B', 'panels'], ['Ctrl+Shift+G', 'goto'],
+  ['Ctrl+H', 'hide'], ['Ctrl+Shift+H', 'isolate'], ['Ctrl+G', 'unhide'], ['F4', 'strvis'], ['Ctrl+B', 'panels'], ['Alt+A', 'contour'], ['Ctrl+Shift+G', 'goto'],
   // tombol fungsi
   ['F1', 'help'], ['F2', 'typecoord'], ['F3', 'osnap'], ['F5', 'fit'], ['F6', 'v-plan'], ['F7', 'v-iso'], ['F8', 'grid'], ['F9', 'photo'], ['Home', 'v-plan'],
   // alat gambar & edit (Alt + huruf)

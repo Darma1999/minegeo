@@ -679,6 +679,7 @@ export class GView {
     ctx.save(); ctx.font = '11px Segoe UI, sans-serif'; ctx.textBaseline = 'bottom';
     for (const ly of S.project.layers) {
       if (!ly.visible) continue;
+      if (ly.contour) { budget = this.drawContourLabels(ly, budget); continue; }
       for (const it of ly.items) {
         if (it.hidden) continue;
         const st = effStyle(ly, it);
@@ -699,6 +700,33 @@ export class GView {
       }
     }
     ctx.restore();
+  }
+  // label elevasi kontur: sejajar garis, selalu tegak terbaca, dengan halo gelap
+  drawContourLabels(ly, budget) {
+    const ctx = this.ctx; const halo = getComputedStyle(document.documentElement).getPropertyValue('--bg').trim() || '#0b1020';
+    ctx.save(); ctx.font = '600 11px Segoe UI, sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.lineJoin = 'round';
+    const seen = [];
+    for (const it of ly.items) {
+      if (it.hidden || it.type !== 'line') continue;
+      const st = effStyle(ly, it);
+      for (let i = 0; i < it.pts.length; i++) {
+        const p = it.pts[i]; if (!p[3]) continue;
+        if (this.slab && !this.inSlab(p)) continue;
+        const s = this.project(p);
+        if (s[0] < -20 || s[1] < -20 || s[0] > this.W + 20 || s[1] > this.H + 20) continue;
+        if (seen.some(q => Math.abs(q[0] - s[0]) < 40 && Math.abs(q[1] - s[1]) < 14)) continue;   // hindari label bertumpuk saat zoom jauh
+        if (--budget < 0) { ctx.restore(); return budget; }
+        seen.push(s);
+        const a = this.project(it.pts[Math.max(0, i - 1)]), b = this.project(it.pts[Math.min(it.pts.length - 1, i + 1)]);
+        let ang = Math.atan2(b[1] - a[1], b[0] - a[0]); if (ang > Math.PI / 2) ang -= Math.PI; if (ang < -Math.PI / 2) ang += Math.PI;
+        ctx.save(); ctx.translate(s[0], s[1]); ctx.rotate(ang);
+        ctx.lineWidth = 4; ctx.strokeStyle = halo; ctx.strokeText(p[3], 0, 0);
+        ctx.fillStyle = st.color; ctx.fillText(p[3], 0, 0);
+        ctx.restore();
+      }
+    }
+    ctx.restore();
+    return budget;
   }
   drawSelection() {
     // sorotan transparan di bawah/atas garis: style asli string (warna, jenis garis, marker) tetap terlihat
