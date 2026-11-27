@@ -254,6 +254,38 @@ export async function deleteDTM(id) {
   if (!ok) return;
   checkpoint(); S.project.dtms = S.project.dtms.filter(x => x.id !== id); emit('changed');
 }
+// hapus banyak sekaligus (pilih dengan Ctrl/Shift+klik di panel)
+const nameList = (arr) => `<ul class="dellist">${arr.slice(0, 12).map(x => `<li>${esc(x)}</li>`).join('')}${arr.length > 12 ? `<li class="muted">… dan ${arr.length - 12} lainnya</li>` : ''}</ul>`;
+export async function deleteLayers(ids) {
+  const ls = S.project.layers.filter(l => ids.includes(l.id)); if (!ls.length) return false;
+  if (ls.length === 1) { await deleteLayer(ls[0].id); return true; }
+  const dirty = ls.filter(l => isDirty(l));
+  const ok = await message('Hapus layer', `Hapus <b>${ls.length} layer</b> beserta ${ls.reduce((a, l) => a + l.items.length, 0).toLocaleString('id-ID')} string?${nameList(ls.map(l => l.name))}${dirty.length ? `<p class="warnc">${dirty.length} layer belum disimpan ke file — perubahannya akan hilang.</p>` : ''}<p class="muted">Bisa dibatalkan dengan Undo (Ctrl+Z).</p>`, { buttons: [{ label: 'Batal', value: false }, { label: `Hapus ${ls.length} layer`, primary: true, value: true }] });
+  if (!ok) return false;
+  checkpoint();
+  const set = new Set(ls.map(l => l.id));
+  S.project.layers = S.project.layers.filter(x => !set.has(x.id));
+  S.sel = S.sel.filter(r => !set.has(r.layerId));
+  if (set.has(S.activeLayerId)) S.activeLayerId = S.project.layers[0]?.id ?? null;
+  emit('changed'); toast(`${ls.length} layer dihapus`, 'ok');
+  return true;
+}
+export async function deleteDTMs(ids) {
+  const ds = S.project.dtms.filter(d => ids.includes(d.id)); if (!ds.length) return false;
+  if (ds.length === 1) { await deleteDTM(ds[0].id); return true; }
+  const ok = await message('Hapus DTM', `Hapus <b>${ds.length} DTM</b>?${nameList(ds.map(d => d.name))}<p class="muted">Bisa dibatalkan dengan Undo (Ctrl+Z).</p>`, { buttons: [{ label: 'Batal', value: false }, { label: `Hapus ${ds.length} DTM`, primary: true, value: true }] });
+  if (!ok) return false;
+  checkpoint(); const set = new Set(ds.map(d => d.id));
+  S.project.dtms = S.project.dtms.filter(x => !set.has(x.id)); emit('changed'); toast(`${ds.length} DTM dihapus`, 'ok');
+  return true;
+}
+export async function removeImages(ids) {
+  const im = S.images.filter(i => ids.includes(i.id)); if (!im.length) return false;
+  const ok = await message('Hapus citra', `Hapus <b>${im.length} citra</b> dari proyek? File aslinya tidak dihapus.${nameList(im.map(i => i.name))}`, { buttons: [{ label: 'Batal', value: false }, { label: 'Hapus', primary: true, value: true }] });
+  if (!ok) return false;
+  for (const i of im) IMG.removeImage(i.id);
+  S.dirty = true; emit('images'); return true;
+}
 export async function renameDTM(id) {
   const d = getDTM(id); if (!d) return;
   const v = await form('Ganti nama DTM', [{ key: 'name', label: 'Nama', value: d.name }]);
@@ -816,6 +848,7 @@ export function help() {
   <h4>Data lapangan (Data Studio)</h4>
   <p>Menu <b>Impor → Data lapangan TXT</b> membuka tabel ala Excel seperti script Surpac Data Studio: mapping kolom String / Northing / Easting / Elevasi / Deskripsi, klik ganda atau langsung ketik untuk edit (Enter ↓, Tab →), Fill Down, Undo/Redo, cari, sisip / duplikat / hapus / pindah baris, cut-copy-paste (juga ke Excel), sortir kolom. Sel yang bukan angka ditandai merah. Tombol <b>Periksa</b> mencari koordinat ganda, lonjakan elevasi, nilai no-data (−999) dan kolom N/E tertukar. Hasil bisa disimpan kembali ke TXT, diekspor ke STR Surpac / CSV, atau langsung diimpor menjadi layer.</p>
   <h4>Citra & GIS</h4>
+  <p><b>Panel</b>: Layer, DTM, Citra dan Properti bisa disembunyikan (tombol × di judul panel, tampilkan lagi dengan <b>Ctrl+B</b> atau menu Tampilan → Panel), diciutkan (klik panah / klik ganda judul), dilebarkan (seret tepi panel; klik ganda = lebar semula) dan diatur tingginya (seret batas antar panel). Pilih banyak layer / DTM / citra dengan <b>Ctrl+klik</b> atau <b>Shift+klik</b>, lalu <b>Delete</b>, tombol Hapus di judul panel, atau klik kanan untuk tampilkan / sembunyikan / hapus sekaligus.</p>
   <p><b>ORTHO</b> memuat GeoTIFF atau JPG/PNG dengan world file (.jgw/.pgw/.tfw). Citra tanpa georeferensi ditempatkan menutupi area data, lalu diluruskan dengan <b>GEOREF</b> (2 titik: klik di citra lalu posisi sebenarnya). Citra bisa ditampilkan datar atau di-drape ke DTM. GeoTIFF berukuran besar (puluhan ribu piksel, beberapa GB) dibaca per tile langsung dari disk: tampilan awal memakai overview, lalu bagian yang sedang dilihat dimuat tajam pada resolusi layar saat diperbesar. Untuk file sangat besar, GeoTIFF tiled dengan overview (COG) paling cepat. <b>SAT</b> mengunduh citra satelit (perlu internet dan zona UTM proyek); tile tersimpan di cache disk dan tile zoom lebih tinggi diunduh otomatis untuk area yang diperbesar. <b>OV</b> melakukan overlay intersect / union / erase pada polygon dengan elevasi dari string asal, drape DTM, atau tetap, termasuk luas permukaan 3D.</p>
   <h4>Volume</h4>
   <p>Volume dihitung eksak dengan perpotongan segitiga TIN (metode prisma segitiga seperti Surpac) dan dilaporkan per segmen batas.</p>

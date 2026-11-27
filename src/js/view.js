@@ -701,17 +701,21 @@ export class GView {
     ctx.restore();
   }
   drawSelection() {
+    // sorotan transparan di bawah/atas garis: style asli string (warna, jenis garis, marker) tetap terlihat
     const sel = selItems(); if (!sel.length) return;
     const ctx = this.ctx; ctx.save();
-    ctx.strokeStyle = this.colors.sel; ctx.fillStyle = this.colors.sel; ctx.lineWidth = 2.6;
     const many = sel.length > 1;
+    ctx.lineJoin = 'round'; ctx.lineCap = 'round';
     for (const { item: it } of sel) {
       const P = it.pts.map(p => this.project(p));
       if (it.type === 'line' && P.length > 1) {
-        ctx.beginPath(); P.forEach((s, i) => i ? ctx.lineTo(s[0], s[1]) : ctx.moveTo(s[0], s[1])); if (it.closed) ctx.closePath(); ctx.stroke();
+        ctx.beginPath(); P.forEach((s, i) => i ? ctx.lineTo(s[0], s[1]) : ctx.moveTo(s[0], s[1])); if (it.closed) ctx.closePath();
+        ctx.globalAlpha = 0.28; ctx.strokeStyle = this.colors.sel; ctx.lineWidth = 9; ctx.stroke();
+        ctx.globalAlpha = 0.9; ctx.lineWidth = 1; ctx.setLineDash([5, 4]); ctx.stroke(); ctx.setLineDash([]);
       }
-      if (!many || P.length < 400) { ctx.lineWidth = 1.5; for (const s of P) ctx.strokeRect(s[0] - 3.5, s[1] - 3.5, 7, 7); ctx.lineWidth = 2.6; }
-      if (P.length) ctx.fillRect(P[0][0] - 4, P[0][1] - 4, 8, 8);
+      ctx.globalAlpha = 1; ctx.strokeStyle = this.colors.sel; ctx.fillStyle = this.colors.sel;
+      if (!many || P.length < 400) { ctx.lineWidth = 1.2; for (const s of P) ctx.strokeRect(s[0] - 5.5, s[1] - 5.5, 11, 11); }
+      if (P.length) { ctx.lineWidth = 2; ctx.strokeRect(P[0][0] - 6.5, P[0][1] - 6.5, 13, 13); }
       // arah string
       if (it.type === 'line' && P.length > 1) {
         const a = P[0], b = P[1]; const ang = Math.atan2(b[1] - a[1], b[0] - a[0]);
