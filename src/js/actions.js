@@ -1580,3 +1580,34 @@ export async function stringVisibility() {
   checkpoint(); hideStrings(show, false); hideStrings(hide, true);
   toast(`${show.length} string tampil, ${hide.length} string disembunyikan`, 'ok');
 }
+
+// =====================================================================
+// GABUNG OBJEK TERPILIH (J dengan 2+ objek terpilih) — ujung terdekat disambung berurutan
+// =====================================================================
+export function joinSelected() {
+  const all = selItems().filter(x => x.item.type === 'line' ? !x.item.closed && x.item.pts.length > 1 : x.item.pts.length === 1);
+  if (all.length < 2) { toast('Pilih minimal 2 garis terbuka / titik mandiri untuk digabung', 'warn'); return false; }
+  checkpoint();
+  const ends = (it) => [it.pts[0], it.pts[it.pts.length - 1]];
+  let cur = all[0]; const rest = all.slice(1); let n = 1;
+  while (rest.length) {
+    // cari pasangan ujung terdekat antara rangkaian sekarang dan objek tersisa
+    let best = null;
+    const ce = ends(cur.item);
+    rest.forEach((o, k) => {
+      const oe = ends(o.item);
+      [[0, 0], [0, 1], [1, 0], [1, 1]].forEach(([a, b]) => { const d = Math.hypot(ce[a][0] - oe[b][0], ce[a][1] - oe[b][1]); if (!best || d < best.d) best = { k, a, b, d }; });
+    });
+    const o = rest.splice(best.k, 1)[0];
+    const A = { layer: cur.layer, item: cur.item, end: best.a ? 'end' : 'start' };
+    const B = o.item.type === 'points' ? { layer: o.layer, item: o.item, idx: 0 } : { layer: o.layer, item: o.item, end: best.b ? 'end' : 'start' };
+    if (cur.item.type === 'points') { A.idx = 0; delete A.end; }
+    // joinAny menyambung A(ujung) → B; bila A di ujung awal, balik dulu agar arah terjaga
+    if (A.end === 'start') { cur.item.pts.reverse(); A.end = 'end'; }
+    const r = E.joinAny(A, B);
+    cur = { layer: cur.layer, item: r.item }; n++;
+  }
+  setSel([cur]); emit('changed'); emit('selection');
+  toast(`${n} objek digabung menjadi string ${cur.item.sn} (${cur.item.pts.length} titik)`, 'ok');
+  return true;
+}

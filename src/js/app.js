@@ -132,7 +132,7 @@ const MENUS = [
     { h: 'Break & join' },
     { label: 'Break di titik', cmd: 'brk-point' }, { label: 'Break antar 2 vertex (→ titik mandiri)', cmd: 'brk-edge' },
     { label: 'Break segmen → titik mandiri', cmd: 'brk-segment' }, { label: 'Break string → titik mandiri', cmd: 'brk-string' },
-    { label: 'Join string sama', cmd: 'join-same' }, { label: 'Join antar string berbeda', cmd: 'join-any' }, { label: 'Hapus segmen', cmd: 'tool-sdel' },
+    { label: 'Gabungkan objek terpilih (ujung terdekat)', cmd: 'join-sel' }, { label: 'Join string sama', cmd: 'join-same' }, { label: 'Join antar string berbeda', cmd: 'join-any' }, { label: 'Hapus segmen', cmd: 'tool-sdel' },
     { h: 'String' },
     { label: 'Ganti nomor string…', cmd: 'renum' }, { label: 'Tutup / buka string', cmd: 'close' }, { label: 'Balik arah string', cmd: 'reverse' },
     { label: 'Ubah garis ↔ titik', cmd: 'type' }, { label: 'Set / drape elevasi…', cmd: 'setz' }] },
@@ -212,6 +212,7 @@ on('ctxmenu', ({ x, y, hit }) => {
     items.push('-', it('Sembunyikan objek ini', 'hide'), it('Tampilkan hanya objek ini', 'isolate'),
       { label: `Sembunyikan string ${sns.join(', ')}`, key: '', fn: () => { checkpoint(); const n = A.hideStrings(sns, true); toast(`${n} segmen string ${sns.join(', ')} disembunyikan — Ctrl+G tampilkan semua`, 'ok'); } },
       { label: `Tampilkan hanya string ${sns.join(', ')}`, key: '', fn: () => { checkpoint(); const n = A.showOnlyStrings(sns); toast(`Hanya string ${sns.join(', ')} yang tampil (${n} segmen lain disembunyikan)`, 'ok'); } });
+    if (sel.length >= 2) items.push('-', it('Gabungkan objek terpilih (join)', 'join-sel'));
     if (sel.some(s => s.item.type === 'line' && s.item.closed)) items.push('-', it('Klip data dengan batas ini…', 'clip-sel'));
     items.push('-', it('Salin', 'copy'), { label: 'Hapus', key: 'Delete', danger: true, fn: () => run('del') });
     items.push('-');
@@ -289,6 +290,7 @@ async function run(cmd) {
     case 'typecoord': return T.typeCoordinate();
     case 'brk-point': case 'brk-edge': case 'brk-segment': case 'brk-string': S.settings.brkMode = cmd.slice(4); if (S.tool !== 'brk') setTool('brk'); return setToolOpt('brk', S.settings.brkMode);
     case 'dup-extend': case 'dup-dup': case 'dup-standalone': S.settings.dupMode = cmd.slice(4); if (S.tool !== 'vdup') setTool('vdup'); return setToolOpt('vdup', S.settings.dupMode);
+    case 'join-sel': return A.joinSelected();
     case 'join-same': case 'join-any': S.settings.joinMode = cmd.slice(5); if (S.tool !== 'join') setTool('join'); return setToolOpt('join', S.settings.joinMode);
     case 'overlay': return A.overlayDialog(); case 'ortho': return A.loadOrtho(); case 'georef': V.setView('plan'); return A.georef2(); case 'sat': return A.loadSatellite(V); case 'crs': return A.crsDialog();
     case 'layer-new': return A.newLayer();
@@ -324,6 +326,7 @@ async function run(cmd) {
     case 'copypaste': if (!selItems().length) { toast('Pilih objek dulu', 'warn'); return; } A.copySel(); return run('paste2');
     case 'about': return A.about();
     default:
+      if (cmd === 'tool-join' && S.tool !== 'join' && selItems().filter(x => x.item.type === 'line' ? !x.item.closed : x.item.pts.length === 1).length >= 2) return A.joinSelected();
       if (cmd.startsWith('tool-')) return setTool(cmd.slice(5));
   }
 }
@@ -569,7 +572,7 @@ function renderRight() {
       : [['same', 'String sama', 'Hanya menggabungkan ujung / titik dengan nomor string yang sama (seperti join segmen Surpac)'], ['any', 'Antar string', 'Boleh menggabungkan string berbeda; hasil memakai nomor string yang diklik pertama']];
     const cur = isB ? (S.settings.brkMode || 'point') : (S.settings.joinMode || 'same');
     html += `<h3>${isB ? 'Break' : 'Join'} — opsi</h3><div class="optlist">${opts.map(([v, l, d]) => `<button class="optbtn ${cur === v ? 'on' : ''}" data-opt="${v}"><b>${l}</b><small>${d}</small></button>`).join('')}</div>
-      <p class="muted">${isB ? 'Klik garis sesuai opsi. Ctrl+Z untuk membatalkan.' : 'Klik ujung garis terbuka atau titik mandiri, lalu klik berikutnya. Join berlanjut berantai dari ujung hasil — Esc untuk selesai. Klik kedua ujung garis yang sama = menutup string.'}</p>`;
+      <p class="muted">${isB ? 'Klik garis sesuai opsi. Ctrl+Z untuk membatalkan.' : 'Klik ujung garis terbuka atau titik mandiri, lalu klik berikutnya. Bila beberapa ujung bertumpuk, string yang sama diutamakan; bila masih ragu muncul pilihan. Join berlanjut berantai dari ujung hasil — Esc untuk selesai. Klik kedua ujung garis yang sama = menutup string.'}</p>${isB ? '' : '<div class="btnrow"><button class="btn" data-a="join-sel" title="Pilih 2+ objek dulu (alat Pilih), lalu klik ini atau tekan J">Gabungkan objek terpilih</button></div>'}`;
   } else if (S.tool === 'tridel') {
     html += `<h3>Hapus segitiga DTM</h3><p class="muted">Klik segitiga untuk menghapus satu, atau seret kotak untuk menghapus semua segitiga yang titik beratnya di dalam kotak. Ctrl+Z untuk membatalkan.</p><div class="btnrow"><button class="btn" data-a="dtm-longtri">Hapus segitiga panjang / tipis…</button></div>`;
   } else if (['line', 'point', 'poly', 'clip'].includes(S.tool) && digInfo) {
@@ -744,6 +747,7 @@ const CMDS = [
   [['BRE', 'BR2', 'BREAKEDGE'], 'brk-edge', 'Break antar 2 vertex (bagian 1 titik → titik mandiri)'],
   [['BRSEG', 'BRG'], 'brk-segment', 'Break segmen → titik mandiri'],
   [['BRSTR', 'BRS'], 'brk-string', 'Break string → titik mandiri'],
+  [['JSEL', 'JOINSEL', 'GABUNG'], 'join-sel', 'Gabungkan objek terpilih (ujung terdekat)'],
   [['J', 'JOIN'], 'tool-join', 'Join ujung garis / titik mandiri (opsi terakhir)'],
   [['DUP', 'DUPV', 'VDUP'], 'tool-vdup', 'Duplikat vertex (opsi terakhir)'],
   [['DPT', 'DUP2'], 'dup-dup', 'Duplikat vertex di tempat (1 → 2 titik)'],
