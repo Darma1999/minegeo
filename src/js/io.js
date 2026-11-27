@@ -20,7 +20,7 @@ export function parseSTR(text, name = 'STR') {
       } else {
         let closed = false;
         const a = cur[0], b = cur[cur.length - 1];
-        if (cur.length > 3 && Math.abs(a[0] - b[0]) < 1e-6 && Math.abs(a[1] - b[1]) < 1e-6 && Math.abs(a[2] - b[2]) < 1e-6) {
+        if (cur.length > 3 && Math.abs(a[0] - b[0]) < 1e-4 && Math.abs(a[1] - b[1]) < 1e-4 && Math.abs(a[2] - b[2]) < 1e-3) {
           closed = true; cur.pop();
         }
         items.push({ type: 'line', sn: curSn, closed, pts: cur });

@@ -825,7 +825,7 @@ let autoTimer = null;
 on('changed', () => { clearTimeout(autoTimer); autoTimer = setTimeout(() => A.autoUpdateDTMs(), 450); });
 on('layers-saved', () => { renderLeft(); updateTitle(); });
 on('pick', () => renderRight());
-on('changed', () => { S.dirty = true; T.invalidateProj(); V.needsRebuild = true; V.render(); renderLeft(); renderRight(); updateTitle(); if (S.section) refreshSection(); });
+on('changed', () => { T.cancelStackPick(); S.dirty = true; T.invalidateProj(); V.needsRebuild = true; V.render(); renderLeft(); renderRight(); updateTitle(); if (S.section) refreshSection(); });
 on('visual', () => { V.needsRebuild = true; V.render(); renderLeft(); updateTitle(); if (S.section) refreshSection(); });
 on('styles', () => { S.dirty = true; invalidateStyles(); V.needsStrings = true; V.render(); renderRight(); updateTitle(); });
 on('imported', () => { S.dirty = true; V.ensureOrigin(); V.needsRebuild = true; renderLeft(); renderRight(); updateTitle(); V.fit(); });
@@ -1138,6 +1138,7 @@ async function osnapDialog() {
   Object.assign(S.settings.snap, v); syncSnapBtns();
 }
 function escAction() {
+  if (T.cancelStackPick()) { cmdLog('*Batal*'); return; }
   if (S.tool === 'pick') { T.finishPick(false); cmdLog('*Batal*'); return; }
   if (S.tool === 'ppoint') { T.cancelPPick(); cmdLog('*Batal*'); return; }
   const dig = ['line', 'point', 'poly', 'clip'].includes(S.tool);

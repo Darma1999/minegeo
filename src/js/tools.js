@@ -4,6 +4,7 @@ import { distPointSeg, dist2, dist3, azimuth, toDMS, polyLength, polyArea } from
 import { tinIndexOf } from './view.js';
 import { planeSlope } from './dtmstyle.js';
 import * as E from './edit.js';
+import { effStyle } from './styles.js';
 import { form, toast, fmt } from './ui.js';
 
 let V = null;
@@ -54,7 +55,7 @@ export function setTool(t) {
   if (S.tool === 'pick' && pick && t !== 'pick') { finishPick(false); }
   if (S.tool === 'ppoint' && ppick && t !== 'ppoint') { const r = ppick; ppick = null; r.resolve(null); }
   if ((S.tool === 'line' || S.tool === 'point' || S.tool === 'poly') && tmp.length) finishDigitize(true);
-  S.tool = t; tmp = []; joinFirst = null; box = null; cont = null; if (t !== 'identify') idInfo = null;
+  S.tool = t; tmp = []; joinFirst = null; box = null; cont = null; stackPick = null; hoverV = null; if (t !== 'identify') idInfo = null;
   emit('tool', t); V.render();
 }
 export function resetTemp() { tmp = []; joinFirst = null; cont = null; V.render(); emitDig(); }
@@ -82,25 +83,146 @@ export function findVertex(sx, sy, r = 10, exclude) {
   });
   return best;
 }
-// semua vertex yang bertumpuk di posisi yang sama (beda string / layer / segmen)
-export function verticesAt(v, tol = 0.002) {
-  const out = []; const [x, y] = v.p;
-  visibleItems((ly, it) => it.pts.forEach((p, i) => { if (Math.abs(p[0] - x) <= tol && Math.abs(p[1] - y) <= tol) out.push({ layer: ly, item: it, idx: i, p }); }));
+// semua vertex yang bertumpuk di lokasi yang sama di layar (beda string / layer / segmen, atau
+// ujung awal & akhir string yang sama). Toleransi layar agar titik yang tampak menumpuk ikut terdeteksi.
+export function verticesAt(v, px = 4, tol = 0.002) {
+  const out = []; const [x, y] = v.p; const c = V.project(v.p);
+  visibleItems((ly, it) => {
+    const P = proj(it);
+    it.pts.forEach((p, i) => { if ((Math.abs(p[0] - x) <= tol && Math.abs(p[1] - y) <= tol) || Math.hypot(P[i][0] - c[0], P[i][1] - c[1]) <= px) out.push({ layer: ly, item: it, idx: i, p }); });
+  });
   return out;
 }
-async function chooseStacked(stack) {
-  const { fCraw } = await import('./prec.js');
-  const opts = stack.map((s, k) => ({ value: String(k), label: `Layer ${s.layer.name} • String ${s.item.sn}${s.item.type === 'points' ? ' (titik mandiri)' : ` • titik ke-${s.idx + 1} dari ${s.item.pts.length}${s.item.closed ? ' (tertutup)' : ''}`} • Z ${fCraw(+s.p[2] || 0)}${s.p[3] ? ' • ' + s.p[3] : ''}` }));
-  const v = await form(`${stack.length} titik bertumpuk di lokasi ini`, [
-    { key: 'p', type: 'html', html: `<p class="muted">X ${fCraw(stack[0].p[0])} • Y ${fCraw(stack[0].p[1])}. Centang titik yang ingin <b>dihapus</b>; yang tidak dicentang tetap.</p>` },
-    { key: 'del', label: 'Hapus titik', type: 'checklist', value: [], options: opts }
-  ], { okText: 'Hapus yang dicentang', wide: true });
-  if (!v || !v.del.length) return;
-  checkpoint();
-  // hapus dari indeks terbesar per item agar indeks lain tidak bergeser
-  v.del.map(k => stack[+k]).sort((a, b) => (a.item.id - b.item.id) || (b.idx - a.idx)).forEach(s => E.deleteVertex(s.layer, s.item, s.idx));
-  emit('changed'); toast(`${v.del.length} dari ${stack.length} titik bertumpuk dihapus`, 'ok');
+// keterangan satu vertex: bagian dari objek apa (agar titik yang tampak "mandiri" karena style tetap jelas sambungannya)
+export function describeVertex(s) {
+  const it = s.item, n = it.pts.length;
+  if (it.type === 'points') return { short: `Str ${it.sn} • mandiri`, long: `Layer ${s.layer.name} • String ${it.sn} • titik mandiri (tidak tersambung)`, end: null };
+  const end = it.closed || n < 2 ? null : s.idx === 0 ? 'start' : s.idx === n - 1 ? 'end' : null;
+  const hidden = effStyle(s.layer, it).line === 'none';
+  return {
+    short: `Str ${it.sn} • ${s.idx + 1}/${n}`,
+    long: `Layer ${s.layer.name} • String ${it.sn} • vertex ke-${s.idx + 1} dari ${n} — tersambung dalam ${it.closed ? 'polygon' : 'garis'}${end ? (end === 'start' ? ' (ujung awal)' : ' (ujung akhir)') : ''}${hidden ? ' • garis disembunyikan oleh style' : ''}`,
+    end
+  };
 }
+// ---- pemilih titik bertumpuk: titik-titik "dikipas" di sekitar lokasi, pilih langsung dengan kursor ----
+let stackPick = null;   // { stack, w (lokasi dunia), pos: [[x,y]], hover, chips: [{label, fn, r}] }
+export const getStackPick = () => stackPick;
+export function cancelStackPick() { if (!stackPick) return false; stackPick = null; V.render(); return true; }
+function stackActions(stack) {
+  const acts = [];
+  // ujung awal & akhir string yang sama → tutup polygon; ujung-ujung string berbeda / titik mandiri → sambungkan
+  const ends = stack.map(s => ({ s, d: describeVertex(s) })).filter(x => x.d.end || x.s.item.type === 'points');
+  const byItem = new Map(); for (const x of ends) { if (x.s.item.type === 'points') continue; const a = byItem.get(x.s.item) || []; a.push(x); byItem.set(x.s.item, a); }
+  for (const [it, a] of byItem) if (a.length >= 2 && it.pts.length > 2) {
+    acts.push({ label: `Tutup polygon str ${it.sn}`, title: 'Ujung awal & akhir string ini berada di titik yang sama: jadikan polygon tertutup (titik ganda dibuang)', fn: () => { checkpoint(); it.pts.pop(); it.closed = it.pts.length >= 3; emit('changed'); toast(`String ${it.sn} ditutup menjadi polygon (${it.pts.length} titik)`, 'ok'); } });
+  }
+  const others = ends.filter(x => !(byItem.get(x.s.item)?.length >= 2));
+  if (others.length >= 2 && others[0].s.item !== others[1].s.item) {
+    const [A, B] = others;
+    const ref = (x) => x.s.item.type === 'points' ? { layer: x.s.layer, item: x.s.item, idx: x.s.idx } : { layer: x.s.layer, item: x.s.item, end: x.d.end };
+    acts.push({ label: `Sambungkan (str ${A.s.item.sn} + ${B.s.item.sn})`, title: 'Gabungkan kedua ujung yang bertemu di titik ini menjadi satu string (titik ganda dibuang)', fn: () => { checkpoint(); E.joinAny(ref(A), ref(B)); emit('changed'); toast('Ujung disambungkan menjadi satu string', 'ok'); } });
+  }
+  acts.push({ label: `Hapus semua (${stack.length})`, danger: true, title: 'Hapus semua titik bertumpuk di lokasi ini', fn: () => { checkpoint(); delStack(stack); emit('changed'); toast(`${stack.length} titik bertumpuk dihapus`, 'ok'); } });
+  acts.push({ label: 'Batal', title: 'Esc / klik kanan', fn: () => { } });
+  return acts;
+}
+function delStack(list) {
+  // indeks terbesar dulu per item agar indeks lain tidak bergeser
+  list.slice().sort((a, b) => (a.item.id - b.item.id) || (b.idx - a.idx)).forEach(s => { if (s.item.pts[s.idx] === s.p) E.deleteVertex(s.layer, s.item, s.idx); });
+}
+function openStackPick(stack) {
+  stackPick = { stack, w: stack[0].p.slice(0, 3), hover: -1, chipHover: -1, acts: stackActions(stack), pos: [], chips: [] };
+  toast(`${stack.length} titik bertumpuk: klik titik yang ingin dihapus (arahkan kursor untuk melihat sambungannya). Esc = batal`, 'info');
+  V.render();
+}
+function layoutStackPick() {
+  const sp = stackPick; const c = V.project(sp.w); const n = sp.stack.length;
+  // nomor dikipas pada busur di ATAS lokasi; tombol aksi & keterangan di bawahnya
+  const span = n === 1 ? 0 : Math.min(160, 50 * (n - 1)) * Math.PI / 180;
+  const step = n > 1 ? span / (n - 1) : 0;
+  const R = n > 1 ? Math.max(50, 19 / Math.sin(step / 2)) : 50;
+  sp.c = c;
+  sp.pos = sp.stack.map((_, k) => {
+    const a = -Math.PI / 2 - span / 2 + k * step;
+    return [Math.max(16, Math.min(V.W - 16, c[0] + R * Math.cos(a))), Math.max(16, Math.min(V.H - 16, c[1] + R * Math.sin(a)))];
+  });
+}
+function stackHit(sx, sy) {
+  const sp = stackPick; if (!sp) return null;
+  for (let k = 0; k < sp.pos.length; k++) if (Math.hypot(sp.pos[k][0] - sx, sp.pos[k][1] - sy) <= 15) return { k };
+  for (let k = 0; k < sp.chips.length; k++) { const r = sp.chips[k]; if (sx >= r[0] && sx <= r[0] + r[2] && sy >= r[1] && sy <= r[1] + r[3]) return { chip: k }; }
+  return null;
+}
+function stackClick(sx, sy) {
+  const sp = stackPick; const h = stackHit(sx, sy);
+  stackPick = null;
+  if (h && h.k !== undefined) {
+    const s = sp.stack[h.k];
+    if (s.item.pts[s.idx] !== s.p) { toast('Titik sudah berubah — klik lagi', 'warn'); V.render(); return; }
+    checkpoint(); const r = E.deleteVertex(s.layer, s.item, s.idx); emit('changed');
+    const d = describeVertex(s);
+    toast(`Dihapus: ${d.short}${r === 'point' ? ' — sisa 1 titik menjadi titik mandiri' : ''}. ${sp.stack.length - 1} titik lain tetap.`, 'ok');
+    return;
+  }
+  if (h && h.chip !== undefined) { sp.acts[h.chip].fn(); V.render(); return; }
+  V.render();   // klik di luar = batal
+}
+function drawItemPath(ctx, v, it, col) {
+  const P = it.pts.map(p => v.project(p));
+  ctx.strokeStyle = col; ctx.fillStyle = col;
+  if (it.type === 'line' && P.length > 1) {
+    ctx.lineWidth = 3; ctx.setLineDash([7, 4]);
+    ctx.beginPath(); P.forEach((q, i) => i ? ctx.lineTo(q[0], q[1]) : ctx.moveTo(q[0], q[1])); if (it.closed) ctx.closePath(); ctx.stroke(); ctx.setLineDash([]);
+  }
+  for (const q of P) { ctx.beginPath(); ctx.arc(q[0], q[1], 3, 0, Math.PI * 2); ctx.fill(); }
+}
+function drawStackPick(ctx, v) {
+  const sp = stackPick; if (!sp) return;
+  layoutStackPick();
+  const c = sp.c, accent = v.colors.accent, n = sp.stack.length;
+  if (sp.hover >= 0) { const s = sp.stack[sp.hover]; drawItemPath(ctx, v, s.item, '#facc15'); }
+  ctx.font = '11px Segoe UI, sans-serif'; ctx.textBaseline = 'middle';
+  sp.stack.forEach((s, k) => {
+    const [x, y] = sp.pos[k]; const on = sp.hover === k; const col = effStyle(s.layer, s.item).color;
+    ctx.strokeStyle = on ? '#facc15' : 'rgba(148,163,184,.8)'; ctx.lineWidth = 1; ctx.setLineDash([3, 3]);
+    ctx.beginPath(); ctx.moveTo(c[0], c[1]); ctx.lineTo(x, y); ctx.stroke(); ctx.setLineDash([]);
+    ctx.fillStyle = 'rgba(15,23,42,.92)'; ctx.beginPath(); ctx.arc(x, y, on ? 15 : 13, 0, Math.PI * 2); ctx.fill();
+    ctx.lineWidth = on ? 3 : 2; ctx.strokeStyle = on ? '#facc15' : col; ctx.stroke();
+    ctx.fillStyle = '#fff'; ctx.textAlign = 'center'; ctx.font = 'bold 12px Segoe UI, sans-serif'; ctx.fillText(String(k + 1), x, y + 0.5);
+    // label singkat di samping
+    ctx.font = '11px Segoe UI, sans-serif'; const lab = describeVertex(s).short;
+    const tw = ctx.measureText(lab).width;
+    const up = Math.abs(x - c[0]) < 30 || n > 3;   // dekat sumbu tengah / banyak titik: label di atas nomor
+    const right = x >= c[0];
+    const lx = up ? x - tw / 2 : right ? x + 19 : x - 19 - tw, ly = up ? y - 26 : y;
+    ctx.fillStyle = 'rgba(15,23,42,.85)'; ctx.fillRect(lx - 3, ly - 8, tw + 6, 16);
+    ctx.fillStyle = on ? '#facc15' : '#e2e8f0'; ctx.textAlign = 'left'; ctx.fillText(lab, lx, ly);
+  });
+  ctx.fillStyle = '#facc15'; ctx.beginPath(); ctx.arc(c[0], c[1], 3.5, 0, Math.PI * 2); ctx.fill();
+  // tombol aksi di bawah lokasi
+  ctx.font = '12px Segoe UI, sans-serif'; ctx.textAlign = 'left';
+  const ws = sp.acts.map(a => ctx.measureText(a.label).width + 16);
+  const total = ws.reduce((a, b) => a + b, 0) + 6 * (ws.length - 1);
+  let x = Math.max(6, Math.min(V.W - total - 6, c[0] - total / 2)); const y = Math.min(V.H - 30, c[1] + 22);
+  sp.chips = sp.acts.map((a, k) => {
+    const r = [x, y, ws[k], 22]; const on = sp.chipHover === k;
+    ctx.fillStyle = on ? (a.danger ? '#be123c' : accent) : 'rgba(15,23,42,.92)'; ctx.strokeStyle = a.danger ? '#f43f5e' : accent; ctx.lineWidth = 1;
+    ctx.beginPath(); ctx.roundRect ? ctx.roundRect(r[0], r[1], r[2], r[3], 6) : ctx.rect(r[0], r[1], r[2], r[3]); ctx.fill(); ctx.stroke();
+    ctx.fillStyle = on ? '#0b1020' : (a.danger ? '#fda4af' : '#e2e8f0'); if (on && a.danger) ctx.fillStyle = '#fff';
+    ctx.fillText(a.label, r[0] + 8, r[1] + 11.5);
+    x += ws[k] + 6; return r;
+  });
+  // keterangan lengkap titik yang disorot
+  const info = sp.hover >= 0 ? describeVertex(sp.stack[sp.hover]).long + ` • Z ${(+sp.stack[sp.hover].p[2] || 0).toFixed(3)}${sp.stack[sp.hover].p[3] ? ' • ' + sp.stack[sp.hover].p[3] : ''} — klik untuk HAPUS titik ini`
+    : sp.chipHover >= 0 ? sp.acts[sp.chipHover].title : `${sp.stack.length} titik bertumpuk — arahkan kursor ke nomor untuk melihat objeknya, klik untuk menghapus`;
+  const iw = ctx.measureText(info).width + 14; const ix = Math.max(6, Math.min(V.W - iw - 6, c[0] - iw / 2)); const iy = y + 28 > V.H - 22 ? c[1] - 140 : y + 28;
+  ctx.fillStyle = 'rgba(15,23,42,.94)'; ctx.fillRect(ix, iy, iw, 20); ctx.fillStyle = '#e2e8f0'; ctx.fillText(info, ix + 7, iy + 10.5);
+}
+// sorotan sambungan saat kursor di atas vertex (alat hapus/pindah/duplikat vertex, break, join)
+let hoverV = null;
+export const getHover = () => hoverV && { n: hoverV.n, sn: hoverV.item.sn, idx: hoverV.idx };
+const HOVER_TOOLS = new Set(['vdel', 'vmove', 'vdup', 'brk', 'join', 'vins']);
 export function findSegment(sx, sy, r = 8, exclude, filter) {
   let best = null, bd = r;
   visibleItems((ly, it) => {
@@ -177,6 +299,7 @@ export function snapAt(sx, sy, exclude) {
 
 // ---------------- event ----------------
 function onDown(e, sx, sy) {
+  if (stackPick) { stackClick(sx, sy); return; }
   const t = S.tool;
   if (t === 'select') {
     const sel = selItems();
@@ -241,7 +364,7 @@ function onDown(e, sx, sy) {
     const v = findVertex(sx, sy, 10);
     if (!v) { toast('Klik tepat pada vertex', 'warn'); return; }
     const stack = verticesAt(v);
-    if (stack.length > 1) { chooseStacked(stack); return; }
+    if (stack.length > 1) { openStackPick(stack); return; }
     checkpoint(); E.deleteVertex(v.layer, v.item, v.idx); emit('changed'); return;
   }
   if (t === 'sdel') {
@@ -302,6 +425,17 @@ function onDown(e, sx, sy) {
 }
 function onMove(e, sx, sy) {
   cursorS = [sx, sy];
+  if (stackPick) {
+    const h = stackHit(sx, sy); const hv = h && h.k !== undefined ? h.k : -1, hc = h && h.chip !== undefined ? h.chip : -1;
+    if (hv !== stackPick.hover || hc !== stackPick.chipHover) { stackPick.hover = hv; stackPick.chipHover = hc; V.render(); }
+    V.ov.style.cursor = h ? 'pointer' : '';
+    return;
+  }
+  if (HOVER_TOOLS.has(S.tool) && !drag) {
+    const v = findVertex(sx, sy, 10);
+    const key = v ? v.item.id + ':' + v.idx : null;
+    if (key !== (hoverV && hoverV.key)) { hoverV = v ? { ...v, key, n: verticesAt(v).length } : null; V.render(); }
+  } else if (hoverV) { hoverV = null; }
   if (drag && drag.kind === 'pan') { V.pan(sx - drag.x, sy - drag.y); drag.x = sx; drag.y = sy; return; }
   if (drag && drag.kind === 'vertex') {
     if (!drag.moved) { if (Math.abs(sx - drag.x0) + Math.abs(sy - drag.y0) < 3) return; if (!drag.dup) checkpoint(); drag.moved = true; }
@@ -399,6 +533,7 @@ async function onDbl(e, sx, sy) {
   for (let i = 0; i < P.length; i++) if (Math.abs(P[i][0] - sx) < 8 && Math.abs(P[i][1] - sy) < 8) { await editVertex(s.item, i); return; }
 }
 function onRight(e, sx, sy) {
+  if (cancelStackPick()) return;
   const t = S.tool;
   if (t === 'select' || t === 'pan' || t === 'orbit' || t === 'identify') { const hit = findAnyItem(sx, sy, 9); emit('ctxmenu', { x: e.clientX, y: e.clientY, hit }); return; }
   if (t === 'line' || t === 'point' || t === 'poly') { finishDigitize(true); return; }
@@ -631,6 +766,14 @@ export function identifyAt(sx, sy) {
 // ---------------- overlay ----------------
 function drawOverlay(ctx, v) {
   const accent = v.colors.accent;
+  if (hoverV && HOVER_TOOLS.has(S.tool) && !stackPick && !drag) {
+    ctx.save(); ctx.globalAlpha = 0.85; drawItemPath(ctx, v, hoverV.item, accent); ctx.restore();
+    const q = v.project(hoverV.p);
+    ctx.save(); ctx.strokeStyle = '#facc15'; ctx.lineWidth = 2; ctx.beginPath(); ctx.arc(q[0], q[1], 8, 0, Math.PI * 2); ctx.stroke();
+    if (hoverV.n > 1) { const t = `${hoverV.n} titik bertumpuk`; ctx.font = 'bold 11px Segoe UI, sans-serif'; const w = ctx.measureText(t).width + 10; ctx.fillStyle = 'rgba(15,23,42,.92)'; ctx.fillRect(q[0] + 11, q[1] - 24, w, 17); ctx.fillStyle = '#facc15'; ctx.textBaseline = 'middle'; ctx.fillText(t, q[0] + 16, q[1] - 15.5); }
+    ctx.restore();
+  }
+  if (stackPick) { ctx.save(); drawStackPick(ctx, v); ctx.restore(); }
   if (tmp.length && DIG.has(S.tool)) {
     const col = S.tool === 'section' ? '#f43f5e' : S.tool === 'clip' ? '#f59e0b' : accent;
     ctx.strokeStyle = col; ctx.fillStyle = col; ctx.lineWidth = 2;

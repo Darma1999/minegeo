@@ -398,6 +398,12 @@ sec('12. Foto udara: kamera & titik kontrol');
 // ===================================================================
 sec('13. Citra besar & satelit');
 {
+  // polygon Surpac tertutup yang titik akhirnya berbeda Z sangat kecil tetap dikenali tertutup (bukan titik ganda)
+  const str = 'x,01/01/2026,,\n0, 0.000, 0.000, 0.000, 0.000, 0.000, 0.000\n93, 2000.000, 1000.000, 100.000, A\n93, 2000.000, 1010.000, 100.000,\n93, 2010.000, 1010.000, 100.000,\n93, 2000.000, 1000.000, 100.0004,\n0, 0.000, 0.000, 0.000,\n0, 0.000, 0.000, 0.000, END\n';
+  const L = IO.parseSTR(str).layers[0].items;
+  checkTrue('STR: polygon tertutup (ujung = awal, selisih Z 0,4 mm) → tertutup, tanpa titik ganda', L.length === 1 && L[0].closed === true && L[0].pts.length === 3, JSON.stringify(L.map(i => [i.type, i.closed, i.pts.length])));
+}
+{
   // ukuran gambar dibaca dari header (tanpa dekode) — JPEG baseline & PNG
   const png = new Uint8Array(33); png.set([0x89, 0x50, 0x4e, 0x47, 13, 10, 26, 10, 0, 0, 0, 13, 0x49, 0x48, 0x44, 0x52]); new DataView(png.buffer).setUint32(16, 46000); new DataView(png.buffer).setUint32(20, 38250);
   checkTrue('Ukuran PNG dari header IHDR (46000×38250)', JSON.stringify(IMG.imageDims(png)) === '[46000,38250]');
