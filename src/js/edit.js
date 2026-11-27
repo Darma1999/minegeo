@@ -16,8 +16,8 @@ function insertAfter(layer, ref, newItems) {
 export function insertVertex(item, segIdx, p) { item.pts.splice(segIdx + 1, 0, cp(p)); }
 export function deleteVertex(layer, item, idx) {
   item.pts.splice(idx, 1);
-  const min = item.type === 'line' ? 2 : 1;
-  if (item.pts.length < min) { removeItem(layer, item); return 'removed'; }
+  if (item.type === 'line' && item.pts.length === 1) { addStandalone(layer, item.sn, item.pts, item); removeItem(layer, item); return 'point'; }   // sisa 1 titik → titik mandiri
+  if (!item.pts.length) { removeItem(layer, item); return 'removed'; }
   if (item.closed && item.pts.length < 3) item.closed = false;
   return 'ok';
 }

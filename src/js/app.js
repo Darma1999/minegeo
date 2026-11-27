@@ -49,6 +49,11 @@ const ICON = {
   save: I('<path d="M5 3h11l3 3v15H5z"/><path d="M8 3v5h8V3M8 21v-7h8v7"/>'),
   open: I('<path d="M3 7h6l2 2h10v10H3z"/>'),
   key: I('<rect x="3" y="6" width="18" height="12" rx="2"/><path d="M7 10h.01M11 10h.01M15 10h.01M7 14h10"/>'),
+  hide: I('<path d="M3 3l18 18"/><path d="M10.6 6.1A10 10 0 0112 6c6 0 10 6 10 6a17 17 0 01-3.2 3.8M6.6 6.6C3.9 8.3 2 12 2 12s4 6 10 6a9.8 9.8 0 005.4-1.6"/><path d="M9.9 9.9a3 3 0 004.2 4.2"/>'),
+  unhide: I('<path d="M2 12s4-6 10-6 10 6 10 6-4 6-10 6S2 12 2 12z"/><circle cx="12" cy="12" r="3"/><path d="M19 3v4M17 5h4"/>'),
+  isolate: I('<rect x="8" y="8" width="8" height="8" rx="1"/><path d="M3 7V3h4M17 3h4v4M21 17v4h-4M7 21H3v-4"/>'),
+  boundary: I('<path d="M4 8l5-4 8 2 3 7-4 7-9-2z" stroke-dasharray="3 2"/><circle cx="9" cy="10" r="1"/><circle cx="14" cy="9" r="1"/><circle cx="12" cy="14" r="1"/><circle cx="15" cy="15" r="1"/>'),
+  clipb: I('<path d="M4 7l6-4 9 3 1 9-7 6-8-3z"/><path d="M8 9l7 2-1 5-5-1z" fill="currentColor" fill-opacity=".25"/>'),
   rotate: I('<path d="M20 12a8 8 0 11-2.3-5.6"/><path d="M20 4v5h-5"/>'),
   scale: I('<rect x="3" y="11" width="10" height="10"/><path d="M13 11l8-8M15 3h6v6"/>'),
   mirror: I('<path d="M12 3v18" stroke-dasharray="2 2"/><path d="M9 7L3 17h6zM15 7l6 10h-6z"/>'),
@@ -115,9 +120,9 @@ const MENUS = [
     { label: 'Join (string sama)', cmd: 'join-same' }, { label: 'Join antar string berbeda', cmd: 'join-any' }, '-',
     { label: 'Ganti nomor string…', cmd: 'renum', key: 'N' }, { label: 'Tutup / buka string', cmd: 'close' }, { label: 'Balik arah string', cmd: 'reverse' },
     { label: 'Ubah garis ↔ titik', cmd: 'type' }, { label: 'Set / drape elevasi', cmd: 'setz' }, '-',
-    { label: 'Klip dengan string batas terpilih…', cmd: 'clip-sel' }, { label: 'Klip manual (digitize batas)', cmd: 'tool-clip' }] },
+    { label: 'Buat boundary otomatis (titik terluar / DTM)…', cmd: 'bnd' }, { label: 'Klip dengan string batas terpilih…', cmd: 'clip-sel' }, { label: 'Klip manual (digitize batas)', cmd: 'tool-clip' }] },
   { label: 'DTM', items: [
-    { label: 'Buat DTM (TIN + breakline) dari layer', cmd: 'dtm-new' }, { label: 'Potong DTM dengan polygon batas…', cmd: 'dtm-clip' },
+    { label: 'Buat DTM (TIN + breakline) dari layer', cmd: 'dtm-new' }, { label: 'Boundary dari tepi DTM…', cmd: 'bnd' }, { label: 'Potong DTM dengan polygon batas…', cmd: 'dtm-clip' },
     { label: 'Hapus segitiga (klik / kotak)', cmd: 'tool-tridel' }, { label: 'Hapus segitiga panjang / tipis…', cmd: 'dtm-longtri' }, '-',
     { label: 'Simpan DTM (Surpac .dtm + .str)', cmd: 'dtm-save' }, { label: 'Simpan DTM sebagai…', cmd: 'dtm-saveas' }, { label: 'Buka DTM Surpac…', cmd: 'imp-dtm' }, '-',
     { label: 'Perpotongan 2 DTM → garis & batas cut/fill…', cmd: 'dtm-x' }, '-',
@@ -125,7 +130,7 @@ const MENUS = [
   { label: 'Analisis', items: [
     { label: 'Volume cut / fill (eksak)', cmd: 'vol' }, { label: 'Volume stockpile (eksak)', cmd: 'vol-sp' }, '-',
     { label: 'Penampang (section)', cmd: 'tool-section', key: 'S' }, { label: 'Ukur jarak & azimuth', cmd: 'tool-measure', key: 'M' }, { label: 'Identifikasi titik / objek', cmd: 'tool-identify' },
-    { label: 'Pergi ke koordinat', cmd: 'goto', key: 'Ctrl+G' }] },
+    { label: 'Pergi ke koordinat', cmd: 'goto', key: 'Ctrl+Shift+G' }] },
   { label: 'GIS & Citra', items: [
     { label: 'Overlay polygon dengan elevasi (intersect / union / erase)…', cmd: 'overlay' }, '-',
     { label: 'Muat orthophoto / citra (GeoTIFF, JPG + world file)…', cmd: 'ortho' }, { label: 'Georeferensi citra dengan 2 titik', cmd: 'georef' },
@@ -138,6 +143,7 @@ const MENUS = [
     { label: 'Zoom ke semua data', cmd: 'fit', key: 'F' }, '-',
     { label: 'Plan (dari atas)', cmd: 'v-plan', key: 'Home' }, { label: 'Lihat ke Utara', cmd: 'v-n', key: '2' }, { label: 'Lihat ke Timur', cmd: 'v-e', key: '3' },
     { label: 'Lihat ke Selatan', cmd: 'v-s', key: '4' }, { label: 'Isometrik', cmd: 'v-iso', key: '5' }, '-',
+    { label: 'Sembunyikan objek terpilih', cmd: 'hide', key: 'Ctrl+H' }, { label: 'Tampilkan hanya objek terpilih (isolasi)', cmd: 'isolate', key: 'Ctrl+Shift+H' }, { label: 'Tampilkan semua objek tersembunyi', cmd: 'unhide', key: 'Ctrl+G' }, '-',
     { label: 'Grid on/off', cmd: 'grid' }, { label: 'Legenda DTM on/off', cmd: 'legend' }, { label: 'Tema gelap / terang', cmd: 'theme' }, { label: 'Pengaturan…', cmd: 'settings' }] },
   { label: 'Bantuan', items: [{ label: 'Panduan singkat', cmd: 'help', key: 'F1' }, { label: 'Tentang MineGeo', cmd: 'about' }] }
 ];
@@ -216,6 +222,8 @@ async function run(cmd) {
     case 'dtm-new': return A.createDTM(); case 'contour': return A.makeContours(); case 'dtm-info': return A.dtmInfo();
     case 'vol': return A.volume(false); case 'vol-sp': return A.volume(true);
     case 'goto': return A.gotoCoord(V);
+    case 'hide': return A.hideSel(); case 'unhide': return A.unhideAll(); case 'isolate': return A.isolateSel();
+    case 'bnd': return A.autoBoundary();
     case 'fit': return V.fit();
     case 'v-plan': return V.setView('plan'); case 'v-n': return V.setView('n'); case 'v-e': return V.setView('e');
     case 'v-s': return V.setView('s'); case 'v-iso': return V.setView('iso'); case 'v-w': return V.setView('w');
@@ -243,6 +251,10 @@ const TOOLBAR_CMDS = [
   ['move2', 'Pindah 2 titik (M)', 'move2'], ['rotate', 'Putar (RO)', 'rotate'], ['scale', 'Skala (SC)', 'scale'], ['mirror', 'Cermin (MI)', 'mirror'], ['offset', 'Offset ala Surpac (O)', 'offset'],
   ['line', 'Garis dengan panjang & azimuth (LL)', 'draw-line'], ['rect', 'Persegi panjang dengan ukuran (REC)', 'draw-rect'], ['circle', 'Lingkaran (CIRCLE)', 'draw-circle']
 ];
+const TOOLBAR_CMDS2 = [
+  ['hide', 'Sembunyikan objek terpilih (Ctrl+H / HIDE)', 'hide'], ['isolate', 'Tampilkan hanya objek terpilih (Ctrl+Shift+H / ISO1)', 'isolate'], ['unhide', 'Tampilkan semua objek tersembunyi (Ctrl+G / UNHIDE)', 'unhide'],
+  ['boundary', 'Buat boundary otomatis dari titik terluar / DTM (BND)', 'bnd'], ['clipb', 'Klip data dengan string batas terpilih (CLIPB)', 'clip-sel']
+];
 function buildToolbar() {
   const tb = $('#toolbar'); tb.innerHTML = '';
   const grp = (cls) => { const g = document.createElement('div'); g.className = 'tgroup ' + (cls || ''); tb.appendChild(g); return g; };
@@ -261,10 +273,10 @@ function buildToolbar() {
       });
       g.appendChild(sm);
     }
-    if (gi === 2) { const gm = grp(); TOOLBAR_CMDS.forEach(([ic, title, cmd]) => btn(gm, ICON[ic], title, () => runUI(cmd))); }
+    if (gi === 2) { const gm = grp(); TOOLBAR_CMDS.forEach(([ic, title, cmd]) => btn(gm, ICON[ic], title, () => runUI(cmd))); const gh = grp(); TOOLBAR_CMDS2.forEach(([ic, title, cmd]) => btn(gh, ICON[ic], title, () => runUI(cmd))); }
   });
   const gv = grp('views');
-  [['plan', 'Plan', 'Plan — dari atas (Home)'], ['n', 'U', 'Lihat ke Utara (2)'], ['e', 'T', 'Lihat ke Timur (3)'], ['iso', 'Iso', 'Isometrik (5)']].forEach(([k, l, t]) => {
+  [['plan', 'Plan', 'Plan / Top — dari atas (P atau T lalu Spasi, atau Home)'], ['n', 'Utara', 'Lihat ke Utara'], ['e', 'Timur', 'Lihat ke Timur'], ['iso', 'Iso', 'Isometrik']].forEach(([k, l, t]) => {
     const b = document.createElement('button'); b.className = 'vbtn'; b.textContent = l; b.title = t + cmdHint('v-' + k); b.onclick = () => runUI('v-' + k); gv.appendChild(b);
   });
   btn(gv, ICON.fit, 'Zoom ke semua (Z)', () => runUI('fit'));
@@ -318,7 +330,7 @@ function renderLeft() {
     row.className = 'lrow' + (ly.id === S.activeLayerId ? ' active' : '') + (dirty ? ' dirty' : '');
     row.innerHTML = `<button class="ib vis" title="Tampil / sembunyi">${ly.visible ? ICON.eye : ICON.eyeoff}</button>
       <input type="color" class="sw" value="${ly.color}" title="Warna layer (mode warna layer)">
-      <div class="lname" title="${esc(ly.name)}${fname ? ' — file: ' + esc(ly.file.path) : ''}${dirty ? ' — BELUM DISIMPAN' : ''} • klik = layer aktif, klik ganda = ganti nama"><span>${dirty ? '<b class="dot">●</b> ' : ''}${esc(ly.name)}</span><small>${ly.items.length} segmen • ${n.toLocaleString('id-ID')} titik${fname ? ' • ' + esc(fname) : ''}</small></div>
+      <div class="lname" title="${esc(ly.name)}${fname ? ' — file: ' + esc(ly.file.path) : ''}${dirty ? ' — BELUM DISIMPAN' : ''} • klik = layer aktif, klik ganda = ganti nama"><span>${dirty ? '<b class="dot">●</b> ' : ''}${esc(ly.name)}</span><small>${ly.items.length} segmen • ${n.toLocaleString('id-ID')} titik${A.hiddenCount(ly) ? ` • <span class="warnc" title="Ctrl+G untuk menampilkan">${A.hiddenCount(ly)} disembunyikan</span>` : ''}${fname ? ' • ' + esc(fname) : ''}</small></div>
       <button class="ib sv ${dirty ? 'need' : ''}" title="${dirty ? 'Belum disimpan — klik untuk simpan' : 'Tersimpan'} (Shift+klik = simpan sebagai format lain)">${ICON.save}</button>
       <button class="ib zm" title="Zoom ke layer">${ICON.fit}</button>
       <button class="ib del" title="Hapus layer">${ICON.trash}</button>`;
@@ -584,7 +596,7 @@ on('cursor', (c) => {
 const CMDS = [
   // [alias..., aksi, deskripsi]
   [['L', 'LINE', 'PL', 'PLINE', 'GARIS'], 'tool-line', 'Gambar garis / polyline'],
-  [['POL', 'POLYGON', 'PG', 'BOUNDARY'], 'tool-poly', 'Gambar polygon (tertutup)'],
+  [['POL', 'POLYGON', 'PG'], 'tool-poly', 'Gambar polygon (tertutup)'],
   [['PO', 'POINT', 'TITIK', 'SPOT'], 'tool-point', 'Gambar titik'],
   [['E', 'ERASE', 'DEL', 'DELETE', 'HAPUS'], 'erase', 'Hapus string terpilih'],
   [['M', 'MOVE', 'PINDAH'], 'move2', 'Pindah objek terpilih dengan 2 titik (dari → ke)'],
@@ -623,9 +635,14 @@ const CMDS = [
   [['DI', 'DIST', 'MEA', 'MEASURE', 'UKUR'], 'tool-measure', 'Ukur jarak, azimuth, kemiringan'],
   [['SEC', 'SECTION', 'XS'], 'tool-section', 'Penampang A–B'],
   [['Z', 'ZE', 'ZOOM', 'ZOOMEXTENTS', 'RESET'], 'fit', 'Zoom ke semua data'],
-  [['P', 'PAN'], 'tool-pan', 'Geser tampilan (seret kiri)'],
+  [['PAN', 'PN'], 'tool-pan', 'Geser tampilan (seret kiri)'],
   [['3DO', '3DORBIT', 'ORBIT', 'ROTATE3D'], 'tool-orbit', 'Orbit 3D'],
-  [['PLAN', 'TOP'], 'v-plan', 'Tampilan plan (dari atas)'],
+  [['P', 'T', 'PLAN', 'TOP'], 'v-plan', 'Tampilan plan / top (dari atas)'],
+  [['HIDE', 'HI', 'SEMBUNYI'], 'hide', 'Sembunyikan objek terpilih'],
+  [['UNHIDE', 'UH', 'SHOWALL'], 'unhide', 'Tampilkan semua objek tersembunyi'],
+  [['ISO1', 'ISOLATE', 'ISOLASI'], 'isolate', 'Tampilkan hanya objek terpilih'],
+  [['BND', 'BOUNDARY', 'BDY'], 'bnd', 'Buat boundary otomatis dari titik terluar / DTM'],
+  [['CLIPB', 'KLIPB'], 'clip-sel', 'Klip data dengan string batas terpilih'],
   [['FRONT', 'VN'], 'v-n', 'Lihat ke Utara'], [['BACK', 'VS'], 'v-s', 'Lihat ke Selatan'],
   [['LEFT', 'VE'], 'v-e', 'Lihat ke Timur'], [['RIGHT', 'VW'], 'v-w', 'Lihat ke Barat'],
   [['ISO', 'SWISO', 'SEISO', 'NEISO', 'NWISO'], 'v-iso', 'Tampilan isometrik'],
@@ -710,7 +727,7 @@ function parsePoint(t) {
   }
   return null;
 }
-const KEYS = { copy: 'Ctrl+C', paste: 'Ctrl+V', paste2: 'Ctrl+Shift+V', lsave: 'Ctrl+S', lsaveas: 'Ctrl+Shift+S', open: 'Ctrl+O', undo: 'Ctrl+Z', redo: 'Ctrl+Y', sellayer: 'Ctrl+A', goto: 'Ctrl+G', del: 'Delete', help: 'F1', osnap: 'F3', 'v-plan': 'Home' };
+const KEYS = { copy: 'Ctrl+C', paste: 'Ctrl+V', paste2: 'Ctrl+Shift+V', lsave: 'Ctrl+S', lsaveas: 'Ctrl+Shift+S', open: 'Ctrl+O', undo: 'Ctrl+Z', redo: 'Ctrl+Y', sellayer: 'Ctrl+A', goto: 'Ctrl+Shift+G', hide: 'Ctrl+H', unhide: 'Ctrl+G', isolate: 'Ctrl+Shift+H', del: 'Delete', help: 'F1', osnap: 'F3', 'v-plan': 'Home' };
 function cmdHint(act) { const c = CMDS.find(c => c[1] === act); return c ? `  —  perintah: ${c[0].slice(0, 3).join(', ')}` : ''; }
 // tombol toolbar / menu: tampilkan perintah & pintasannya di baris perintah (seperti AutoCAD menampilkan _LINE)
 function runUI(act) {
@@ -800,10 +817,12 @@ function escAction() {
 function onKey(e) {
   if (isModalOpen()) return;
   const tag = e.target.tagName;
-  if (tag === 'INPUT' || tag === 'SELECT' || tag === 'TEXTAREA') return;
   const k = e.key.toLowerCase();
+  // pintasan Ctrl tetap berlaku saat kursor di baris perintah (kecuali edit teks bila ada isinya)
+  const inCmd = e.target.id === 'cmdIn' && (e.ctrlKey || e.metaKey) && !(e.target.value && 'cvxazy'.includes(k));
+  if ((tag === 'INPUT' || tag === 'SELECT' || tag === 'TEXTAREA') && !inCmd) return;
   if (e.ctrlKey || e.metaKey) {
-    const map = { s: e.shiftKey ? 'lsaveas' : 'lsave', o: 'open', z: 'undo', y: 'redo', c: 'copy', v: e.shiftKey ? 'paste2' : 'paste', a: 'sellayer', g: 'goto' };
+    const map = { s: e.shiftKey ? 'lsaveas' : 'lsave', o: 'open', z: 'undo', y: 'redo', c: 'copy', v: e.shiftKey ? 'paste2' : 'paste', a: 'sellayer', g: e.shiftKey ? 'goto' : 'unhide', h: e.shiftKey ? 'isolate' : 'hide' };
     if (map[k]) { e.preventDefault(); run(map[k]); }
     return;
   }

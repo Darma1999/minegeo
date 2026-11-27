@@ -374,8 +374,9 @@ export async function clipDialog(polyPts) {
   let polys = [];
   if (polyPts) polys = [polyPts];
   else {
-    const sel = selItems().filter(x => x.item.type === 'line' && x.item.closed);
-    if (!sel.length) { toast('Pilih string batas TERTUTUP dulu, atau gunakan Klip manual (digitize)', 'warn'); return; }
+    let sel = selItems().filter(x => x.item.type === 'line' && x.item.closed);
+    if (!sel.length) { S.sel = []; sel = await ensureSel('Klip — pilih string batas tertutup', it => it.type === 'line' && it.closed && it.pts.length > 2); }
+    if (!sel.length) return;
     polys = sel.map(x => x.item.pts);
   }
   const bndIds = polyPts ? [] : selItems().map(x => x.item.id);
@@ -764,13 +765,13 @@ export function help() {
     ['BR', 'Break (opsi di panel kanan)'], ['BRP / BRE', 'Break di titik / antar 2 vertex (bagian 1 titik → titik mandiri)'], ['BRSEG / BRSTR', 'Pecah segmen / seluruh string menjadi titik mandiri'], ['J', 'Join ujung garis / titik mandiri, berantai'], ['JS / JD', 'Join string sama saja / antar string berbeda'], ['MV / IV / DV', 'Pindah / sisip / hapus titik'], ['DS', 'Hapus segmen'],
     ['SN', 'Ganti nomor string'], ['CLIP / CLIPSEL', 'Klip manual / dengan batas terpilih'], ['CL / REV', 'Tutup-buka / balik arah'],
     ['ID (LI, AREA, SLOPE)', 'Identifikasi koordinat, objek, panjang, luas, kemiringan % dan °'], ['DI', 'Ukur jarak, azimuth, kemiringan'],
-    ['SEC', 'Penampang'], ['Z', 'Zoom semua'], ['P', 'Pan'], ['3DO', 'Orbit (pusat = tengah layar)'],
+    ['SEC', 'Penampang'], ['Z', 'Zoom semua'], ['P / T', 'Tampilan plan / top (huruf lalu Spasi)'], ['PAN', 'Pan'], ['Ctrl+H / Ctrl+Shift+H / Ctrl+G', 'Sembunyikan objek terpilih / isolasi / tampilkan semua'], ['BND', 'Boundary otomatis dari titik terluar atau tepi DTM'], ['CLIPB', 'Klip dengan string batas terpilih'], ['3DO', 'Orbit (pusat = tengah layar)'],
     ['PLAN, FRONT, BACK, LEFT, RIGHT, ISO', 'Arah pandang'], ['U / REDO', 'Undo / redo'], ['OS / F3', 'Object snap'],
     ['DTM, CONT, VOL, STOCK', 'DTM, kontur, volume, stockpile'], ['TD / LONGTRI', 'Hapus segitiga DTM (klik / kotak) / segitiga panjang di tepi'],
     ['DTMSAVE / DTMOPEN', 'Simpan / buka DTM Surpac (.dtm + .str)'], ['DTMX', 'Perpotongan 2 DTM → garis daylight & batas cut/fill'],
     ['OV', 'Overlay polygon GIS dengan elevasi'], ['ORTHO / GEOREF / SAT', 'Orthophoto, georeferensi 2 titik, citra satelit online'],
     ['TXT / PY / PYDS', 'Data Studio (edit TXT lapangan) / jalankan script Python / Surpac Data Studio Python'],
-    ['STY', 'Style string'], ['GO', 'Pergi ke koordinat']
+    ['STY', 'Style string'], ['GO / Ctrl+Shift+G', 'Pergi ke koordinat']
   ];
   message('Panduan singkat MineGeo', `
   <div class="help">
@@ -1464,4 +1465,81 @@ export async function runPython() {
   if (v.outExt === '.str') { checkpoint(); if (applyImport(IO.parseSTR(text, nm), nm + '.str')) emit('imported'); }
   else if (v.outExt === '.dxf') { checkpoint(); if (applyImport(IO.parseDXF(text, nm), nm + '.dxf')) emit('imported'); }
   else await fieldImport([{ name: nm + '.csv', path: null, text }]);
+}
+
+// =====================================================================
+// SEMBUNYIKAN / TAMPILKAN OBJEK (Ctrl+H / Ctrl+G)
+// =====================================================================
+export function hiddenCount(ly) { return ly ? ly.items.filter(i => i.hidden).length : S.project.layers.reduce((s, l) => s + l.items.filter(i => i.hidden).length, 0); }
+export async function hideSel() {
+  const a = await ensureSel('Sembunyikan'); if (!a.length) return;
+  a.forEach(({ item }) => { item.hidden = true; });
+  S.sel = []; S.dirty = true; emit('visual'); emit('selection');
+  toast(`${a.length} objek disembunyikan — Ctrl+G untuk menampilkan semua`, 'ok');
+}
+export function unhideAll() {
+  const n = hiddenCount(); if (!n) { toast('Tidak ada objek tersembunyi'); return; }
+  S.project.layers.forEach(l => l.items.forEach(i => { delete i.hidden; }));
+  S.dirty = true; emit('visual'); emit('selection'); toast(`${n} objek ditampilkan kembali`, 'ok');
+}
+export async function isolateSel() {
+  const a = await ensureSel('Isolasi'); if (!a.length) return;
+  const keep = new Set(a.map(x => x.item.id)); let n = 0;
+  S.project.layers.forEach(l => { if (l.visible) l.items.forEach(i => { if (!keep.has(i.id)) { i.hidden = true; n++; } }); });
+  S.dirty = true; emit('visual'); emit('selection'); toast(`Hanya ${a.length} objek terpilih yang tampil (${n} disembunyikan) — Ctrl+G untuk menampilkan semua`, 'ok');
+}
+
+// =====================================================================
+// BOUNDARY OTOMATIS (dari DTM atau titik terluar objek)
+// =====================================================================
+import * as BND from './boundary.js';
+export async function autoBoundary() {
+  const sel = selItems();
+  const lopts = S.project.layers.map(l => ({ value: String(l.id), label: `${l.name} (${l.items.reduce((s, i) => s + i.pts.length, 0).toLocaleString('id-ID')} titik)` }));
+  if (!lopts.length && !S.project.dtms.length) { toast('Belum ada data', 'warn'); return; }
+  const srcOpts = [...(lopts.length ? [{ value: 'layer', label: 'Titik terluar objek di layer' }] : []), ...(sel.length ? [{ value: 'sel', label: `Titik terluar ${sel.length} objek terpilih` }] : []), ...(S.project.dtms.length ? [{ value: 'dtm', label: 'Tepi luar DTM' }] : [])];
+  const v = await form('Buat boundary otomatis', [
+    { key: 'src', label: 'Sumber', type: 'select', value: sel.length ? 'sel' : (lopts.length ? 'layer' : 'dtm'), options: srcOpts },
+    { key: 'layers', label: 'Layer', type: 'checklist', value: [String(activeLayer().id)], options: lopts, show: v => v.src === 'layer' },
+    { key: 'dtm', label: 'DTM', type: 'select', options: dtmOptions(), show: v => v.src === 'dtm' },
+    { key: 'mode', label: 'Bentuk', type: 'select', value: 'concave', options: [{ value: 'concave', label: 'Mengikuti titik terluar (concave)' }, { value: 'convex', label: 'Cembung (convex hull)' }], show: v => v.src !== 'dtm' },
+    { key: 'L', label: 'Panjang sisi maks. boundary (m), 0 = otomatis', type: 'number', value: 0, step: 'any', show: v => v.src !== 'dtm' && v.mode === 'concave', hint: 'Semakin kecil semakin mengikuti lekukan data. Otomatis = 3 × jarak antar titik rata-rata.' },
+    { key: 'buf', label: 'Perlebar keluar (m), 0 = tepat di titik terluar', type: 'number', value: 0, step: 'any' },
+    { key: 'holes', label: 'Sertakan lubang DTM (string 2)', type: 'checkbox', value: false, show: v => v.src === 'dtm' },
+    { key: 'out', label: 'Simpan ke', type: 'select', value: 'new', options: [{ value: 'new', label: 'Layer baru "Boundary"' }, { value: 'active', label: `Layer aktif (${activeLayer().name})` }] },
+    { key: 'sn', label: 'Nomor string boundary', type: 'number', value: 1 },
+    { key: 'clip', label: 'Lanjut klip data dengan boundary ini', type: 'checkbox', value: false }
+  ], { okText: 'Buat boundary', wide: true });
+  if (!v) return;
+  let loops = [], info = '';
+  try {
+    if (v.src === 'dtm') {
+      const d = getDTM(+v.dtm); const r = BND.dtmOutline(d);
+      loops = r.filter(l => !l.hole || v.holes).map(l => ({ pts: l.pts, hole: l.hole }));
+      info = `${r.filter(l => !l.hole).length} batas luar${r.some(l => l.hole) ? `, ${r.filter(l => l.hole).length} lubang` : ''} dari DTM "${d.name}"`;
+    } else {
+      const items = v.src === 'sel' ? sel.map(x => x.item) : S.project.layers.filter(l => v.layers.includes(String(l.id))).flatMap(l => l.items.filter(i => !i.hidden));
+      const pts = items.flatMap(i => i.pts);
+      let L = v.L;
+      if (v.mode === 'concave' && !(L > 0)) { L = BND.medianEdge(pts) * 3; }
+      const r = BND.hullFromPoints(pts, { mode: v.mode, maxEdge: L });
+      loops = r.loops.map(p => ({ pts: p, hole: false }));
+      info = `${pts.length.toLocaleString('id-ID')} titik sumber • ${v.mode === 'convex' ? 'convex hull' : `concave, sisi maks ${fD(L)} m`}`;
+    }
+  } catch (e) { toast('Gagal membuat boundary: ' + e.message, 'error'); return; }
+  if (!loops.length) { toast('Boundary tidak terbentuk', 'warn'); return; }
+  if (v.buf) loops = loops.map(l => {
+    const a0 = BND.polygonArea(l.pts);
+    let o = MOD.offsetPolyline(l.pts, true, Math.abs(v.buf), 1, 'dz', 0);
+    const grow = (BND.polygonArea(o) > a0) === (v.buf > 0) !== !!l.hole;
+    if (!grow) o = MOD.offsetPolyline(l.pts, true, Math.abs(v.buf), -1, 'dz', 0);
+    return { ...l, pts: o };
+  });
+  checkpoint();
+  const ly = v.out === 'new' ? addLayer('Boundary') : activeLayer();
+  const made = loops.map(l => ({ layer: ly, item: addItem(ly, { type: 'line', sn: l.hole ? 2 : (v.sn | 0 || 1), closed: true, pts: l.pts.map(p => [p[0], p[1], +p[2] || 0, l.hole ? 'lubang' : 'bdy']) }) }));
+  S.activeLayerId = ly.id; setSel(made); emit('changed'); emit('selection');
+  const A = loops.filter(l => !l.hole).reduce((s, l) => s + BND.polygonArea(l.pts), 0);
+  toast(`Boundary dibuat: ${made.length} string, luas ${fA(A)} m² (${fmt(A / 10000, 4)} ha) — ${info}`, 'ok');
+  if (v.clip) await clipDialog();
 }

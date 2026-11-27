@@ -205,7 +205,7 @@ export class GView {
     else {
       // titik terdekat dari data string/titik ke sumbu tengah layar
       let best = null, bd = 40;
-      for (const ly of S.project.layers) { if (!ly.visible) continue; for (const it of ly.items) for (const p of it.pts) {
+      for (const ly of S.project.layers) { if (!ly.visible) continue; for (const it of ly.items) if (!it.hidden) for (const p of it.pts) {
         const s = this.project(p); const d = Math.hypot(s[0] - this.W / 2, s[1] - this.H / 2); if (d < bd) { bd = d; best = p; } } }
       if (best) target = this.toLocal(best);
       else { const ext = extent(true); if (ext) target = this.toLocal([0, 0, (ext[4] + ext[5]) / 2]); target = target && this.planeHit(target[2]); }
@@ -440,6 +440,7 @@ export class GView {
     for (const ly of S.project.layers) {
       if (!ly.visible) continue;
       for (const it of ly.items) {
+        if (it.hidden) continue;
         const st = effStyle(ly, it); if (!st.visible) continue;
         const n = it.pts.length;
         if (it.type === 'line' && st.line !== 'none' && n > 1) {
@@ -616,6 +617,7 @@ export class GView {
     for (const ly of S.project.layers) {
       if (!ly.visible) continue;
       for (const it of ly.items) {
+        if (it.hidden) continue;
         const st = effStyle(ly, it);
         if (!st.visible || !(st.lblSn || st.lblDesc || st.lblZ)) continue;
         ctx.fillStyle = st.color;

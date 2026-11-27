@@ -66,7 +66,7 @@ function proj(item) {
 }
 export function invalidateProj() { projCache.clear(); }
 function visibleItems(fn) {
-  for (const ly of S.project.layers) { if (!ly.visible) continue; for (const it of ly.items) { if (V.slab && !it.pts.some(p => V.inSlab(p))) continue; fn(ly, it); } }
+  for (const ly of S.project.layers) { if (!ly.visible) continue; for (const it of ly.items) { if (it.hidden) continue; if (V.slab && !it.pts.some(p => V.inSlab(p))) continue; fn(ly, it); } }
 }
 export function findVertex(sx, sy, r = 10, exclude) {
   let best = null, bd = r;
@@ -76,6 +76,25 @@ export function findVertex(sx, sy, r = 10, exclude) {
     for (let i = 0; i < P.length; i++) { const d = Math.hypot(P[i][0] - sx, P[i][1] - sy); if (d < bd) { bd = d; best = { layer: ly, item: it, idx: i, p: it.pts[i] }; } }
   });
   return best;
+}
+// semua vertex yang bertumpuk di posisi yang sama (beda string / layer / segmen)
+export function verticesAt(v, tol = 0.002) {
+  const out = []; const [x, y] = v.p;
+  visibleItems((ly, it) => it.pts.forEach((p, i) => { if (Math.abs(p[0] - x) <= tol && Math.abs(p[1] - y) <= tol) out.push({ layer: ly, item: it, idx: i, p }); }));
+  return out;
+}
+async function chooseStacked(stack) {
+  const { fCraw } = await import('./prec.js');
+  const opts = stack.map((s, k) => ({ value: String(k), label: `Layer ${s.layer.name} • String ${s.item.sn}${s.item.type === 'points' ? ' (titik mandiri)' : ` • titik ke-${s.idx + 1} dari ${s.item.pts.length}${s.item.closed ? ' (tertutup)' : ''}`} • Z ${fCraw(+s.p[2] || 0)}${s.p[3] ? ' • ' + s.p[3] : ''}` }));
+  const v = await form(`${stack.length} titik bertumpuk di lokasi ini`, [
+    { key: 'p', type: 'html', html: `<p class="muted">X ${fCraw(stack[0].p[0])} • Y ${fCraw(stack[0].p[1])}. Centang titik yang ingin <b>dihapus</b>; yang tidak dicentang tetap.</p>` },
+    { key: 'del', label: 'Hapus titik', type: 'checklist', value: [], options: opts }
+  ], { okText: 'Hapus yang dicentang', wide: true });
+  if (!v || !v.del.length) return;
+  checkpoint();
+  // hapus dari indeks terbesar per item agar indeks lain tidak bergeser
+  v.del.map(k => stack[+k]).sort((a, b) => (a.item.id - b.item.id) || (b.idx - a.idx)).forEach(s => E.deleteVertex(s.layer, s.item, s.idx));
+  emit('changed'); toast(`${v.del.length} dari ${stack.length} titik bertumpuk dihapus`, 'ok');
 }
 export function findSegment(sx, sy, r = 8, exclude, filter) {
   let best = null, bd = r;
@@ -168,6 +187,8 @@ function onDown(e, sx, sy) {
   if (t === 'vdel') {
     const v = findVertex(sx, sy, 10);
     if (!v) { toast('Klik tepat pada vertex', 'warn'); return; }
+    const stack = verticesAt(v);
+    if (stack.length > 1) { chooseStacked(stack); return; }
     checkpoint(); E.deleteVertex(v.layer, v.item, v.idx); emit('changed'); return;
   }
   if (t === 'sdel') {

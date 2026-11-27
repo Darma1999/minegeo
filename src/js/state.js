@@ -142,7 +142,7 @@ export function extent(onlyVisible = true) {
     if (p[0] > b[2]) b[2] = p[0]; if (p[1] > b[3]) b[3] = p[1];
     const z = +p[2] || 0; if (z < b[4]) b[4] = z; if (z > b[5]) b[5] = z;
   };
-  for (const l of S.project.layers) if (!onlyVisible || l.visible) for (const it of l.items) it.pts.forEach(add);
+  for (const l of S.project.layers) if (!onlyVisible || l.visible) for (const it of l.items) { if (onlyVisible && it.hidden) continue; it.pts.forEach(add); }
   for (const d of S.project.dtms) if (!onlyVisible || d.visible) d.pts.forEach(add);
   return isFinite(b[0]) ? b : null;
 }

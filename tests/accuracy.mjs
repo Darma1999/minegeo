@@ -10,6 +10,7 @@ import { buildCDT, clipDTMExact, compact } from '../src/js/cdt.js';
 import { dtmIntersection, polygonOverlay } from '../src/js/dtmops.js';
 import { planeSlope } from '../src/js/dtmstyle.js';
 import * as E from '../src/js/edit.js';
+import * as BND from '../src/js/boundary.js';
 import { S, addLayer } from '../src/js/state.js';
 import * as DS from '../src/js/datastudio.js';
 
@@ -314,6 +315,35 @@ sec('10. Break & join (titik mandiri, seperti Surpac)');
   // titik mandiri ikut STR Surpac sebagai segmen 1 titik dan terbaca kembali
   const back = IO.parseSTR(IO.exportSTR([{ type: 'points', sn: 6, pts: [P(450000.123, 60000.456, 99.789), P(450001, 60001, 100)] }]), 'x').layers[0].items;
   checkTrue('Titik mandiri → STR → baca ulang tetap titik mandiri', back.length === 1 && back[0].type === 'points' && back[0].pts.length === 2 && Math.abs(back[0].pts[0][0] - 450000.123) < 1e-9);
+}
+
+// ===================================================================
+sec('11. Boundary otomatis');
+{
+  // grid 10 m bentuk L: 0..100 × 0..50 ditambah 0..40 × 50..100  (luas 5000 + 40×50 = 7000)
+  const pts = [];
+  for (let x = 0; x <= 100; x += 10) for (let y = 0; y <= 50; y += 10) pts.push([x + 450000, y + 9900000, 100 + x / 10]);
+  for (let x = 0; x <= 40; x += 10) for (let y = 60; y <= 100; y += 10) pts.push([x + 450000, y + 9900000, 100 + x / 10]);
+  const cv = BND.hullFromPoints(pts, { mode: 'convex' });
+  check('Convex hull bentuk L (luas)', 100 * 50 + 40 * 50 + 0.5 * 60 * 50, BND.polygonArea(cv.loops[0]), 1e-6, 'm²');
+  const med = BND.medianEdge(pts);
+  check('Jarak antar titik median grid', 10, med, 1e-9, 'm');
+  const cc = BND.hullFromPoints(pts, { mode: 'concave', maxEdge: 11 });
+  check('Concave (sisi maks 11 m) tepat mengikuti titik terluar bentuk L (luas)', 7000, BND.polygonArea(cc.loops[0]), 1e-6, 'm²');
+  const ca = BND.polygonArea(BND.hullFromPoints(pts, { mode: 'concave', maxEdge: med * 3 }).loops[0]);
+  checkTrue('Concave otomatis (3× jarak) di antara bentuk asli dan convex', ca >= 7000 - 1e-6 && ca < BND.polygonArea(cv.loops[0]), 'luas ' + ca);
+  checkTrue('Concave: satu poligon, semua titik batas adalah titik asli (Z asli)', cc.loops.length === 1 && cc.loops[0].every(p => pts.some(q => q[0] === p[0] && q[1] === p[1] && q[2] === p[2])));
+  // DTM: persegi 0..30 dengan lubang di tengah (sel 10..20 dihapus)
+  const P = []; for (let j = 0; j <= 3; j++) for (let i = 0; i <= 3; i++) P.push([i * 10, j * 10, 50]);
+  const T = []; for (let j = 0; j < 3; j++) for (let i = 0; i < 3; i++) { if (i === 1 && j === 1) continue; const a = j * 4 + i; T.push(a, a + 1, a + 5, a, a + 5, a + 4); }
+  const ol = BND.dtmOutline({ pts: P, tris: T });
+  checkTrue('Tepi DTM: 1 batas luar + 1 lubang', ol.length === 2 && !ol[0].hole && ol[1].hole, JSON.stringify(ol.map(l => [l.hole, l.area])));
+  check('Tepi DTM: luas batas luar', 900, ol[0].area, 1e-9, 'm²');
+  check('Tepi DTM: luas lubang', 100, ol[1].area, 1e-9, 'm²');
+  // hapus satu titik dari garis 2 titik → sisa menjadi titik mandiri
+  const L = { id: 1, items: [] }; const g = { id: 5, type: 'line', sn: 4, closed: false, pts: [[0, 0, 1, ''], [5, 0, 2, '']] }; L.items.push(g);
+  E.deleteVertex(L, g, 0);
+  checkTrue('Hapus titik dari garis 2 titik → sisa jadi titik mandiri (tidak ikut hilang)', L.items.length === 1 && L.items[0].type === 'points' && L.items[0].pts[0][0] === 5);
 }
 
 // ===================================================================

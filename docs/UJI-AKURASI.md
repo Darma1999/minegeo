@@ -1,6 +1,6 @@
 # Laporan uji akurasi MineGeo
 
-Tanggal: 2026-11-26 • 100/100 uji lulus
+Tanggal: 2026-11-27 • 109/109 uji lulus
 
 Setiap uji membandingkan hasil MineGeo dengan nilai teoretis yang diketahui pasti (rumus geometri, bidang analitik, nilai referensi UTM). Koordinat uji memakai angka UTM besar (E 538.000, N 9.935.000) untuk memastikan tidak ada kehilangan presisi.
 
@@ -35,7 +35,7 @@ Setiap uji membandingkan hasil MineGeo dengan nilai teoretis yang diketahui past
 
 | Uji | Nilai seharusnya | Hasil MineGeo | Deviasi | Toleransi | Status |
 |---|---|---|---|---|---|
-| Interpolasi Z pada bidang (200 titik acak, deviasi maks) | 0 m | 5.68434188608e-13 m | 5.7e-13 | 0.000001 | ✅ lulus |
+| Interpolasi Z pada bidang (200 titik acak, deviasi maks) | 0 m | 5.54223333893e-13 m | 5.5e-13 | 0.000001 | ✅ lulus |
 | Z sepanjang breakline crest (deviasi maks) | 0 m | 0 m | 0.0e+0 | 0.000001 | ✅ lulus |
 | Sisi segitiga yang memotong breakline | 0 buah | 0 buah | 0.0e+0 | 0 | ✅ lulus |
 | Persilangan breakline beda Z terdeteksi sebagai error | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
@@ -154,3 +154,17 @@ Setiap uji membandingkan hasil MineGeo dengan nilai teoretis yang diketahui past
 | Join antar string: titik string 8 + garis string 9 → string 8 | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
 | Join ujung akhir + ujung akhir → urutan titik benar | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
 | Titik mandiri → STR → baca ulang tetap titik mandiri | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+
+## 11. Boundary otomatis
+
+| Uji | Nilai seharusnya | Hasil MineGeo | Deviasi | Toleransi | Status |
+|---|---|---|---|---|---|
+| Convex hull bentuk L (luas) | 8500 m² | 8500 m² | 0.0e+0 | 0.000001 | ✅ lulus |
+| Jarak antar titik median grid | 10 m | 10 m | 0.0e+0 | 1e-9 | ✅ lulus |
+| Concave (sisi maks 11 m) tepat mengikuti titik terluar bentuk L (luas) | 7000 m² | 7000 m² | 0.0e+0 | 0.000001 | ✅ lulus |
+| Concave otomatis (3× jarak) di antara bentuk asli dan convex | benar luas 7200 | benar luas 7200 | 0.0e+0 | 0 | ✅ lulus |
+| Concave: satu poligon, semua titik batas adalah titik asli (Z asli) | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| Tepi DTM: 1 batas luar + 1 lubang | benar [[false,900],[true,100]] | benar [[false,900],[true,100]] | 0.0e+0 | 0 | ✅ lulus |
+| Tepi DTM: luas batas luar | 900 m² | 900 m² | 0.0e+0 | 1e-9 | ✅ lulus |
+| Tepi DTM: luas lubang | 100 m² | 100 m² | 0.0e+0 | 1e-9 | ✅ lulus |
+| Hapus titik dari garis 2 titik → sisa jadi titik mandiri (tidak ikut hilang) | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |

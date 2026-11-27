@@ -17,7 +17,7 @@
 | **Snap** | Titik (vertex), Garis (posisi pada segmen, Z diinterpolasi), Permukaan (Z dari DTM), bisa digabung. |
 | **Edit** | Pindah / sisip / hapus titik, **hapus segmen** (seperti GIS), **break** di vertex atau di segmen, **join** (boleh beda nomor string dan beda layer), ganti nomor string (segmen / se-layer / semua layer), tutup/buka, balik arah, garis ↔ titik, offset jenjang, set/drape Z, geser XYZ, **copy–paste** (layer sama atau lain, dengan geser dan nomor baru), pilih kotak / Shift+klik, undo/redo. |
 | **Klip** | Dalam / luar batas, baik dengan string tertutup terpilih maupun batas yang didigitize manual. Berlaku untuk layer dan DTM. |
-| **Baris perintah** | Klik tombol toolbar atau menu juga tercatat di baris perintah beserta pintasannya. Seperti AutoCAD: `L`, `PL`, `POL`, `PO`, `E`, `M`, `CO`, `O`, `BR`, `J`, `ID`, `DI`, `Z`, `P`, `3DO`, `PLAN`, `U`, `OS`/F3, dll. Spasi/Enter = jalankan atau ulangi. Koordinat `x,y,z`, `@dx,dy`, `@jarak<sudut`, `@jarak>azimuth`, atau jarak langsung. |
+| **Baris perintah** | Klik tombol toolbar atau menu juga tercatat di baris perintah beserta pintasannya. Seperti AutoCAD: `L`, `PL`, `POL`, `PO`, `E`, `M`, `CO`, `O`, `BR`, `J`, `ID`, `DI`, `Z`, `P`/`T` (plan), `PAN`, `3DO`, `U`, `OS`/F3, dll. Spasi/Enter = jalankan atau ulangi. Koordinat `x,y,z`, `@dx,dy`, `@jarak<sudut`, `@jarak>azimuth`, atau jarak langsung. |
 | **Presisi** | Desimal koordinat, jarak, luas dan format sudut (DMS / derajat) bisa diatur (Tampilan → Pengaturan). Readout dinamis di status bar menampilkan Δjarak, azimuth, ΔZ dan kemiringan dari titik terakhir. Koordinat diproses dalam presisi ganda dengan origin lokal, sehingga presisinya sampai milimeter. |
 | **Identifikasi** | `ID`: koordinat, layer/string/segmen, panjang datar & miring, luas & keliling, kemiringan segmen dan permukaan DTM dalam **% dan derajat**, arah turun, selisih antar DTM. |
 | **Style** | Style per **nomor string** yang berlaku global: warna, tipe garis, marker, ukuran, label nomor string / deskripsi / elevasi. Sekali diterapkan, semua string bernomor sama ikut berubah. Impor `.ssi` Surpac (format HOOPS: warna nama/RGB, pola garis, tebal, simbol marker, ssi_method, rentang mulai-akhir-langkah, default), simpan/muat `.mgs`. |
@@ -54,12 +54,13 @@ Ketik perintah di mana saja (seperti AutoCAD), lalu Enter/Spasi. Daftar lengkap 
 |---|---|
 | Gambar | `L`/`PL` garis • `POL` polygon • `PO` titik • `LL` garis dengan panjang & azimuth • `REC` persegi • `CIRCLE` lingkaran • `NGON` poligon beraturan • `K` ketik koordinat |
 | Modifikasi | `M` pindah 2 titik • `C2` salin 2 titik • `MXYZ` geser ΔXYZ • `RO` putar • `SC` skala • `MI` cermin • `O` offset • `BR` break (`BRP` di titik, `BRE` antar 2 vertex, `BRSEG` segmen → titik mandiri, `BRSTR` string → titik mandiri) • `J` join ujung garis / titik mandiri berantai (`JS` string sama, `JD` antar string) • `MV`/`IV`/`DV` titik • `DS` hapus segmen • `SN` nomor string • `CLIP` klip |
+| Boundary | `BND` boundary otomatis dari titik terluar objek (concave / convex, opsi perlebar) atau tepi DTM • `CLIPB` klip dengan batas terpilih (juga tombol di toolbar) |
 | Pilih & hapus | `SM1` per objek • `SM2` per string • kotak kiri→kanan = window, kanan→kiri = crossing • `E` / Delete hapus. Pindah/putar/skala/cermin/offset hanya untuk objek terpilih (tanpa seleksi → diminta memilih dulu) |
 | DTM | `DTM` buat • `TD` hapus segitiga • `LONGTRI` • `DTMSAVE` / `DTMOPEN` Surpac • `DTMX` perpotongan • `CONT` kontur • `VOL` volume |
 | GIS & citra | `OV` overlay • `ORTHO` orthophoto • `GEOREF` • `SAT` satelit • `CRS` zona UTM |
 | Data | `TXT` Data Studio • `PY` script Python • `PYDS` Surpac Data Studio (Python) |
 | File | `Ctrl+S`/`LS` simpan layer • `Ctrl+Shift+S`/`LSA` simpan sebagai • `SAVEALL` • `PSAVE` proyek |
-| Tampilan | `Z` zoom semua • `P` pan • `3DO` orbit • `PLAN` `FRONT` `ISO` • `ID` identifikasi • `DI` ukur • `SEC` penampang |
+| Tampilan | `Z` zoom semua • `P` / `T` plan (top) • `PAN` pan • `3DO` orbit • `ISO` • `Ctrl+H` sembunyikan • `Ctrl+Shift+H` isolasi • `Ctrl+G` tampilkan semua • `Ctrl+Shift+G` pergi ke koordinat • `ID` identifikasi • `DI` ukur • `SEC` penampang |
 
 ## Build otomatis
 
