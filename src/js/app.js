@@ -12,6 +12,7 @@ import { dtmStyle } from './dtmstyle.js';
 import { fC, fD, fA, fAz, fDeg, fCraw } from './prec.js';
 import { dist2, dist3, azimuth } from './geom.js';
 import { isDirty, dirtyLayers, FORMATS } from './layerfile.js';
+import * as IMG from './imagery.js';
 
 const api = window.mg || null;
 
@@ -163,6 +164,7 @@ const MENUS = [
     { label: 'Foto udara — overlay desain di foto drone (jendela terpisah)', cmd: 'photo' },
     { label: 'Muat orthophoto / citra (GeoTIFF, JPG + world file)…', cmd: 'ortho' }, { label: 'Georeferensi citra dengan 2 titik', cmd: 'georef' },
     { label: 'Citra satelit online (Esri / Google / OSM)…', cmd: 'sat' },
+    { label: 'Cache citra & tile satelit (lihat / hapus)…', cmd: 'imgcache' },
     { h: 'GIS' },
     { label: 'Overlay polygon dengan elevasi (intersect / union / erase)…', cmd: 'overlay' }, { label: 'Sistem koordinat proyek (zona UTM)…', cmd: 'crs' }] },
   { label: 'Tampilan', items: [
@@ -292,7 +294,7 @@ async function run(cmd) {
     case 'dup-extend': case 'dup-dup': case 'dup-standalone': S.settings.dupMode = cmd.slice(4); if (S.tool !== 'vdup') setTool('vdup'); return setToolOpt('vdup', S.settings.dupMode);
     case 'join-sel': return A.joinSelected();
     case 'join-same': case 'join-any': S.settings.joinMode = cmd.slice(5); if (S.tool !== 'join') setTool('join'); return setToolOpt('join', S.settings.joinMode);
-    case 'overlay': return A.overlayDialog(); case 'ortho': return A.loadOrtho(); case 'georef': V.setView('plan'); return A.georef2(); case 'sat': return A.loadSatellite(V); case 'crs': return A.crsDialog();
+    case 'overlay': return A.overlayDialog(); case 'ortho': return A.loadOrtho(); case 'georef': V.setView('plan'); return A.georef2(); case 'sat': return A.loadSatellite(V); case 'imgcache': return A.imageCacheDialog(); case 'crs': return A.crsDialog();
     case 'layer-new': return A.newLayer();
     case 'styles': return A.styleEditor();
     case 'colormode': S.settings.colorMode = S.settings.colorMode === 'style' ? 'layer' : 'style'; if (S.settings.colorMode === 'style' && !S.project.styles.length) toast('Belum ada style — buka Style → Kelola style', 'warn'); emit('styles'); return;
@@ -703,7 +705,13 @@ on('zoom-error', (n) => {
 on('clip-request', (poly) => A.clipDialog(poly));
 on('tri-delete', ({ dtm, tris }) => A.deleteTriangles(dtm, tris));
 on('dtm-changed', () => { renderLeft(); updateTitle(); });
-on('images', () => { V.ensureOrigin(); V.needsRebuild = true; V.render(); renderImages(); updateTitle(); });
+let imgCount = 0;
+on('images', () => {
+  // proyek tanpa data: arahkan tampilan ke citra yang baru dimuat
+  if (S.images.length > imgCount && !extent(false)) { V.ensureOrigin(); V.fit(V.imagesExtent()); }
+  imgCount = S.images.length;
+  V.ensureOrigin(); V.needsRebuild = true; V.render(); renderImages(); updateTitle(); clearTimeout(imgDetT); imgDetT = setTimeout(() => V.onSettled && V.onSettled(), 400); });
+let imgDetT = 0;
 on('renumber-request', (hit) => A.renumberDialog(hit));
 on('cursor', (c) => {
   $('#stX').textContent = 'X ' + fCraw(c.x);
@@ -1053,6 +1061,10 @@ function init() {
   MENUS.forEach(m => m.items.forEach(it => { if (it === '-' || it.h) return; const c = CMDS.find(c => c[1] === it.cmd); it.key = [KEYS[it.cmd], c && c[0][0]].filter(Boolean).join('  ·  '); }));
   buildMenus($('#menubar'), MENUS, runUI);
   V = new GView($('#views'));
+  // citra besar: tekstur dasar dibatasi GPU, detail resolusi layar dimuat untuk area yang dilihat
+  IMG.setMaxTexture(V.renderer.capabilities.maxTextureSize);
+  let imgBusy = 0;
+  V.onSettled = () => IMG.refreshDetails(V, api, (id) => V.updateImageDetail(id), (b) => { imgBusy = Math.max(0, imgBusy + (b ? 1 : -1)); const el = $('#stImg'); if (el) el.textContent = imgBusy ? 'Memuat detail citra…' : ''; });
   buildToolbar();
   $('#btnTheme').onclick = () => run('theme');
   $('#btnAbout').onclick = () => run('about'); $('#btnAbout').innerHTML = ICON.info;
@@ -1073,6 +1085,6 @@ function init() {
     api.onOpenProject((p) => A.openProject(p));
     api.startupFile().then(p => { if (p) A.openProject(p); }).catch(() => { });
   } else window.addEventListener('beforeunload', (e) => { if (S.dirty) { e.preventDefault(); e.returnValue = ''; } });
-  window.__mg = { S, V, run, emit, A, T };
+  window.__mg = { S, V, run, emit, A, T, IMG };
 }
 window.addEventListener('DOMContentLoaded', init);

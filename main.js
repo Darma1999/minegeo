@@ -96,7 +96,44 @@ ipcMain.handle('file:openBinary', async (_e, opts = {}) => {
   const p = r.filePaths[0];
   return { path: p, name: path.basename(p), data: fs.readFileSync(p) };
 });
-ipcMain.handle('file:readBinary', async (_e, p) => (fs.existsSync(p) ? { path: p, name: path.basename(p), data: fs.readFileSync(p) } : null));
+ipcMain.handle('file:readBinary', async (_e, p) => {
+  if (!fs.existsSync(p)) return null;
+  const st = fs.statSync(p);
+  if (st.size > 1.9 * 1024 ** 3) return { path: p, name: path.basename(p), size: st.size, tooBig: true };
+  return { path: p, name: path.basename(p), data: fs.readFileSync(p) };
+});
+// baca sebagian file (GeoTIFF besar dibaca per tile, tidak dimuat seluruhnya ke memori)
+const fdCache = new Map(); // path -> { fd, t }
+function fdOf(p) {
+  let e = fdCache.get(p);
+  if (!e) { e = { fd: fs.openSync(p, 'r'), t: 0 }; fdCache.set(p, e); }
+  e.t = Date.now();
+  return e.fd;
+}
+setInterval(() => { const now = Date.now(); for (const [p, e] of fdCache) if (now - e.t > 60000) { try { fs.closeSync(e.fd); } catch { } fdCache.delete(p); } }, 20000).unref?.();
+ipcMain.handle('file:stat', async (_e, p) => {
+  try { const st = fs.statSync(p); return { size: st.size, mtime: st.mtimeMs }; } catch { return null; }
+});
+ipcMain.handle('file:readRange', async (_e, p, offset, length) => {
+  const fd = fdOf(p);
+  const size = fs.fstatSync(fd).size;
+  const len = Math.max(0, Math.min(length, size - offset));
+  const buf = Buffer.allocUnsafe(len);
+  let got = 0;
+  while (got < len) { const n = await new Promise((res, rej) => fs.read(fd, buf, got, len - got, offset + got, (err, b) => err ? rej(err) : res(b))); if (!n) break; got += n; }
+  return { data: got < len ? buf.subarray(0, got) : buf, size };
+});
+ipcMain.handle('file:pickPath', async (_e, opts = {}) => {
+  const r = await dialog.showOpenDialog(senderWin(_e), { title: opts.title || 'Pilih file', filters: toFilters(opts.filters), properties: ['openFile'] });
+  if (r.canceled || !r.filePaths[0]) return null;
+  const p = r.filePaths[0];
+  return { path: p, name: path.basename(p), size: fs.statSync(p).size };
+});
+// cache tekstur dasar citra besar (agar membuka ulang proyek cepat)
+const cacheDir = (sub) => { const d = path.join(app.getPath('userData'), sub); fs.mkdirSync(d, { recursive: true }); return d; };
+const keyFile = (sub, key) => path.join(cacheDir(sub), require('crypto').createHash('sha1').update(String(key)).digest('hex') + '.bin');
+ipcMain.handle('imgcache:get', async (_e, key) => { try { return fs.readFileSync(keyFile('imgcache', key)); } catch { return null; } });
+ipcMain.handle('imgcache:put', async (_e, key, data) => { try { fs.writeFileSync(keyFile('imgcache', key), Buffer.from(data)); return true; } catch { return false; } });
 ipcMain.handle('file:exists', async (_e, p) => fs.existsSync(p));
 ipcMain.handle('file:readText', async (_e, p) => (fs.existsSync(p) ? fs.readFileSync(p, 'utf8') : null));
 ipcMain.handle('file:pick', async (_e, opts = {}) => {
@@ -104,12 +141,49 @@ ipcMain.handle('file:pick', async (_e, opts = {}) => {
   return r.canceled ? null : r.filePaths[0];
 });
 // unduh tile peta online (lewat proses utama: tanpa batasan CORS)
-ipcMain.handle('net:get', async (_e, url) => {
+// - batas waktu per permintaan (tile yang macet tidak lagi menahan antrean)
+// - coba ulang otomatis, cache di disk (tile yang sama tidak diunduh dua kali)
+const TILE_MAX_AGE = 30 * 24 * 3600 * 1000;
+const inflight = new Map();
+async function fetchOnce(url, timeout) {
+  const ac = new AbortController();
+  const tm = setTimeout(() => ac.abort(), timeout);
   try {
-    const res = await net.fetch(url, { headers: { 'User-Agent': 'MineGeo/1.0 (desktop survey app)' } });
+    const res = await net.fetch(url, { headers: { 'User-Agent': 'MineGeo/1.0 (desktop survey app)', Accept: 'image/*,*/*' }, signal: ac.signal });
     if (!res.ok) return { ok: false, status: res.status };
     return { ok: true, data: Buffer.from(await res.arrayBuffer()) };
-  } catch (e) { return { ok: false, error: String(e) }; }
+  } finally { clearTimeout(tm); }
+}
+async function netGet(url, opts = {}) {
+  const useCache = opts.cache !== false;
+  const f = useCache ? keyFile('tilecache', url) : null;
+  if (f) { try { const st = fs.statSync(f); if (Date.now() - st.mtimeMs < TILE_MAX_AGE && st.size > 0) return { ok: true, data: fs.readFileSync(f), cached: true }; } catch { } }
+  let last = null;
+  for (let a = 0; a < 3; a++) {
+    try {
+      const r = await fetchOnce(url, opts.timeout || (a ? 20000 : 12000));
+      if (r.ok) { if (f) fs.writeFile(f, r.data, () => { }); return r; }
+      last = r;
+      if (r.status && r.status >= 400 && r.status < 500 && r.status !== 429) return r; // tidak ada tile / ditolak: jangan diulang
+    } catch (e) { last = { ok: false, error: e.name === 'AbortError' ? 'timeout' : String(e) }; }
+    await new Promise(res => setTimeout(res, 400 * (a + 1)));
+  }
+  return last;
+}
+ipcMain.handle('net:get', async (_e, url, opts) => {
+  if (inflight.has(url)) return inflight.get(url);
+  const p = netGet(url, opts).finally(() => inflight.delete(url));
+  inflight.set(url, p);
+  return p;
+});
+ipcMain.handle('net:cache-info', async () => {
+  let n = 0, size = 0;
+  try { const d = cacheDir('tilecache'); for (const f of fs.readdirSync(d)) { n++; size += fs.statSync(path.join(d, f)).size; } } catch { }
+  return { n, size };
+});
+ipcMain.handle('net:cache-clear', async () => {
+  for (const sub of ['tilecache', 'imgcache']) { try { const d = cacheDir(sub); for (const f of fs.readdirSync(d)) fs.unlinkSync(path.join(d, f)); } catch { } }
+  return true;
 });
 // jalankan script Python pengguna
 ipcMain.handle('app:tool-path', async (_e, name) => {

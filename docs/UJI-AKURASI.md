@@ -1,6 +1,6 @@
 # Laporan uji akurasi MineGeo
 
-Tanggal: 2026-11-27 • 124/124 uji lulus
+Tanggal: 2026-11-27 • 130/130 uji lulus
 
 Setiap uji membandingkan hasil MineGeo dengan nilai teoretis yang diketahui pasti (rumus geometri, bidang analitik, nilai referensi UTM). Koordinat uji memakai angka UTM besar (E 538.000, N 9.935.000) untuk memastikan tidak ada kehilangan presisi.
 
@@ -188,3 +188,14 @@ Setiap uji membandingkan hasil MineGeo dengan nilai teoretis yang diketahui past
 | EXIF ketinggian | 312.5 m | 312.5 m | 0.0e+0 | 1e-9 | ✅ lulus |
 | XMP DJI: yaw/pitch gimbal, ketinggian absolut & relatif, fokus 35 mm | benar {"GimbalYawDegree":-63.4,"GimbalPitchDegree":-35.2,"GimbalRollDegree":0,"AbsoluteAltitude":412.53,"RelativeAltitude":120.1,"focal35":24,"lat":-0.9075,"lon":123.21000000000001,"alt":312.5} | benar {"GimbalYawDegree":-63.4,"GimbalPitchDegree":-35.2,"GimbalRollDegree":0,"AbsoluteAltitude":412.53,"RelativeAltitude":120.1,"focal35":24,"lat":-0.9075,"lon":123.21000000000001,"alt":312.5} | 0.0e+0 | 0 | ✅ lulus |
 | Fokus piksel dari 24 mm ekuivalen (foto 5472×3648) | 3648.00129048 px | 3648.00129048 px | 0.0e+0 | 1e-9 | ✅ lulus |
+
+## 13. Citra besar & satelit
+
+| Uji | Nilai seharusnya | Hasil MineGeo | Deviasi | Toleransi | Status |
+|---|---|---|---|---|---|
+| Ukuran PNG dari header IHDR (46000×38250) | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| Ukuran JPEG dari header SOF0 (40000×30000) | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| Satelit z19: UTM → piksel tile → UTM (E) | 538000 m | 538000 m | 4.4e-9 | 0.001 | ✅ lulus |
+| Satelit z19: UTM → piksel tile → UTM (N) | 9935000.000 m | 9935000.000 m | 1.4e-6 | 0.001 | ✅ lulus |
+| Orthophoto 5 cm: kolom piksel dari koordinat | 20006 px | 20006 px | 2.4e-10 | 0.000001 | ✅ lulus |
+| Orthophoto 5 cm: baris piksel dari koordinat | 16014 px | 16014 px | 1.5e-8 | 0.000001 | ✅ lulus |

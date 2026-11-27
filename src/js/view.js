@@ -7,7 +7,7 @@ import { LineSegments2 } from 'three/examples/jsm/lines/LineSegments2.js';
 import { LineSegmentsGeometry } from 'three/examples/jsm/lines/LineSegmentsGeometry.js';
 import { LineMaterial } from 'three/examples/jsm/lines/LineMaterial.js';
 import { dtmStyle, paletteColor, slopeDeg } from './dtmstyle.js';
-import { getCanvas, uvOf, footprint } from './imagery.js';
+import { getCanvas, getDetail, uvOf, footprint } from './imagery.js';
 const fmtN = (v) => (+v.toFixed(3)).toLocaleString('id-ID');
 const pct = (deg) => Math.round(Math.tan(deg * Math.PI / 180) * 100) + '%';
 
@@ -56,7 +56,7 @@ export class GView {
     this.fill = new THREE.DirectionalLight(0xffffff, 0.25); this.scene.add(this.fill); this.scene.add(this.fill.target);
     this.data = new THREE.Group(); this.scene.add(this.data);
     this.dtmG = new THREE.Group(); this.strG = new THREE.Group(); this.imgG = new THREE.Group(); this.data.add(this.imgG, this.dtmG, this.strG);
-    this.imgTex = new Map();
+    this.imgTex = new Map(); this.detTex = new Map(); this._viewSig = ''; this._settleT = 0; this.onSettled = null;
     this.frameId = 0; this.needsRebuild = false; this.needsStrings = false;
     this.O = null; this.C = [0, 0, 0]; this.az = 0; this.el = 90; this.upp = 1; this.pivot = null;
     this.dashMats = []; this.dtmMeshes = []; this.fatMats = []; this.legends = [];
@@ -159,16 +159,25 @@ export class GView {
     const F = [-f[0] - u[0] * 0.3 + r[0] * 0.8, -f[1] - u[1] * 0.3 + r[1] * 0.8, -f[2] - u[2] * 0.3 + r[2] * 0.8];
     this.fill.position.set(this.C[0] + F[0] * D, this.C[1] + F[1] * D, this.C[2] + F[2] * D); this.fill.target.position.set(...this.C);
   }
+  // luasan citra (dipakai bila proyek belum berisi data, mis. hanya orthophoto / satelit)
+  imagesExtent(onlyVisible = true) {
+    let b = null;
+    for (const img of S.images) {
+      if (onlyVisible && img.visible === false) continue;
+      for (const p of footprint(img)) { if (!b) b = [p[0], p[1], p[0], p[1], img.z ?? 0, img.z ?? 0]; else { b[0] = Math.min(b[0], p[0]); b[1] = Math.min(b[1], p[1]); b[2] = Math.max(b[2], p[0]); b[3] = Math.max(b[3], p[1]); } }
+    }
+    return b && isFinite(b[0]) ? b : null;
+  }
   ensureOrigin() {
     if (this.O) return;
-    const b = extent(false); if (!b) return;
+    const b = extent(false) || this.imagesExtent(false); if (!b) return;
     this.O = [Math.round((b[0] + b[2]) / 2), Math.round((b[1] + b[3]) / 2), Math.floor(b[4])];
     this.needsRebuild = true;
   }
   resetOrigin() { this.O = null; this.ensureOrigin(); }
   fit(b) {
     this.ensureOrigin();
-    b = b || extent(true);
+    b = b || extent(true) || this.imagesExtent();
     if (!b) { this.render(); return; }
     const corners = [];
     for (const x of [b[0], b[2]]) for (const y of [b[1], b[3]]) for (const z of [b[4], b[5]]) corners.push(this.toLocal([x, y, z]));
@@ -395,7 +404,7 @@ export class GView {
   // citra: bidang datar (pada Z) atau drape mengikuti DTM
   buildImages() {
     this.clearGroup(this.imgG);
-    for (const [id, t] of this.imgTex) if (!S.images.some(i => i.id === id)) { t.dispose(); this.imgTex.delete(id); }
+    for (const M of [this.imgTex, this.detTex]) for (const [id, t] of M) if (!S.images.some(i => i.id === id)) { t.dispose(); M.delete(id); }
     const ext = extent(true);
     for (const img of S.images) {
       if (!img.visible) continue;
@@ -428,7 +437,58 @@ export class GView {
       }
       const mesh = new THREE.Mesh(geo, mat); mesh.renderOrder = img.mode === 'drape' ? 1 : -1; mesh.userData.imgId = img.id;
       this.imgG.add(mesh);
+      this.addDetailMesh(img);
     }
+  }
+  // detail citra (resolusi layar) untuk area yang sedang dilihat — dibangun ulang tanpa rebuild penuh
+  updateImageDetail(id) {
+    for (const m of this.imgG.children.slice()) if (m.userData.detailOf === id) { m.geometry.dispose(); m.material.dispose(); this.imgG.remove(m); }
+    const img = S.images.find(i => i.id === id);
+    if (img && img.visible && getCanvas(id)) this.addDetailMesh(img);
+    else { this.detTex.get(id)?.dispose(); this.detTex.delete(id); }
+    this.render();
+  }
+  addDetailMesh(img) {
+    const dt = getDetail(img.id);
+    let tex = this.detTex.get(img.id);
+    if (!dt) { if (tex) { tex.dispose(); this.detTex.delete(img.id); } return; }
+    if (!tex || tex.image !== dt.cv) { tex?.dispose(); tex = new THREE.CanvasTexture(dt.cv); tex.colorSpace = THREE.SRGBColorSpace; tex.anisotropy = 8; tex.wrapS = tex.wrapT = THREE.ClampToEdgeWrapping; this.detTex.set(img.id, tex); }
+    const op = Math.max(0.05, Math.min(1, img.opacity ?? 1));
+    const drape = img.mode === 'drape';
+    const mat = new THREE.MeshBasicMaterial({ map: tex, transparent: true, opacity: op, alphaTest: 0.02, side: THREE.DoubleSide, depthWrite: op >= 1, polygonOffset: true, polygonOffsetFactor: drape ? -3 : 1, polygonOffsetUnits: drape ? -6 : 2 });
+    const dtm = drape ? S.project.dtms.find(d => d.id === img.dtmId && d.visible) : null;
+    let geo;
+    if (dtm) {
+      // hanya segitiga DTM yang berada di dalam jendela detail
+      const c = [[0, 0], [1, 0], [1, 1], [0, 1]].map(([u, v]) => dt.world(u, v));
+      const bx = [Math.min(...c.map(p => p[0])), Math.min(...c.map(p => p[1])), Math.max(...c.map(p => p[0])), Math.max(...c.map(p => p[1]))];
+      const P = dtm.pts, T = dtm.tris, inside = (p) => p[0] >= bx[0] && p[0] <= bx[2] && p[1] >= bx[1] && p[1] <= bx[3];
+      const map = new Map(), pos = [], uv = [], idx = [];
+      const vid = (i) => { let k = map.get(i); if (k === undefined) { k = map.size; map.set(i, k); const p = P[i]; pos.push(...this.toLocal(p)); const t = dt.uv(p[0], p[1]); uv.push(t[0], t[1]); } return k; };
+      for (let t = 0; t < T.length; t += 3) {
+        const a = P[T[t]], b = P[T[t + 1]], d = P[T[t + 2]];
+        if (!(inside(a) || inside(b) || inside(d))) {
+          const mx = Math.min(a[0], b[0], d[0]), Mx = Math.max(a[0], b[0], d[0]), my = Math.min(a[1], b[1], d[1]), My = Math.max(a[1], b[1], d[1]);
+          if (Mx < bx[0] || mx > bx[2] || My < bx[1] || my > bx[3]) continue;
+        }
+        idx.push(vid(T[t]), vid(T[t + 1]), vid(T[t + 2]));
+      }
+      if (!idx.length) return;
+      geo = new THREE.BufferGeometry(); geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); geo.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2)); geo.setIndex(idx);
+    } else {
+      const ext = extent(true), z = img.z ?? (ext ? ext[4] : 0), N = dt.grid || 1;
+      const pos = [], uv = [], idx = [];
+      const cw = dt.cv.width, ch = dt.cv.height;
+      for (let j = 0; j <= N; j++) for (let i = 0; i <= N; i++) {
+        const [x, y] = dt.world(i / N, j / N);
+        pos.push(...this.toLocal([x, y, z]));
+        uv.push((i / N * (cw - 2) + 1) / cw, 1 - (j / N * (ch - 2) + 1) / ch);
+      }
+      for (let j = 0; j < N; j++) for (let i = 0; i < N; i++) { const a = j * (N + 1) + i; idx.push(a, a + 1, a + N + 2, a, a + N + 2, a + N + 1); }
+      geo = new THREE.BufferGeometry(); geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); geo.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2)); geo.setIndex(idx);
+    }
+    const mesh = new THREE.Mesh(geo, mat); mesh.renderOrder = drape ? 1.5 : -0.5; mesh.userData.imgId = img.id; mesh.userData.detailOf = img.id;
+    this.imgG.add(mesh);
   }
   buildStrings() {
     this.needsStrings = false;
@@ -506,6 +566,9 @@ export class GView {
     for (const m of (this.fatMats || [])) m.resolution.set(this.W, this.H);
     this.renderer.render(this.scene, this.camera);
     this.drawOverlay();
+    // beri tahu (sekali, setelah tampilan diam) agar detail citra bisa dimuat untuk area yang terlihat
+    const sig = `${this.C.map(v => v.toFixed(3))}|${this.upp.toPrecision(5)}|${this.az.toFixed(2)}|${this.el.toFixed(2)}|${this.W}x${this.H}|${this.ex}`;
+    if (sig !== this._viewSig) { this._viewSig = sig; clearTimeout(this._settleT); this._settleT = setTimeout(() => this.onSettled && this.onSettled(), 350); }
   }
 
   drawOverlay() {

@@ -816,7 +816,7 @@ export function help() {
   <h4>Data lapangan (Data Studio)</h4>
   <p>Menu <b>Impor → Data lapangan TXT</b> membuka tabel ala Excel seperti script Surpac Data Studio: mapping kolom String / Northing / Easting / Elevasi / Deskripsi, klik ganda atau langsung ketik untuk edit (Enter ↓, Tab →), Fill Down, Undo/Redo, cari, sisip / duplikat / hapus / pindah baris, cut-copy-paste (juga ke Excel), sortir kolom. Sel yang bukan angka ditandai merah. Tombol <b>Periksa</b> mencari koordinat ganda, lonjakan elevasi, nilai no-data (−999) dan kolom N/E tertukar. Hasil bisa disimpan kembali ke TXT, diekspor ke STR Surpac / CSV, atau langsung diimpor menjadi layer.</p>
   <h4>Citra & GIS</h4>
-  <p><b>ORTHO</b> memuat GeoTIFF atau JPG/PNG dengan world file (.jgw/.pgw/.tfw). Citra tanpa georeferensi ditempatkan menutupi area data, lalu diluruskan dengan <b>GEOREF</b> (2 titik: klik di citra lalu posisi sebenarnya). Citra bisa ditampilkan datar atau di-drape ke DTM. <b>SAT</b> mengunduh citra satelit (perlu internet dan zona UTM proyek). <b>OV</b> melakukan overlay intersect / union / erase pada polygon dengan elevasi dari string asal, drape DTM, atau tetap, termasuk luas permukaan 3D.</p>
+  <p><b>ORTHO</b> memuat GeoTIFF atau JPG/PNG dengan world file (.jgw/.pgw/.tfw). Citra tanpa georeferensi ditempatkan menutupi area data, lalu diluruskan dengan <b>GEOREF</b> (2 titik: klik di citra lalu posisi sebenarnya). Citra bisa ditampilkan datar atau di-drape ke DTM. GeoTIFF berukuran besar (puluhan ribu piksel, beberapa GB) dibaca per tile langsung dari disk: tampilan awal memakai overview, lalu bagian yang sedang dilihat dimuat tajam pada resolusi layar saat diperbesar. Untuk file sangat besar, GeoTIFF tiled dengan overview (COG) paling cepat. <b>SAT</b> mengunduh citra satelit (perlu internet dan zona UTM proyek); tile tersimpan di cache disk dan tile zoom lebih tinggi diunduh otomatis untuk area yang diperbesar. <b>OV</b> melakukan overlay intersect / union / erase pada polygon dengan elevasi dari string asal, drape DTM, atau tetap, termasuk luas permukaan 3D.</p>
   <h4>Volume</h4>
   <p>Volume dihitung eksak dengan perpotongan segitiga TIN (metode prisma segitiga seperti Surpac) dan dilaporkan per segmen batas.</p>
   <h4>Style</h4>
@@ -1313,16 +1313,24 @@ export async function crsDialog() {
   S.project.crs = { zone: v.zone | 0, south: v.south === 's' }; S.dirty = true;
   return S.project.crs;
 }
+const fmtBytes = (n) => n >= 1024 ** 3 ? (n / 1024 ** 3).toFixed(2) + ' GB' : n >= 1024 ** 2 ? (n / 1024 ** 2).toFixed(1) + ' MB' : Math.round(n / 1024) + ' KB';
 export async function loadOrtho() {
   if (!api) { toast('Fitur citra hanya di aplikasi desktop', 'warn'); return; }
-  const f = await api.openBinary({ title: 'Buka orthophoto / citra', filters: [{ name: 'Citra', extensions: ['jpg', 'jpeg', 'png', 'tif', 'tiff', 'bmp', 'webp'] }] });
+  const filters = [{ name: 'Citra', extensions: ['tif', 'tiff', 'jpg', 'jpeg', 'png', 'bmp', 'webp'] }];
+  // hanya path yang diambil: GeoTIFF dibaca per tile langsung dari disk (file GB aman)
+  const f = api.pickPath ? await api.pickPath({ title: 'Buka orthophoto / citra', filters }) : await api.openBinary({ title: 'Buka orthophoto / citra', filters });
   if (!f) return;
-  toast('Membaca citra…'); await new Promise(r => setTimeout(r, 30));
+  toast(`Membaca citra${f.size ? ' (' + fmtBytes(f.size) + ')' : ''}…`); await new Promise(r => setTimeout(r, 30));
+  let lastPct = -1;
   try {
-    const img = await IMG.loadImageFile(f, api);
+    const img = await IMG.loadImageFile(f, api, (p) => { const pc = Math.floor(p * 100); if (pc >= lastPct + 5) { lastPct = pc; toast(`Membaca citra… ${pc}%`); } });
+    const lv = IMG.tiffLevels(img.id);
+    const ovInfo = !lv.length ? '' : lv.length > 1
+      ? `<p class="muted">GeoTIFF ${lv[0][2] ? 'tiled' : 'strip'} dengan ${lv.length - 1} level overview — detail tajam dimuat otomatis saat diperbesar.</p>`
+      : `<p class="muted">GeoTIFF ${lv[0][2] ? 'tiled' : 'strip'} tanpa overview. Detail tetap dimuat saat diperbesar; untuk file sangat besar, buat overview (QGIS: Raster → Miscellaneous → Build Overviews, atau <code>gdaladdo</code>) agar pembukaan pertama lebih cepat. Hasil pembacaan disimpan di cache sehingga membuka ulang proyek cepat.</p>`;
     const dtm = S.project.dtms.find(d => d.visible);
     const v = await form(`Citra "${f.name}"`, [
-      { key: 'p', type: 'html', html: `<p>Ukuran ${img.w} × ${img.h} piksel. Georeferensi: <b>${img.georef === 'geotiff' ? 'GeoTIFF' : img.georef === 'worldfile' ? 'world file' : 'TIDAK ADA — ditempatkan menutupi area data'}</b>.</p>` },
+      { key: 'p', type: 'html', html: `<p>Ukuran ${img.w.toLocaleString('id-ID')} × ${img.h.toLocaleString('id-ID')} piksel${f.size ? ' · ' + fmtBytes(f.size) : ''}. Georeferensi: <b>${img.georef === 'geotiff' ? 'GeoTIFF' : img.georef === 'worldfile' ? 'world file' : 'TIDAK ADA — ditempatkan menutupi area data'}</b>.</p>${ovInfo}` },
       { key: 'mode', label: 'Tampilkan sebagai', type: 'select', value: dtm ? 'drape' : 'plane', options: [{ value: 'drape', label: 'Drape di atas DTM' }, { value: 'plane', label: 'Bidang datar' }] },
       { key: 'd', label: 'DTM', type: 'select', value: dtm ? String(dtm.id) : '', options: dtmOptions(), show: v => v.mode === 'drape' },
       { key: 'geo', label: 'Lanjut georeferensi 2 titik sekarang', type: 'checkbox', value: img.georef === 'none' }
@@ -1384,11 +1392,33 @@ export async function loadSatellite(view) {
     const r = await IMG.loadXYZ({ b, zone: crs.zone, south: crs.south, z, preset: v.preset === 'custom' ? null : v.preset, url: v.preset === 'custom' ? v.url : null, api, onProgress: (d, n) => { if (d % 8 === 0 || d === n) toast(`Mengunduh tile ${d}/${n}…`); } });
     r.img.mode = v.mode; r.img.dtmId = v.d ? +v.d : null;
     S.dirty = true; emit('images');
-    toast(`Citra satelit dimuat (${r.total - r.fail}/${r.total} tile, zoom ${z})`, r.fail ? 'warn' : 'ok');
+    toast(`Citra satelit dimuat (${r.total - r.fail}/${r.total} tile, zoom ${z}) — perbesar tampilan untuk detail lebih tajam`, r.fail ? 'warn' : 'ok');
   } catch (e) { toast(e.message, 'error'); }
 }
 export function removeImage(id) { IMG.removeImage(id); S.dirty = true; emit('images'); }
-export async function reloadImages() { for (const img of S.images) { if (!IMG.hasPixels(img.id)) { try { await IMG.reloadImage(img, api); } catch { } } } emit('images'); }
+export async function reloadImages() {
+  IMG.pruneImages();
+  const todo = S.images.filter(img => !IMG.hasPixels(img.id)); if (!todo.length) return;
+  const failed = [];
+  for (const img of todo) {
+    let last = -1;
+    try {
+      toast(`Memuat citra "${img.name}"…`);
+      const ok = await IMG.reloadImage(img, api, img.kind === 'xyz'
+        ? (d, n) => { if (d === n || d - last >= 8) { last = d; toast(`Memuat citra "${img.name}" — tile ${d}/${n}`); } }
+        : (p) => { const pc = Math.floor(p * 100); if (pc >= last + 10) { last = pc; toast(`Memuat citra "${img.name}"… ${pc}%`); } });
+      if (!ok) failed.push(img.name);
+    } catch (e) { failed.push(img.name); console.warn(e); }
+    emit('images');
+  }
+  if (failed.length) toast(`Citra tidak dapat dimuat: ${failed.join(', ')} (file dipindah / offline?)`, 'warn');
+}
+export async function imageCacheDialog() {
+  if (!api?.netCacheInfo) return;
+  const i = await api.netCacheInfo();
+  const r = await message('Cache citra', `<p>Tile satelit yang sudah diunduh dan tekstur dasar orthophoto besar disimpan di disk sehingga membuka ulang area / proyek yang sama jauh lebih cepat (tile disegarkan setelah 30 hari).</p><p>Tile tersimpan: <b>${i.n.toLocaleString('id-ID')}</b> file · <b>${fmtBytes(i.size)}</b></p>`, { buttons: [{ label: 'Hapus cache', value: 'clear' }, { label: 'Tutup', primary: true, value: null }] });
+  if (r === 'clear') { await api.netCacheClear(); toast('Cache citra dihapus', 'ok'); }
+}
 
 // =====================================================================
 // IMPOR DATA LAPANGAN (TXT/CSV) DENGAN EDITOR + SCRIPT PYTHON

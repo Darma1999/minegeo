@@ -14,6 +14,7 @@ import * as BND from '../src/js/boundary.js';
 import * as CAM from '../src/js/camera.js';
 import { S, addLayer } from '../src/js/state.js';
 import * as DS from '../src/js/datastudio.js';
+import * as IMG from '../src/js/imagery.js';
 
 const R = [];
 let section = '';
@@ -392,6 +393,28 @@ sec('12. Foto udara: kamera & titik kontrol');
   check('EXIF ketinggian', 312.5, e.alt, 1e-9, 'm');
   checkTrue('XMP DJI: yaw/pitch gimbal, ketinggian absolut & relatif, fokus 35 mm', e.GimbalYawDegree === -63.4 && e.GimbalPitchDegree === -35.2 && e.AbsoluteAltitude === 412.53 && e.RelativeAltitude === 120.1 && e.focal35 === 24, JSON.stringify(e));
   check('Fokus piksel dari 24 mm ekuivalen (foto 5472×3648)', 24 * Math.hypot(5472, 3648) / 43.2666, CAM.focalPx(24, 5472, 3648), 1e-9, 'px');
+}
+
+// ===================================================================
+sec('13. Citra besar & satelit');
+{
+  // ukuran gambar dibaca dari header (tanpa dekode) — JPEG baseline & PNG
+  const png = new Uint8Array(33); png.set([0x89, 0x50, 0x4e, 0x47, 13, 10, 26, 10, 0, 0, 0, 13, 0x49, 0x48, 0x44, 0x52]); new DataView(png.buffer).setUint32(16, 46000); new DataView(png.buffer).setUint32(20, 38250);
+  checkTrue('Ukuran PNG dari header IHDR (46000×38250)', JSON.stringify(IMG.imageDims(png)) === '[46000,38250]');
+  const jpg = new Uint8Array([0xff, 0xd8, 0xff, 0xe0, 0, 4, 0, 0, 0xff, 0xc0, 0, 17, 8, 0x75, 0x30, 0x9c, 0x40, 3, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]);
+  checkTrue('Ukuran JPEG dari header SOF0 (40000×30000)', JSON.stringify(IMG.imageDims(jpg)) === '[40000,30000]');
+  // tile satelit: piksel ↔ UTM bolak-balik pada zoom 19
+  const img = { kind: 'xyz', w: 2048, h: 2048, xyz: { z: 19, x0: 0, y0: 0, zone: 50, south: true } };
+  const [lat, lon] = IO.utmToLatLon(538000, 9935000, 50, true);
+  const n = Math.pow(2, 19); img.xyz.x0 = Math.floor((lon + 180) / 360 * n) - 3; const sn = Math.sin(lat * Math.PI / 180); img.xyz.y0 = Math.floor((0.5 - Math.log((1 + sn) / (1 - sn)) / (4 * Math.PI)) * n) - 3;
+  const px = IMG.pixelOf(img, 538000, 9935000), back = IMG.worldOfPixel(img, px[0], px[1]);
+  check('Satelit z19: UTM → piksel tile → UTM (E)', 538000, back[0], 1e-3, 'm');
+  check('Satelit z19: UTM → piksel tile → UTM (N)', 9935000, back[1], 1e-3, 'm');
+  // GeoTIFF affine: piksel ↔ dunia
+  const g = { kind: 'file', w: 40000, h: 32000, affine: [500000, 0.05, 0, 9100000, 0, -0.05] };
+  const q = IMG.pixelOf(g, 501000.3, 9099199.3);
+  check('Orthophoto 5 cm: kolom piksel dari koordinat', 20006, q[0], 1e-6, 'px');
+  check('Orthophoto 5 cm: baris piksel dari koordinat', 16014, q[1], 1e-6, 'px');
 }
 
 // ===================================================================
