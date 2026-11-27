@@ -27,6 +27,7 @@ export const TOOL_INFO = {
   vmove: 'Pindah titik: seret vertex mana pun (snap aktif untuk posisi tujuan)',
   vins: 'Sisip titik: klik pada segmen garis untuk menambah vertex',
   vdel: 'Hapus titik: klik vertex yang akan dihapus',
+  vdup: 'Duplikat vertex: pilih opsi di panel kanan, lalu klik vertex (bisa diseret untuk langsung memindah salinannya)',
   sdel: 'Hapus segmen: klik pada segmen (seperti GIS) — string terpecah / terbuka',
   brk: 'Break: pilih opsi di panel kanan (di titik / antar 2 vertex / segmen → titik / string → titik), lalu klik garis',
   join: 'Join: klik ujung garis / titik mandiri pertama, lalu berikutnya (berantai). Opsi string sama / antar string di panel kanan',
@@ -41,6 +42,8 @@ export const TOOL_INFO = {
   clip: 'Klip manual: gambar polygon batas, Enter / klik kanan untuk selesai'
 };
 const DIG = new Set(['point', 'line', 'poly', 'clip', 'measure', 'section']);
+let cont = null;   // lanjutkan garis dari vertex / titik mandiri (alat duplikat vertex)
+export const getCont = () => cont;
 
 export function initTools(view) {
   V = view;
@@ -51,10 +54,10 @@ export function setTool(t) {
   if (S.tool === 'pick' && pick && t !== 'pick') { finishPick(false); }
   if (S.tool === 'ppoint' && ppick && t !== 'ppoint') { const r = ppick; ppick = null; r.resolve(null); }
   if ((S.tool === 'line' || S.tool === 'point' || S.tool === 'poly') && tmp.length) finishDigitize(true);
-  S.tool = t; tmp = []; joinFirst = null; box = null; if (t !== 'identify') idInfo = null;
+  S.tool = t; tmp = []; joinFirst = null; box = null; cont = null; if (t !== 'identify') idInfo = null;
   emit('tool', t); V.render();
 }
-export function resetTemp() { tmp = []; joinFirst = null; V.render(); emitDig(); }
+export function resetTemp() { tmp = []; joinFirst = null; cont = null; V.render(); emitDig(); }
 
 // ---------------- hit-test & snap ----------------
 let projFrame = -1; const projCache = new Map();
@@ -184,6 +187,33 @@ function onDown(e, sx, sy) {
     if (!s) { toast('Klik tepat pada segmen garis', 'warn'); return; }
     checkpoint(); E.insertVertex(s.item, s.seg, s.p); setSel([s]); emit('changed'); return;
   }
+  if (t === 'vdup') {
+    const v = findVertex(sx, sy, 10);
+    if (!v) { toast('Klik tepat pada vertex / titik', 'warn'); return; }
+    const mode = S.settings.dupMode || 'extend';
+    if (mode === 'extend') {
+      const it = v.item, n = it.pts.length;
+      let kind = 'branch';
+      if (it.type === 'points') kind = 'point';
+      else if (!it.closed && v.idx === n - 1) kind = 'end';
+      else if (!it.closed && v.idx === 0) kind = 'start';
+      cont = { layer: v.layer, item: it, idx: v.idx, kind };
+      S.tool = 'line'; tmp = [v.p.slice(0, 3)]; emit('tool', 'line'); emitDig(); V.render();
+      toast({ end: 'Lanjutkan dari ujung akhir', start: 'Lanjutkan dari ujung awal', point: 'Titik mandiri → garis', branch: 'Cabang baru dari vertex ini (string sama)' }[kind] + ': klik titik baru (snap / ketik @jarak<sudut), Enter / klik kanan = selesai, Backspace = mundur, Esc = batal', 'info');
+      return;
+    }
+    checkpoint();
+    let item = v.item, idx;
+    const copy = v.p.slice();
+    if (mode === 'standalone') { item = E.addStandalone(v.layer, v.item.sn, [copy], v.item); idx = item.pts.length - 1; }
+    else if (v.item.type === 'points') { v.item.pts.splice(v.idx + 1, 0, copy); idx = v.idx + 1; }
+    else { v.item.pts.splice(v.idx + 1, 0, copy); idx = v.idx + 1; }
+    // langsung bisa diseret: salinan ikut kursor
+    drag = { kind: 'vertex', layer: v.layer, item, idx, moved: false, x0: sx, y0: sy, dup: true };
+    emit('changed');
+    toast(mode === 'standalone' ? `Vertex disalin menjadi titik mandiri string ${item.sn} (seret untuk memindah)` : `Vertex diduplikasi: 2 titik di posisi sama pada string ${item.sn} (seret untuk memindah salinannya)`, 'ok');
+    return;
+  }
   if (t === 'vdel') {
     const v = findVertex(sx, sy, 10);
     if (!v) { toast('Klik tepat pada vertex', 'warn'); return; }
@@ -266,7 +296,7 @@ function onMove(e, sx, sy) {
   cursorS = [sx, sy];
   if (drag && drag.kind === 'pan') { V.pan(sx - drag.x, sy - drag.y); drag.x = sx; drag.y = sy; return; }
   if (drag && drag.kind === 'vertex') {
-    if (!drag.moved) { if (Math.abs(sx - drag.x0) + Math.abs(sy - drag.y0) < 3) return; checkpoint(); drag.moved = true; }
+    if (!drag.moved) { if (Math.abs(sx - drag.x0) + Math.abs(sy - drag.y0) < 3) return; if (!drag.dup) checkpoint(); drag.moved = true; }
     const P = drag.item.pts[drag.idx];
     const s = snapAt(sx, sy, drag.item);
     const q = s.kind === 'point' || s.kind === 'line' || s.kind === 'surface' ? s.p : V.planePoint(sx, sy, P[2]);
@@ -411,6 +441,26 @@ export async function typeCoordinate() {
 export function undoLastPoint() { if (tmp.length) { tmp.pop(); V.render(); emitDig(); } }
 export function finishDigitize(save, closeIt = false) {
   const t = S.tool;
+  if (cont && t === 'line') {
+    const c = cont; cont = null;
+    const add = tmp.slice(1).map(p => [p[0], p[1], p[2], '']);
+    tmp = [];
+    if (save && add.length) {
+      checkpoint();
+      let res = c.item;
+      if (c.kind === 'end') { c.item.pts.push(...add); if (closeIt && c.item.pts.length > 2) c.item.closed = true; }
+      else if (c.kind === 'start') { c.item.pts.unshift(...add.reverse()); if (closeIt && c.item.pts.length > 2) c.item.closed = true; }
+      else {
+        const base = c.kind === 'point' ? E.removeStandalone(c.layer, c.item, c.idx) : c.item.pts[c.idx].slice();
+        res = { id: undefined, type: 'line', sn: c.item.sn, closed: !!(closeIt && add.length > 1), pts: [base.slice(), ...add] };
+        res = addItem(c.layer, res);
+      }
+      setSel([{ layer: c.layer, item: res }]);
+      toast(`${add.length} titik ditambahkan — string ${res.sn} sekarang ${res.pts.length} titik`, 'ok');
+      emit('changed'); emit('selection');
+    }
+    S.tool = 'vdup'; emit('tool', 'vdup'); emitDig(); V.render(); return;
+  }
   if (t === 'clip') { finishClip(); return; }
   if (save && (t === 'line' || t === 'point' || t === 'poly')) {
     const need = t === 'point' ? 1 : t === 'poly' ? 3 : 2;
