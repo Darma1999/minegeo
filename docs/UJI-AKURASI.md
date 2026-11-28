@@ -1,6 +1,6 @@
 # Laporan uji akurasi MineGeo
 
-Tanggal: 2026-11-28 • 165/165 uji lulus
+Tanggal: 2026-11-28 • 196/196 uji lulus
 
 Setiap uji membandingkan hasil MineGeo dengan nilai teoretis yang diketahui pasti (rumus geometri, bidang analitik, nilai referensi UTM). Koordinat uji memakai angka UTM besar (E 538.000, N 9.935.000) untuk memastikan tidak ada kehilangan presisi.
 
@@ -48,7 +48,7 @@ Setiap uji membandingkan hasil MineGeo dengan nilai teoretis yang diketahui past
 | Penyederhanaan 5 cm: vertex berkurang, bentuk menyimpang < 5 cm | benar 208 → 64 | benar 208 → 64 | 0.0e+0 | 0 | ✅ lulus |
 | Batas polygon: kontur tertutup terpotong jadi 1 busur di dalam batas | benar 1 | benar 1 | 0.0e+0 | 0 | ✅ lulus |
 | Panjang busur setengah lingkaran r 20 m | 62.8318530718 m | 62.8224029779 m | 9.5e-3 | 0.5 | ✅ lulus |
-| Kontur 500 rb segitiga, 99 level < 4 dtk (0.44 dtk) | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| Kontur 500 rb segitiga, 99 level < 4 dtk (0.45 dtk) | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
 
 ## 4. Volume (metode eksak segitiga TIN)
 
@@ -244,3 +244,39 @@ Setiap uji membandingkan hasil MineGeo dengan nilai teoretis yang diketahui past
 | Satelit z19: UTM → piksel tile → UTM (N) | 9935000.000 m | 9935000.000 m | 1.4e-6 | 0.001 | ✅ lulus |
 | Orthophoto 5 cm: kolom piksel dari koordinat | 20006 px | 20006 px | 2.4e-10 | 0.000001 | ✅ lulus |
 | Orthophoto 5 cm: baris piksel dari koordinat | 16014 px | 16014 px | 1.5e-8 | 0.000001 | ✅ lulus |
+
+## 16. Ekspor & konversi antar format
+
+| Uji | Nilai seharusnya | Hasil MineGeo | Deviasi | Toleransi | Status |
+|---|---|---|---|---|---|
+| KML: berkas valid (LineString, Polygon, Point, warna) | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| KML bolak-balik: deviasi posisi / Z | 0 m | 0.0000640048999684 m | 6.4e-5 | 0.002 | ✅ lulus |
+| KML bolak-balik: nomor string & polygon tertutup dipertahankan | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| GPX: jumlah waypoint (titik) | 2  | 2  | 0.0e+0 | 0 | ✅ lulus |
+| GPX bolak-balik: deviasi track | 0 m | 0.0000540662746335 m | 5.4e-5 | 0.002 | ✅ lulus |
+| GPX: polygon kembali tertutup | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| GPX: terbaca pembaca GPX lama (semua titik) | 10  | 10  | 0.0e+0 | 0 | ✅ lulus |
+| GeoJSON bolak-balik: deviasi | 0 m | 0 m | 0.0e+0 | 1e-9 | ✅ lulus |
+| GeoJSON: koordinat UTM tidak dianggap geografis | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| DXF: memiliki TABLES/LAYER dengan warna ACI merah muda (11) | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| DXF bolak-balik: jumlah titik | 9  | 9  | 0.0e+0 | 0 | ✅ lulus |
+| DXF bolak-balik: deviasi | 0 m | 0 m | 0.0e+0 | 1e-9 | ✅ lulus |
+| DXF: warna #ff5252 → ACI 11 (merah muda) | 11  | 11  | 0.0e+0 | 0 | ✅ lulus |
+| DXF: warna #00ff00 → ACI 3 (hijau) | 3  | 3  | 0.0e+0 | 0 | ✅ lulus |
+| DWG: DXF antara siap untuk ODA File Converter | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| SHP: 3 kelompok (_line/_poly/_point) masing-masing dengan .prj UTM 51S | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| SHP bolak-balik: deviasi garis 3D | 0 m | 0 m | 0.0e+0 | 1e-9 | ✅ lulus |
+| CSV MineGeo dikenali & string dipertahankan | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| CSV bolak-balik: deviasi | 0 m | 0 m | 0.0e+0 | 0.001 | ✅ lulus |
+| STR bolak-balik: deviasi | 0 m | 0 m | 0.0e+0 | 0.001 | ✅ lulus |
+| LandXML: Surface TIN + EPSG 32751 | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| LandXML bolak-balik: jumlah segitiga | 4  | 4  | 0.0e+0 | 0 | ✅ lulus |
+| LandXML bolak-balik: urutan N E Z benar (deviasi) | 0 m | 0 m | 0.0e+0 | 0.0001 | ✅ lulus |
+| LandXML: volume di atas 100 m dipertahankan | 100000 m³ | 100000 m³ | 0.0e+0 | 0.001 | ✅ lulus |
+| XYZ: jumlah baris titik | 5  | 5  | 0.0e+0 | 0 | ✅ lulus |
+| Surpac DTM lewat penulis gabungan: nama .str & segitiga | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| DTM → Shapefile: satu PolygonZ per segitiga | 4  | 4  | 0.0e+0 | 0 | ✅ lulus |
+| DTM → KML: satu polygon per segitiga | 4  | 4  | 0.0e+0 | 0 | ✅ lulus |
+| DTM → DXF: 3DFACE | 4  | 4  | 0.0e+0 | 0 | ✅ lulus |
+| KML Google Earth: folder → layer, polygon + lubang + titik | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| KML: zona otomatis 51 (utara) | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |

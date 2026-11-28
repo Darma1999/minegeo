@@ -31,10 +31,4 @@ export function isDirty(ly) {
   return ly.savedSig !== layerSig(ly);
 }
 export function dirtyLayers() { return S.project.layers.filter(isDirty); }
-export const FORMATS = {
-  str: { label: 'String Surpac (.str)', ext: 'str' },
-  dxf: { label: 'AutoCAD DXF (.dxf)', ext: 'dxf' },
-  shp: { label: 'ESRI Shapefile 3D (.shp + .shx + .dbf)', ext: 'shp' },
-  csv: { label: 'CSV titik (.csv)', ext: 'csv' },
-  geojson: { label: 'GeoJSON (.geojson)', ext: 'geojson' }
-};
+export { LAYER_FORMATS as FORMATS } from './convert.js';

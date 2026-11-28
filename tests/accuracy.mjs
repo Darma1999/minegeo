@@ -18,6 +18,7 @@ import * as IMG from '../src/js/imagery.js';
 import { layerSig } from '../src/js/layerfile.js';
 import * as SHP from '../src/js/shapes.js';
 import * as CAD from '../src/js/cad.js';
+import * as CV from '../src/js/convert.js';
 import { readFileSync as rfs } from 'fs';
 
 const R = [];
@@ -532,6 +533,93 @@ sec('13. Citra besar & satelit');
   const q = IMG.pixelOf(g, 501000.3, 9099199.3);
   check('Orthophoto 5 cm: kolom piksel dari koordinat', 20006, q[0], 1e-6, 'px');
   check('Orthophoto 5 cm: baris piksel dari koordinat', 16014, q[1], 1e-6, 'px');
+}
+
+sec('16. Ekspor & konversi antar format');
+{
+  const crs = { zone: 51, south: true };
+  const items = [
+    { type: 'line', sn: 3, closed: false, pts: [[538000.123, 9935000.456, 101.25, 'jalan'], [538050.5, 9935020.25, 102.5, ''], [538100.75, 9935080.125, 104, '']] },
+    { type: 'line', sn: 5, closed: true, pts: [[538200, 9935200, 90, 'pit'], [538300, 9935200, 90, ''], [538300, 9935300, 91, ''], [538200, 9935300, 92, '']] },
+    { type: 'points', sn: 7, closed: false, pts: [[538010, 9935010, 99.5, 'BM1'], [538020, 9935030, 98.25, 'BM2']] }
+  ];
+  const ly = { name: 'Uji', color: '#ff5252', items };
+  const maxDev = (A, B) => { let d = 0; A.forEach((it, i) => it.pts.forEach((p, j) => { const q = B[i].pts[j]; d = Math.max(d, Math.hypot(p[0] - q[0], p[1] - q[1]), Math.abs((+p[2] || 0) - (+q[2] || 0))); })); return d; };
+  const order = (its) => [...its.filter(i => i.type !== 'points'), ...its.filter(i => i.type === 'points')];
+  // KML: UTM → lintang/bujur → UTM
+  const kml = CV.buildExport('kml', { layers: [ly] }, { crs, name: 'Uji' }).text;
+  checkTrue('KML: berkas valid (LineString, Polygon, Point, warna)', /<LineString>/.test(kml) && /<Polygon>/.test(kml) && /<Point>/.test(kml) && /ff5252ff/i.test(kml));
+  const k2 = CV.toUTM(CV.parseKML(kml, 'Uji'), 51);
+  const ki = order(k2.layers[0].items);
+  check('KML bolak-balik: deviasi posisi / Z', 0, maxDev(order(items), ki), 2e-3, 'm');
+  checkTrue('KML bolak-balik: nomor string & polygon tertutup dipertahankan', ki[0].sn === 3 && ki[1].sn === 5 && ki[1].closed && ki[2].sn === 7 && ki[2].pts[0][3] === 'BM1');
+  // GPX
+  const gpx = CV.buildExport('gpx', { layers: [ly] }, { crs }).text;
+  const g2 = CV.toUTM(CV.parseGPX(gpx, 'g'), 51);
+  const gl = g2.layers[0].items;
+  check('GPX: jumlah waypoint (titik)', 2, gl.find(i => i.type === 'points').pts.length, 0, '');
+  check('GPX bolak-balik: deviasi track', 0, maxDev([items[0]], [gl.filter(i => i.type === 'line')[0]]), 2e-3, 'm');
+  checkTrue('GPX: polygon kembali tertutup', gl.filter(i => i.type === 'line')[1].closed);
+  const old = IO.parseGPXasLatLon(gpx);
+  check('GPX: terbaca pembaca GPX lama (semua titik)', 2 + 3 + 5, old.length, 0, '');
+  // GeoJSON
+  const gj = CV.buildExport('geojson', { layers: [ly] }, {}).text;
+  const j2 = CV.parseGeoJSON(gj, 'j');
+  check('GeoJSON bolak-balik: deviasi', 0, maxDev(order(items), order(j2.layers[0].items)), 1e-9, 'm');
+  checkTrue('GeoJSON: koordinat UTM tidak dianggap geografis', !CV.looksGeographic(j2));
+  // DXF lengkap (tabel layer + warna) dibaca kembali oleh pembaca CAD
+  const dxf = CV.buildExport('dxf', { layers: [ly] }, {}).text;
+  checkTrue('DXF: memiliki TABLES/LAYER dengan warna ACI merah muda (11)', /TABLES/.test(dxf) && /\r\nLAYER\r\n2\r\nUji\r\n70\r\n0\r\n62\r\n11\r\n/.test(dxf));
+  const cd = CAD.cadToLayers(CAD.dxfToDb(dxf), 'D', { ...CAD.CAD_DEFAULTS, text: 'skip' });
+  const cl = cd.layers.flatMap(l => l.items);
+  check('DXF bolak-balik: jumlah titik', 3 + 4 + 2, cl.reduce((a, i) => a + i.pts.length, 0), 0, '');
+  check('DXF bolak-balik: deviasi', 0, maxDev([items[0], items[1]], cl.filter(i => i.type === 'line')), 1e-9, 'm');
+  check('DXF: warna #ff5252 → ACI 11 (merah muda)', 11, CV.hexToACI('#ff5252'), 0, '');
+  check('DXF: warna #00ff00 → ACI 3 (hijau)', 3, CV.hexToACI('#00ff00'), 0, '');
+  const dwg = CV.buildExport('dwg', { layers: [ly] }, {});
+  checkTrue('DWG: DXF antara siap untuk ODA File Converter', dwg.kind === 'dwg' && /EOF/.test(dwg.dxf));
+  // Shapefile dengan .prj
+  const sh = CV.buildExport('shp', { layers: [ly] }, { crs });
+  checkTrue('SHP: 3 kelompok (_line/_poly/_point) masing-masing dengan .prj UTM 51S', sh.files.filter(f => f.ext.endsWith('.prj')).length === 3 && /UTM_Zone_51S/.test(sh.files.find(f => f.ext.endsWith('.prj')).text));
+  const b64u8 = (b) => new Uint8Array(Buffer.from(b, 'base64'));
+  const shpL = IO.parseSHP(b64u8(sh.files.find(f => f.ext === '_line.shp').base64), b64u8(sh.files.find(f => f.ext === '_line.dbf').base64));
+  const sl = IO.shpToItems(shpL, { snField: 'STRING', zMode: 'geom' }).items;
+  check('SHP bolak-balik: deviasi garis 3D', 0, maxDev([items[0]], sl), 1e-9, 'm');
+  // CSV MineGeo
+  const csv = CV.buildExport('csv', { layers: [ly] }, {}).text;
+  const c2 = CV.parseMineGeoCSV(csv);
+  checkTrue('CSV MineGeo dikenali & string dipertahankan', CV.isMineGeoCSV(csv) && c2.layers[0].items.length === 3 && c2.layers[0].items[1].sn === 5);
+  check('CSV bolak-balik: deviasi', 0, maxDev(items, c2.layers[0].items), 1e-3, 'm');
+  // STR
+  const st = CV.buildExport('str', { layers: [ly] }, {}).text;
+  const s2 = IO.parseSTR(st, 's').layers[0].items;
+  check('STR bolak-balik: deviasi', 0, maxDev(items.slice(0, 2), s2.filter(i => i.type === 'line')), 1e-3, 'm');
+  // DTM: LandXML / XYZ / Surpac / SHP
+  const dtm = { name: 'Permukaan', pts: [[538000, 9935000, 100], [538100, 9935000, 110], [538100, 9935100, 120], [538000, 9935100, 105], [538050, 9935050, 112.5]], tris: [0, 1, 4, 1, 2, 4, 2, 3, 4, 3, 0, 4] };
+  const lx = CV.buildExport('landxml', { dtms: [dtm] }, { kind: 'dtm', crs }).text;
+  checkTrue('LandXML: Surface TIN + EPSG 32751', /surfType="TIN"/.test(lx) && /epsgCode="32751"/.test(lx));
+  const l2 = CV.parseLandXML(lx, 'x').dtms[0];
+  check('LandXML bolak-balik: jumlah segitiga', 4, l2.tris.length / 3, 0, '');
+  let dl = 0; dtm.pts.forEach((p, i) => { dl = Math.max(dl, Math.abs(p[0] - l2.pts[i][0]), Math.abs(p[1] - l2.pts[i][1]), Math.abs(p[2] - l2.pts[i][2])); });
+  check('LandXML bolak-balik: urutan N E Z benar (deviasi)', 0, dl, 1e-4, 'm');
+  check('LandXML: volume di atas 100 m dipertahankan', G.volumeExact(dtm, 100).total.cut, G.volumeExact(l2, 100).total.cut, 1e-3, 'm³');
+  const xyz = CV.buildExport('xyz', { dtms: [dtm] }, { kind: 'dtm' }).text;
+  check('XYZ: jumlah baris titik', 5, xyz.trim().split(/\r?\n/).length - 1, 0, '');
+  const sp = CV.buildExport('surpac', { dtms: [dtm] }, { kind: 'dtm', stem: 'perm' });
+  const sp2 = IO.parseSurpacDTM(sp.files.find(f => f.ext === '.str').text, sp.files.find(f => f.ext === '.dtm').text);
+  checkTrue('Surpac DTM lewat penulis gabungan: nama .str & segitiga', /^perm\.str,/.test(sp.files.find(f => f.ext === '.dtm').text) && sp2.tris.length === 12);
+  const dshp = CV.buildExport('shp', { dtms: [dtm] }, { kind: 'dtm' });
+  const ds2 = IO.parseSHP(b64u8(dshp.files.find(f => f.ext === '.shp').base64), null);
+  check('DTM → Shapefile: satu PolygonZ per segitiga', 4, ds2.features.length, 0, '');
+  const dk = CV.buildExport('kml', { dtms: [dtm] }, { kind: 'dtm', crs }).text;
+  check('DTM → KML: satu polygon per segitiga', 4, (dk.match(/<Polygon>/g) || []).length, 0, '');
+  const dd = CV.buildExport('dxf', { dtms: [dtm] }, { kind: 'dtm' }).text;
+  check('DTM → DXF: 3DFACE', 4, (dd.match(/\r\n3DFACE\r\n/g) || []).length, 0, '');
+  // KML dari Google Earth (format umum: Folder, MultiGeometry, lubang polygon)
+  const ge = `<?xml version="1.0"?><kml xmlns="http://www.opengis.net/kml/2.2"><Document><name>doc</name><Folder><name>Batas IUP</name><Placemark><name>IUP-1</name><MultiGeometry><Polygon><outerBoundaryIs><LinearRing><coordinates>122.9,0.5,0 123.0,0.5,0 123.0,0.6,0 122.9,0.5,0</coordinates></LinearRing></outerBoundaryIs><innerBoundaryIs><LinearRing><coordinates>122.95,0.52 122.96,0.52 122.96,0.53 122.95,0.52</coordinates></LinearRing></innerBoundaryIs></Polygon><Point><coordinates>122.95,0.55,25</coordinates></Point></MultiGeometry></Placemark></Folder><Placemark><name>Lepas</name><LineString><coordinates>122.9,0.5 122.91,0.51</coordinates></LineString></Placemark></Document></kml>`;
+  const gk = CV.parseKML(ge, 'GE');
+  checkTrue('KML Google Earth: folder → layer, polygon + lubang + titik', gk.layers.length === 2 && gk.layers[0].name === 'GE : Batas IUP' && gk.layers[0].items.filter(i => i.closed).length === 2 && gk.layers[0].items.find(i => i.type === 'points').pts[0][2] === 25 && gk.layers[1].items[0].type === 'line');
+  checkTrue('KML: zona otomatis 51 (utara)', CV.autoZone(gk).zone === 51 && !CV.autoZone(gk).south);
 }
 
 // ===================================================================

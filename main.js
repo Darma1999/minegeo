@@ -188,6 +188,37 @@ function odaToDxf(file, exe) {
   });
 }
 ipcMain.handle('cad:oda-find', async (_e, custom) => findOda(custom));
+// DXF → DWG lewat ODA File Converter (LibreDWG tidak bisa menulis DWG)
+function odaDxfToDwg(dxfText, outPath, exe, ver) {
+  return new Promise((resolve) => {
+    const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'mg-odaw-'));
+    const inDir = path.join(tmp, 'in'), outDir = path.join(tmp, 'out'); fs.mkdirSync(inDir); fs.mkdirSync(outDir);
+    fs.writeFileSync(path.join(inDir, 'gambar.dxf'), dxfText, 'latin1');
+    const done = (r) => { try { fs.rmSync(tmp, { recursive: true, force: true }); } catch { } resolve(r); };
+    let ch; try { ch = spawn(exe, [inDir, outDir, ver || 'ACAD2018', 'DWG', '0', '1', '*.DXF'], { windowsHide: true }); } catch (e) { return done({ ok: false, error: String(e) }); }
+    const tm = setTimeout(() => { try { ch.kill(); } catch { } }, 180000);
+    ch.on('error', (e) => { clearTimeout(tm); done({ ok: false, error: String(e) }); });
+    ch.on('close', () => {
+      clearTimeout(tm);
+      const out = fs.readdirSync(outDir).find(f => /\.dwg$/i.test(f));
+      if (!out) {
+        const log = fs.readdirSync(outDir).find(f => /\.err$|\.log$/i.test(f));
+        return done({ ok: false, error: 'ODA File Converter tidak menghasilkan DWG' + (log ? ': ' + fs.readFileSync(path.join(outDir, log), 'utf8').slice(0, 300) : '') });
+      }
+      try { fs.mkdirSync(path.dirname(outPath), { recursive: true }); fs.copyFileSync(path.join(outDir, out), outPath); done({ ok: true, path: outPath }); } catch (e) { done({ ok: false, error: String(e) }); }
+    });
+  });
+}
+ipcMain.handle('cad:write-dwg', async (_e, dxfText, outPath, opts = {}) => {
+  const exe = findOda(opts.odaPath);
+  if (!exe) return { ok: false, noOda: true, error: 'ODA File Converter tidak ditemukan' };
+  return odaDxfToDwg(dxfText, outPath, exe, opts.version);
+});
+ipcMain.handle('file:pickDir', async (_e, opts = {}) => {
+  const r = await dialog.showOpenDialog(senderWin(_e), { title: opts.title || 'Pilih folder', defaultPath: opts.defaultPath, properties: ['openDirectory', 'createDirectory'] });
+  return r.canceled || !r.filePaths[0] ? null : r.filePaths[0];
+});
+
 ipcMain.handle('cad:read', async (_e, p, opts = {}) => {
   const ext = path.extname(p).toLowerCase();
   let err = null;

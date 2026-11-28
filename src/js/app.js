@@ -112,13 +112,15 @@ const MENUS = [
   { label: 'Data', items: [
     { h: 'Impor' },
     { label: 'String Surpac (.str)…', cmd: 'imp-str' }, { label: 'DTM Surpac (.dtm + .str)…', cmd: 'imp-dtm' }, { label: 'AutoCAD DXF (.dxf)…', cmd: 'imp-dxf' }, { label: 'AutoCAD DWG (.dwg)…', cmd: 'imp-dwg' }, { label: 'Shapefile (.shp)…', cmd: 'imp-shp' },
-    { label: 'Titik CSV / TXT / XYZ (cepat)…', cmd: 'imp-csv' }, { label: 'GPS GPX (→ UTM)…', cmd: 'imp-gpx' },
+    { label: 'Titik CSV / TXT / XYZ (cepat)…', cmd: 'imp-csv' }, { label: 'GPS GPX (→ UTM)…', cmd: 'imp-gpx' }, { label: 'Google Earth KML (→ UTM)…', cmd: 'imp-kml' }, { label: 'GeoJSON…', cmd: 'imp-geojson' }, { label: 'LandXML TIN (.xml)…', cmd: 'imp-landxml' },
     { h: 'Data lapangan' },
     { label: 'Data Studio — buka & edit TXT ala Excel…', cmd: 'field' }, { label: 'Data Studio kosong (ketik koordinat)…', cmd: 'ds-new' },
     { label: 'Surpac Data Studio (script Python)…', cmd: 'pystudio' }, { label: 'Jalankan script Python…', cmd: 'py' },
     { h: 'Ekspor' },
-    { label: 'Layer aktif → STR Surpac…', cmd: 'exp-str' }, { label: 'Layer & DTM → DXF…', cmd: 'exp-dxf' }, { label: 'Semua layer tampil → CSV…', cmd: 'exp-csv' },
-    { label: 'DTM → Surpac (.dtm + .str) / DXF…', cmd: 'dtm-saveas' }, { label: 'Titik DTM → STR…', cmd: 'exp-dtmstr' }] },
+    { label: 'Layer → format lain (DWG, DXF, SHP, KML, GPX, GeoJSON, CSV, STR)…', cmd: 'exp-layer' }, { label: 'DTM → format lain (LandXML, DWG, DXF, XYZ, SHP, KML, Surpac)…', cmd: 'exp-dtm' },
+    { label: 'Konversi format file (banyak file sekaligus)…', cmd: 'convert' }, '-',
+    { label: 'Layer aktif → STR Surpac…', cmd: 'exp-str' }, { label: 'Layer & DTM → DXF…', cmd: 'exp-dxf' }, { label: 'Layer → DWG AutoCAD…', cmd: 'exp-dwg' }, { label: 'Layer → KML Google Earth…', cmd: 'exp-kml' }, { label: 'Semua layer tampil → CSV…', cmd: 'exp-csv' },
+    { label: 'DTM → LandXML…', cmd: 'exp-landxml' }, { label: 'Titik DTM → STR…', cmd: 'exp-dtmstr' }] },
   { label: 'Edit', items: [
     { label: 'Undo', cmd: 'undo', key: 'Ctrl+Z' }, { label: 'Redo', cmd: 'redo', key: 'Ctrl+Y' },
     { h: 'Pilih' },
@@ -289,6 +291,9 @@ async function run(cmd) {
     case 'quit': return requestClose();
     case 'imp-str': return A.importSTR(); case 'imp-dxf': return A.importDXF(); case 'imp-dwg': return A.importDWG(); case 'imp-shp': return A.importSHP();
     case 'imp-csv': return A.importCSV(); case 'imp-gpx': return A.importGPX(); case 'imp-ssi': return A.importSSI();
+    case 'imp-kml': return A.importKML(); case 'imp-geojson': return A.importGeoJSON(); case 'imp-landxml': return A.importLandXML();
+    case 'exp-layer': return A.exportLayersAs(); case 'exp-dwg': return A.exportLayersAs('dwg'); case 'exp-kml': return A.exportLayersAs('kml');
+    case 'exp-dtm': return A.exportDTMAs(); case 'exp-landxml': return A.exportDTMAs(null, 'landxml'); case 'convert': return A.convertFiles();
     case 'exp-str': return A.exportSTRActive(); case 'exp-dxf': return A.exportDXFAll();
     case 'exp-csv': return A.exportCSVAll(); case 'exp-dtmstr': return A.exportDTMasSTR(); case 'exp-style': return A.exportStyles();
     case 'undo': if (undo()) { T.resetTemp(); invalidateStyles(); emit('changed'); emit('selection'); } else toast('Tidak ada yang bisa di-undo'); return;
@@ -614,6 +619,8 @@ function msMenu(kind, id, e) {
     { label: `Pilih semua ${nm}`, key: 'Ctrl+A', fn: () => { msIds(kind).forEach(i => MS[kind].add(i)); renderLeft(); } },
     { label: 'Batal pilih', key: 'Esc', fn: () => { MS[kind].clear(); renderLeft(); } },
     ...(kind === 'layers' && n === 1 ? ['-', { label: 'Simpan layer', key: 'Ctrl+S', fn: () => A.saveLayer(id) }, { label: 'Simpan layer sebagai… (nama layer ikut file baru)', key: 'Ctrl+Shift+S', fn: () => A.saveLayer(id, true) }] : []),
+    ...(kind === 'layers' ? [{ label: n > 1 ? `Ekspor ${n} layer ke format lain…` : 'Ekspor ke format lain (DWG, SHP, KML…)…', fn: () => A.exportLayersAs(null, null, [...MS.layers]) }] : []),
+    ...(kind === 'dtm' && n === 1 ? ['-', { label: 'Simpan DTM', fn: () => A.saveDTM(id) }, { label: 'Simpan DTM sebagai…', fn: () => A.saveDTM(id, true) }, { label: 'Ekspor DTM ke format lain (LandXML, DWG…)…', fn: () => A.exportDTMAs(id) }] : []),
     ...(kind === 'layers' && n === 1 && S.project.layers.find(l => l.id === id)?.contour ? ['-', { label: 'Ubah parameter kontur…', fn: () => A.makeContours(id) }, { label: 'Perbarui kontur dari permukaan sumber', fn: () => A.updateContourLayer(id) }] : []),
     '-',
     { label: `Hapus ${n > 1 ? n + ' ' + nm + ' terpilih' : nm + ' ini'}`, key: 'Delete', danger: true, fn: () => msDelete(kind) }
@@ -1049,6 +1056,15 @@ const CMDS = [
   [['DWG', 'DWGIN', 'IMPDWG'], 'imp-dwg', 'Impor AutoCAD DWG (garis, polyline, busur, teks, blok, 3DFACE)'],
   [['DXFIN', 'IMPDXF'], 'imp-dxf', 'Impor AutoCAD DXF'],
   [['SHP', 'SHPIN', 'IMPSHP'], 'imp-shp', 'Impor Shapefile (.shp + .dbf + .prj)'],
+  [['KML', 'KMLIN', 'IMPKML'], 'imp-kml', 'Impor Google Earth KML (→ UTM)'],
+  [['GEOJSON', 'JSONIN'], 'imp-geojson', 'Impor GeoJSON'],
+  [['LANDXML', 'XMLIN'], 'imp-landxml', 'Impor permukaan LandXML (TIN)'],
+  [['EXPORT', 'EXP', 'EKSPOR'], 'exp-layer', 'Ekspor layer ke format lain (DWG, DXF, SHP, KML, GPX, GeoJSON, CSV, STR)'],
+  [['DWGOUT', 'EXPDWG'], 'exp-dwg', 'Ekspor layer ke DWG AutoCAD (lewat ODA File Converter)'],
+  [['KMLOUT', 'EXPKML'], 'exp-kml', 'Ekspor layer ke KML Google Earth'],
+  [['DTMEXP', 'EXPDTM'], 'exp-dtm', 'Ekspor DTM ke format lain (LandXML, DWG, DXF, XYZ, SHP, KML)'],
+  [['XMLOUT', 'LANDXMLOUT'], 'exp-landxml', 'Ekspor DTM ke LandXML'],
+  [['CONVERT', 'KONVERSI', 'CONV'], 'convert', 'Konversi format banyak file sekaligus'],
   [['DTMX', 'XDTM', 'DAYLIGHT', 'INTERSECT'], 'dtm-x', 'Perpotongan 2 DTM → garis & batas cut/fill'],
   [['OV', 'OVERLAY', 'GIS'], 'overlay', 'Overlay polygon (intersect/union/erase) dengan elevasi'],
   [['ORTHO', 'IMG'], 'ortho', 'Muat orthophoto / citra'],
@@ -1073,7 +1089,7 @@ const CMDS = [
   [['KEYS', 'PINTASAN'], 'keys', 'Daftar pintasan keyboard'],
   [['LBLZ'], 'lbl-z', 'Label elevasi on/off'], [['LBLSN'], 'lbl-sn', 'Label nomor string on/off'], [['LBLD'], 'lbl-desc', 'Label deskripsi on/off'],
   [['LS', 'QSAVE', 'SAVE', 'LSAVE', 'SAVELAYER'], 'lsave', 'Simpan layer aktif ke filenya'],
-  [['LSA', 'SAVEAS', 'LSAVEAS'], 'lsaveas', 'Simpan layer aktif sebagai (STR/DXF/SHP/CSV/GeoJSON)'],
+  [['LSA', 'SAVEAS', 'LSAVEAS'], 'lsaveas', 'Simpan layer aktif sebagai (STR/DXF/DWG/SHP/CSV/GeoJSON/KML/GPX)'],
   [['SAVEALL', 'LSALL'], 'lsaveall', 'Simpan semua layer yang berubah'],
   [['PSAVE'], 'save', 'Simpan proyek (.mgp)'],
   [['VTX', 'VERTEX', 'MARKERS', 'PTS'], 'vtx', 'Tampilkan / sembunyikan vertex semua string'], [['OPEN'], 'open', 'Buka proyek'], [['NEW'], 'new', 'Proyek baru'],
@@ -1288,29 +1304,36 @@ function onKey(e) {
 
 async function requestClose() { if (await A.confirmDiscard()) { if (api) api.forceClose(); else window.close(); } }
 
+const CONVERT_EXT = ['str', 'dtm', 'dxf', 'dwg', 'shp', 'csv', 'txt', 'xyz', 'pts', 'gpx', 'kml', 'geojson', 'json', 'xml'];
 function setupDrop() {
   const ov = $('#dropOverlay');
   window.addEventListener('dragover', e => { e.preventDefault(); ov.classList.add('show'); });
   window.addEventListener('dragleave', e => { if (!e.relatedTarget) ov.classList.remove('show'); });
   window.addEventListener('drop', async e => {
     e.preventDefault(); ov.classList.remove('show');
+    const convList = [];   // Alt + jatuhkan file = langsung konversi format
     for (const f of [...e.dataTransfer.files]) {
       const ext = f.name.split('.').pop().toLowerCase();
       const fp = api?.pathForFile ? api.pathForFile(f) : null;
       if (ext === 'dwg') { if (fp) await A.importDWG([{ path: fp, name: f.name }]); else toast('Buka DWG lewat menu Data → Impor → AutoCAD DWG', 'warn'); continue; }
       if (ext === 'shp') { if (fp) await A.importSHP([{ path: fp, name: f.name }]); else toast('Buka Shapefile lewat menu Data → Impor → Shapefile', 'warn'); continue; }
       if (['dbf', 'shx', 'prj', 'cpg'].includes(ext)) continue;
+      if (e.altKey && fp && CONVERT_EXT.includes(ext)) { convList.push({ path: fp, name: f.name }); continue; }
       const obj = { name: f.name, path: fp, text: await f.text() };
       if (ext === 'mgp') await A.openProject(null, obj);
       else if (ext === 'str') await A.importSTR([obj]);
       else if (ext === 'dxf') await A.importDXF([obj]);
       else if (ext === 'gpx') await A.importGPX([obj]);
+      else if (ext === 'kml') await A.importKML([obj]);
+      else if (ext === 'geojson' || ext === 'json') await A.importGeoJSON([obj]);
+      else if (ext === 'xml' || ext === 'landxml') await A.importLandXML([obj]);
       else if (ext === 'ssi' || ext === 'mgs') await A.importSSI([obj]);
       else if (ext === 'txt') await A.fieldImport([obj]);
       else if (ext === 'dtm') toast('Buka DTM Surpac lewat menu DTM → Buka DTM Surpac (perlu file .str pasangannya)', 'warn');
       else if (['csv', 'xyz', 'pts'].includes(ext)) await A.importCSV([obj]);
       else toast(`Format .${ext} belum didukung lewat drag & drop`, 'warn');
     }
+    if (convList.length) await A.convertFiles(convList);
   });
 }
 function setupSection() {
