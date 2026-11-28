@@ -4,7 +4,7 @@
   "version": "6.0.0",
   "description": "MineGeo - aplikasi desktop survey & perencanaan tambang (string, DTM, volume, penampang, 3D)",
   "author": "Darma Setiawan",
-  "license": "MIT",
+  "license": "GPL-3.0-only",
   "main": "main.js",
   "scripts": {
     "bundle": "esbuild src/js/app.js --bundle --format=iife --target=chrome120 --outfile=src/dist/app.bundle.js --minify --sourcemap && esbuild src/js/overlay.js --bundle --format=iife --target=chrome120 --outfile=src/dist/overlay.bundle.js --minify --sourcemap",
@@ -20,7 +20,8 @@
     "esbuild": "^0.24.0",
     "geotiff": "^3.0.5",
     "polygon-clipping": "^0.15.7",
-    "three": "^0.170.0"
+    "three": "^0.170.0",
+    "@mlightcad/libredwg-web": "^0.9.4"
   },
   "build": {
     "appId": "com.darmasetiawan.minegeo",
@@ -38,7 +39,8 @@
       "src/logo.svg",
       "src/dist/**/*",
       "build/icon.png",
-      "src/overlay.html"
+      "src/overlay.html",
+      "LICENSE"
     ],
     "win": {
       "target": [
@@ -76,6 +78,16 @@
         "to": "tools",
         "filter": [
           "*.py"
+        ]
+      },
+      {
+        "from": "node_modules/@mlightcad/libredwg-web",
+        "to": "libredwg",
+        "filter": [
+          "package.json",
+          "dist/libredwg-web.js",
+          "wasm/libredwg-web.js",
+          "wasm/libredwg-web.wasm"
         ]
       }
     ]

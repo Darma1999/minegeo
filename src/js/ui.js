@@ -16,14 +16,18 @@ export function toast(msg, kind = 'info') {
 // Dialog MELAYANG: tidak menutupi layar, bisa digeser lewat judulnya, posisi terakhir diingat.
 // Selama dialog terbuka, area gambar tetap bisa di-pan / zoom / orbit dan alat baca-saja (pilih, identifikasi,
 // ukur, tampilan, visibilitas layer) tetap jalan; perintah yang mengubah data dikunci (lihat app.js: SAFE_WHILE_DIALOG).
-let modalOpen = 0, dlgZ = 100;
-export const isModalOpen = () => modalOpen > 0;
+// Status "dialog terbuka" dihitung dari DOM (dialog yang benar-benar ada) + penahan layar penuh (Data Studio,
+// pencarian perintah) — tidak bisa "macet" walau sebuah dialog ditutup lewat jalur yang tidak biasa.
+let holds = 0, dlgZ = 100;
+const dlgCount = () => document.querySelectorAll('.modal-back').length;
+export const isModalOpen = () => holds > 0 || dlgCount() > 0;
 let dlgPos = (() => { try { return JSON.parse(localStorage.getItem('mg-dlg-pos') || 'null'); } catch { return null; } })();
-const syncDlgClass = () => document.body.classList.toggle('dlg-open', modalOpen > 0);
+export const syncDlgClass = () => document.body.classList.toggle('dlg-open', dlgCount() > 0);
+// pengaman: setiap interaksi menyelaraskan kembali status kunci
+if (typeof document !== 'undefined') { document.addEventListener('pointerdown', syncDlgClass, true); document.addEventListener('keydown', syncDlgClass, true); }
 
 function openModal(title, bodyEl, buttons, opts = {}) {
   return new Promise(resolve => {
-    modalOpen++; syncDlgClass();
     const root = document.createElement('div');
     root.className = 'modal-back' + (opts.block ? '' : ' float');
     root.style.zIndex = String(++dlgZ);
@@ -33,7 +37,8 @@ function openModal(title, bodyEl, buttons, opts = {}) {
     $('.modal-body', root).appendChild(bodyEl);
     const dlg = $('.modal', root);
     const foot = $('.modal-foot', root);
-    const close = (v) => { root.remove(); modalOpen--; syncDlgClass(); document.removeEventListener('keydown', onKey, true); resolve(v); };
+    let closed = false;
+    const close = (v) => { if (closed) return; closed = true; root.remove(); syncDlgClass(); document.removeEventListener('keydown', onKey, true); resolve(v); };
     buttons.forEach(b => {
       const el = document.createElement('button');
       el.className = 'btn ' + (b.primary ? 'primary' : '');
@@ -53,7 +58,7 @@ function openModal(title, bodyEl, buttons, opts = {}) {
       }
     };
     document.addEventListener('keydown', onKey, true);
-    document.body.appendChild(root);
+    document.body.appendChild(root); syncDlgClass();
     if (!opts.block) {
       // posisi: terakhir dipakai, atau tengah agak ke atas
       const r = dlg.getBoundingClientRect();
@@ -166,7 +171,7 @@ export function buildMenus(host, menus, run) {
 }
 
 // panel layar penuh (mis. Data Studio) memakai penanda modal agar shortcut utama tidak aktif
-export function holdModal() { modalOpen++; let done = false; return () => { if (!done) { done = true; modalOpen--; } }; }
+export function holdModal() { holds++; let done = false; return () => { if (!done) { done = true; holds = Math.max(0, holds - 1); syncDlgClass(); } }; }
 
 // ---------- Cari perintah (Ctrl+K) ----------
 // entries: [{ label, path, key, aliases, cmd }]

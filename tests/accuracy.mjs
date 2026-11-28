@@ -17,6 +17,8 @@ import * as DS from '../src/js/datastudio.js';
 import * as IMG from '../src/js/imagery.js';
 import { layerSig } from '../src/js/layerfile.js';
 import * as SHP from '../src/js/shapes.js';
+import * as CAD from '../src/js/cad.js';
+import { readFileSync as rfs } from 'fs';
 
 const R = [];
 let section = '';
@@ -445,6 +447,55 @@ sec('14. Bentuk ala AutoCAD (persegi, lingkaran, busur, poligon, elips)');
   checkTrue('Poligon dari sisi: semua sisi 10 m, di kiri arah', ne.pts.every((p, i) => Math.abs(Math.hypot(ne.pts[(i + 1) % 6][0] - p[0], ne.pts[(i + 1) % 6][1] - p[1]) - 10) < 1e-9) && ne.pts.every(p => p[1] >= -1e-9));
   const el = SHP.ellipsePts([0, 0, 0], [20, 0, 0], 8, 720);
   check('Elips a 20 b 8: luas ≈ π·a·b', Math.PI * 160, SHP.areaOf(el.pts), 0.1, 'm²');
+}
+
+sec('15. Impor CAD (DXF / DWG) & Shapefile');
+{
+  const g = (pairs) => pairs.map(([c, v]) => `${c}\n${v}`).join('\n') + '\n';
+  const dxf = g([[0, 'SECTION'], [2, 'BLOCKS'], [0, 'BLOCK'], [2, 'SEGI'], [10, 0], [20, 0], [30, 0], [0, 'LINE'], [8, '0'], [10, 0], [20, 0], [30, 0], [11, 1], [21, 0], [31, 0], [0, 'ENDBLK'], [0, 'ENDSEC'],
+    [0, 'SECTION'], [2, 'ENTITIES'],
+    [0, 'ARC'], [8, 'DESAIN'], [10, 100], [20, 200], [30, 50], [40, 10], [50, 0], [51, 90],
+    [0, 'CIRCLE'], [8, 'DESAIN'], [10, 0], [20, 0], [30, 5], [40, 2],
+    [0, 'LWPOLYLINE'], [8, 'PIT'], [90, 2], [70, 0], [38, 80], [10, 0], [20, 0], [42, 1], [10, 10], [20, 0],
+    [0, 'TEXT'], [8, 'SPOT'], [10, 5], [20, 6], [30, 0], [1, '123.45'],
+    [0, 'INSERT'], [8, 'SIMBOL'], [2, 'SEGI'], [10, 50], [20, 60], [30, 7], [41, 2], [42, 2], [43, 1], [50, 90],
+    [0, 'POLYLINE'], [8, 'PIT'], [66, 1], [70, 9], [10, 0], [20, 0], [30, 0], [0, 'VERTEX'], [8, 'PIT'], [10, 0], [20, 0], [30, 1], [70, 32], [0, 'VERTEX'], [8, 'PIT'], [10, 5], [20, 0], [30, 2], [70, 32], [0, 'VERTEX'], [8, 'PIT'], [10, 5], [20, 5], [30, 3], [70, 32], [0, 'SEQEND'],
+    [0, 'ENDSEC'], [0, 'EOF']]);
+  const db = CAD.dxfToDb(dxf);
+  const r = CAD.cadToLayers(db, 'uji', { segs: 360, text: 'elev', blocks: 'explode' });
+  const lay = (n) => r.layers.find(l => l.name === 'uji : ' + n);
+  const arc = lay('DESAIN').items.find(i => !i.closed);
+  check('DXF ARC 0°→90° R 10: panjang = π·R/2', Math.PI * 5, SHP.perimOf(arc.pts, false), 1e-3, 'm');
+  checkTrue('DXF ARC: Z dari pusat (50)', arc.pts.every(p => p[2] === 50));
+  const cir = lay('DESAIN').items.find(i => i.closed);
+  check('DXF CIRCLE R 2: luas ≈ π·r²', Math.PI * 4, SHP.areaOf(cir.pts), 1e-3, 'm²');
+  const bul = lay('PIT').items.find(i => i.pts[0][2] === 80);
+  check('LWPOLYLINE bulge 1 (setengah lingkaran) pada elevasi 38: panjang π·5', Math.PI * 5, SHP.perimOf(bul.pts, false), 1e-3, 'm');
+  const p3 = lay('PIT').items.find(i => i.closed);
+  checkTrue('POLYLINE 3D tertutup: 3 vertex dengan Z masing-masing', p3 && p3.pts.length === 3 && p3.pts.map(p => p[2]).join() === '1,2,3');
+  const spot = lay('SPOT').items[0];
+  checkTrue('TEXT angka → titik elevasi Z = 123,45', spot.type === 'points' && spot.pts[0][2] === 123.45);
+  const blk = lay('SIMBOL').items[0];
+  checkTrue('INSERT dipecah: skala 2, rotasi 90° → garis (50,60)→(50,62)', Math.abs(blk.pts[0][0] - 50) < 1e-9 && Math.abs(blk.pts[1][0] - 50) < 1e-9 && Math.abs(blk.pts[1][1] - 62) < 1e-9 && blk.pts[0][2] === 7);
+  // Shapefile: tulis lalu baca kembali
+  const items = [{ type: 'line', sn: 5, closed: false, pts: [[500000, 9100000, 10, 'A'], [500010, 9100005, 11, '']] }, { type: 'points', sn: 9, closed: false, pts: [[1, 2, 3, 'S1']] }];
+  const dec = (b) => Uint8Array.from(Buffer.from(b, 'base64'));
+  const back = IO.exportSHP(items, 'L').map(o => IO.shpToItems(IO.parseSHP(dec(o.files[0].base64), dec(o.files[2].base64)), { snField: 'STRING', descField: 'DESC', zMode: 'geom' }).items[0]);
+  checkTrue('Shapefile PolyLineZ / PointZ: tulis → baca kembali sama', JSON.stringify(back) === JSON.stringify(items));
+  const poly = IO.parseSHP(new Uint8Array(rfs(new URL('./data/poly.shp', import.meta.url))), new Uint8Array(rfs(new URL('./data/poly.dbf', import.meta.url))));
+  checkTrue('Shapefile dari GDAL (poly.shp): 10 polygon + atribut EAS_ID', poly.features.length === 10 && poly.features[0].attr.EAS_ID === 168 && poly.features.every(f => f.kind === 'poly'));
+  // DWG sungguhan lewat LibreDWG (WebAssembly)
+  try {
+    const { LibreDwg, Dwg_File_Type } = await import('@mlightcad/libredwg-web');
+    const lib = await LibreDwg.create(new URL('../node_modules/@mlightcad/libredwg-web/wasm/', import.meta.url).pathname);
+    const b = rfs(new URL('./data/contoh_libredwg_2000.dwg', import.meta.url));
+    const ow = console.log; console.log = () => { };
+    const d = lib.dwg_read_data(b.buffer.slice(b.byteOffset, b.byteOffset + b.byteLength), Dwg_File_Type.DWG); const db0 = lib.convert(d); lib.dwg_free(d);
+    console.log = ow;
+    const db2 = JSON.parse(JSON.stringify({ layers: db0.tables.LAYER.entries.map(l => ({ name: l.name, colorIndex: l.colorIndex })), blocks: db0.tables.BLOCK_RECORD.entries.map(x => ({ name: x.name, handle: x.handle, basePoint: x.basePoint, entities: x.entities })), entities: db0.entities }, (k, v) => typeof v === 'bigint' ? String(v) : v));
+    const rr = CAD.cadToLayers(db2, 'dwg', {});
+    checkTrue('DWG AutoCAD 2000 dibaca LibreDWG: 2 layer berisi garis + DTM dari 3DFACE', rr.layers.length === 2 && rr.layers.every(l => l.items.length > 0) && rr.dtms.length === 1, JSON.stringify(rr.layers.map(l => [l.name, l.items.length])));
+  } catch (e) { checkTrue('DWG dibaca LibreDWG (modul tersedia)', false, String(e)); }
 }
 
 sec('13. Citra besar & satelit');

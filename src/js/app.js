@@ -53,6 +53,7 @@ const ICON = {
   eyeoff: I('<path d="M3 3l18 18"/><path d="M10.6 5.1A10 10 0 0112 5c6 0 10 7 10 7a17 17 0 01-3 3.7M6.6 6.6C3.8 8.4 2 12 2 12s4 7 10 7a9.6 9.6 0 004.4-1"/>'),
   plus: I('<path d="M12 5v14M5 12h14"/>'),
   close: I('<path d="M6 6l12 12M18 6L6 18"/>'),
+  saveas: I('<path d="M5 4h10l4 4v7"/><path d="M5 4v16h7"/><path d="M8 4v5h7V4" opacity=".6"/><path d="M15 21l2-5 4 4-5 2z"/><path d="M17 16l2.5-2.5"/>'),
   pinOn: I('<path d="M9 4h6l-1 5 3 3v2H7v-2l3-3z"/><path d="M12 14v6"/>'),
   unpin: I('<path d="M9 4h6l-1 5 3 3v2H7v-2l3-3z" transform="rotate(45 12 12)"/><path d="M12 14v6" transform="rotate(45 12 12)"/>'),
   panels: I('<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M9 4v16M15 4v16" opacity=".6"/>'),
@@ -105,12 +106,12 @@ const MENUS = [
     { label: 'Simpan proyek', cmd: 'save' }, { label: 'Simpan proyek sebagai…', cmd: 'saveas' }, { label: 'Ganti nama proyek…', cmd: 'rename' },
     { h: 'Layer' },
     { label: 'Layer baru', cmd: 'layer-new' }, { label: 'Simpan layer aktif', cmd: 'lsave', key: 'Ctrl+S' },
-    { label: 'Simpan layer aktif sebagai… (STR / DXF / SHP / CSV / GeoJSON)', cmd: 'lsaveas', key: 'Ctrl+Shift+S' }, { label: 'Simpan semua layer yang berubah', cmd: 'lsaveall' },
+    { label: 'Simpan layer aktif sebagai… (file baru; nama layer ikut, file asli tetap)', cmd: 'lsaveas', key: 'Ctrl+Shift+S' }, { label: 'Simpan semua layer yang berubah', cmd: 'lsaveall' },
     { h: 'Lainnya' },
     { label: 'Simpan gambar tampilan (PNG)', cmd: 'png' }, { label: 'Pengaturan…', cmd: 'settings' }, '-', { label: 'Keluar', cmd: 'quit' }] },
   { label: 'Data', items: [
     { h: 'Impor' },
-    { label: 'String Surpac (.str)…', cmd: 'imp-str' }, { label: 'DTM Surpac (.dtm + .str)…', cmd: 'imp-dtm' }, { label: 'AutoCAD DXF (.dxf)…', cmd: 'imp-dxf' },
+    { label: 'String Surpac (.str)…', cmd: 'imp-str' }, { label: 'DTM Surpac (.dtm + .str)…', cmd: 'imp-dtm' }, { label: 'AutoCAD DXF (.dxf)…', cmd: 'imp-dxf' }, { label: 'AutoCAD DWG (.dwg)…', cmd: 'imp-dwg' }, { label: 'Shapefile (.shp)…', cmd: 'imp-shp' },
     { label: 'Titik CSV / TXT / XYZ (cepat)…', cmd: 'imp-csv' }, { label: 'GPS GPX (→ UTM)…', cmd: 'imp-gpx' },
     { h: 'Data lapangan' },
     { label: 'Data Studio — buka & edit TXT ala Excel…', cmd: 'field' }, { label: 'Data Studio kosong (ketik koordinat)…', cmd: 'ds-new' },
@@ -286,7 +287,7 @@ async function run(cmd) {
     case 'rename': return A.renameProject();
     case 'png': return A.exportPNG(V.png(), (S.project.name || 'minegeo') + '.png');
     case 'quit': return requestClose();
-    case 'imp-str': return A.importSTR(); case 'imp-dxf': return A.importDXF();
+    case 'imp-str': return A.importSTR(); case 'imp-dxf': return A.importDXF(); case 'imp-dwg': return A.importDWG(); case 'imp-shp': return A.importSHP();
     case 'imp-csv': return A.importCSV(); case 'imp-gpx': return A.importGPX(); case 'imp-ssi': return A.importSSI();
     case 'exp-str': return A.exportSTRActive(); case 'exp-dxf': return A.exportDXFAll();
     case 'exp-csv': return A.exportCSVAll(); case 'exp-dtmstr': return A.exportDTMasSTR(); case 'exp-style': return A.exportStyles();
@@ -356,7 +357,7 @@ async function run(cmd) {
 
 // Toolbar per kelompok fungsi. tool: alat interaktif (tetap aktif), cmd: perintah sekali jalan.
 const TOOLBAR = [
-  { name: 'File', items: [{ cmd: 'imp-str', icon: 'open', title: 'Impor string Surpac (.str)' }, { cmd: 'lsave', icon: 'save', title: 'Simpan layer aktif (Ctrl+S) — Shift+klik = simpan sebagai', shift: 'lsaveas' }, { cmd: 'field', icon: 'table', title: 'Data Studio: buka & edit data lapangan TXT (TXT)' }] },
+  { name: 'File', items: [{ cmd: 'imp-str', icon: 'open', title: 'Impor string Surpac (.str)' }, { cmd: 'lsave', icon: 'save', title: 'Simpan layer aktif ke filenya (Ctrl+S)' }, { cmd: 'lsaveas', icon: 'saveas', title: 'Simpan layer aktif sebagai file baru (Ctrl+Shift+S) — layer pindah ke file baru & namanya ikut, file asli tidak diubah' }, { cmd: 'field', icon: 'table', title: 'Data Studio: buka & edit data lapangan TXT (TXT)' }] },
   { name: 'Pilih & navigasi', items: [{ tool: 'select', title: 'Pilih / edit — klik objek, seret kotak kiri→kanan (window) atau kanan→kiri (crossing)' }, { selmodes: true }, { tool: 'pan', title: 'Geser tampilan (PAN)' }, { tool: 'orbit', title: 'Orbit 3D — seret kiri putar, kanan zoom (3DO)' }] },
   { name: 'Gambar', items: [{ tool: 'point', title: 'Gambar titik (PO)' }, { tool: 'line', title: 'Gambar garis (L / PL)' }, { tool: 'poly', title: 'Gambar polygon (POL)' }, { cmd: 'dup-extend', icon: 'cont', title: 'Lanjutkan garis dari ujung / titik mandiri (LJ)' }, { cmd: 'typecoord', icon: 'key', title: 'Ketik koordinat titik (K)' }, { digopts: true }, { cmd: 'draw-line', icon: 'ruler2', title: 'Garis dengan panjang & azimuth (LL)' }, { tool: 'rect', title: 'Persegi panjang ala AutoCAD — 2 sudut / dari tengah, ukuran & rotasi di panel (REC)' }, { tool: 'circle', title: 'Lingkaran — pusat & jari-jari / 2P / 3P (CIRCLE)' }, { tool: 'arc', title: 'Busur — 3 titik / pusat-awal-akhir (ARC)' }, { tool: 'ngon', title: 'Poligon beraturan n sisi (NGON)' }, { tool: 'ellipse', title: 'Elips (EL)' }] },
   { name: 'Titik & string', items: [{ tool: 'vmove', title: 'Pindah titik (MV)' }, { tool: 'vins', title: 'Sisip titik (IV)' }, { tool: 'vdup', title: 'Duplikat vertex / tambah titik dari ujung (DUP)' }, { tool: 'vdel', title: 'Hapus titik — pilih bila bertumpuk (DV)' }, { tool: 'sdel', title: 'Hapus segmen (DS)' }, { tool: 'brk', title: 'Break: di titik / antar vertex / segmen / string (BR)' }, { tool: 'join', title: 'Join: string sama / antar string (J)' }, { tool: 'renum', title: 'Ganti nomor string (SN)' }] },
@@ -612,6 +613,7 @@ function msMenu(kind, id, e) {
     { label: 'Sembunyikan', fn: () => msSetVisible(kind, false) },
     { label: `Pilih semua ${nm}`, key: 'Ctrl+A', fn: () => { msIds(kind).forEach(i => MS[kind].add(i)); renderLeft(); } },
     { label: 'Batal pilih', key: 'Esc', fn: () => { MS[kind].clear(); renderLeft(); } },
+    ...(kind === 'layers' && n === 1 ? ['-', { label: 'Simpan layer', key: 'Ctrl+S', fn: () => A.saveLayer(id) }, { label: 'Simpan layer sebagai… (nama layer ikut file baru)', key: 'Ctrl+Shift+S', fn: () => A.saveLayer(id, true) }] : []),
     ...(kind === 'layers' && n === 1 && S.project.layers.find(l => l.id === id)?.contour ? ['-', { label: 'Ubah parameter kontur…', fn: () => A.makeContours(id) }, { label: 'Perbarui kontur dari permukaan sumber', fn: () => A.updateContourLayer(id) }] : []),
     '-',
     { label: `Hapus ${n > 1 ? n + ' ' + nm + ' terpilih' : nm + ' ini'}`, key: 'Delete', danger: true, fn: () => msDelete(kind) }
@@ -1044,6 +1046,9 @@ const CMDS = [
   [['LONGTRI', 'TRILONG'], 'dtm-longtri', 'Hapus segitiga panjang / tipis di tepi DTM'],
   [['DTMSAVE', 'SDTM', 'SAVEDTM'], 'dtm-save', 'Simpan DTM ke Surpac (.dtm + .str)'],
   [['DTMOPEN', 'ODTM', 'LOADDTM'], 'imp-dtm', 'Buka DTM Surpac (.dtm + .str)'],
+  [['DWG', 'DWGIN', 'IMPDWG'], 'imp-dwg', 'Impor AutoCAD DWG (garis, polyline, busur, teks, blok, 3DFACE)'],
+  [['DXFIN', 'IMPDXF'], 'imp-dxf', 'Impor AutoCAD DXF'],
+  [['SHP', 'SHPIN', 'IMPSHP'], 'imp-shp', 'Impor Shapefile (.shp + .dbf + .prj)'],
   [['DTMX', 'XDTM', 'DAYLIGHT', 'INTERSECT'], 'dtm-x', 'Perpotongan 2 DTM → garis & batas cut/fill'],
   [['OV', 'OVERLAY', 'GIS'], 'overlay', 'Overlay polygon (intersect/union/erase) dengan elevasi'],
   [['ORTHO', 'IMG'], 'ortho', 'Muat orthophoto / citra'],
@@ -1291,7 +1296,11 @@ function setupDrop() {
     e.preventDefault(); ov.classList.remove('show');
     for (const f of [...e.dataTransfer.files]) {
       const ext = f.name.split('.').pop().toLowerCase();
-      const obj = { name: f.name, path: null, text: await f.text() };
+      const fp = api?.pathForFile ? api.pathForFile(f) : null;
+      if (ext === 'dwg') { if (fp) await A.importDWG([{ path: fp, name: f.name }]); else toast('Buka DWG lewat menu Data → Impor → AutoCAD DWG', 'warn'); continue; }
+      if (ext === 'shp') { if (fp) await A.importSHP([{ path: fp, name: f.name }]); else toast('Buka Shapefile lewat menu Data → Impor → Shapefile', 'warn'); continue; }
+      if (['dbf', 'shx', 'prj', 'cpg'].includes(ext)) continue;
+      const obj = { name: f.name, path: fp, text: await f.text() };
       if (ext === 'mgp') await A.openProject(null, obj);
       else if (ext === 'str') await A.importSTR([obj]);
       else if (ext === 'dxf') await A.importDXF([obj]);

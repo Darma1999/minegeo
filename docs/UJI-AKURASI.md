@@ -1,6 +1,6 @@
 # Laporan uji akurasi MineGeo
 
-Tanggal: 2026-11-27 • 155/155 uji lulus
+Tanggal: 2026-11-28 • 165/165 uji lulus
 
 Setiap uji membandingkan hasil MineGeo dengan nilai teoretis yang diketahui pasti (rumus geometri, bidang analitik, nilai referensi UTM). Koordinat uji memakai angka UTM besar (E 538.000, N 9.935.000) untuk memastikan tidak ada kehilangan presisi.
 
@@ -35,7 +35,7 @@ Setiap uji membandingkan hasil MineGeo dengan nilai teoretis yang diketahui past
 
 | Uji | Nilai seharusnya | Hasil MineGeo | Deviasi | Toleransi | Status |
 |---|---|---|---|---|---|
-| Interpolasi Z pada bidang (200 titik acak, deviasi maks) | 0 m | 5.54223333893e-13 m | 5.5e-13 | 0.000001 | ✅ lulus |
+| Interpolasi Z pada bidang (200 titik acak, deviasi maks) | 0 m | 5.68434188608e-13 m | 5.7e-13 | 0.000001 | ✅ lulus |
 | Z sepanjang breakline crest (deviasi maks) | 0 m | 0 m | 0.0e+0 | 0.000001 | ✅ lulus |
 | Sisi segitiga yang memotong breakline | 0 buah | 0 buah | 0.0e+0 | 0 | ✅ lulus |
 | Persilangan breakline beda Z terdeteksi sebagai error | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
@@ -48,7 +48,7 @@ Setiap uji membandingkan hasil MineGeo dengan nilai teoretis yang diketahui past
 | Penyederhanaan 5 cm: vertex berkurang, bentuk menyimpang < 5 cm | benar 208 → 64 | benar 208 → 64 | 0.0e+0 | 0 | ✅ lulus |
 | Batas polygon: kontur tertutup terpotong jadi 1 busur di dalam batas | benar 1 | benar 1 | 0.0e+0 | 0 | ✅ lulus |
 | Panjang busur setengah lingkaran r 20 m | 62.8318530718 m | 62.8224029779 m | 9.5e-3 | 0.5 | ✅ lulus |
-| Kontur 500 rb segitiga, 99 level < 4 dtk (0.46 dtk) | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| Kontur 500 rb segitiga, 99 level < 4 dtk (0.44 dtk) | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
 
 ## 4. Volume (metode eksak segitiga TIN)
 
@@ -215,6 +215,21 @@ Setiap uji membandingkan hasil MineGeo dengan nilai teoretis yang diketahui past
 | Bujur sangkar circumscribed apotema 10: luas 400 | 400 m² | 400 m² | 5.7e-14 | 1e-9 | ✅ lulus |
 | Poligon dari sisi: semua sisi 10 m, di kiri arah | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
 | Elips a 20 b 8: luas ≈ π·a·b | 502.654824574 m² | 502.648444706 m² | 6.4e-3 | 0.1 | ✅ lulus |
+
+## 15. Impor CAD (DXF / DWG) & Shapefile
+
+| Uji | Nilai seharusnya | Hasil MineGeo | Deviasi | Toleransi | Status |
+|---|---|---|---|---|---|
+| DXF ARC 0°→90° R 10: panjang = π·R/2 | 15.7079632679 m | 15.7077638971 m | 2.0e-4 | 0.001 | ✅ lulus |
+| DXF ARC: Z dari pusat (50) | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| DXF CIRCLE R 2: luas ≈ π·r² | 12.5663706144 m² | 12.5657326348 m² | 6.4e-4 | 0.001 | ✅ lulus |
+| LWPOLYLINE bulge 1 (setengah lingkaran) pada elevasi 38: panjang π·5 | 15.7079632679 m | 15.7077638971 m | 2.0e-4 | 0.001 | ✅ lulus |
+| POLYLINE 3D tertutup: 3 vertex dengan Z masing-masing | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| TEXT angka → titik elevasi Z = 123,45 | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| INSERT dipecah: skala 2, rotasi 90° → garis (50,60)→(50,62) | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| Shapefile PolyLineZ / PointZ: tulis → baca kembali sama | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| Shapefile dari GDAL (poly.shp): 10 polygon + atribut EAS_ID | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| DWG AutoCAD 2000 dibaca LibreDWG: 2 layer berisi garis + DTM dari 3DFACE | benar [["dwg : Tavolo 3",21],["dwg : Tavolo 2",6]] | benar [["dwg : Tavolo 3",21],["dwg : Tavolo 2",6]] | 0.0e+0 | 0 | ✅ lulus |
 
 ## 13. Citra besar & satelit
 

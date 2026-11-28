@@ -34,8 +34,8 @@
 | **Akses cepat** | Klik kanan di layar = menu cepat sesuai objek. Pintasan: `Alt`+huruf untuk alat (L garis, G polygon, P titik, C lanjutkan garis, M pindah, R putar, S skala, I cermin, O offset, B break, J join, D duplikat vertex, X hapus titik, W pindah titik, Y boundary, K klip), `F2` ketik koordinat, `F4` tampil per string, `F5` zoom semua, `F6` plan, `F9` foto udara. Daftar lengkap: Bantuan → Daftar pintasan (`KEYS`). Kolom **Str / deskripsi** di toolbar menentukan nomor string sebelum digitasi. |
 | **Cari perintah** | `Ctrl+K`: cari semua perintah berdasarkan nama, menu, atau singkatan. Menu & toolbar dikelompokkan per fungsi. |
 | **GIS & citra** | **Overlay** polygon (intersect / union / erase / XOR) dengan elevasi dari string asal, drape DTM, atau tetap, termasuk luas permukaan 3D. **Orthophoto** GeoTIFF / JPG-PNG + world file, citra tanpa georeferensi + **georeferensi 2 titik**, tampil datar atau **drape di DTM**, opasitas. **Citra satelit online** (Esri World Imagery, Google, OSM) sesuai zona UTM proyek. |
-| **Impor/Ekspor** | `.str` Surpac, `.dtm` Surpac, `.dxf` (termasuk 3DFACE/TIN), Shapefile 3D, GeoJSON, `.csv/.txt/.xyz`, `.gpx` → UTM, PNG. Proyek `.mgp`. |
-| **Akurasi** | `npm test` menjalankan 155 uji akurasi terhadap nilai teoretis (jarak, luas, volume, DTM, offset, putar, file Surpac, UTM, data lapangan). Hasil: [docs/UJI-AKURASI.md](docs/UJI-AKURASI.md). |
+| **Impor/Ekspor** | Impor: `.str` & `.dtm` Surpac, **AutoCAD `.dwg`** (R14 s/d 2018+, dibaca LibreDWG bawaan; cadangan ODA File Converter) dan `.dxf` — garis, polyline 2D/3D, busur, lingkaran, elips, spline, titik, teks (bisa jadi titik elevasi), blok, 3DFACE/polyface → DTM; **Shapefile** `.shp+.dbf+.prj` (titik / garis / polygon, 2D atau Z, nomor string / deskripsi / elevasi dari kolom atribut, lintang-bujur → UTM); `.csv/.txt/.xyz`, `.gpx` → UTM. Ekspor: STR, DXF, Shapefile 3D, GeoJSON, CSV, PNG. **Simpan sebagai** memindah layer ke file baru (nama layer ikut), file asli tidak diubah. Proyek `.mgp`. |
+| **Akurasi** | `npm test` menjalankan 165 uji akurasi terhadap nilai teoretis (jarak, luas, volume, DTM, offset, putar, file Surpac, UTM, data lapangan). Hasil: [docs/UJI-AKURASI.md](docs/UJI-AKURASI.md). |
 
 ## Cara install di Windows
 
@@ -87,3 +87,7 @@ Electron, Three.js (3D), Delaunator + Constrainautor (TIN dengan breakline), pol
 
 ---
 Author: Darma Setiawan • WA 081249272083 • darma.setiawan@gorontalominerals.com
+
+## Lisensi
+
+MineGeo dirilis di bawah **GNU GPL v3.0** (lihat [LICENSE](LICENSE)) — gratis dipakai, disalin dan diubah; kode sumber hasil perubahan yang dibagikan wajib tetap terbuka. Pembaca DWG memakai [LibreDWG](https://www.gnu.org/software/libredwg/) (GPL-3.0) melalui [libredwg-web](https://github.com/mlightcad/libredwg-web).

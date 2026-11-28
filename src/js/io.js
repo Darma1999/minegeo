@@ -400,6 +400,98 @@ export function exportSHP(items, layerName = '') {
   return out;
 }
 
+// ================= BACA SHAPEFILE (.shp + .dbf + .prj) =================
+// shp/dbf: Uint8Array. Hasil: { type, features:[{ parts:[[ [x,y,z]... ]], kind:'point'|'line'|'poly', attr }], fields, bbox }
+export function parseDBF(u8, encoding = 'utf-8') {
+  if (!u8 || u8.length < 32) return { fields: [], rows: [] };
+  const dv = new DataView(u8.buffer, u8.byteOffset, u8.byteLength);
+  const n = dv.getUint32(4, true), hlen = dv.getUint16(8, true), rlen = dv.getUint16(10, true);
+  const fields = [];
+  for (let o = 32; o + 32 <= hlen && u8[o] !== 0x0d; o += 32) {
+    let name = ''; for (let k = 0; k < 11 && u8[o + k]; k++) name += String.fromCharCode(u8[o + k]);
+    fields.push({ name: name.trim(), type: String.fromCharCode(u8[o + 11]), len: u8[o + 16], dec: u8[o + 17] });
+  }
+  let dec; try { dec = new TextDecoder(encoding); } catch { dec = new TextDecoder('utf-8'); }
+  const rows = [];
+  for (let r = 0; r < n; r++) {
+    const base = hlen + r * rlen; if (base + rlen > u8.length) break;
+    if (u8[base] === 0x2a) { rows.push(null); continue; }   // rekaman terhapus
+    let o = base + 1; const row = {};
+    for (const f of fields) {
+      const raw = dec.decode(u8.subarray(o, o + f.len)).replace(/\0/g, '').trim(); o += f.len;
+      row[f.name] = (f.type === 'N' || f.type === 'F') ? (raw === '' || isNaN(+raw) ? null : +raw) : f.type === 'L' ? /^[YyTt]/.test(raw) : raw;
+    }
+    rows.push(row);
+  }
+  return { fields, rows };
+}
+export function parseSHP(shp, dbf = null, encoding = 'utf-8') {
+  const dv = new DataView(shp.buffer, shp.byteOffset, shp.byteLength);
+  if (shp.length < 100 || dv.getInt32(0, false) !== 9994) throw new Error('Bukan file .shp yang valid');
+  const type = dv.getInt32(32, true);
+  const bbox = [dv.getFloat64(36, true), dv.getFloat64(44, true), dv.getFloat64(52, true), dv.getFloat64(60, true)];
+  const D = parseDBF(dbf, encoding);
+  const features = [];
+  let o = 100, rec = 0;
+  while (o + 8 <= shp.length) {
+    const clen = dv.getInt32(o + 4, false) * 2; const c = o + 8; o = c + clen; if (c + 4 > shp.length) break;
+    const st = dv.getInt32(c, true); const attr = D.rows[rec++] || {};
+    if (st === 0) continue;
+    const hasZ = st === 11 || st === 13 || st === 15 || st === 18;
+    if (st === 1 || st === 11 || st === 21) { features.push({ kind: 'point', parts: [[[dv.getFloat64(c + 4, true), dv.getFloat64(c + 12, true), st === 11 ? dv.getFloat64(c + 20, true) : 0]]], attr }); continue; }
+    if (st === 8 || st === 18 || st === 28) {
+      const np = dv.getInt32(c + 36, true); const pts = [];
+      for (let k = 0; k < np; k++) pts.push([dv.getFloat64(c + 40 + 16 * k, true), dv.getFloat64(c + 48 + 16 * k, true), 0]);
+      if (hasZ) { const zo = c + 40 + 16 * np + 16; for (let k = 0; k < np; k++) pts[k][2] = dv.getFloat64(zo + 8 * k, true); }
+      features.push({ kind: 'point', parts: [pts], attr }); continue;
+    }
+    if (st === 3 || st === 13 || st === 23 || st === 5 || st === 15 || st === 25) {
+      const nparts = dv.getInt32(c + 36, true), np = dv.getInt32(c + 40, true);
+      const starts = []; for (let k = 0; k < nparts; k++) starts.push(dv.getInt32(c + 44 + 4 * k, true));
+      const po = c + 44 + 4 * nparts; const pts = [];
+      for (let k = 0; k < np; k++) pts.push([dv.getFloat64(po + 16 * k, true), dv.getFloat64(po + 8 + 16 * k, true), 0]);
+      if (hasZ) { const zo = po + 16 * np + 16; if (zo + 8 * np <= c + clen) for (let k = 0; k < np; k++) pts[k][2] = dv.getFloat64(zo + 8 * k, true); }
+      const parts = starts.map((s0, k) => pts.slice(s0, k + 1 < nparts ? starts[k + 1] : np));
+      features.push({ kind: st === 5 || st === 15 || st === 25 ? 'poly' : 'line', parts, attr });
+    }
+  }
+  return { type, bbox, features, fields: D.fields };
+}
+// .prj geografis (lintang/bujur) → perlu dikonversi ke UTM
+export const prjIsGeographic = (prj) => !!prj && /^\s*GEOGCS/i.test(prj) && !/PROJCS/i.test(prj);
+export function prjUtmZone(prj) { const m = /UTM[_ ]zone[_ ](\d{1,2})\s*([NS])?/i.exec(prj || ''); return m ? { zone: +m[1], south: (m[2] || '').toUpperCase() === 'S' } : null; }
+// fitur shapefile → item MineGeo
+// o: { snField|null, snConst, descField|null, zMode:'geom'|'field'|'const', zField, zConst, toXY:(x,y)=>[x,y] }
+export function shpToItems(res, o = {}) {
+  const items = []; const snMap = new Map(); let nextSn = 1;
+  const snOf = (a) => {
+    if (!o.snField) return o.snConst || 1;
+    const v = a[o.snField];
+    if (typeof v === 'number' && Number.isFinite(v) && v >= 0 && v === Math.round(v) && v < 32000) return v;
+    const k = String(v ?? ''); if (!snMap.has(k)) snMap.set(k, nextSn++); return snMap.get(k);
+  };
+  for (const f of res.features) {
+    const a = f.attr || {};
+    const sn = snOf(a);
+    const desc = o.descField ? String(a[o.descField] ?? '').slice(0, 120) : '';
+    const zf = o.zMode === 'field' ? +a[o.zField] : o.zMode === 'const' ? +o.zConst : null;
+    const P = (p) => { const xy = o.toXY ? o.toXY(p[0], p[1]) : [p[0], p[1]]; const z = zf !== null && Number.isFinite(zf) ? zf : (Number.isFinite(p[2]) && Math.abs(p[2]) < 1e30 ? p[2] : 0); return [xy[0], xy[1], z, '']; };
+    if (f.kind === 'point') { for (const part of f.parts) for (const p of part) { const q = P(p); q[3] = desc; items.push({ type: 'points', sn, closed: false, pts: [q] }); } continue; }
+    for (const part of f.parts) {
+      let pts = part.map(P);
+      let closed = false;
+      if (f.kind === 'poly' && pts.length > 2) { const A = pts[0], B = pts[pts.length - 1]; if (Math.abs(A[0] - B[0]) < 1e-9 && Math.abs(A[1] - B[1]) < 1e-9) pts.pop(); closed = pts.length > 2; }
+      if (pts.length < 2) continue;
+      if (desc) pts[0][3] = desc;
+      items.push({ type: 'line', sn, closed, pts });
+    }
+  }
+  // titik mandiri dikelompokkan per nomor string
+  const out = [], grp = new Map();
+  for (const it of items) { if (it.type !== 'points') { out.push(it); continue; } let g = grp.get(it.sn); if (!g) { g = { type: 'points', sn: it.sn, closed: false, pts: [] }; grp.set(it.sn, g); out.push(g); } g.pts.push(it.pts[0]); }
+  return { items: out, snMap };
+}
+
 // ================= GeoJSON (koordinat proyeksi apa adanya) =================
 export function exportGeoJSON(items, layerName = '') {
   const segNo = new Map();

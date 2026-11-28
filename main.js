@@ -129,6 +129,88 @@ ipcMain.handle('file:pickPath', async (_e, opts = {}) => {
   const p = r.filePaths[0];
   return { path: p, name: path.basename(p), size: fs.statSync(p).size };
 });
+ipcMain.handle('file:pickPaths', async (_e, opts = {}) => {
+  const r = await dialog.showOpenDialog(senderWin(_e), { title: opts.title || 'Pilih file', filters: toFilters(opts.filters), properties: opts.multi === false ? ['openFile'] : ['openFile', 'multiSelections'] });
+  if (r.canceled) return [];
+  return r.filePaths.map(p => ({ path: p, name: path.basename(p), size: fs.statSync(p).size }));
+});
+// ---------- CAD: DWG / DXF dibaca dengan LibreDWG (WebAssembly, GPL-3.0); cadangan: ODA File Converter ----------
+let libre = null;
+function libreBase() {
+  const packed = path.join(process.resourcesPath || '', 'libredwg');
+  return app.isPackaged && fs.existsSync(packed) ? packed : path.join(__dirname, 'node_modules', '@mlightcad', 'libredwg-web');
+}
+async function getLibre() {
+  if (libre) return libre;
+  const base = libreBase();
+  const m = await import(require('url').pathToFileURL(path.join(base, 'dist', 'libredwg-web.js')).href);
+  const lib = await m.LibreDwg.create(path.join(base, 'wasm') + path.sep);
+  libre = { m, lib };
+  return libre;
+}
+// hanya data yang dipakai MineGeo (tanpa xdata / objek internal) agar ringan dikirim ke jendela
+function slimDb(db) {
+  const strip = (e) => { if (!e || typeof e !== 'object') return e; const { xdata, ownerDictionaryHardId, reactors, ...r } = e; return r; };
+  const safe = (o) => JSON.parse(JSON.stringify(o, (k, v) => typeof v === 'bigint' ? String(v) : v));
+  return safe({
+    header: { INSUNITS: db.header?.INSUNITS, ACADVER: db.header?.ACADVER },
+    layers: (db.tables?.LAYER?.entries || []).map(l => ({ name: l.name, colorIndex: l.colorIndex, color: l.color, off: l.off, frozen: l.frozen })),
+    blocks: (db.tables?.BLOCK_RECORD?.entries || []).map(b => ({ name: b.name, handle: b.handle, basePoint: b.basePoint, entities: (b.entities || []).map(strip) })),
+    entities: (db.entities || []).map(strip)
+  });
+}
+function findOda(custom) {
+  const c = [];
+  if (custom) c.push(custom);
+  for (const root of [process.env['ProgramFiles'], process.env['ProgramFiles(x86)'], 'C:\\Program Files', 'C:\\Program Files (x86)']) {
+    if (!root) continue;
+    const od = path.join(root, 'ODA');
+    try { for (const d of fs.readdirSync(od).sort().reverse()) if (/ODAFileConverter/i.test(d)) c.push(path.join(od, d, 'ODAFileConverter.exe')); } catch { }
+  }
+  return c.find(p => { try { return fs.statSync(p).isFile(); } catch { return false; } }) || null;
+}
+function odaToDxf(file, exe) {
+  return new Promise((resolve) => {
+    const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'mg-oda-'));
+    const inDir = path.join(tmp, 'in'), outDir = path.join(tmp, 'out'); fs.mkdirSync(inDir); fs.mkdirSync(outDir);
+    const name = 'gambar' + path.extname(file).toLowerCase();
+    fs.copyFileSync(file, path.join(inDir, name));
+    const done = (r) => { try { fs.rmSync(tmp, { recursive: true, force: true }); } catch { } resolve(r); };
+    let ch; try { ch = spawn(exe, [inDir, outDir, 'ACAD2018', 'DXF', '0', '1', '*.DWG'], { windowsHide: true }); } catch (e) { return done({ ok: false, error: String(e) }); }
+    const tm = setTimeout(() => { try { ch.kill(); } catch { } }, 180000);
+    ch.on('error', (e) => { clearTimeout(tm); done({ ok: false, error: String(e) }); });
+    ch.on('close', () => {
+      clearTimeout(tm);
+      const out = path.join(outDir, 'gambar.dxf');
+      if (!fs.existsSync(out)) return done({ ok: false, error: 'ODA File Converter tidak menghasilkan DXF' });
+      done({ ok: true, text: fs.readFileSync(out, 'latin1') });
+    });
+  });
+}
+ipcMain.handle('cad:oda-find', async (_e, custom) => findOda(custom));
+ipcMain.handle('cad:read', async (_e, p, opts = {}) => {
+  const ext = path.extname(p).toLowerCase();
+  let err = null;
+  if (!opts.forceOda) {
+    try {
+      const { m, lib } = await getLibre();
+      const buf = fs.readFileSync(p);
+      const input = ext === '.dxf' ? buf.toString('latin1') : buf.buffer.slice(buf.byteOffset, buf.byteOffset + buf.byteLength);
+      const d = lib.dwg_read_data(input, ext === '.dxf' ? m.Dwg_File_Type.DXF : m.Dwg_File_Type.DWG);
+      if (!d) throw new Error('LibreDWG tidak dapat membaca file ini');
+      let db; try { db = lib.convert(d); } finally { try { lib.dwg_free(d); } catch { } }
+      const s = slimDb(db);
+      if (!s.entities.length && ext === '.dwg') throw new Error('Tidak ada objek terbaca');
+      return { ok: true, via: 'libredwg', db: s };
+    } catch (e) { err = String(e && e.message || e); }
+  }
+  if (ext === '.dwg') {
+    const exe = findOda(opts.odaPath);
+    if (exe) { const r = await odaToDxf(p, exe); if (r.ok) return { ok: true, via: 'oda', dxfText: r.text, note: err }; return { ok: false, error: err, oda: r.error }; }
+    return { ok: false, error: err, oda: 'ODA File Converter tidak ditemukan' };
+  }
+  return { ok: false, error: err };
+});
 // cache tekstur dasar citra besar (agar membuka ulang proyek cepat)
 const cacheDir = (sub) => { const d = path.join(app.getPath('userData'), sub); fs.mkdirSync(d, { recursive: true }); return d; };
 const keyFile = (sub, key) => path.join(cacheDir(sub), require('crypto').createHash('sha1').update(String(key)).digest('hex') + '.bin');

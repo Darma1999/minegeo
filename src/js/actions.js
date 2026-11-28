@@ -8,6 +8,7 @@ import { buildCDT, filterTris, compact, clipDTMExact } from './cdt.js';
 import { layerSig, markClean, isDirty, dirtyLayers, FORMATS } from './layerfile.js';
 import * as T from './tools.js';
 import * as IO from './io.js';
+import * as CAD from './cad.js';
 import { buildTIN, contours, smoothLine, simplifyLine, clipPolyline, lineLength, TinIndex, volumeExact, tinStats, polyArea, polyLength, bboxOf } from './geom.js';
 import { form, message, toast, esc, fmt } from './ui.js';
 
@@ -133,13 +134,118 @@ export async function importSTR(given) {
   for (const f of files) { try { ok = applyImport(IO.parseSTR(f.text, baseName(f.name)), f.name, { path: f.path, format: 'str' }) || ok; } catch (e) { toast(`${f.name}: ${e.message}`, 'error'); } }
   if (ok) emit('imported');
 }
+// ---------- CAD: DXF & DWG (garis, polyline 2D/3D, busur, lingkaran, elips, spline, titik, teks, blok, 3DFACE) ----------
 export async function importDXF(given) {
   const files = given || await openText([{ name: 'AutoCAD DXF', extensions: ['dxf'] }], true, 'Impor DXF');
   if (!files.length) return;
+  for (const f of files) {
+    try {
+      const db = CAD.dxfToDb(f.text);
+      if (!db.entities.length) { checkpoint(); if (applyImport(IO.parseDXF(f.text, baseName(f.name)), f.name)) emit('imported'); continue; }
+      await importCadDb(db, f.name, 'DXF');
+    } catch (e) {
+      // cadangan: pembaca DXF lama
+      try { checkpoint(); if (applyImport(IO.parseDXF(f.text, baseName(f.name)), f.name)) emit('imported'); } catch { toast(`${f.name}: ${e.message}`, 'error'); }
+    }
+  }
+}
+export async function importDWG(given) {
+  if (!api?.cadRead) { toast('Impor DWG hanya di aplikasi desktop', 'warn'); return; }
+  const files = given || await api.pickPaths({ title: 'Impor AutoCAD DWG', filters: [{ name: 'AutoCAD DWG / DXF', extensions: ['dwg', 'dxf'] }] });
+  if (!files || !files.length) return;
+  for (const f of files) {
+    if (/\.dxf$/i.test(f.name)) { const t = await api.readFile(f.path); if (t) await importDXF([t]); continue; }
+    toast(`Membaca ${f.name}…`); await new Promise(r => setTimeout(r, 30));
+    let odaPath = null; try { odaPath = localStorage.getItem('mg-oda-path') || null; } catch { }
+    const r = await api.cadRead(f.path, { odaPath });
+    if (r.ok && r.db) { await importCadDb(r.db, f.name, 'DWG'); continue; }
+    if (r.ok && r.dxfText) { toast(`${f.name} dibaca lewat ODA File Converter`, 'info'); await importCadDb(CAD.dxfToDb(r.dxfText), f.name, 'DWG (via ODA)'); continue; }
+    const go = await message('DWG tidak dapat dibaca', `<p><b>${esc(f.name)}</b> tidak dapat dibaca oleh pembaca DWG bawaan (LibreDWG).</p><p class="muted">${esc(r.error || '')}</p>
+      <p>Cadangan: <b>ODA File Converter</b> (gratis dari opendesign.com) — ${r.oda && /tidak ditemukan/.test(r.oda) ? 'belum terpasang / tidak ditemukan.' : esc(r.oda || '')}</p>
+      <p class="muted">Setelah dipasang, MineGeo otomatis menemukannya di Program Files\\ODA. Bila dipasang di lokasi lain, pilih file ODAFileConverter.exe. Alternatif lain: simpan sebagai DXF di AutoCAD lalu impor DXF.</p>`,
+      { buttons: [{ label: 'Tutup', value: null }, { label: 'Pilih ODAFileConverter.exe…', primary: true, value: 'pick' }] });
+    if (go === 'pick') {
+      const ex = await api.pickPath({ title: 'Pilih ODAFileConverter.exe', filters: [{ name: 'Program', extensions: ['exe'] }] });
+      if (ex) { try { localStorage.setItem('mg-oda-path', ex.path); } catch { } const r2 = await api.cadRead(f.path, { odaPath: ex.path, forceOda: true }); if (r2.ok && r2.dxfText) await importCadDb(CAD.dxfToDb(r2.dxfText), f.name, 'DWG (via ODA)'); else toast('ODA File Converter gagal: ' + (r2.oda || r2.error || ''), 'error'); }
+    }
+  }
+}
+// dialog opsi impor CAD (DWG / DXF), lalu masukkan ke proyek
+async function importCadDb(db, fileName, kind) {
+  const sum = CAD.cadSummary(db);
+  if (!sum.total) { toast(`${fileName}: tidak ada objek di model space`, 'warn'); return false; }
+  let saved = {}; try { saved = JSON.parse(localStorage.getItem('mg-cad-opts') || '{}'); } catch { }
+  const o0 = { ...CAD.CAD_DEFAULTS, ...saved };
+  const v = await form(`Impor ${kind} — ${fileName}`, [
+    { key: 'p', type: 'html', html: `<p class="muted">${sum.total.toLocaleString('id-ID')} objek di ${sum.layers.length} layer CAD. Garis, polyline 2D/3D, busur, lingkaran, elips, spline, titik, teks, blok dan 3DFACE diimpor; dimensi, hatch & solid 3D dilewati.</p>` },
+    { key: 'layers', label: 'Layer CAD yang diimpor', type: 'checklist', value: sum.layers.map(l => l.name), options: sum.layers.map(l => ({ value: l.name, label: `${l.name} (${l.n})` })) },
+    { key: 'split', label: 'Susunan layer', type: 'select', value: o0.split ? '1' : '0', options: [{ value: '1', label: 'Satu layer MineGeo per layer CAD' }, { value: '0', label: 'Gabung menjadi satu layer' }] },
+    { key: 'snMode', label: 'Nomor string', type: 'select', value: o0.snMode, options: [{ value: 'layer', label: 'Per layer CAD (1, 2, 3, …)' }, { value: 'color', label: 'Dari warna objek (indeks warna AutoCAD)' }, { value: 'one', label: 'Semua string 1' }] },
+    { key: 'text', label: 'Teks', type: 'select', value: o0.text, options: [{ value: 'desc', label: 'Titik dengan teks sebagai deskripsi' }, { value: 'elev', label: 'Teks angka → titik elevasi (Z = angka, mis. label spot height)' }, { value: 'skip', label: 'Abaikan teks' }] },
+    { key: 'blocks', label: 'Blok (INSERT)', type: 'select', value: o0.blocks, options: [{ value: 'point', label: 'Titik di posisi blok (nama + atribut sebagai deskripsi)' }, { value: 'explode', label: 'Pecah isi blok menjadi garis / titik' }, { value: 'skip', label: 'Abaikan blok' }] },
+    { key: 'faces', label: '3DFACE / polyface menjadi DTM (permukaan)', type: 'checkbox', value: o0.faces },
+    { key: 'segs', label: 'Segmen per lingkaran untuk busur / lingkaran / elips', type: 'number', value: o0.segs },
+    { key: 'name', label: 'Nama dasar layer', value: baseName(fileName) }
+  ], { okText: 'Impor', wide: true });
+  if (!v) return false;
+  const opts = { split: v.split === '1', snMode: v.snMode, text: v.text, blocks: v.blocks, faces: v.faces, segs: Math.max(8, v.segs | 0 || 72) };
+  try { localStorage.setItem('mg-cad-opts', JSON.stringify(opts)); } catch { }
+  const res = CAD.cadToLayers(db, v.name || baseName(fileName), { ...opts, layers: v.layers });
   checkpoint();
-  let ok = false;
-  for (const f of files) { try { ok = applyImport(IO.parseDXF(f.text, baseName(f.name)), f.name) || ok; } catch (e) { toast(`${f.name}: ${e.message}`, 'error'); } }
-  if (ok) emit('imported');
+  const ok = applyImport({ layers: res.layers, dtms: res.dtms }, fileName);
+  if (ok) {
+    emit('imported');
+    const sk = Object.entries(res.stats.skipped).map(([k, n]) => `${k} ${n}`).join(', ');
+    emit('log', `${kind} ${fileName}: ${res.stats.lines} garis, ${res.stats.points} titik, ${res.stats.faces} 3DFACE${sk ? ' • dilewati: ' + sk : ''}`);
+  }
+  return ok;
+}
+// ---------- Shapefile (.shp + .dbf + .prj): titik, garis, polygon 2D / Z ----------
+export async function importSHP(given) {
+  if (!api) { toast('Impor Shapefile hanya di aplikasi desktop', 'warn'); return; }
+  const files = given || await api.pickPaths({ title: 'Impor Shapefile', filters: [{ name: 'ESRI Shapefile', extensions: ['shp'] }] });
+  if (!files || !files.length) return;
+  for (const f of files) {
+    try {
+      const stem = f.path.replace(/\.shp$/i, '');
+      const shp = await api.readBinary(f.path); if (!shp) throw new Error('File tidak ditemukan');
+      const dbf = (await api.readBinary(stem + '.dbf')) || (await api.readBinary(stem + '.DBF'));
+      const prj = (await api.readText(stem + '.prj').catch(() => null)) || (await api.readText(stem + '.PRJ').catch(() => null));
+      const cpg = (await api.readText(stem + '.cpg').catch(() => null)) || '';
+      const enc = /1252|latin/i.test(cpg) ? 'windows-1252' : /utf/i.test(cpg) || !cpg ? 'utf-8' : cpg.trim();
+      const res = IO.parseSHP(new Uint8Array(shp.data), dbf ? new Uint8Array(dbf.data) : null, enc);
+      if (!res.features.length) { toast(`${f.name}: tidak ada fitur`, 'warn'); continue; }
+      const flds = res.fields.map(x => ({ value: x.name, label: `${x.name} (${x.type === 'N' || x.type === 'F' ? 'angka' : 'teks'})` }));
+      const numF = res.fields.filter(x => x.type === 'N' || x.type === 'F');
+      const guess = (re, list = res.fields) => (list.find(x => re.test(x.name)) || {}).name || '';
+      const geo = IO.prjIsGeographic(prj);
+      const utm = IO.prjUtmZone(prj);
+      const hasZ = [11, 13, 15, 18].includes(res.type);
+      const kinds = { point: 0, line: 0, poly: 0 }; res.features.forEach(x => kinds[x.kind]++);
+      const crs = S.project.crs || {};
+      const v = await form(`Impor Shapefile — ${f.name}`, [
+        { key: 'p', type: 'html', html: `<p class="muted">${res.features.length.toLocaleString('id-ID')} fitur: ${kinds.point} titik, ${kinds.line} garis, ${kinds.poly} polygon • ${hasZ ? 'ber-Z (3D)' : '2D'} • ${dbf ? res.fields.length + ' kolom atribut' : 'tanpa .dbf'}${prj ? ' • ' + (geo ? 'koordinat geografis (lintang/bujur)' : utm ? `UTM zona ${utm.zone}${utm.south ? 'S' : 'N'}` : 'koordinat proyeksi') : ''}</p>` },
+        { key: 'snField', label: 'Nomor string dari kolom', type: 'select', value: guess(/^(string|str|sn|strno|string_no)$/i) || '', options: [{ value: '', label: '(nomor tetap di bawah)' }, ...flds] },
+        { key: 'snConst', label: 'Nomor string tetap', type: 'number', value: 1, show: (x) => !x.snField },
+        { key: 'descField', label: 'Deskripsi dari kolom', type: 'select', value: guess(/^(desc|description|deskripsi|name|nama|code|kode|label|text|layer)$/i) || '', options: [{ value: '', label: '(tidak ada)' }, ...flds] },
+        { key: 'zMode', label: 'Elevasi (Z)', type: 'select', value: hasZ ? 'geom' : (guess(/^(z|elev|elevation|elevasi|rl|height|contour|kontur|level)$/i, numF) ? 'field' : 'const'), options: [{ value: 'geom', label: 'Dari geometri (Shapefile Z)' }, { value: 'field', label: 'Dari kolom atribut' }, { value: 'const', label: 'Nilai tetap' }] },
+        { key: 'zField', label: 'Kolom elevasi', type: 'select', value: guess(/^(z|elev|elevation|elevasi|rl|height|contour|kontur|level)$/i, numF) || numF[0]?.name || '', options: numF.map(x => ({ value: x.name, label: x.name })), show: (x) => x.zMode === 'field' },
+        { key: 'zConst', label: 'Elevasi tetap', type: 'number', value: 0, step: 'any', show: (x) => x.zMode === 'const' },
+        ...(geo ? [{ key: 'zone', label: 'Konversi lintang/bujur ke UTM zona', type: 'number', value: crs.zone || Math.floor(((res.bbox[0] + res.bbox[2]) / 2 + 180) / 6) + 1 },
+          { key: 'south', label: 'Belahan selatan', type: 'checkbox', value: crs.south ?? ((res.bbox[1] + res.bbox[3]) / 2 < 0) }] : []),
+        { key: 'name', label: 'Nama layer', value: baseName(f.name) }
+      ], { okText: 'Impor', wide: true });
+      if (!v) continue;
+      const toXY = geo ? (x, y) => { const u = IO.latLonToUTM(y, x, v.zone | 0); return [u[0], u[1]]; } : null;
+      const r = IO.shpToItems(res, { snField: v.snField || null, snConst: v.snConst | 0 || 1, descField: v.descField || null, zMode: v.zMode, zField: v.zField, zConst: v.zConst, toXY });
+      checkpoint();
+      if (applyImport({ layers: [{ name: v.name || baseName(f.name), items: r.items }], dtms: [] }, f.name)) {
+        if (geo && !S.project.crs) { S.project.crs = { zone: v.zone | 0, south: !!v.south }; }
+        emit('imported');
+        if (r.snMap.size) emit('log', `Shapefile ${f.name}: nilai kolom ${v.snField} → nomor string: ${[...r.snMap].slice(0, 8).map(([k, n]) => `${k || '(kosong)'}=${n}`).join(', ')}${r.snMap.size > 8 ? '…' : ''}`);
+      }
+    } catch (e) { toast(`${f.name}: ${e.message}`, 'error'); }
+  }
 }
 export async function importCSV(given) {
   const files = given || await openText([{ name: 'Titik CSV/TXT', extensions: ['csv', 'txt', 'xyz', 'pts'] }], false, 'Impor titik CSV/TXT');
@@ -942,6 +1048,8 @@ export function help() {
     ['PLAN, FRONT, BACK, LEFT, RIGHT, ISO', 'Arah pandang'], ['U / REDO', 'Undo / redo'], ['OS / F3', 'Object snap'],
     ['DTM, CONT (Alt+A), VOL, STOCK', 'DTM, kontur (mayor/minor, label, batas, auto-update), volume, stockpile'], ['TD / LONGTRI', 'Hapus segitiga DTM (klik / kotak) / segitiga panjang di tepi'],
     ['DTMSAVE / DTMOPEN', 'Simpan / buka DTM Surpac (.dtm + .str)'], ['DTMX', 'Perpotongan 2 DTM → garis daylight & batas cut/fill'],
+    ['DWG / DXFIN / SHP', 'Impor AutoCAD DWG / DXF (garis, polyline, busur, teks, blok, 3DFACE → DTM) dan Shapefile (atribut → nomor string, deskripsi, elevasi). File juga bisa diseret ke jendela'],
+    ['LSA / Ctrl+Shift+S', 'Simpan layer sebagai file baru: layer pindah ke file baru dan namanya ikut, file asli tidak diubah'],
     ['OV', 'Overlay polygon GIS dengan elevasi'], ['ORTHO / GEOREF / SAT', 'Orthophoto, georeferensi 2 titik, citra satelit online'],
     ['TXT / PY / PYDS', 'Data Studio (edit TXT lapangan) / jalankan script Python / Surpac Data Studio Python'],
     ['STY', 'Style string'], ['GO / Ctrl+Shift+G', 'Pergi ke koordinat']
@@ -1001,7 +1109,8 @@ export async function about() {
     <h3>MineGeo <small>v${esc(ver)}</small></h3>
     <p>Aplikasi desktop survey &amp; perencanaan tambang: string, DTM, kontur, volume, penampang dan 3D.</p>
     <p>Author: Darma Setiawan<br>WA: 081249272083<br>Email: darma.setiawan@gorontalominerals.com</p>
-    <p class="muted">Gratis • berjalan offline di Windows 10/11</p>
+    <p class="muted">Gratis • berjalan offline di Windows 10/11 • Lisensi GPL-3.0</p>
+    <p class="muted small">Membaca DWG memakai LibreDWG (GPL-3.0, Free Software Foundation) melalui libredwg-web.</p>
   </div>`);
 }
 
@@ -1063,11 +1172,12 @@ async function writeLayer(ly, path, fmt) {
   return written[0];
 }
 const stripExt = (n) => n.replace(/\.[^.]+$/, '');
-export async function saveLayer(id, as = false) {
+export async function saveLayer(id, as = false, target = null) {
   const ly = getLayer(id ?? S.activeLayerId) || activeLayer();
   if (!ly) return false;
   let fmt = ly.file?.format, path = ly.file?.path;
-  if (as || !path || !fmt || !api) {
+  if (target) { path = target.path; fmt = target.fmt || fmt || 'str'; }   // lokasi sudah ditentukan (mis. uji otomatis)
+  else if (as || !path || !fmt || !api) {
     const v = await form(`Simpan layer "${ly.name}"`, [
       { key: 'fmt', label: 'Format file', type: 'select', value: fmt || 'str', options: Object.entries(FORMATS).map(([value, f]) => ({ value, label: f.label })) },
       { key: 'p', type: 'html', html: '<p class="muted">Shapefile: garis, polygon tertutup dan titik ditulis sebagai file terpisah (_line, _poly, _point) bila layer berisi lebih dari satu jenis.</p>' }
@@ -1081,13 +1191,19 @@ export async function saveLayer(id, as = false) {
       if (!path) return false;
     } else path = def;
   }
+  const oldPath = ly.file?.path || null, oldName = ly.name;
   try {
     const p = await writeLayer(ly, path, fmt);
     ly.file = { path, format: fmt };
+    // Simpan sebagai: layer kini terhubung ke file baru dan namanya mengikuti nama file baru; file asli tidak diubah
+    const renamed = (as || !oldPath) && path !== oldPath;
+    if (renamed) { const stem = stripExt(String(path).split(/[\\/]/).pop()); if (stem) ly.name = stem; }
     markClean(ly);
     S.dirty = true;
     emit('layers-saved');
-    toast(`Layer "${ly.name}" disimpan → ${(p || path).split(/[\\/]/).pop()}`, 'ok');
+    const fname = (p || path).split(/[\\/]/).pop();
+    toast(renamed && oldPath ? `Disimpan sebagai ${fname} — layer "${oldName}" sekarang bernama "${ly.name}" dan terhubung ke file baru. File asli tidak diubah.` : `Layer "${ly.name}" disimpan → ${fname}`, 'ok');
+    emit('log', renamed && oldPath ? `Simpan sebagai: ${oldPath} → ${path} (layer "${oldName}" → "${ly.name}")` : `Layer disimpan: ${path}`);
     return true;
   } catch (e) { toast('Gagal menyimpan: ' + e.message, 'error'); return false; }
 }
@@ -1382,6 +1498,7 @@ export async function saveDTM(id, as = false) {
       const txt = IO.exportDXF([], [d]);
       if (api) await api.saveFile({ path, text: txt }); else await saveText(path, [], txt);
     }
+    if (as && path !== d.file?.path) { const stem = stripExt(String(path).split(/[\\/]/).pop()); if (stem) d.name = stem; }
     d.file = { path, format: fmt }; d.savedSig = dtmSig(d); S.dirty = true;
     emit('dtm-changed');
     toast(`DTM "${d.name}" disimpan${fmt === 'surpac' ? ' (.dtm + .str, object 1 trisolation 1)' : ''}`, 'ok');

@@ -1,5 +1,5 @@
 // Jembatan aman antara UI dan sistem file Windows
-const { contextBridge, ipcRenderer } = require('electron');
+const { contextBridge, ipcRenderer, webUtils } = require('electron');
 
 contextBridge.exposeInMainWorld('mg', {
   openFiles: (opts) => ipcRenderer.invoke('file:open', opts),
@@ -15,6 +15,10 @@ contextBridge.exposeInMainWorld('mg', {
   statFile: (p) => ipcRenderer.invoke('file:stat', p),
   readRange: (p, offset, length) => ipcRenderer.invoke('file:readRange', p, offset, length),
   pickPath: (opts) => ipcRenderer.invoke('file:pickPath', opts),
+  pickPaths: (opts) => ipcRenderer.invoke('file:pickPaths', opts),
+  cadRead: (p, opts) => ipcRenderer.invoke('cad:read', p, opts),
+  pathForFile: (f) => { try { return webUtils.getPathForFile(f); } catch { return null; } },
+  odaFind: (custom) => ipcRenderer.invoke('cad:oda-find', custom),
   imgCacheGet: (key) => ipcRenderer.invoke('imgcache:get', key),
   imgCachePut: (key, data) => ipcRenderer.invoke('imgcache:put', key, data),
   runPython: (o) => ipcRenderer.invoke('py:run', o),
