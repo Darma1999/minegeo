@@ -44,6 +44,7 @@ const ICON = {
   renum: I('<path d="M4 9h16M4 15h16M10 4L8 20M16 4l-2 16"/>'),
   clip: I('<path d="M6 3v12a3 3 0 003 3h12"/><path d="M3 6h12a3 3 0 013 3v12"/>'),
   measure: I('<path d="M3 17L17 3l4 4L7 21z"/><path d="M7 13l2 2M10 10l2 2M13 7l2 2"/>'),
+  xsec: I('<path d="M3 7h18M3 13h18M3 19h18" opacity=".35"/><path d="M3 10l4-3 4 2 4-4 6 3M3 17l5-3 4 1 4-3 5 2"/>'),
   section: I('<path d="M3 20h18"/><path d="M3 16l4-6 4 3 4-7 6 6"/>'),
   identify: I('<circle cx="11" cy="11" r="7"/><path d="M21 21l-5-5"/><path d="M11 8v.01M11 11v3"/>'),
   pan: I('<path d="M18 11V6a2 2 0 00-4 0v5M14 10V4a2 2 0 00-4 0v6M10 10.5V6a2 2 0 00-4 0v8"/><path d="M18 8a2 2 0 014 0v6a8 8 0 01-8 8h-2c-2.8 0-4.5-.9-6-2.4l-3.6-3.6a2 2 0 012.8-2.8L6 15"/>'),
@@ -174,7 +175,7 @@ const MENUS = [
     { h: 'Volume' },
     { label: 'Volume cut / fill (eksak)…', cmd: 'vol' }, { label: 'Volume stockpile (eksak)…', cmd: 'vol-sp' },
     { h: 'Ukur & periksa' },
-    { label: 'Identifikasi titik / objek', cmd: 'tool-identify' }, { label: 'Ukur jarak, azimuth & kemiringan', cmd: 'tool-measure' }, { label: 'Penampang (section)', cmd: 'tool-section' },
+    { label: 'Identifikasi titik / objek', cmd: 'tool-identify' }, { label: 'Ukur jarak, azimuth & kemiringan', cmd: 'tool-measure' }, { label: 'Penampang (section)', cmd: 'tool-section' }, { label: 'Penampang dari garis terpilih (banyak, berurutan)…', cmd: 'xsec' },
     { label: 'Pergi ke koordinat…', cmd: 'goto', key: 'Ctrl+Shift+G' }] },
   { label: 'GIS & Citra', items: [
     { h: 'Foto & citra' },
@@ -355,6 +356,7 @@ async function run(cmd) {
     case 'dtm-errclear': S.dtmErrors = []; emit('dtm-errors'); return;
     case 'dtm-new': return A.createDTM(); case 'contour': return A.makeContours();
     case 'contour-edit': { const ly = S.project.layers.find(l => l.id === S.activeLayerId); if (!ly || !ly.contour) { toast('Layer aktif bukan layer kontur. Klik layer kontur di panel Layer dulu.', 'warn'); return; } return A.makeContours(ly.id); } case 'dtm-info': return A.dtmInfo();
+    case 'xsec': return A.crossSections();
     case 'vol': return A.volume(false); case 'vol-sp': return A.volume(true);
     case 'goto': return A.gotoCoord(V);
     case 'hide': return A.hideSel(); case 'unhide': return A.unhideAll(); case 'isolate': return A.isolateSel();
@@ -392,7 +394,7 @@ const TOOLBAR = [
   { name: 'Modifikasi', items: [{ cmd: 'move2', icon: 'move2', title: 'Pindah 2 titik (M)' }, { cmd: 'rotate', icon: 'rotate', title: 'Putar (RO)' }, { cmd: 'scale', icon: 'scale', title: 'Skala (SC)' }, { cmd: 'mirror', icon: 'mirror', title: 'Cermin (MI)' }, { cmd: 'offset', icon: 'offset', title: 'Offset ala Surpac (O)' }] },
   { name: 'Boundary & klip', items: [{ cmd: 'bnd', icon: 'boundary', title: 'Buat boundary otomatis dari titik terluar / DTM (BND)' }, { cmd: 'clip-sel', icon: 'clipb', title: 'Klip data dengan string batas terpilih (CLIPB)' }, { tool: 'clip', title: 'Klip manual — digitize batas (CLIP)' }] },
   { name: 'Tampil / sembunyi', items: [{ cmd: 'hide', icon: 'hide', title: 'Sembunyikan objek terpilih' }, { cmd: 'isolate', icon: 'isolate', title: 'Tampilkan hanya objek terpilih' }, { cmd: 'unhide', icon: 'unhide', title: 'Tampilkan semua objek tersembunyi' }, { cmd: 'strvis', icon: 'strvis', title: 'Tampil / sembunyi per nomor string (HS)' }] },
-  { name: 'DTM & analisis', items: [{ cmd: 'dtm-new', icon: 'dtm', title: 'Buat DTM dari layer (DTM)' }, { cmd: 'contour', icon: 'contour', title: 'Buat kontur dari DTM / langsung dari layer (CONT, Alt+A)' }, { tool: 'tridel', title: 'Hapus segitiga DTM — klik / seret kotak (TD)' }, { cmd: 'vol', icon: 'vol', title: 'Volume cut / fill (VOL)' }, { tool: 'identify', title: 'Identifikasi: koordinat, objek, panjang, luas, slope (ID)' }, { tool: 'measure', title: 'Ukur jarak, azimuth & kemiringan (DI)' }, { tool: 'section', title: 'Penampang (SEC)' }] },
+  { name: 'DTM & analisis', items: [{ cmd: 'dtm-new', icon: 'dtm', title: 'Buat DTM dari layer (DTM)' }, { cmd: 'contour', icon: 'contour', title: 'Buat kontur dari DTM / langsung dari layer (CONT, Alt+A)' }, { tool: 'tridel', title: 'Hapus segitiga DTM — klik / seret kotak (TD)' }, { cmd: 'vol', icon: 'vol', title: 'Volume cut / fill (VOL)' }, { tool: 'identify', title: 'Identifikasi: koordinat, objek, panjang, luas, slope (ID)' }, { tool: 'measure', title: 'Ukur jarak, azimuth & kemiringan (DI)' }, { tool: 'section', title: 'Penampang (SEC)' }, { cmd: 'xsec', icon: 'xsec', title: 'Penampang dari garis terpilih — banyak penampang berurutan, gaya, sinkron peta, plot ke layer (XSEC)' }] },
   { name: 'Citra', items: [{ cmd: 'photo', icon: 'camera', title: 'Foto udara: overlay desain di foto drone, jendela terpisah (FOTO)' }, { cmd: 'ortho', icon: 'image', title: 'Muat orthophoto / citra (ORTHO)' }] }
 ];
 function buildToolbar() {
@@ -1138,6 +1140,7 @@ const CMDS = [
   [['TOPTS', 'CONVPTS', 'TOPOINTS'], 'topts', 'Konversi objek terpilih menjadi titik (banyak sekaligus)'],
   [['PTEDIT', 'EDITPT', 'PROPS'], 'ptedit', 'Edit X/Y/Z/deskripsi banyak titik sekaligus'],
   [['LDUP', 'DUPLAYER', 'LAYDUP'], 'layer-dup', 'Duplikat layer aktif (salinan terpisah)'],
+  [['XSEC', 'XS', 'SECTIONS', 'PENAMPANG'], 'xsec', 'Penampang dari garis terpilih (urutan pilihan, gaya, sinkron peta, plot ke layer)'],
   [['VLABEL', 'LABELV', 'PTLABEL'], 'vlabel', 'Label vertex layer aktif (nomor titik / deskripsi / Z)'],
   [['LOCK', 'LAYLCK', 'UNLOCK', 'LAYULK'], 'layer-lock', 'Kunci / buka kunci layer aktif'],
   [['CUT', 'CUTCLIP'], 'cut', 'Potong objek terpilih (pindah ke layer lain dengan Tempel)'],
@@ -1449,6 +1452,21 @@ function init() {
   $('#projName').ondblclick = () => A.renameProject();
   initLayout();
   T.initTools(V);
+  // penampang banyak: garis penampang bernomor, posisi kursor penampang & penanda di peta
+  on('xsec', () => V.render());
+  V.overlays.push((ctx, v) => {
+    const X = A.xsState; if (!X.lines.length && !X.cursor && !X.pins.length) return;
+    ctx.save(); ctx.font = 'bold 12px Segoe UI, sans-serif';
+    X.lines.forEach((ln, i) => {
+      const P = ln.map(p => v.project([p[0], p[1], 0]));
+      ctx.strokeStyle = '#f43f5e'; ctx.lineWidth = 2; ctx.setLineDash([8, 4]); ctx.beginPath(); P.forEach((q, j) => j ? ctx.lineTo(q[0], q[1]) : ctx.moveTo(q[0], q[1])); ctx.stroke(); ctx.setLineDash([]);
+      ctx.fillStyle = '#f43f5e'; ctx.beginPath(); ctx.arc(P[0][0], P[0][1], 9, 0, Math.PI * 2); ctx.fill(); ctx.fillStyle = '#fff'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillText(String(i + 1), P[0][0], P[0][1]); ctx.textAlign = 'left'; ctx.textBaseline = 'alphabetic';
+    });
+    const mark = (m, col, r) => { const q = v.project([m.x, m.y, m.z ?? 0]); ctx.strokeStyle = col; ctx.lineWidth = 2.5; ctx.beginPath(); ctx.arc(q[0], q[1], r, 0, Math.PI * 2); ctx.moveTo(q[0] - r - 5, q[1]); ctx.lineTo(q[0] + r + 5, q[1]); ctx.moveTo(q[0], q[1] - r - 5); ctx.lineTo(q[0], q[1] + r + 5); ctx.stroke(); return q; };
+    X.pins.forEach(p => { const q = mark(p, '#22d3ee', 6); ctx.fillStyle = '#22d3ee'; ctx.fillText(p.label, q[0] + 10, q[1] - 8); });
+    if (X.cursor) { const q = mark(X.cursor, '#f59e0b', 8); const t = X.cursor.label; ctx.font = '12px Consolas, monospace'; const w = ctx.measureText(t).width + 10; ctx.fillStyle = 'rgba(15,23,42,.9)'; ctx.fillRect(q[0] + 12, q[1] + 6, w, 18); ctx.fillStyle = '#f59e0b'; ctx.fillText(t, q[0] + 17, q[1] + 19); }
+    ctx.restore();
+  });
   // vertex yang dipilih di tabel titik ditandai di layar
   V.overlays.push((ctx, v) => {
     const s = selected(); if (!s || vtxSel.itemId !== s.item.id || !vtxSel.set.size) return;

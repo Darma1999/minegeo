@@ -1,6 +1,6 @@
 # Laporan uji akurasi MineGeo
 
-Tanggal: 2026-12-01 • 217/217 uji lulus
+Tanggal: 2026-12-01 • 226/226 uji lulus
 
 Setiap uji membandingkan hasil MineGeo dengan nilai teoretis yang diketahui pasti (rumus geometri, bidang analitik, nilai referensi UTM). Koordinat uji memakai angka UTM besar (E 538.000, N 9.935.000) untuk memastikan tidak ada kehilangan presisi.
 
@@ -48,7 +48,7 @@ Setiap uji membandingkan hasil MineGeo dengan nilai teoretis yang diketahui past
 | Penyederhanaan 5 cm: vertex berkurang, bentuk menyimpang < 5 cm | benar 208 → 64 | benar 208 → 64 | 0.0e+0 | 0 | ✅ lulus |
 | Batas polygon: kontur tertutup terpotong jadi 1 busur di dalam batas | benar 1 | benar 1 | 0.0e+0 | 0 | ✅ lulus |
 | Panjang busur setengah lingkaran r 20 m | 62.8318530718 m | 62.8224029779 m | 9.5e-3 | 0.5 | ✅ lulus |
-| Kontur 500 rb segitiga, 99 level < 4 dtk (0.37 dtk) | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| Kontur 500 rb segitiga, 99 level < 4 dtk (0.41 dtk) | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
 
 ## 4. Volume (metode eksak segitiga TIN)
 
@@ -311,3 +311,17 @@ Setiap uji membandingkan hasil MineGeo dengan nilai teoretis yang diketahui past
 | String polygon tetap satu string berurutan & deskripsi ada | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
 | Titik mandiri tetap per titik dengan deskripsi | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
 | Tanpa string sumber: format lama tetap valid | 12  | 12  | 0.0e+0 | 0 | ✅ lulus |
+
+## 19. Penampang banyak dari garis
+
+| Uji | Nilai seharusnya | Hasil MineGeo | Deviasi | Toleransi | Status |
+|---|---|---|---|---|---|
+| Profil sepanjang polyline berbelok: Z tepat pada bidang | 0 m | 0 m | 0.0e+0 | 1e-9 | ✅ lulus |
+| Panjang chainage polyline | 180 m | 180 m | 0.0e+0 | 1e-12 | ✅ lulus |
+| Z pada chainage 120 (sudut + 30 m) | 125 m | 125 m | 0.0e+0 | 1e-9 | ✅ lulus |
+| Titik potong string: CH 45, Z interpolasi 11 | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| Urutan penampang mengikuti urutan pilih (B, A, C — tidak diurutkan otomatis) | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| Tata letak bertumpuk: tidak ada tumpang tindih & berurutan ke bawah | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| Plot ke layer: skala horizontal | 1000 m | 1000 m | 0.0e+0 | 1e-9 | ✅ lulus |
+| Plot ke layer: skala vertikal (VE 2×) | 1940 m | 1940 m | 0.0e+0 | 1e-9 | ✅ lulus |
+| Plot: bingkai, grid (label CH/RL), profil, judul | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |

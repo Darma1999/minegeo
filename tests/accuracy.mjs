@@ -19,6 +19,7 @@ import { layerSig } from '../src/js/layerfile.js';
 import * as SHP from '../src/js/shapes.js';
 import * as CAD from '../src/js/cad.js';
 import * as CV from '../src/js/convert.js';
+import * as XS from '../src/js/xsec.js';
 import { readFileSync as rfs } from 'fs';
 
 const R = [];
@@ -678,6 +679,33 @@ sec('18. DTM Surpac mempertahankan struktur string');
   checkTrue('Titik mandiri tetap per titik dengan deskripsi', its.filter(i => i.sn === 30).flatMap(i => i.pts).map(p => p[3]).join(',') === 'SPOT1,SPOT2');
   const old = IO.exportSurpacDTM(tin, 'uji.str', 'uji');
   check('Tanpa string sumber: format lama tetap valid', tin.tris.length / 3, IO.parseSurpacDTM(old.str, old.dtm).tris.length / 3, 0, '');
+}
+
+sec('19. Penampang banyak dari garis');
+{
+  const pts = []; for (let i = 0; i <= 10; i++) for (let j = 0; j <= 10; j++) pts.push([i * 10, j * 10, 100 + 0.3 * i * 10 - 0.1 * j * 10]);
+  const d = G.buildTIN(pts), idx = new G.TinIndex(d);
+  const line = [[5, 5], [95, 5], [95, 95]];   // polyline berbelok
+  const segs = XS.profileAlong(d, idx, line);
+  let dev = 0; for (const sg of segs) for (const [ch, z] of sg) { const p = XS.pointAtCh(line, ch); dev = Math.max(dev, Math.abs(z - (100 + 0.3 * p[0] - 0.1 * p[1]))); }
+  check('Profil sepanjang polyline berbelok: Z tepat pada bidang', 0, dev, 1e-9, 'm');
+  check('Panjang chainage polyline', 180, XS.lineLen(line), 1e-12, 'm');
+  check('Z pada chainage 120 (sudut + 30 m)', 100 + 0.3 * 95 - 0.1 * 35, XS.zAtCh(segs, 120), 1e-9, 'm');
+  const h = XS.hitsAlong(line, [[50, 0, 10], [50, 100, 30]], false);
+  checkTrue('Titik potong string: CH 45, Z interpolasi 11', h.length === 1 && Math.abs(h[0][0] - 45) < 1e-9 && Math.abs(h[0][1] - 11) < 1e-9);
+  const lines = [{ name: 'B', pts: [[0, 50], [100, 50]] }, { name: 'A', pts: [[50, 0], [50, 100]] }, { name: 'C', pts: [[0, 0], [100, 100]] }];
+  const secs = XS.computeSections(lines, [{ d, index: idx, color: '#0f0' }], []);
+  checkTrue('Urutan penampang mengikuti urutan pilih (B, A, C — tidak diurutkan otomatis)', secs.map(s => s.name).join('') === 'BAC');
+  const o = { ...XS.XS_DEFAULTS, vexag: 2, hscale: 1, gap: 10, layout: 'stack' };
+  const lay = XS.layoutSections(secs, o);
+  checkTrue('Tata letak bertumpuk: tidak ada tumpang tindih & berurutan ke bawah', lay.every((b, i) => i === 0 || b.y <= lay[i - 1].y - lay[i - 1].h - 10 + 1e-9));
+  const items = XS.plotItems(secs, o, [1000, 2000]);
+  const prof = items.filter(i => i.sn === 9001);
+  const p0 = prof[0].pts; const s0 = secs[0];
+  // titik profil pertama: X = 1000 + ch·hs ; Y = 2000 − (zmax − z)·vs
+  check('Plot ke layer: skala horizontal', 1000 + s0.prof[0].segs[0][0][0], p0[0][0], 1e-9, 'm');
+  check('Plot ke layer: skala vertikal (VE 2×)', 2000 - (s0.zmax - s0.prof[0].segs[0][0][1]) * 2, p0[0][1], 1e-9, 'm');
+  checkTrue('Plot: bingkai, grid (label CH/RL), profil, judul', items.some(i => i.sn === 9000 && i.closed) && items.some(i => /^CH /.test(i.pts[0][3])) && items.some(i => /^RL /.test(i.pts[0][3])) && items.some(i => i.sn === 9200));
 }
 
 // ===================================================================

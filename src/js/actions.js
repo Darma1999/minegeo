@@ -10,6 +10,7 @@ import * as T from './tools.js';
 import * as IO from './io.js';
 import * as CAD from './cad.js';
 import * as CV from './convert.js';
+import * as XS from './xsec.js';
 import { buildTIN, contours, smoothLine, simplifyLine, clipPolyline, lineLength, TinIndex, volumeExact, tinStats, polyArea, polyLength, bboxOf } from './geom.js';
 import { form, message, toast, esc, fmt } from './ui.js';
 
@@ -1404,6 +1405,171 @@ export async function volume(stockpile = false) {
     }
   } catch (e) { toast(e.message, 'error'); }
 }
+// ================= PENAMPANG BANYAK DARI GARIS =================
+// state untuk sinkronisasi dengan peta (dibaca overlay di app.js)
+export const xsState = { lines: [], cursor: null, pins: [] };
+export async function crossSections(preset = null) {
+  let lines;
+  const pre = selItems().filter(x => x.item.type === 'line' && x.item.pts.length > 1);
+  if (preset?.lines) lines = preset.lines;
+  else {
+    const list = pre.length ? pre : await T.pickStrings({ title: 'Penampang — pilih garis (urutan klik = urutan penampang)', filter: it => it.type === 'line' && it.pts.length > 1, objects: false, hint: 'klik garis satu per satu sesuai urutan yang diinginkan' });
+    if (!list || !list.length) return null;
+    lines = list.map((x, i) => ({ name: `S${i + 1} (str ${x.item.sn})`, pts: x.item.pts.map(p => [p[0], p[1]]) }));
+  }
+  const dtmsAll = S.project.dtms;
+  if (!dtmsAll.length && !S.project.layers.length) { toast('Butuh DTM atau string untuk penampang', 'warn'); return null; }
+  let o = { ...XS.XS_DEFAULTS, ...(S.settings.xsec || {}) };
+  const pickSettings = async () => {
+    const v = preset?.settings || await form(`Penampang — ${lines.length} garis (urutan sesuai pilihan)`, [
+      { key: 'p', type: 'html', html: `<p class="muted">Urutan: ${lines.map(l => esc(l.name)).join(' → ')}</p>` },
+      { key: 'dtms', label: 'Permukaan (DTM) yang diprofilkan', type: 'checklist', value: (o.dtms || dtmsAll.filter(d => d.visible).map(d => String(d.id))).filter(id => dtmsAll.some(d => String(d.id) === id)), options: dtmOptions() },
+      ...dtmsAll.slice(0, 6).map((d, i) => ({ key: 'c' + d.id, label: `Warna profil ${d.name}`, type: 'color', value: (o.colors || {})[d.id] || XS.XS_COLORS[i % 6] })),
+      { key: 'layers', label: 'String yang memotong penampang (ditandai titik)', type: 'checklist', value: (o.layers || []).filter(id => S.project.layers.some(l => String(l.id) === id)), options: S.project.layers.filter(l => l.visible).map(l => ({ value: String(l.id), label: l.name })) },
+      { key: 'vexag', label: 'Vertical exaggeration (×)', type: 'number', value: o.vexag, step: 'any' },
+      { key: 'hscale', label: 'Skala horizontal plot (m peta per m penampang)', type: 'number', value: o.hscale, step: 'any' },
+      { key: 'gap', label: 'Jarak antar penampang (m peta)', type: 'number', value: o.gap, step: 'any' },
+      { key: 'layout', label: 'Tata letak', type: 'select', value: o.layout, options: [{ value: 'stack', label: 'Bertumpuk ke bawah' }, { value: 'row', label: 'Berjajar ke kanan' }, { value: 'grid', label: 'Grid (kolom)' }] },
+      { key: 'cols', label: 'Jumlah kolom (grid)', type: 'number', value: o.cols, show: x => x.layout === 'grid' },
+      { key: 'chStep', label: 'Interval grid chainage (m, 0 = otomatis)', type: 'number', value: o.chStep, step: 'any' },
+      { key: 'zStep', label: 'Interval grid elevasi (m, 0 = otomatis)', type: 'number', value: o.zStep, step: 'any' },
+      { key: 'lineWidth', label: 'Tebal garis profil (px)', type: 'number', value: o.lineWidth, step: 'any' },
+      { key: 'lineStyle', label: 'Gaya garis profil', type: 'select', value: o.lineStyle, options: [{ value: 'solid', label: 'Penuh' }, { value: 'dash', label: 'Putus-putus' }, { value: 'dot', label: 'Titik-titik' }] },
+      { key: 'textColor', label: 'Warna teks', type: 'color', value: o.textColor },
+      { key: 'textSize', label: 'Ukuran label (px)', type: 'number', value: o.textSize },
+      { key: 'frameColor', label: 'Warna bingkai', type: 'color', value: o.frameColor },
+      { key: 'gridColor', label: 'Warna grid', type: 'color', value: o.gridColor },
+      { key: 'showGrid', label: 'Tampilkan grid & label chainage / RL', type: 'checkbox', value: o.showGrid },
+      { key: 'showHits', label: 'Tampilkan titik potong string', type: 'checkbox', value: o.showHits },
+      { key: 'showLabels', label: 'Tampilkan judul tiap penampang', type: 'checkbox', value: o.showLabels }
+    ], { okText: 'Buat penampang', wide: true });
+    if (!v) return false;
+    const colors = { ...(o.colors || {}) }; for (const d of dtmsAll) if (v['c' + d.id]) colors[d.id] = v['c' + d.id];
+    o = { ...o, ...v, colors, vexag: v.vexag > 0 ? v.vexag : 1, hscale: v.hscale > 0 ? v.hscale : 1, gap: v.gap >= 0 ? v.gap : 20 };
+    for (const k of Object.keys(o)) if (/^c\d+$/.test(k)) delete o[k];
+    S.settings.xsec = { ...o };
+    return true;
+  };
+  if (!(await pickSettings())) return null;
+  const compute = () => {
+    const dsel = dtmsAll.filter(d => (o.dtms || []).includes(String(d.id)));
+    const dt = dsel.map((d, i) => ({ d, index: new TinIndex(d), color: o.colors[d.id] || XS.XS_COLORS[i % 6], width: o.lineWidth, style: o.lineStyle }));
+    const strs = [];
+    for (const l of S.project.layers) if ((o.layers || []).includes(String(l.id)) && l.visible) for (const it of l.items) if (!it.hidden && it.type === 'line') strs.push({ pts: it.pts, closed: it.closed, color: l.color, label: `${l.name}/${it.sn}` });
+    return XS.computeSections(lines, dt, strs);
+  };
+  let secs = compute();
+  xsState.lines = lines.map(l => l.pts); xsState.cursor = null; xsState.pins = []; emit('xsec');
+  if (preset?.noViewer) return { secs, o };
+  return xsViewer(secs, o, lines, compute, pickSettings);
+}
+function xsDraw(cv, secs, o, hover) {
+  const W = cv.clientWidth || 900, H = cv.clientHeight || 520, dpr = window.devicePixelRatio || 1;
+  cv.width = W * dpr; cv.height = H * dpr;
+  const ctx = cv.getContext('2d'); ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  const cs = getComputedStyle(document.documentElement);
+  ctx.fillStyle = cs.getPropertyValue('--canvas-bg').trim() || '#0b1220'; ctx.fillRect(0, 0, W, H);
+  const lay = XS.layoutSections(secs, o); if (!lay.length) return null;
+  const hs = o.hscale, vs = hs * o.vexag;
+  let x0 = Infinity, x1 = -Infinity, y0 = Infinity, y1 = -Infinity;
+  lay.forEach(b => { x0 = Math.min(x0, b.x); x1 = Math.max(x1, b.x + b.w); y1 = Math.max(y1, b.y); y0 = Math.min(y0, b.y - b.h); });
+  const padL = 60, padR = 20, padT = 30, padB = 30;
+  const k = Math.min((W - padL - padR) / Math.max(x1 - x0, 1e-6), (H - padT - padB) / Math.max(y1 - y0, 1e-6));
+  const SX = (x) => padL + (x - x0) * k, SY = (y) => padT + (y1 - y) * k;
+  const geo = [];
+  ctx.font = `${o.textSize}px Segoe UI, sans-serif`;
+  for (const b of lay) {
+    const s = b.s; const X = (ch) => SX(b.x + ch * hs), Y = (z) => SY(b.y - (s.zmax - z) * vs);
+    geo.push({ s, X, Y, x0: X(0), x1: X(s.L), y0: Y(s.zmax), y1: Y(s.zmin), ch: (px) => (px - X(0)) / (hs * k), z: (py) => s.zmax - (py - Y(s.zmax)) / (vs * k) });
+    if (o.showGrid) {
+      ctx.strokeStyle = o.gridColor; ctx.fillStyle = o.textColor; ctx.lineWidth = 1; ctx.globalAlpha = 0.9;
+      const cst = o.chStep > 0 ? o.chStep : XS.niceStep(s.L / 8), zst = o.zStep > 0 ? o.zStep : XS.niceStep((s.zmax - s.zmin) / 5);
+      ctx.beginPath();
+      for (let c = 0; c <= s.L + 1e-9; c += cst) { const x = Math.round(X(c)) + 0.5; ctx.moveTo(x, Y(s.zmax)); ctx.lineTo(x, Y(s.zmin)); }
+      for (let z = Math.ceil(s.zmin / zst) * zst; z <= s.zmax + 1e-9; z += zst) { const y = Math.round(Y(z)) + 0.5; ctx.moveTo(X(0), y); ctx.lineTo(X(s.L), y); }
+      ctx.stroke(); ctx.globalAlpha = 1;
+      ctx.textAlign = 'center'; for (let c = 0; c <= s.L + 1e-9; c += cst) ctx.fillText(+c.toFixed(2), X(c), Y(s.zmin) + o.textSize + 2);
+      ctx.textAlign = 'right'; for (let z = Math.ceil(s.zmin / zst) * zst; z <= s.zmax + 1e-9; z += zst) ctx.fillText(+z.toFixed(2), X(0) - 4, Y(z) + 4);
+      ctx.textAlign = 'left';
+    }
+    ctx.strokeStyle = o.frameColor; ctx.lineWidth = 1.2; ctx.strokeRect(X(0), Y(s.zmax), X(s.L) - X(0), Y(s.zmin) - Y(s.zmax));
+    if (o.showHits) s.hits.forEach(h => { ctx.fillStyle = h.color; ctx.beginPath(); ctx.arc(X(h.ch), Y(h.z), o.hitSize, 0, Math.PI * 2); ctx.fill(); });
+    s.prof.forEach(p => { ctx.strokeStyle = p.color; ctx.lineWidth = o.lineWidth; ctx.setLineDash(o.lineStyle === 'dash' ? [8, 5] : o.lineStyle === 'dot' ? [2, 4] : []); p.segs.forEach(sg => { ctx.beginPath(); sg.forEach((q, i) => i ? ctx.lineTo(X(q[0]), Y(q[1])) : ctx.moveTo(X(q[0]), Y(q[1]))); ctx.stroke(); }); });
+    ctx.setLineDash([]);
+    if (o.showLabels) { ctx.fillStyle = o.textColor; ctx.font = `600 ${o.textSize + 1}px Segoe UI, sans-serif`; ctx.fillText(`${s.name}   L ${s.L.toFixed(2)} m   VE ${o.vexag}×`, X(0), Y(s.zmax) - 6); ctx.font = `${o.textSize}px Segoe UI, sans-serif`; }
+  }
+  // legenda
+  let lx = padL; ctx.font = `${o.textSize}px Segoe UI, sans-serif`;
+  (secs[0]?.prof || []).forEach(p => { ctx.fillStyle = p.color; ctx.fillRect(lx, 10, 16, 3); ctx.fillStyle = o.textColor; ctx.fillText(p.name, lx + 20, 15); lx += ctx.measureText(p.name).width + 40; });
+  if (hover) {
+    const g = geo[hover.k]; ctx.strokeStyle = '#f59e0b'; ctx.lineWidth = 1; ctx.setLineDash([4, 3]);
+    const x = g.X(hover.ch); ctx.beginPath(); ctx.moveTo(x, g.y0); ctx.lineTo(x, g.y1); ctx.stroke(); ctx.setLineDash([]);
+    hover.zs.forEach(z => { if (z.z == null) return; ctx.fillStyle = z.color; ctx.beginPath(); ctx.arc(x, g.Y(z.z), 4, 0, Math.PI * 2); ctx.fill(); });
+  }
+  return geo;
+}
+async function xsViewer(secs, o, lines, compute, pickSettings) {
+  const body = document.createElement('div');
+  body.innerHTML = `<div class="xsv"><canvas class="xscv"></canvas><div class="xsinfo muted">Gerakkan kursor di penampang: posisi yang sama ditandai di peta (kuning). Klik = pasang penanda.</div></div>`;
+  const cv = body.querySelector('canvas'), info = body.querySelector('.xsinfo');
+  let geo = null, hover = null;
+  const redraw = () => { geo = xsDraw(cv, secs, o, hover); };
+  const at = (e) => {
+    const r = cv.getBoundingClientRect(); const mx = e.clientX - r.left, my = e.clientY - r.top;
+    if (!geo) return null;
+    for (const g of geo) if (mx >= g.x0 - 2 && mx <= g.x1 + 2 && my >= g.y0 - 10 && my <= g.y1 + 10) {
+      const ch = Math.max(0, Math.min(g.s.L, g.ch(mx))); const xy = XS.pointAtCh(g.s.line, ch);
+      const zs = g.s.prof.map(p => ({ name: p.name, color: p.color, z: XS.zAtCh(p.segs, ch) }));
+      return { k: geo.indexOf(g), ch, xy, zs, zc: g.z(my) };
+    }
+    return null;
+  };
+  cv.addEventListener('mousemove', (e) => {
+    hover = at(e); redraw();
+    if (!hover) { xsState.cursor = null; emit('xsec'); return; }
+    const s = secs[hover.k]; const z = hover.zs.filter(x => x.z != null);
+    const diff = z.length >= 2 ? `  •  Δ ${esc(z[0].name)} − ${esc(z[1].name)} = <b>${fmt(z[0].z - z[1].z, 3)} m</b>` : '';
+    info.innerHTML = `<b>${esc(s.name)}</b>  CH ${fmt(hover.ch, 3)} m  •  X ${fmt(hover.xy[0], 3)}  Y ${fmt(hover.xy[1], 3)}  •  ${z.map(x => `<span style="color:${x.color}">${esc(x.name)} Z ${fmt(x.z, 3)}</span>`).join('  ') || 'di luar DTM'}  •  kursor RL ${fmt(hover.zc, 3)}${diff}`;
+    xsState.cursor = { x: hover.xy[0], y: hover.xy[1], z: z[0]?.z ?? hover.zc, label: `${s.name} CH ${hover.ch.toFixed(2)}${z[0] ? '  Z ' + z[0].z.toFixed(3) : ''}` };
+    emit('xsec');
+  });
+  cv.addEventListener('mouseleave', () => { hover = null; redraw(); xsState.cursor = null; emit('xsec'); });
+  cv.addEventListener('click', (e) => { const h = at(e); if (!h) return; const z = h.zs.find(x => x.z != null); xsState.pins.push({ x: h.xy[0], y: h.xy[1], z: z?.z ?? null, label: `${secs[h.k].name} CH ${h.ch.toFixed(2)}` }); emit('xsec'); });
+  setTimeout(redraw, 30);
+  const ro = new ResizeObserver(() => redraw()); ro.observe(body);
+  for (;;) {
+    const act = await message(`Penampang — ${secs.length} garis`, '', { body, xwide: true, buttons: [{ label: 'Pengaturan…', value: 'set' }, { label: 'PNG', value: 'png' }, { label: 'Plot ke layer…', value: 'plot' }, { label: 'Tutup', primary: true, value: null }] });
+    if (act === 'set') { if (await pickSettings()) secs = compute(); continue; }
+    if (act === 'png') { redraw(); await exportPNG(cv.toDataURL('image/png'), (S.project.name || 'minegeo') + '-penampang.png'); continue; }
+    if (act === 'plot') { await plotSections(secs, o); continue; }
+    break;
+  }
+  ro.disconnect(); xsState.cursor = null; xsState.pins = []; xsState.lines = []; emit('xsec');
+  return { secs, o };
+}
+// tulis geometri penampang 2D ke layer (baru / yang ada); data sumber tidak diubah
+export async function plotSections(secs, o, preset = null) {
+  const ext = extent(true);
+  const def = ext ? [Math.round(ext[2] + (ext[2] - ext[0]) * 0.1 + 20), Math.round(ext[3])] : [0, 0];
+  const v = preset || await form('Plot penampang ke layer', [
+    { key: 'l', label: 'Layer tujuan', type: 'select', value: 'new', options: [{ value: 'new', label: '+ Layer baru "Cross Section"' }, ...S.project.layers.filter(l => !isLocked(l)).map(l => ({ value: String(l.id), label: l.name }))] },
+    { key: 'nm', label: 'Nama layer baru', value: 'Cross Section', show: x => x.l === 'new' },
+    { key: 'x', label: 'Titik sisip X (kiri atas penampang pertama)', type: 'number', value: def[0], step: 'any' },
+    { key: 'y', label: 'Titik sisip Y', type: 'number', value: def[1], step: 'any' },
+    { key: 'p', type: 'html', html: `<p class="muted">Skala horizontal ${o.hscale} m peta / m, vertikal ×${o.vexag}, jarak antar penampang ${o.gap} m, tata letak ${o.layout}. Nomor string: 9000 bingkai & grid (label CH / RL di deskripsi), 9001… profil per DTM, 9100 titik potong, 9200 judul. Default diletakkan di kanan data agar tidak menimpa peta.</p>` }
+  ], { okText: 'Plot' });
+  if (!v) return null;
+  const items = XS.plotItems(secs, o, [v.x || 0, v.y || 0]);
+  checkpoint();
+  let ly;
+  if (v.l === 'new') { const nm = S.project.layers.some(l => l.name === (v.nm || 'Cross Section')) ? copyName(v.nm || 'Cross Section', new Set(S.project.layers.map(l => l.name))) : (v.nm || 'Cross Section'); ly = addLayer(nm, items); }
+  else { ly = getLayer(+v.l); if (!ly || isLocked(ly)) { toast('Layer tujuan tidak valid / terkunci', 'warn'); return null; } items.forEach(it => addItem(ly, it)); }
+  S.activeLayerId = ly.id;
+  emit('changed');
+  toast(`${secs.length} penampang diplot ke layer "${ly.name}" (${items.length} objek)`, 'ok');
+  return ly;
+}
+
 // ---------- laporan volume ----------
 export const VOLUME_METHOD = 'Eksak TIN–TIN: segitiga kedua permukaan dipotong satu sama lain (overlay), tiap sel dipotong di garis nol (Z1 = Z2) sehingga cut & fill dipisah tepat; volume = Σ luas × tebal rata-rata (prisma), batas dipotong secara geometris.';
 export function volumeRows(vr) {
