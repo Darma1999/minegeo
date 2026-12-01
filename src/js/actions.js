@@ -1,5 +1,5 @@
 // MineGeo - perintah: file, impor/ekspor, DTM, kontur, volume, dsb.
-import { S, emit, addLayer, addItem, addDTM, getLayer, getDTM, activeLayer, checkpoint, serialize, loadProject, resetProject, selected, selItems, setSel, undo, redo, extent } from './state.js';
+import { S, emit, addLayer, addItem, addDTM, getLayer, getDTM, activeLayer, checkpoint, serialize, loadProject, resetProject, selected, selItems, setSel, undo, redo, extent, newId, setLocked, isLocked } from './state.js';
 import * as E from './edit.js';
 import { parseSSI, newStyle, autoStyles, invalidateStyles, setStyleForSn, LINE_TYPES, MARKERS, effStyle } from './styles.js';
 import { dtmStyle, PALETTES, DTM_DEFAULT } from './dtmstyle.js';
@@ -107,8 +107,49 @@ export async function openProject(path, given) {
   else if (path && api) f = await api.readFile(path);
   else { const r = await openText([{ name: 'Proyek MineGeo', extensions: ['mgp'] }], false, 'Buka proyek'); f = r[0]; }
   if (!f) return;
-  try { loadProject(f.text); S.path = f.path; emit('project'); toast(`Proyek "${S.project.name}" dibuka`, 'ok'); }
+  try { loadProject(f.text); S.path = f.path; pushRecent(f.path, S.project.name); emit('project'); toast(`Proyek "${S.project.name}" dibuka`, 'ok'); }
   catch (e) { toast('Gagal membuka: ' + e.message, 'error'); }
+}
+// ================= PROYEK TERAKHIR =================
+const RECENT_KEY = 'mg-recent';
+export function recentList() { try { const l = JSON.parse(localStorage.getItem(RECENT_KEY) || '[]'); return Array.isArray(l) ? l.filter(r => r && r.path) : []; } catch { return []; } }
+const samePath = (a, b) => String(a || '').replace(/\\/g, '/').toLowerCase() === String(b || '').replace(/\\/g, '/').toLowerCase();
+export function pushRecent(path, name) {
+  if (!path) return;
+  const l = recentList().filter(r => !samePath(r.path, path));
+  l.unshift({ path, name: name || baseName(String(path).split(/[\\/]/).pop()), t: Date.now() });
+  try { localStorage.setItem(RECENT_KEY, JSON.stringify(l.slice(0, 15))); } catch { }
+  emit('recent');
+}
+export function removeRecent(path) { try { localStorage.setItem(RECENT_KEY, JSON.stringify(recentList().filter(r => !samePath(r.path, path)))); } catch { } emit('recent'); }
+export async function openRecent(path) {
+  if (S.path && samePath(S.path, path)) { toast('Proyek ini sedang terbuka', 'info'); return false; }
+  if (api) {
+    const st = await api.statFile(path);
+    if (!st) {
+      const r = await message('Proyek tidak ditemukan', `<p>File proyek tidak ada lagi di lokasi ini (dipindah, diganti nama, atau dihapus):</p><p><code>${esc(path)}</code></p>`, { buttons: [{ label: 'Biarkan', value: null }, { label: 'Hapus dari daftar', primary: true, value: 'rm' }] });
+      if (r === 'rm') removeRecent(path);
+      return false;
+    }
+  }
+  try { await openProject(path); return samePath(S.path, path); }
+  catch (e) { toast('Gagal membuka proyek: ' + e.message, 'error'); return false; }
+}
+export async function recentDialog() {
+  for (;;) {
+    const l = recentList();
+    if (!l.length) { await message('Proyek terakhir', '<p class="muted">Belum ada proyek yang dibuka / disimpan. Daftar terisi otomatis setiap kali proyek (.mgp) dibuka atau disimpan.</p>'); return; }
+    const ex = api ? await Promise.all(l.map(r => api.statFile(r.path).then(x => !!x).catch(() => false))) : l.map(() => true);
+    const body = document.createElement('div');
+    body.innerHTML = `<div class="recent">${l.map((r, i) => `<label class="rrow${ex[i] ? '' : ' missing'}"><input type="radio" name="rp" value="${i}" ${i === 0 ? 'checked' : ''}><div><b>${esc(r.name)}</b>${S.path && samePath(S.path, r.path) ? ' <span class="ctag">terbuka</span>' : ''}${ex[i] ? '' : ' <span class="warnc">file tidak ditemukan</span>'}<br><small class="muted">${esc(r.path)} • ${new Date(r.t).toLocaleString('id-ID')}</small></div></label>`).join('')}</div>`;
+    body.addEventListener('dblclick', (e) => { const rr = e.target.closest('.rrow'); if (rr) body.closest('.modal')?.querySelector('.modal-foot .btn.primary')?.click(); });
+    const act = await message('Proyek terakhir', '', { body, wide: true, buttons: [{ label: 'Tutup', value: null }, { label: 'Hapus dari daftar', value: 'rm' }, { label: 'Bersihkan yang hilang', value: 'clean' }, { label: 'Buka', primary: true, value: 'open' }] });
+    const i = +(body.querySelector('input[name=rp]:checked')?.value ?? -1);
+    if (act === 'rm' && l[i]) { removeRecent(l[i].path); continue; }
+    if (act === 'clean') { l.forEach((r, k) => { if (!ex[k]) removeRecent(r.path); }); continue; }
+    if (act === 'open' && l[i]) await openRecent(l[i].path);
+    return;
+  }
 }
 export async function saveProject(as = false) {
   const text = serialize();
@@ -118,6 +159,7 @@ export async function saveProject(as = false) {
   if (!p) return null;
   S.path = p; S.dirty = false;
   if (api) S.project.name = baseName(p.split(/[\\/]/).pop());
+  pushRecent(p, S.project.name);
   emit('title'); toast('Proyek tersimpan', 'ok');
   return p;
 }
@@ -330,11 +372,12 @@ export async function exportDTMasSTR() {
 // ================= EKSPOR KE FORMAT LAIN (tanpa mengubah file layer) =================
 const safeName = (n) => String(n || 'minegeo').replace(/[\\/:*?"<>|]/g, '_').trim() || 'minegeo';
 const MULTI_LAYER = new Set(['dxf', 'dwg', 'kml', 'gpx', 'csv']);
+const LAYER_FILE_FMT = { str: 'str', dxf: 'dxf', csv: 'csv', geojson: 'geojson', kml: 'kml', gpx: 'gpx', shp: 'shp', dwg: 'dwg' };
 export async function exportLayersAs(preFmt = null, target = null, preIds = null) {
   const L0 = S.project.layers.filter(l => l.items.length);
   if (!L0.length) { toast('Belum ada layer berisi data', 'warn'); return false; }
   let v;
-  if (target) v = { layers: target.layers || L0.map(l => String(l.id)), fmt: target.fmt, mode: target.mode || 'one', dtms: target.dtms || [] };
+  if (target) v = { layers: target.layers || L0.map(l => String(l.id)), fmt: target.fmt, mode: target.mode || 'one', dtms: target.dtms || [], reopen: !!target.reopen };
   else {
     const act = activeLayer();
     v = await form('Ekspor layer ke format lain', [
@@ -342,8 +385,10 @@ export async function exportLayersAs(preFmt = null, target = null, preIds = null
       { key: 'layers', label: 'Layer', type: 'checklist', value: preIds ? preIds.map(String) : [String((act && act.items.length ? act : L0[0]).id)], options: L0.map(l => ({ value: String(l.id), label: `${l.name} (${l.items.length} string)` })) },
       { key: 'fmt', label: 'Format tujuan', type: 'select', value: preFmt || (() => { try { return localStorage.getItem('mg-exp-fmt') || 'dxf'; } catch { return 'dxf'; } })(), options: Object.entries(CV.LAYER_FORMATS).map(([value, f]) => ({ value, label: f.label })) },
       { key: 'mode', label: 'Bila lebih dari satu layer', type: 'select', value: 'one', options: [{ value: 'one', label: 'Satu file (DXF/DWG/KML/GPX/CSV: layer dipertahankan; format lain: digabung)' }, { value: 'each', label: 'Satu file per layer' }] },
-      { key: 'dtms', label: 'Ikutkan DTM (DXF / DWG sebagai 3DFACE)', type: 'checklist', value: [], options: dtmOptions(), show: (x) => x.fmt === 'dxf' || x.fmt === 'dwg' }
+      { key: 'dtms', label: 'Ikutkan DTM (DXF / DWG sebagai 3DFACE)', type: 'checklist', value: [], options: dtmOptions(), show: (x) => x.fmt === 'dxf' || x.fmt === 'dwg' },
+      { key: 'reopen', label: 'Buka file hasil ekspor sebagai layer baru (layer asli tetap)', type: 'checkbox', value: (() => { try { return localStorage.getItem('mg-exp-reopen') === '1'; } catch { return false; } })() }
     ], { okText: 'Ekspor…', wide: true });
+    try { localStorage.setItem('mg-exp-reopen', v.reopen ? '1' : '0'); } catch { }
     if (!v) return false;
     try { localStorage.setItem('mg-exp-fmt', v.fmt); } catch { }
   }
@@ -368,7 +413,21 @@ export async function exportLayersAs(preFmt = null, target = null, preIds = null
       written.push(await writeBuilt(res, path));
     }
   } catch (e) { if (e.message !== 'Dibatalkan') toast('Gagal mengekspor: ' + e.message, 'error'); return false; }
-  toast(`Diekspor ${written.length} file ${F.label.split(' (')[0]}: ${written.map(p => String(p).split(/[\\/]/).pop()).join(', ')}`, 'ok');
+  if (v.reopen && api) {
+    // impor ulang otomatis: nama layer = nama file hasil ekspor (path aktual), layer asli tidak diganti
+    let nOpen = 0;
+    for (const p of written) {
+      try {
+        const nm = String(p).split(/[\\/]/).pop();
+        const data = await loadForConvert({ path: p, name: nm }, S.project.crs || {});
+        const fmtR = (nm.match(/\.([^.]+)$/) || [])[1]?.toLowerCase();
+        const link = LAYER_FILE_FMT[fmtR] ? { path: p, format: LAYER_FILE_FMT[fmtR] } : null;
+        checkpoint(); if (applyImport(data, nm, link)) nOpen++;
+      } catch (e) { toast(`Gagal membuka ${p}: ${e.message}`, 'warn'); }
+    }
+    if (nOpen) emit('imported');
+  }
+  toast(`Diekspor ${written.length} file ${F.label.split(' (')[0]}: ${written.map(p => String(p).split(/[\\/]/).pop()).join(', ')}${v.reopen ? ' — dibuka sebagai layer baru' : ''}`, 'ok');
   emit('log', 'Ekspor: ' + written.join(', '));
   return written;
 }
@@ -580,6 +639,7 @@ export async function renameLayer(id) {
 }
 export async function deleteLayer(id) {
   const l = getLayer(id); if (!l) return;
+  if (isLocked(l)) { toast(`Layer "${l.name}" terkunci — buka kunci dulu untuk menghapusnya`, 'warn'); return; }
   const ok = await message('Hapus layer', `Hapus layer <b>${esc(l.name)}</b> beserta ${l.items.length} string?`, { buttons: [{ label: 'Batal', value: false }, { label: 'Hapus', primary: true, value: true }] });
   if (!ok) return;
   checkpoint();
@@ -597,7 +657,9 @@ export async function deleteDTM(id) {
 // hapus banyak sekaligus (pilih dengan Ctrl/Shift+klik di panel)
 const nameList = (arr) => `<ul class="dellist">${arr.slice(0, 12).map(x => `<li>${esc(x)}</li>`).join('')}${arr.length > 12 ? `<li class="muted">… dan ${arr.length - 12} lainnya</li>` : ''}</ul>`;
 export async function deleteLayers(ids) {
-  const ls = S.project.layers.filter(l => ids.includes(l.id)); if (!ls.length) return false;
+  const lk = S.project.layers.filter(l => ids.includes(l.id) && isLocked(l));
+  if (lk.length) toast(`${lk.length} layer terkunci tidak dihapus: ${lk.map(l => l.name).join(', ')}`, 'warn');
+  const ls = S.project.layers.filter(l => ids.includes(l.id) && !isLocked(l)); if (!ls.length) return false;
   if (ls.length === 1) { await deleteLayer(ls[0].id); return true; }
   const dirty = ls.filter(l => isDirty(l));
   const ok = await message('Hapus layer', `Hapus <b>${ls.length} layer</b> beserta ${ls.reduce((a, l) => a + l.items.length, 0).toLocaleString('id-ID')} string?${nameList(ls.map(l => l.name))}${dirty.length ? `<p class="warnc">${dirty.length} layer belum disimpan ke file — perubahannya akan hilang.</p>` : ''}<p class="muted">Bisa dibatalkan dengan Undo (Ctrl+Z).</p>`, { buttons: [{ label: 'Batal', value: false }, { label: `Hapus ${ls.length} layer`, primary: true, value: true }] });
@@ -635,13 +697,19 @@ export async function renameDTM(id) {
 // ================= EDIT STRING =================
 // ================= EDIT STRING =================
 // objek terpilih; bila belum ada, minta pengguna memilih objek dulu (klik / kotak, Enter)
-async function ensureSel(what, filter) {
-  let a = selItems().filter(x => !filter || filter(x.item)); if (a.length) return a;
+// objek pada layer terkunci tidak ikut operasi edit (disalin / dilihat tetap boleh)
+function dropLocked(a) {
+  const ok = a.filter(x => !isLocked(x.layer));
+  if (ok.length < a.length) { const nm = [...new Set(a.filter(x => isLocked(x.layer)).map(x => x.layer.name))]; toast(`${a.length - ok.length} objek di layer terkunci (${nm.join(', ')}) tidak diubah`, 'warn'); }
+  return ok;
+}
+async function ensureSel(what, filter, forEdit = true) {
+  let a = selItems().filter(x => !filter || filter(x.item)); if (a.length) return forEdit ? dropLocked(a) : a;
   const list = await T.pickStrings({ title: `${what} — pilih objek`, filter, objects: true, hint: 'klik objek atau seret kotak' });
   if (!list || !list.length) return [];
-  setSel(list); emit('selection'); return selItems();
+  setSel(list); emit('selection'); return forEdit ? dropLocked(selItems()) : selItems();
 }
-const selOrWarn = () => { const a = selItems(); if (!a.length) toast('Pilih string terlebih dulu (alat Pilih)', 'warn'); return a; };
+const selOrWarn = (forEdit = true) => { const a = selItems(); if (!a.length) { toast('Pilih string terlebih dulu (alat Pilih)', 'warn'); return a; } return forEdit ? dropLocked(a) : a; };
 export function deleteSelected() {
   const a = selOrWarn(); if (!a.length) return;
   checkpoint(); a.forEach(({ layer, item }) => { layer.items = layer.items.filter(i => i !== item); });
@@ -650,6 +718,38 @@ export function deleteSelected() {
 export function toggleClosed() { const a = selOrWarn().filter(x => x.item.type === 'line' && x.item.pts.length > 2); if (!a.length) return; checkpoint(); a.forEach(x => x.item.closed = !x.item.closed); emit('changed'); emit('selection'); }
 export function reverseSel() { const a = selOrWarn(); if (!a.length) return; checkpoint(); a.forEach(x => x.item.pts.reverse()); emit('changed'); emit('selection'); }
 export function toggleType() { const a = selOrWarn(); if (!a.length) return; checkpoint(); a.forEach(({ item }) => { item.type = item.type === 'line' ? 'points' : 'line'; if (item.type === 'points') item.closed = false; }); emit('changed'); emit('selection'); }
+// Konversi objek terpilih (banyak sekaligus: garis, polygon, string) menjadi titik mandiri. Nomor string,
+// deskripsi & Z dipertahankan; vertex penutup polygon tidak digandakan. Default: hasil ke layer baru
+// sehingga layer asli tidak berubah (kecuali dipilih "ganti di tempat").
+export async function convertToPoints(preset = null) {
+  const a0 = selItems(); if (!a0.length) { toast('Pilih objek dulu (alat Pilih, kotak, atau Pilih berdasarkan deskripsi)', 'warn'); return false; }
+  const lines = a0.filter(x => x.item.type === 'line');
+  const v = preset || await form(`Konversi ${a0.length} objek menjadi titik`, [
+    { key: 'p', type: 'html', html: `<p class="muted">${lines.length} garis/polygon • ${a0.length - lines.length} sudah berupa titik • ${a0.reduce((n, x) => n + x.item.pts.length, 0).toLocaleString('id-ID')} titik. Nomor string, deskripsi & elevasi dipertahankan.</p>` },
+    { key: 'out', label: 'Hasil', type: 'select', value: 'new', options: [{ value: 'new', label: 'Ke layer baru (layer asli tidak berubah)' }, { value: 'layer', label: 'Ke layer yang sudah ada (salinan)' }, { value: 'inplace', label: 'Ganti di tempat (objek asli menjadi titik)' }] },
+    { key: 'nm', label: 'Nama layer baru', value: (a0[0].layer.name + ' titik'), show: x => x.out === 'new' },
+    { key: 'l', label: 'Layer tujuan', type: 'select', value: String(activeLayer().id), options: S.project.layers.filter(l => !isLocked(l)).map(l => ({ value: String(l.id), label: l.name })), show: x => x.out === 'layer' }
+  ], { okText: 'Konversi' });
+  if (!v) return false;
+  const a = v.out === 'inplace' ? dropLocked(a0) : a0;
+  if (!a.length) return false;
+  const toPts = (it) => it.pts.map(p => [p[0], p[1], +p[2] || 0, p[3] || '']);
+  checkpoint();
+  let made = [], to = null;
+  if (v.out === 'inplace') { a.forEach(({ item }) => { item.type = 'points'; item.closed = false; }); made = a; }
+  else {
+    to = v.out === 'new' ? addLayer(v.nm || 'Titik') : getLayer(+v.l);
+    if (!to || isLocked(to)) { toast('Layer tujuan tidak valid / terkunci', 'warn'); return false; }
+    if (v.out === 'new') { const src = S.project.layers.indexOf(a[0].layer); S.project.layers.splice(S.project.layers.indexOf(to), 1); S.project.layers.splice(src + 1, 0, to); to.color = a[0].layer.color; }
+    made = a.map(({ item }) => ({ layer: to, item: addItem(to, { type: 'points', sn: item.sn, closed: false, pts: toPts(item) }) }));
+    S.activeLayerId = to.id;
+  }
+  setSel(made.map(x => ({ layer: x.layer, item: x.item })));
+  emit('changed'); emit('selection');
+  const n = made.reduce((k, x) => k + x.item.pts.length, 0);
+  toast(`${a.length} objek → ${n.toLocaleString('id-ID')} titik${to ? ` di layer "${to.name}"` : ' (di tempat)'}`, 'ok');
+  return n;
+}
 export async function setSelZ() {
   const a = selOrWarn(); if (!a.length) return;
   const v = await form(`Set elevasi (${a.length} string)`, [
@@ -681,24 +781,65 @@ export async function moveSelToLayer(copyOnly = false) {
   S.activeLayerId = to.id;
   emit('changed'); emit('selection'); toast(`${a.length} string ${copyOnly ? 'disalin' : 'dipindah'} ke "${to.name}"`, 'ok');
 }
+// Ganti nomor string: bawaan HANYA objek terpilih (berdasarkan ID objek). Lingkup "se-nomor di layer /
+// semua layer" tetap tersedia tetapi harus dipilih eksplisit; layer tersembunyi / terkunci & objek tersembunyi tidak ikut.
 export async function renumberDialog(hit) {
   const s = hit || selected(); if (!s) { toast('Pilih string dulu', 'warn'); return; }
-  const cnt = (scope) => scope === 'item' ? 1 : (scope === 'layer' ? s.layer.items : S.project.layers.flatMap(l => l.items)).filter(i => i.sn === s.item.sn).length;
+  const selA = selItems(); const targets = selA.some(x => x.item === s.item) ? selA : [s];
+  const ok = (l, it) => l.visible && !isLocked(l) && !it.hidden;
+  const cnt = (scope) => (scope === 'layer' ? [s.layer] : S.project.layers).reduce((n, l) => n + l.items.filter(i => i.sn === s.item.sn && ok(l, i)).length, 0);
   const v = await form(`Ganti nomor string ${s.item.sn}`, [
     { key: 'sn', label: 'Nomor string baru (1–32000)', type: 'number', value: s.item.sn },
-    { key: 'scope', label: 'Terapkan ke', type: 'select', value: 'layer', options: [
-      { value: 'item', label: 'Hanya segmen ini (1)' },
-      { value: 'layer', label: `Seluruh string ${s.item.sn} di layer ini (${cnt('layer')} segmen)` },
-      { value: 'all', label: `Seluruh string ${s.item.sn} di semua layer (${cnt('all')} segmen)` }] },
-    ...(selItems().length > 1 ? [{ key: 'multi', label: `Terapkan juga ke semua ${selItems().length} string terpilih`, type: 'checkbox', value: false }] : [])
+    { key: 'scope', label: 'Terapkan ke', type: 'select', value: 'sel', options: [
+      { value: 'sel', label: `Hanya objek terpilih (${targets.length})` },
+      { value: 'layer', label: `Seluruh string ${s.item.sn} di layer "${s.layer.name}" (${cnt('layer')} segmen)` },
+      { value: 'all', label: `Seluruh string ${s.item.sn} di semua layer terlihat (${cnt('all')} segmen)` }] }
   ], { okText: 'Ganti' });
   if (!v || !(v.sn >= 1)) return;
-  checkpoint();
   const sn = Math.min(32000, v.sn | 0);
-  let n = 0;
-  if (v.multi) selItems().forEach(x => { x.item.sn = sn; n++; });
-  else n = E.renumber(s.item, s.layer, sn, v.scope);
-  emit('changed'); emit('selection'); toast(`${n} segmen menjadi string ${sn}`, 'ok');
+  let list;
+  if (v.scope === 'sel') list = dropLocked(targets);
+  else { const old = s.item.sn; list = []; for (const l of (v.scope === 'layer' ? [s.layer] : S.project.layers)) for (const it of l.items) if (it.sn === old && ok(l, it)) list.push({ layer: l, item: it }); }
+  if (!list.length) return;
+  checkpoint();
+  list.forEach(x => { x.item.sn = sn; });
+  emit('changed'); emit('selection'); toast(`${list.length} segmen menjadi string ${sn}`, 'ok');
+}
+// Edit properti titik secara bersamaan: semua titik pada objek terpilih, atau vertex tertentu (idxs) pada satu
+// objek. Kolom kosong = tidak diubah (nilai campuran tetap per titik). Hanya titik yang dimaksud yang berubah.
+export async function editPointsProps(targets = null, preset = null) {
+  // targets: [{ layer, item, idxs? }]
+  const T0 = targets || selItems().map(x => ({ layer: x.layer, item: x.item }));
+  const tg = dropLocked(T0);
+  if (!tg.length) { if (!T0.length) toast('Pilih objek / titik dulu', 'warn'); return false; }
+  const P = []; tg.forEach(t => (t.idxs || t.item.pts.map((_, i) => i)).forEach(i => { if (t.item.pts[i]) P.push(t.item.pts[i]); }));
+  if (!P.length) return false;
+  const same = (k) => { const a = P.map(p => k === 3 ? (p[3] || '') : +p[k] || 0); return a.every(x => x === a[0]) ? a[0] : null; };
+  const vx = same(0), vy = same(1), vz = same(2), vd = same(3);
+  const v = preset || await form(`Edit ${P.length} titik (${tg.length} objek)`, [
+    { key: 'p', type: 'html', html: '<p class="muted">Kolom kosong = tidak diubah (nilai tiap titik tetap). Kolom bertanda <i>campuran</i> berarti nilai titik-titiknya berbeda. Hanya titik terpilih yang berubah.</p>' },
+    { key: 'x', label: 'X / Easting' + (vx === null ? ' (campuran)' : ''), type: 'number', step: 'any', value: vx === null ? '' : vx },
+    { key: 'y', label: 'Y / Northing' + (vy === null ? ' (campuran)' : ''), type: 'number', step: 'any', value: vy === null ? '' : vy },
+    { key: 'zm', label: 'Elevasi', type: 'select', value: 'set', options: [{ value: 'set', label: 'Ganti Z menjadi' }, { value: 'add', label: 'Tambah / kurangi Z sebesar' }] },
+    { key: 'z', label: 'Z / Elevasi' + (vz === null ? ' (campuran)' : ''), type: 'number', step: 'any', value: vz === null ? '' : vz },
+    { key: 'd', label: 'Deskripsi' + (vd === null ? ' (campuran)' : ''), value: vd === null ? '' : vd }
+  ], { okText: 'Terapkan ke semua' });
+  if (!v) return false;
+  const num = (x) => x !== '' && x !== null && x !== undefined && isFinite(+x);
+  // nilai yang tidak diubah pengguna (sama dengan nilai awal yang seragam) tidak ditulis ulang
+  const chX = num(v.x) && (vx === null || +v.x !== vx), chY = num(v.y) && (vy === null || +v.y !== vy);
+  const chZ = num(v.z) && (v.zm === 'add' ? +v.z !== 0 : (vz === null || +v.z !== vz));
+  const chD = v.d !== undefined && String(v.d) !== '' ? (vd === null || String(v.d) !== vd) : (vd !== null && vd !== '' && String(v.d ?? '') === '');
+  if (!chX && !chY && !chZ && !chD) { toast('Tidak ada yang diubah', 'info'); return false; }
+  checkpoint();
+  for (const p of P) {
+    if (chX) p[0] = +v.x; if (chY) p[1] = +v.y;
+    if (chZ) p[2] = v.zm === 'add' ? (+p[2] || 0) + +v.z : +v.z;
+    if (chD) p[3] = String(v.d ?? '');
+  }
+  emit('changed'); emit('selection');
+  toast(`${P.length} titik diperbarui${chZ ? ' (Z)' : ''}${chD ? ' (deskripsi)' : ''}${chX || chY ? ' (koordinat)' : ''}`, 'ok');
+  return P.length;
 }
 export function selectBySn() {
   const s = selected(); if (!s) { toast('Pilih satu segmen dulu', 'warn'); return; }
@@ -706,18 +847,159 @@ export function selectBySn() {
   setSel(list); emit('selection'); toast(`${list.length} segmen string ${s.item.sn} terpilih`);
 }
 export function selectLayerAll() {
-  const ly = activeLayer(); setSel(ly.items.map(item => ({ layer: ly, item }))); emit('selection'); toast(`${ly.items.length} string di "${ly.name}" terpilih`);
+  const ly = activeLayer(); if (!ly.visible) { toast(`Layer "${ly.name}" disembunyikan`, 'warn'); return; }
+  const list = ly.items.filter(i => !i.hidden); setSel(list.map(item => ({ layer: ly, item }))); emit('selection'); toast(`${list.length} string di "${ly.name}" terpilih`);
+}
+// Invert selection (ala AutoCAD): dalam lingkup layer yang memiliki objek terpilih (atau layer aktif bila
+// belum ada yang terpilih) — objek terpilih jadi tidak terpilih dan sebaliknya. Layer tersembunyi & objek
+// tersembunyi tidak ikut; layer terkunci hanya bila opsi diizinkan. Geometri tidak diubah.
+export function invertSelection(opts = {}) {
+  const cur = selItems();
+  const scope = opts.scope || 'layers';
+  let layers;
+  if (scope === 'all') layers = S.project.layers.filter(l => l.visible);
+  else { const ids = new Set(cur.map(x => x.layer.id)); if (!ids.size) ids.add(activeLayer().id); layers = S.project.layers.filter(l => ids.has(l.id) && l.visible); }
+  if (!opts.locked) layers = layers.filter(l => !isLocked(l));
+  const selSet = new Set(cur.map(x => x.item.id));
+  const out = [];
+  for (const l of layers) for (const it of l.items) if (!it.hidden && !selSet.has(it.id)) out.push({ layer: l, item: it });
+  pushSelHistory();
+  setSel(out); emit('selection');
+  toast(`Seleksi dibalik: ${out.length} objek terpilih (${layers.length} layer${scope === 'all' ? ', semua layer terlihat' : ''})`, 'ok');
+  return out.length;
+}
+// riwayat seleksi kecil agar Invert / Select by Description bisa dibatalkan (perintah SELPREV)
+const selHist = [];
+function pushSelHistory() { selHist.push(S.sel.map(r => ({ ...r }))); if (selHist.length > 20) selHist.shift(); }
+export function selectPrevious() {
+  if (!selHist.length) { toast('Tidak ada seleksi sebelumnya', 'warn'); return false; }
+  S.sel = selHist.pop(); emit('selection'); toast(`Seleksi sebelumnya dikembalikan (${S.sel.length} objek)`); return true;
+}
+// Select by Description: objek yang memiliki deskripsi (pada titik mana pun) sama / mengandung teks
+export function descMatches(desc, q, mode, cs) {
+  const a = cs ? String(desc ?? '') : String(desc ?? '').toLowerCase(), b = cs ? q : q.toLowerCase();
+  if (mode === 'exact') return a === b;
+  if (mode === 'starts') return a.startsWith(b);
+  return a.includes(b);
+}
+export async function selectByDescription(preset = null) {
+  const s0 = selected(); const d0 = s0 ? (s0.item.pts.find(p => p[3])?.[3] || '') : '';
+  // daftar deskripsi yang ada (layer terlihat) beserta jumlahnya
+  const cnt = new Map();
+  for (const l of S.project.layers) if (l.visible) for (const it of l.items) if (!it.hidden) for (const p of it.pts) if (p[3]) cnt.set(p[3], (cnt.get(p[3]) || 0) + 1);
+  const top = [...cnt].sort((a, b) => b[1] - a[1]).slice(0, 40);
+  const v = preset || await form('Pilih berdasarkan deskripsi', [
+    { key: 'q', label: 'Deskripsi', value: d0, hint: top.length ? 'Ada: ' + top.slice(0, 12).map(([k, n]) => `${k} (${n})`).join(', ') : '' },
+    { key: 'mode', label: 'Pencocokan', type: 'select', value: 'exact', options: [{ value: 'exact', label: 'Sama persis' }, { value: 'contains', label: 'Mengandung teks' }, { value: 'starts', label: 'Diawali teks' }] },
+    { key: 'cs', label: 'Bedakan huruf besar / kecil', type: 'checkbox', value: false },
+    { key: 'scope', label: 'Lingkup', type: 'select', value: 'all', options: [{ value: 'all', label: 'Semua layer terlihat' }, { value: 'active', label: `Layer aktif saja (${activeLayer().name})` }] },
+    { key: 'what', label: 'Pilih', type: 'select', value: 'point', options: [{ value: 'point', label: 'Hanya titik / vertex berdeskripsi itu (titik mandiri dipisah per titik)' }, { value: 'object', label: 'Seluruh objek yang memuat deskripsi itu' }] },
+    { key: 'add', label: 'Tambahkan ke seleksi yang ada', type: 'checkbox', value: false }
+  ], { okText: 'Pilih' });
+  if (!v) return 0;
+  const q = String(v.q ?? '').trim(); if (!q) { toast('Isi deskripsi', 'warn'); return 0; }
+  const layers = S.project.layers.filter(l => l.visible && (v.scope !== 'active' || l.id === activeLayer().id));
+  const found = []; let nPts = 0;
+  for (const l of layers) for (const it of [...l.items]) {
+    if (it.hidden) continue;
+    const idx = []; it.pts.forEach((p, i) => { if (descMatches(p[3], q, v.mode, v.cs)) idx.push(i); });
+    if (!idx.length) continue;
+    nPts += idx.length;
+    // titik mandiri: pisahkan titik yang cocok menjadi objek sendiri (seperti klik pada titik) kecuali layer terkunci
+    if (v.what === 'point' && it.type === 'points' && idx.length < it.pts.length && !isLocked(l)) found.push({ layer: l, item: T.isolatePoints(l, it, idx) });
+    else found.push({ layer: l, item: it });
+  }
+  pushSelHistory();
+  if (v.add) { const have = new Set(S.sel.map(r => r.itemId)); setSel([...selItems(), ...found.filter(f => !have.has(f.item.id))]); }
+  else setSel(found);
+  emit('selection');
+  toast(found.length ? `Deskripsi "${q}": ${nPts} titik pada ${found.length} objek terpilih (${new Set(found.map(f => f.layer.id)).size} layer)` : `Tidak ada objek dengan deskripsi "${q}"`, found.length ? 'ok' : 'warn');
+  return found.length;
+}
+
+// ================= DUPLIKAT LAYER =================
+// Salinan dalam (deep copy) yang benar-benar terpisah: ID layer & objek baru, tidak terhubung ke file
+// sumber, ditempatkan tepat di bawah layer sumber. Geometri, deskripsi, Z, nomor string & atribut objek ikut.
+export function copyName(base, taken) {
+  const b = String(base).replace(/ Copy( \d+)?$/, '');
+  let n = `${b} Copy`, k = 2;
+  while (taken.has(n)) n = `${b} Copy ${k++}`;
+  return n;
+}
+export function duplicateLayer(id) {
+  const src = getLayer(id ?? S.activeLayerId); if (!src) { toast('Pilih layer dulu', 'warn'); return null; }
+  checkpoint();
+  const c = structuredClone(src);
+  c.id = newId(); c.name = copyName(src.name, new Set(S.project.layers.map(l => l.name)));
+  for (const it of c.items) it.id = newId();
+  delete c.file; delete c.savedSig; delete c.locked; delete c.contour; delete c.pin;
+  S.project.layers.splice(S.project.layers.indexOf(src) + 1, 0, c);
+  S.activeLayerId = c.id;
+  emit('changed');
+  const nPts = c.items.reduce((a, i) => a + i.pts.length, 0);
+  toast(`Layer "${src.name}" diduplikat → "${c.name}" (${c.items.length} objek, ${nPts.toLocaleString('id-ID')} titik). Salinan tidak terhubung ke file sumber.`, 'ok');
+  return c;
+}
+export function toggleLock(id, on) {
+  const l = getLayer(id ?? S.activeLayerId); if (!l) return;
+  const want = on ?? !l.locked;
+  setLocked(l, want); S.dirty = true;
+  emit('visual'); emit('selection');
+  toast(want ? `Layer "${l.name}" dikunci — objek tidak bisa diubah (tetap bisa dilihat, dipilih, disalin, di-snap)` : `Layer "${l.name}" dibuka kuncinya`, 'ok');
 }
 export function copySel() {
-  const a = selOrWarn(); if (!a.length) return;
-  S.clip = E.copyItems(a); emit('clipboard'); toast(`${a.length} string disalin (Ctrl+V untuk tempel)`, 'ok');
+  const a = selOrWarn(false); if (!a.length) return;
+  S.clip = E.copyItems(a); S.clipCut = null; emit('clipboard'); toast(`${a.length} string disalin (Ctrl+V untuk tempel)`, 'ok');
+}
+// Cut: objek TIDAK dihapus saat Ctrl+X. ID objek dicatat; saat Paste berhasil objek dipindah utuh (ID, atribut,
+// koordinat, urutan vertex tetap) ke layer tujuan dan hilang dari layer asal — satu langkah Undo.
+export function cutSel() {
+  const a = selOrWarn(true); if (!a.length) return;
+  S.clip = E.copyItems(a); S.clipCut = a.map(x => x.item.id);
+  emit('clipboard');
+  toast(`${a.length} objek siap dipindah (Cut) — pilih layer tujuan lalu Ctrl+V (layer aktif) atau Ctrl+Shift+V (pilih layer). Objek asli tetap ada sampai ditempel.`, 'ok');
+}
+export function isCutPending(itemId) { return !!(S.clipCut && S.clipCut.includes(itemId)); }
+function findLive(id) { for (const l of S.project.layers) { const it = l.items.find(i => i.id === id); if (it) return { layer: l, item: it }; } return null; }
+export function pasteCut(to) {
+  if (!to) return false;
+  if (isLocked(to)) { toast(`Layer tujuan "${to.name}" terkunci — objek tidak dipindah`, 'warn'); return false; }
+  const live = S.clipCut.map(findLive).filter(Boolean);
+  const gone = S.clipCut.length - live.length;
+  const mv = live.filter(x => x.layer !== to && !isLocked(x.layer));
+  const lockedSrc = live.filter(x => x.layer !== to && isLocked(x.layer)).length;
+  if (!mv.length) { toast(live.length ? (lockedSrc ? 'Layer asal terkunci — objek tidak dipindah' : `Objek sudah berada di layer "${to.name}"`) : 'Objek yang di-Cut sudah tidak ada', 'warn'); return false; }
+  checkpoint();
+  const srcs = new Set();
+  // sisipkan dulu di tujuan, baru keluarkan dari asal (objek tidak pernah hilang di tengah proses)
+  for (const x of mv) to.items.push(x.item);
+  for (const x of mv) { x.layer.items = x.layer.items.filter(i => i !== x.item); srcs.add(x.layer.name); }
+  S.clip = E.copyItems(mv); S.clipCut = null;   // tempel berikutnya = salinan (seperti AutoCAD)
+  S.activeLayerId = to.id; to.visible = true;
+  setSel(mv.map(x => ({ layer: to, item: x.item })));
+  emit('changed'); emit('selection'); emit('clipboard');
+  toast(`${mv.length} objek dipindah dari ${[...srcs].join(', ')} ke "${to.name}"${gone ? ` • ${gone} objek sudah tidak ada` : ''}${lockedSrc ? ` • ${lockedSrc} di layer terkunci dilewati` : ''}`, 'ok');
+  return true;
 }
 export async function pasteClip(withOptions = false) {
   if (!S.clip.length) { toast('Clipboard kosong — salin string dulu (Ctrl+C)', 'warn'); return; }
   let dx = 0, dy = 0, dz = 0, ly = activeLayer(), sn = null;
+  if (S.clipCut && S.clipCut.length) {
+    if (!withOptions) return pasteCut(ly);
+    const v = await form(`Tempel ${S.clipCut.length} objek (pindah dari Cut)`, [
+      { key: 'l', label: 'Layer tujuan', type: 'select', value: String(ly.id), options: [...S.project.layers.filter(l => !isLocked(l)).map(l => ({ value: String(l.id), label: l.name })), { value: 'new', label: '+ Layer baru…' }] },
+      { key: 'nm', label: 'Nama layer baru', value: 'Layer ' + (S.project.layers.length + 1), show: v => v.l === 'new' },
+      { key: 'p', type: 'html', html: '<p class="muted">Objek dipindah utuh di koordinat aslinya (tanpa geser / snap / pembulatan). Undo mengembalikannya ke layer asal.</p>' }
+    ], { okText: 'Pindahkan' });
+    if (!v) return;
+    let to;
+    if (v.l === 'new') { to = addLayer(v.nm || 'Layer baru'); const ok = pasteCut(to); if (!ok) S.project.layers = S.project.layers.filter(l => l !== to); return ok; }
+    return pasteCut(getLayer(+v.l));
+  }
+  if (isLocked(ly) && !withOptions) { toast(`Layer aktif "${ly.name}" terkunci — pilih layer lain atau Ctrl+Shift+V`, 'warn'); return; }
   if (withOptions) {
     const v = await form('Tempel khusus', [
-      { key: 'l', label: 'Tempel ke layer', type: 'select', value: String(ly.id), options: [...S.project.layers.map(l => ({ value: String(l.id), label: l.name })), { value: 'new', label: '+ Layer baru…' }] },
+      { key: 'l', label: 'Tempel ke layer', type: 'select', value: String(ly.id), options: [...S.project.layers.filter(l => !isLocked(l)).map(l => ({ value: String(l.id), label: l.name })), { value: 'new', label: '+ Layer baru…' }] },
       { key: 'nm', label: 'Nama layer baru', value: 'Salinan', show: v => v.l === 'new' },
       { key: 'dx', label: 'Geser X (m)', type: 'number', value: 0, step: 'any' },
       { key: 'dy', label: 'Geser Y (m)', type: 'number', value: 0, step: 'any' },
@@ -754,7 +1036,7 @@ export async function clipDialog(polyPts) {
   const bndIds = polyPts ? [] : selItems().map(x => x.item.id);
   const v = await form('Klip data dengan batas', [
     { key: 'mode', label: 'Bagian yang DISIMPAN', type: 'select', value: 'inside', options: [{ value: 'inside', label: 'Di dalam batas (hapus yang di luar)' }, { value: 'outside', label: 'Di luar batas (hapus yang di dalam)' }] },
-    { key: 'layers', label: 'Layer yang diklip', type: 'checklist', value: [String(activeLayer().id)], options: S.project.layers.map(l => ({ value: String(l.id), label: l.name })) },
+    { key: 'layers', label: 'Layer yang diklip (layer tersembunyi / terkunci tidak tersedia)', type: 'checklist', value: activeLayer().visible && !activeLayer().locked ? [String(activeLayer().id)] : [], options: S.project.layers.filter(l => l.visible && !l.locked).map(l => ({ value: String(l.id), label: l.name })) },
     { key: 'dtms', label: 'DTM yang diklip (segitiga)', type: 'checklist', value: [], options: dtmOptions() },
     ...(polyPts ? [] : [{ key: 'keepB', label: 'Jangan klip string batas itu sendiri', type: 'checkbox', value: true }])
   ], { okText: 'Klip' });
@@ -1441,15 +1723,19 @@ const stripExt = (n) => n.replace(/\.[^.]+$/, '');
 export async function saveLayer(id, as = false, target = null) {
   const ly = getLayer(id ?? S.activeLayerId) || activeLayer();
   if (!ly) return false;
-  let fmt = ly.file?.format, path = ly.file?.path;
-  if (target) { path = target.path; fmt = target.fmt || fmt || 'str'; }   // lokasi sudah ditentukan (mis. uji otomatis)
+  let fmt = ly.file?.format, path = ly.file?.path, after = 'relink';
+  if (target) { path = target.path; fmt = target.fmt || fmt || 'str'; after = target.after || 'relink'; }   // lokasi sudah ditentukan (mis. uji otomatis)
   else if (as || !path || !fmt || !api) {
     const v = await form(`Simpan layer "${ly.name}"`, [
       { key: 'fmt', label: 'Format file', type: 'select', value: fmt || 'str', options: Object.entries(FORMATS).map(([value, f]) => ({ value, label: f.label })) },
-      { key: 'p', type: 'html', html: '<p class="muted">Shapefile: garis, polygon tertutup dan titik ditulis sebagai file terpisah (_line, _poly, _point) bila layer berisi lebih dari satu jenis. KML / GPX memakai lintang-bujur WGS84 dari zona UTM proyek. DWG ditulis lewat ODA File Converter (gratis).</p>' }
+      ...(as && path ? [{ key: 'after', label: 'Setelah disimpan', type: 'select', value: (() => { try { return localStorage.getItem('mg-saveas-mode') || 'newlayer'; } catch { return 'newlayer'; } })(), options: [
+        { value: 'newlayer', label: 'Buka file baru sebagai layer baru — layer & file asli tetap utuh' },
+        { value: 'relink', label: 'Pindahkan layer ini ke file baru (nama layer ikut file baru)' }] }] : []),
+      { key: 'p', type: 'html', html: '<p class="muted">File asli tidak pernah ditimpa oleh Simpan sebagai. Shapefile: garis, polygon tertutup dan titik ditulis sebagai file terpisah (_line, _poly, _point) bila layer berisi lebih dari satu jenis. KML / GPX memakai lintang-bujur WGS84 dari zona UTM proyek. DWG ditulis lewat ODA File Converter (gratis).</p>' }
     ], { okText: 'Pilih lokasi…' });
     if (!v) return false;
     fmt = v.fmt;
+    if (v.after) { after = v.after; try { localStorage.setItem('mg-saveas-mode', after); } catch { } }
     const ext = FORMATS[fmt].ext;
     const def = (path ? stripExt(path.split(/[\\/]/).pop()) : ly.name.replace(/[\\/:*?"<>|]/g, '_')) + '.' + ext;
     if (api) {
@@ -1459,8 +1745,25 @@ export async function saveLayer(id, as = false, target = null) {
   }
   const oldPath = ly.file?.path || null, oldName = ly.name;
   try {
+    if (as && oldPath && after === 'newlayer' && String(path).toLowerCase() === String(oldPath).toLowerCase()) { toast('Simpan sebagai: pilih nama file lain — file asli tidak ditimpa', 'warn'); return false; }
     const p = await writeLayer(ly, path, fmt);
     if (fmt === 'dwg' && /\.dxf$/i.test(p || '')) { path = p; fmt = 'dxf'; }
+    if (as && oldPath && after === 'newlayer') {
+      // layer asli & tautan file aslinya tidak disentuh; file baru menjadi layer baru yang terpisah
+      const c = structuredClone(ly);
+      c.id = newId(); for (const it of c.items) it.id = newId();
+      delete c.locked; delete c.contour; delete c.savedSig;
+      const stem = stripExt(String(path).split(/[\\/]/).pop()) || ly.name + ' (baru)';
+      c.name = S.project.layers.some(l => l.name === stem) ? copyName(stem, new Set(S.project.layers.map(l => l.name))) : stem;
+      c.file = { path, format: fmt };
+      S.project.layers.splice(S.project.layers.indexOf(ly) + 1, 0, c);
+      markClean(c); S.activeLayerId = c.id; S.sel = []; S.dirty = true;
+      emit('changed'); emit('layers-saved'); emit('selection');
+      const fname = (p || path).split(/[\\/]/).pop();
+      toast(`Disimpan sebagai ${fname} — dibuka sebagai layer baru "${c.name}". Layer "${ly.name}" tetap terhubung ke ${String(oldPath).split(/[\\/]/).pop()}.`, 'ok');
+      emit('log', `Simpan sebagai: ${path} → layer baru "${c.name}" (layer "${ly.name}" tetap ${oldPath})`);
+      return true;
+    }
     ly.file = { path, format: fmt };
     // Simpan sebagai: layer kini terhubung ke file baru dan namanya mengikuti nama file baru; file asli tidak diubah
     const renamed = (as || !oldPath) && path !== oldPath;

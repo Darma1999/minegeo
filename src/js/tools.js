@@ -13,6 +13,9 @@ let tmp = [];             // titik sementara (digitize / ukur / penampang / klip
 let drag = null;
 let snapNow = null;       // hasil snap di posisi kursor
 let box = null;           // kotak seleksi
+let lasso = null;         // seleksi bebas / polygon: { mode:'lasso'|'poly', pts:[[sx,sy]], add, down, pending }
+export const getLasso = () => lasso;
+export function cancelLasso() { if (!lasso) return false; lasso = null; V.render(); return true; }
 let joinFirst = null;     // { layer, item, end, p }
 let cursorS = null;
 let idInfo = null;
@@ -66,7 +69,7 @@ export function setTool(t) {
   if (S.tool === 'ppoint' && ppick && t !== 'ppoint') { const r = ppick; ppick = null; r.resolve(null); }
   if ((S.tool === 'line' || S.tool === 'point' || S.tool === 'poly') && tmp.length) finishDigitize(true);
   const wasShape = SH.isShapeTool(S.tool);
-  S.tool = t; tmp = []; joinFirst = null; box = null; cont = null; stackPick = null; hoverV = null; midA = null; if (t !== 'identify') idInfo = null;
+  S.tool = t; tmp = []; joinFirst = null; box = null; lasso = null; cont = null; stackPick = null; hoverV = null; midA = null; if (t !== 'identify') idInfo = null;
   if (SH.isShapeTool(t)) SH.beginShape(t); else if (wasShape) SH.endShape();
   emit('tool', t); V.render();
 }
@@ -171,6 +174,7 @@ function stackClick(sx, sy) {
   stackPick = null;
   if (h && h.k !== undefined) {
     const s = sp.stack[h.k];
+    if (lockedHit(s)) { V.render(); return; }
     if (s.item.pts[s.idx] !== s.p) { toast('Titik sudah berubah — klik lagi', 'warn'); V.render(); return; }
     checkpoint(); const r = E.deleteVertex(s.layer, s.item, s.idx); emit('changed');
     const d = describeVertex(s);
@@ -377,22 +381,36 @@ export async function midPick(s) {
 }
 export function midBack() { if (!midA) return false; midA = null; emit('mid'); V.render(); return true; }
 
+// layer terkunci: alat edit menolak dengan pesan jelas (penjaga pusat di state.js tetap jadi pengaman terakhir)
+function lockedHit(h) {
+  if (h && h.layer && h.layer.locked) { toast(`Layer "${h.layer.name}" terkunci — objek tidak bisa diubah (buka kunci di panel layer)`, 'warn'); return true; }
+  return false;
+}
 // ---------------- event ----------------
 function onDown(e, sx, sy) {
   if (stackPick) { stackClick(sx, sy); return; }
   const t = S.tool;
   if (t === 'select') {
     const sel = selItems();
-    if (sel.length === 1 && !document.body.classList.contains('dlg-open')) {   // saat dialog terbuka vertex tidak bisa diseret
+    if (sel.length === 1 && !sel[0].layer.locked && !document.body.classList.contains('dlg-open')) {   // saat dialog terbuka vertex tidak bisa diseret
       const P = proj(sel[0].item);
       for (let i = 0; i < P.length; i++) if (Math.abs(P[i][0] - sx) < 7 && Math.abs(P[i][1] - sy) < 7) { drag = { kind: 'vertex', layer: sel[0].layer, item: sel[0].item, idx: i, moved: false, x0: sx, y0: sy }; return; }
     }
+    const shape = S.settings.selShape || 'rect';
+    if (shape === 'poly') {
+      // polygon seleksi: tiap klik menambah titik; Enter / klik kanan / klik ganda = selesai, Backspace = mundur, Esc = batal
+      if (!lasso) lasso = { mode: 'poly', pts: [[sx, sy]], add: e.shiftKey || e.ctrlKey };
+      else { const l = lasso.pts[lasso.pts.length - 1]; if (Math.hypot(l[0] - sx, l[1] - sy) > 2) lasso.pts.push([sx, sy]); }
+      V.render(); return;
+    }
+    if (shape === 'lasso') { lasso = { mode: 'lasso', pts: [[sx, sy]], add: e.shiftKey || e.ctrlKey, down: true, pending: true }; return; }
     // klik = pilih objek, seret = kotak seleksi (di mana pun dimulai)
     box = { x0: sx, y0: sy, x1: sx, y1: sy, add: e.shiftKey || e.ctrlKey, pending: true };
     return;
   }
   if (t === 'vmove') {
     const v = findVertex(sx, sy, 10);
+    if (lockedHit(v)) return;
     if (v) drag = { kind: 'vertex', layer: v.layer, item: v.item, idx: v.idx, moved: false, x0: sx, y0: sy };
     return;
   }
@@ -413,11 +431,13 @@ function onDown(e, sx, sy) {
   if (t === 'vins') {
     const s = findSegment(sx, sy, 8);
     if (!s) { toast('Klik tepat pada segmen garis', 'warn'); return; }
+    if (lockedHit(s)) return;
     checkpoint(); E.insertVertex(s.item, s.seg, s.p); setSel([s]); emit('changed'); return;
   }
   if (t === 'vdup') {
     const v = findVertex(sx, sy, 10);
     if (!v) { toast('Klik tepat pada vertex / titik', 'warn'); return; }
+    if (lockedHit(v)) return;
     const mode = S.settings.dupMode || 'extend';
     if (mode === 'extend') {
       const it = v.item, n = it.pts.length;
@@ -445,13 +465,16 @@ function onDown(e, sx, sy) {
   if (t === 'vdel') {
     const v = findVertex(sx, sy, 10);
     if (!v) { toast('Klik tepat pada vertex', 'warn'); return; }
-    const stack = verticesAt(v);
+    const stack = verticesAt(v).filter(x => !x.layer.locked);
+    if (!stack.length) { lockedHit(v); return; }
+    if (stack.length === 1 && stack[0].item !== v.item) { checkpoint(); E.deleteVertex(stack[0].layer, stack[0].item, stack[0].idx); emit('changed'); return; }
     if (stack.length > 1) { openStackPick(stack); return; }
     checkpoint(); E.deleteVertex(v.layer, v.item, v.idx); emit('changed'); return;
   }
   if (t === 'sdel') {
     const s = findSegment(sx, sy, 8);
     if (!s) { toast('Klik tepat pada segmen', 'warn'); return; }
+    if (lockedHit(s)) return;
     checkpoint(); const r = E.deleteSegment(s.layer, s.item, s.seg); setSel(r.map(item => ({ layer: s.layer, item }))); emit('changed'); return;
   }
   if (t === 'brk') {
@@ -459,6 +482,7 @@ function onDown(e, sx, sy) {
     if (mode === 'segment' || mode === 'string') {
       const hit = findAnyItem(sx, sy, 9, it => it.type === 'line');
       if (!hit) { toast('Klik pada garis', 'warn'); return; }
+      if (lockedHit(hit)) return;
       checkpoint();
       if (mode === 'segment') {
         const r = E.explodeToPoints(hit.layer, hit.item);
@@ -472,6 +496,7 @@ function onDown(e, sx, sy) {
     if (mode === 'edge') {
       const s = findSegment(sx, sy, 9);
       if (!s) { toast('Klik pada garis di antara 2 vertex', 'warn'); return; }
+      if (lockedHit(s)) return;
       checkpoint();
       const r = E.breakEdge(s.layer, s.item, s.seg);
       setSel(r.lines.map(item => ({ layer: s.layer, item }))); emit('changed');
@@ -480,12 +505,14 @@ function onDown(e, sx, sy) {
     }
     const v = findVertex(sx, sy, 9);
     if (v && v.item.type === 'line') {
+      if (lockedHit(v)) return;
       checkpoint(); const r = E.breakAtVertex(v.layer, v.item, v.idx);
       if (!r) { toast('Tidak bisa break di ujung string terbuka — pakai opsi "Antar 2 vertex" untuk memisahkan titik ujung', 'warn'); return; }
       setSel(r.map(item => ({ layer: v.layer, item }))); emit('changed'); toast('String dipecah di vertex', 'ok'); return;
     }
     const s = findSegment(sx, sy, 8);
     if (!s) { toast('Klik pada vertex atau segmen garis', 'warn'); return; }
+    if (lockedHit(s)) return;
     checkpoint(); const r = E.breakAtPoint(s.layer, s.item, s.seg, s.p);
     setSel(r.map(item => ({ layer: s.layer, item }))); emit('changed'); toast('String dipecah', 'ok'); return;
   }
@@ -493,6 +520,7 @@ function onDown(e, sx, sy) {
   if (t === 'renum') {
     const hit = findAnyItem(sx, sy, 9);
     if (!hit) return;
+    if (lockedHit(hit)) return;
     setSel([hit]); emit('selection'); emit('renumber-request', hit); return;
   }
   if (DIG.has(t)) {
@@ -530,6 +558,10 @@ function onMove(e, sx, sy) {
     return;
   }
   if (box) { box.x1 = sx; box.y1 = sy; if (Math.abs(sx - box.x0) + Math.abs(sy - box.y0) > 4) box.pending = false; V.render(); return; }
+  if (lasso) {
+    if (lasso.mode === 'lasso' && lasso.down) { const l = lasso.pts[lasso.pts.length - 1]; if (Math.hypot(l[0] - sx, l[1] - sy) >= 3) { lasso.pts.push([sx, sy]); if (lasso.pts.length > 2) lasso.pending = false; } }
+    V.render(); return;
+  }
   const wantSnap = DIG.has(S.tool) || S.tool === 'vmove' || S.tool === 'identify' || S.tool === 'ppoint' || SH.isShapeTool(S.tool);
   snapNow = S.tool === 'mid' ? midSnapAt(sx, sy) : wantSnap ? snapAt(sx, sy) : null;
   const w = snapNow ? snapNow.p : (S.project.dtms.some(d => d.visible) ? (V.surfaceAt(sx, sy) || V.planePoint(sx, sy, S.settings.defaultZ)) : V.planePoint(sx, sy, S.settings.defaultZ));
@@ -539,6 +571,11 @@ function onMove(e, sx, sy) {
   if (DIG.has(S.tool) || wantSnap || S.tool === 'join' || S.tool === 'mid') V.render();
 }
 function onUp() {
+  if (lasso && lasso.mode === 'lasso' && lasso.down) {
+    const l = lasso; lasso = null;
+    if (l.pending) { clickSelect(l.pts[0][0], l.pts[0][1], l.add); return; }
+    finishShapeSel(l.pts, l.add); return;
+  }
   if (drag) { if (drag.moved) emit('changed'); drag = null; snapNow = null; return; }
   if (box && box.tri) {
     const b = box; box = null;
@@ -565,34 +602,73 @@ function onUp() {
       } else boxItems(b, x0, y0, x1, y1).forEach(f => { if ((!pick.filter || pick.filter(f.item)) && !pick.list.some(x => x.item === f.item)) pick.list.push(f); });
       emit('pick'); V.render(); return;
     }
-    const mode = S.selMode || 'segment';
-    const expand = (list) => {
-      if (mode !== 'string') return list;
-      const out = []; const seen = new Set();
-      list.forEach(f => f.layer.items.forEach(it => { if (it.sn === f.item.sn && !seen.has(it.id)) { seen.add(it.id); out.push({ layer: f.layer, item: it }); } }));
-      return out;
-    };
-    if (b.pending) {
-      const hit = findAnyItem(b.x0, b.y0);
-      if (hit) {
-        if (mode !== 'string' && hit.item.type === 'points' && hit.idx !== undefined) hit.item = isolatePoints(hit.layer, hit.item, [hit.idx]);
-        const list = expand([hit]);
-        if (b.add) list.forEach(f => toggleSel(f.layer, f.item)); else setSel(list);
-        S.activeLayerId = hit.layer.id;
-      } else if (!b.add) S.sel = [];
-      emit('selection'); V.render(); return;
-    }
-    let found = boxItems(b, x0, y0, x1, y1);
-    found = expand(found);
-    if (b.add) found.forEach(f => { if (!isSel(f.item.id)) toggleSel(f.layer, f.item); }); else setSel(found);
-    emit('selection'); toast(`${S.sel.length} ${mode === 'string' ? 'segmen (per string)' : 'objek'} terpilih`); V.render();
+    if (b.pending) { clickSelect(b.x0, b.y0, b.add); return; }
+    applyFound(boxItems(b, x0, y0, x1, y1), b.add);
   }
 }
+function expandSel(list) {
+  if ((S.selMode || 'segment') !== 'string') return list;
+  const out = []; const seen = new Set();
+  list.forEach(f => f.layer.items.forEach(it => { if (it.sn === f.item.sn && !it.hidden && !seen.has(it.id)) { seen.add(it.id); out.push({ layer: f.layer, item: it }); } }));
+  return out;
+}
+function clickSelect(x, y, add) {
+  const mode = S.selMode || 'segment';
+  const hit = findAnyItem(x, y);
+  if (hit) {
+    if (mode !== 'string' && hit.item.type === 'points' && hit.idx !== undefined) hit.item = isolatePoints(hit.layer, hit.item, [hit.idx]);
+    const list = expandSel([hit]);
+    if (add) list.forEach(f => toggleSel(f.layer, f.item)); else setSel(list);
+    S.activeLayerId = hit.layer.id;
+  } else if (!add) S.sel = [];
+  emit('selection'); V.render();
+}
+function applyFound(found, add) {
+  found = expandSel(found);
+  if (add) found.forEach(f => { if (!isSel(f.item.id)) toggleSel(f.layer, f.item); }); else setSel(found);
+  emit('selection'); toast(`${S.sel.length} ${(S.selMode || 'segment') === 'string' ? 'segmen (per string)' : 'objek'} terpilih`); V.render();
+}
+// polygon layar: titik di dalam (ray casting)
+function inPolyS(q, P) {
+  let c = false;
+  for (let i = 0, j = P.length - 1; i < P.length; j = i++) { const a = P[i], b = P[j]; if (((a[1] > q[1]) !== (b[1] > q[1])) && (q[0] < (b[0] - a[0]) * (q[1] - a[1]) / (b[1] - a[1]) + a[0])) c = !c; }
+  return c;
+}
+// objek di dalam polygon seleksi (bebas / klik). window = seluruh vertex di dalam; crossing = tersentuh
+export function polyItems(P, crossing = false) {
+  let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+  for (const q of P) { if (q[0] < x0) x0 = q[0]; if (q[0] > x1) x1 = q[0]; if (q[1] < y0) y0 = q[1]; if (q[1] > y1) y1 = q[1]; }
+  const inside = (q) => q[0] >= x0 && q[0] <= x1 && q[1] >= y0 && q[1] <= y1 && inPolyS(q, P);
+  const cr = (p, q, r) => (q[0] - p[0]) * (r[1] - p[1]) - (q[1] - p[1]) * (r[0] - p[0]);
+  const segX = (a, c) => { for (let i = 0, j = P.length - 1; i < P.length; j = i++) { const p = P[j], q = P[i]; const d1 = cr(p, q, a), d2 = cr(p, q, c), d3 = cr(a, c, p), d4 = cr(a, c, q); if (((d1 > 0) !== (d2 > 0)) && ((d3 > 0) !== (d4 > 0))) return true; } return false; };
+  const found = [], split = []; const perObj = (S.selMode || 'segment') !== 'string';
+  visibleItems((ly, it) => {
+    const Q = proj(it); if (!Q.length) return;
+    if (it.type === 'points') {
+      const idx = []; Q.forEach((q, i) => { if (inside(q)) idx.push(i); });
+      if (!idx.length) return;
+      if (perObj && idx.length < Q.length) split.push({ layer: ly, item: it, idx }); else found.push({ layer: ly, item: it });
+      return;
+    }
+    let ok;
+    if (!crossing) ok = Q.every(inside);
+    else { ok = Q.some(inside); for (let i = 0; !ok && i < Q.length - 1 + (it.closed ? 1 : 0); i++) ok = segX(Q[i], Q[(i + 1) % Q.length]); }
+    if (ok) found.push({ layer: ly, item: it });
+  });
+  for (const x of split) found.push({ layer: x.layer, item: isolatePoints(x.layer, x.item, x.idx) });
+  return found;
+}
+function finishShapeSel(pts, add) {
+  if (pts.length < 3) { toast('Area seleksi butuh minimal 3 titik', 'warn'); V.render(); return; }
+  applyFound(polyItems(pts, !!S.settings.selCross), add);
+}
+export function finishPolySel() { if (!lasso || lasso.mode !== 'poly') return false; const l = lasso; lasso = null; finishShapeSel(l.pts, l.add); return true; }
+export function undoPolySel() { if (!lasso || lasso.mode !== 'poly') return false; lasso.pts.pop(); if (!lasso.pts.length) lasso = null; V.render(); return true; }
 // Titik mandiri disimpan per nomor string dalam satu item 'points' (bisa ribuan titik). Pada mode pilih
 // per objek, titik yang diklik / dikotak dipisah menjadi item sendiri (nomor string & layer sama) sehingga
 // hanya titik itu yang terpilih — seperti Surpac: tiap titik mandiri adalah segmen sendiri.
 export function isolatePoints(layer, item, idxs) {
-  if (item.type !== 'points' || !idxs.length || idxs.length >= item.pts.length) return item;
+  if (layer.locked || item.type !== 'points' || !idxs.length || idxs.length >= item.pts.length) return item;
   const set = new Set(idxs);
   const pts = item.pts.filter((_, i) => set.has(i));
   item.pts = item.pts.filter((_, i) => !set.has(i));
@@ -635,12 +711,14 @@ function boxItems(b, x0, y0, x1, y1) {
 }
 async function onDbl(e, sx, sy) {
   if (S.tool !== 'select') return;
+  if (lasso && lasso.mode === 'poly') { finishPolySel(); return; }
   const s = selected(); if (!s) return;
   const P = proj(s.item);
   for (let i = 0; i < P.length; i++) if (Math.abs(P[i][0] - sx) < 8 && Math.abs(P[i][1] - sy) < 8) { await editVertex(s.item, i); return; }
 }
 function onRight(e, sx, sy) {
   if (cancelStackPick()) return;
+  if (lasso && lasso.mode === 'poly') { finishPolySel(); return; }
   if (SH.isShapeTool(S.tool)) { if (SH.shapeCount()) { SH.resetShape(); emitDig(); } else setTool('select'); return; }
   const t = S.tool;
   if (t === 'select' || t === 'pan' || t === 'orbit' || t === 'identify') { const hit = findAnyItem(sx, sy, 9); emit('ctxmenu', { x: e.clientX, y: e.clientY, hit }); return; }
@@ -654,6 +732,7 @@ function onRight(e, sx, sy) {
 async function joinClick(sx, sy) {
   const hit = await pickJoinCandidate(sx, sy, joinFirst);
   if (!hit) { toast('Klik dekat ujung garis terbuka atau titik mandiri', 'warn'); return; }
+  if (lockedHit(hit)) return;
   if (hit.reject) { toast(`Tidak ada ujung string ${joinFirst.item.sn} di sini (yang terdekat string ${hit.reject.item.sn}). Mode "String sama" aktif — ganti ke "Antar string" bila ingin menggabung string berbeda`, 'warn'); return; }
   if (!joinFirst) { joinFirst = hit; setSel([{ layer: hit.layer, item: hit.item }]); emit('selection'); V.render(); toast(`String ${hit.item.sn} (${endName(hit)}) dipilih — klik ujung / titik berikutnya`, 'info'); return; }
   checkpoint();
@@ -763,6 +842,7 @@ export function finishDigitize(save, closeIt = false) {
   if (t === 'clip') { finishClip(); return; }
   if (save && (t === 'line' || t === 'point' || t === 'poly')) {
     const need = t === 'point' ? 1 : t === 'poly' ? 3 : 2;
+    if (tmp.length >= need && activeLayer().locked) { toast(`Layer aktif "${activeLayer().name}" terkunci — pilih / buka kunci layer lain lalu Enter (titik digitasi tetap ada)`, 'warn'); return; }
     if (tmp.length >= need) {
       checkpoint();
       const ly = activeLayer();
@@ -957,6 +1037,15 @@ function drawOverlay(ctx, v) {
   if (joinFirst) {
     const it = joinFirst.item; const p = it.type === 'points' ? it.pts[joinFirst.idx] : (joinFirst.end === 'start' ? it.pts[0] : it.pts[it.pts.length - 1]);
     const s = v.project(p); ctx.strokeStyle = '#f59e0b'; ctx.lineWidth = 3; ctx.beginPath(); ctx.arc(s[0], s[1], 10, 0, Math.PI * 2); ctx.stroke();
+  }
+  if (lasso && lasso.pts.length) {
+    const P = lasso.pts.slice(); if (lasso.mode === 'poly' && cursorS) P.push(cursorS);
+    const col = S.settings.selCross ? '#22c55e' : '#3b82f6';
+    ctx.save(); ctx.strokeStyle = col; ctx.fillStyle = col; ctx.lineWidth = 1.5; if (S.settings.selCross) ctx.setLineDash([5, 4]);
+    ctx.beginPath(); P.forEach((q, i) => i ? ctx.lineTo(q[0], q[1]) : ctx.moveTo(q[0], q[1])); ctx.closePath(); ctx.stroke();
+    ctx.globalAlpha = 0.08; ctx.fill(); ctx.globalAlpha = 1; ctx.setLineDash([]);
+    if (lasso.mode === 'poly') lasso.pts.forEach(q => ctx.fillRect(q[0] - 3, q[1] - 3, 6, 6));
+    ctx.restore();
   }
   if (box && !box.pending) {
     if (box.tri) ctx.setLineDash([2, 2]);

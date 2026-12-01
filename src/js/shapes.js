@@ -279,6 +279,7 @@ export function shapeOption(word) {
 function finish(fromNumber) {
   const g = shapeGeom(st.pts);
   if (!g || g.pts.length < 2) { toast('Bentuk tidak valid (titik berimpit / segaris) — ulangi', 'warn'); st.pts = []; renderPanel(); hooks.render(); return fromNumber ? true : null; }
+  if (activeLayer().locked) { toast(`Layer aktif "${activeLayer().name}" terkunci — pilih layer lain atau buka kuncinya (bentuk belum dibuat)`, 'warn'); return fromNumber ? true : null; }
   checkpoint();
   const ly = activeLayer();
   const sn = S.settings.digSn || (ly.items.reduce((m, i) => Math.max(m, i.sn || 0), 0) + 1);

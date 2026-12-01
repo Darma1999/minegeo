@@ -137,8 +137,10 @@ export function clipLayers(layers, polyPts, mode) {
   const keepInside = mode === 'inside';
   let removed = 0, created = 0;
   for (const ly of layers) {
+    if (ly.locked || !ly.visible) continue;   // layer terkunci / tersembunyi tidak ikut diklip
     const out = [];
     for (const it of ly.items) {
+      if (it.hidden) { out.push(it); continue; }   // objek tersembunyi dilindungi
       if (it.type === 'points') {
         const before = it.pts.length;
         it.pts = it.pts.filter(p => pointInPoly(p[0], p[1], poly) === keepInside);

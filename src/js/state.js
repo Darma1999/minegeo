@@ -32,7 +32,12 @@ export const S = {
 
 const listeners = {};
 export function on(ev, fn) { (listeners[ev] || (listeners[ev] = [])).push(fn); }
-export function emit(ev, data) { (listeners[ev] || []).forEach(f => f(data)); }
+export function emit(ev, data) {
+  // penjaga pusat layer terkunci: perubahan apa pun (alat, perintah, operasi tidak langsung) pada layer
+  // terkunci dikembalikan sebelum tampilan / panel diperbarui
+  if (ev === 'changed') { const r = guardLocks(); if (r.length) (listeners['lock-reverted'] || []).forEach(f => f(r)); }
+  (listeners[ev] || []).forEach(f => f(data));
+}
 
 export function newId() { return S.project.nextId++; }
 export function colorFor(i) { return PALETTE[i % PALETTE.length]; }
@@ -69,10 +74,44 @@ export function findItem(itemId) {
   return null;
 }
 
+// ---------- kunci layer ----------
+// Layer terkunci: tetap terlihat, bisa dipilih / disalin / di-snap, tetapi tidak bisa diubah.
+const lockSnaps = new Map();   // layerId → { sig, items } salinan saat dikunci
+function layerSig(ly) {
+  let h = ly.items.length, n = 0;
+  for (const it of ly.items) {
+    h = (h * 31 + it.id + it.pts.length * 7 + (it.closed ? 3 : 0) + (it.sn | 0) * 13 + (it.hidden ? 5 : 0) + (it.type === 'points' ? 11 : 0)) % 2147483647;
+    for (const p of it.pts) { n += p[0] * 1.000001 + p[1] * 0.999999 + (+p[2] || 0) * 1.37 + (p[3] ? String(p[3]).length : 0); }
+  }
+  return h + ':' + n.toPrecision(15);
+}
+export function isLocked(ly) { return !!(ly && ly.locked); }
+export function setLocked(ly, on) {
+  if (!ly) return;
+  ly.locked = !!on;
+  if (on) lockSnaps.set(ly.id, { sig: layerSig(ly), items: structuredClone(ly.items) }); else lockSnaps.delete(ly.id);
+}
+export function refreshLockSnaps() { lockSnaps.clear(); for (const l of S.project.layers) if (l.locked) setLocked(l, true); }
+export function guardLocks() {
+  const reverted = [];
+  for (const ly of S.project.layers) {
+    if (!ly.locked) continue;
+    const sn = lockSnaps.get(ly.id);
+    if (!sn) { setLocked(ly, true); continue; }
+    if (layerSig(ly) !== sn.sig) { ly.items = structuredClone(sn.items); reverted.push(ly.name); }
+  }
+  // layer terkunci yang terhapus dikembalikan juga
+  for (const [id, sn] of lockSnaps) if (!S.project.layers.some(l => l.id === id)) lockSnaps.delete(id);
+  if (reverted.length) cleanSel();
+  return reverted;
+}
+
 // ---------- seleksi ----------
+// hanya objek pada layer yang terlihat & tidak disembunyikan yang ikut operasi (seleksi lama pada layer
+// yang kemudian disembunyikan tidak ikut terhapus / terubah)
 export function selItems() {
   const out = [];
-  for (const r of S.sel) { const f = findItem(r.itemId); if (f) out.push(f); }
+  for (const r of S.sel) { const f = findItem(r.itemId); if (f && f.layer.visible && !f.item.hidden) out.push(f); }
   return out;
 }
 export function selected() { const a = selItems(); return a.length ? a[a.length - 1] : null; }
@@ -90,6 +129,9 @@ function snap() {
   return { layers: structuredClone(S.project.layers), dtms: S.project.dtms.slice(), styles: structuredClone(S.project.styles), nextId: S.project.nextId };
 }
 function restore(s) {
+  // status kunci bukan bagian riwayat undo: pertahankan kondisi kunci saat ini
+  const lk = new Set(S.project.layers.filter(l => l.locked).map(l => l.id));
+  s.layers.forEach(l => { if (lk.has(l.id)) l.locked = true; else delete l.locked; });
   S.project.layers = s.layers; S.project.dtms = s.dtms; S.project.styles = s.styles; S.project.nextId = Math.max(S.project.nextId, s.nextId);
   cleanSel();
 }
@@ -128,13 +170,13 @@ export function loadProject(json) {
   }
   S.activeLayerId = S.project.layers[0]?.id ?? null;
   S.sel = []; S.section = null; S.dirty = false;
-  clearHistory();
+  clearHistory(); refreshLockSnaps();
 }
 export function resetProject() {
   S.project = { name: 'Proyek Baru', layers: [], dtms: [], styles: [], nextId: 1, crs: null };
   S.images = [];
   S.path = null; S.dirty = false; S.sel = []; S.section = null; S.activeLayerId = null;
-  clearHistory();
+  clearHistory(); lockSnaps.clear();
 }
 
 export function extent(onlyVisible = true) {

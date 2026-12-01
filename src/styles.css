@@ -310,6 +310,11 @@ tr[data-err]:hover td { background: var(--hover); }
 .lrow.dirty .lname span { font-style: italic; }
 .ib.sv svg { width: 15px; height: 15px; }
 .ib.sv.need { color: #f59e0b; }
+.ib.lk:not(.on) { opacity: .45; }
+.ib.lk.on { color: #f59e0b; opacity: 1; }
+.lrow.locked .lname span { opacity: .8; }
+.lrow .lkb svg { width: 11px; height: 11px; vertical-align: -1px; }
+.lrow .lkb { color: #f59e0b; font-size: 11px; margin-right: 3px; }
 .ib.sv:not(.need) { opacity: .55; }
 
 /* ================= Data Studio (editor data lapangan ala Excel) ================= */
@@ -530,3 +535,13 @@ input[type=range], input[type=checkbox] { accent-color: var(--accent); }
 .shapepanel .sphint { margin: 4px 10px 0; color: var(--muted); font-size: 11px; line-height: 1.35; }
 .shapepanel .spz { padding: 2px 0 0; }
 .shapepanel .spfoot { padding: 6px 10px 8px; color: var(--muted); font-size: 11px; border-top: 1px solid var(--border); margin-top: 8px; }
+
+/* proyek terakhir */
+.recent { display: flex; flex-direction: column; gap: 4px; max-height: 420px; overflow: auto; }
+.recent .rrow { display: flex; gap: 10px; align-items: flex-start; padding: 8px 10px; border-radius: 8px; border: 1px solid var(--line, rgba(148,163,184,.2)); cursor: pointer; }
+.recent .rrow:hover { background: var(--hover); }
+.recent .rrow input { margin-top: 4px; }
+.recent .rrow.missing b { text-decoration: line-through; opacity: .7; }
+.recent small { word-break: break-all; }
+
+.vtable tr.vsel td { background: color-mix(in srgb, #f59e0b 22%, transparent); }

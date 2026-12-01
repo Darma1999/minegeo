@@ -55,6 +55,8 @@ const ICON = {
   plus: I('<path d="M12 5v14M5 12h14"/>'),
   close: I('<path d="M6 6l12 12M18 6L6 18"/>'),
   saveas: I('<path d="M5 4h10l4 4v7"/><path d="M5 4v16h7"/><path d="M8 4v5h7V4" opacity=".6"/><path d="M15 21l2-5 4 4-5 2z"/><path d="M17 16l2.5-2.5"/>'),
+  lock: I('<rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V8a4 4 0 018 0v3"/>'),
+  unlock: I('<rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V8a4 4 0 017.5-2"/>'),
   pinOn: I('<path d="M9 4h6l-1 5 3 3v2H7v-2l3-3z"/><path d="M12 14v6"/>'),
   unpin: I('<path d="M9 4h6l-1 5 3 3v2H7v-2l3-3z" transform="rotate(45 12 12)"/><path d="M12 14v6" transform="rotate(45 12 12)"/>'),
   panels: I('<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M9 4v16M15 4v16" opacity=".6"/>'),
@@ -103,11 +105,11 @@ function applyTheme(t) {
 const MENUS = [
   { label: 'File', items: [
     { h: 'Proyek' },
-    { label: 'Proyek baru', cmd: 'new' }, { label: 'Buka proyek (.mgp)…', cmd: 'open', key: 'Ctrl+O' },
+    { label: 'Proyek baru', cmd: 'new' }, { label: 'Buka proyek (.mgp)…', cmd: 'open', key: 'Ctrl+O' }, { label: 'Proyek terakhir…', cmd: 'recent', key: 'Ctrl+Shift+O' },
     { label: 'Simpan proyek', cmd: 'save' }, { label: 'Simpan proyek sebagai…', cmd: 'saveas' }, { label: 'Ganti nama proyek…', cmd: 'rename' },
     { h: 'Layer' },
-    { label: 'Layer baru', cmd: 'layer-new' }, { label: 'Simpan layer aktif', cmd: 'lsave', key: 'Ctrl+S' },
-    { label: 'Simpan layer aktif sebagai… (file baru; nama layer ikut, file asli tetap)', cmd: 'lsaveas', key: 'Ctrl+Shift+S' }, { label: 'Simpan semua layer yang berubah', cmd: 'lsaveall' },
+    { label: 'Layer baru', cmd: 'layer-new' }, { label: 'Duplikat layer aktif', cmd: 'layer-dup', key: 'Ctrl+Shift+D' }, { label: 'Kunci / buka kunci layer aktif', cmd: 'layer-lock' }, { label: 'Simpan layer aktif', cmd: 'lsave', key: 'Ctrl+S' },
+    { label: 'Simpan layer aktif sebagai… (file baru; file asli tetap)', cmd: 'lsaveas', key: 'Ctrl+Shift+S' }, { label: 'Simpan semua layer yang berubah', cmd: 'lsaveall' },
     { h: 'Lainnya' },
     { label: 'Simpan gambar tampilan (PNG)', cmd: 'png' }, { label: 'Pengaturan…', cmd: 'settings' }, '-', { label: 'Keluar', cmd: 'quit' }] },
   { label: 'Data', items: [
@@ -127,9 +129,10 @@ const MENUS = [
     { h: 'Pilih' },
     { label: 'Mode pilih per objek (segmen)', cmd: 'selm-segment' }, { label: 'Mode pilih per string (semua segmen se-nomor)', cmd: 'selm-string' },
     { label: 'Pilih semua segmen bernomor sama', cmd: 'selsn' }, { label: 'Pilih semua di layer aktif', cmd: 'sellayer', key: 'Ctrl+A' },
+    { label: 'Balik seleksi (invert)', cmd: 'selinv', key: 'Ctrl+Shift+I' }, { label: 'Pilih berdasarkan deskripsi…', cmd: 'seldesc' }, { label: 'Kembalikan seleksi sebelumnya', cmd: 'selprev' },
     { h: 'Salin & hapus' },
-    { label: 'Salin objek terpilih', cmd: 'copy', key: 'Ctrl+C' }, { label: 'Tempel ke layer aktif', cmd: 'paste', key: 'Ctrl+V' },
-    { label: 'Tempel khusus (layer / geser / nomor)…', cmd: 'paste2', key: 'Ctrl+Shift+V' },
+    { label: 'Potong objek terpilih (Cut — pindah ke layer lain)', cmd: 'cut', key: 'Ctrl+X' }, { label: 'Salin objek terpilih', cmd: 'copy', key: 'Ctrl+C' }, { label: 'Tempel ke layer aktif', cmd: 'paste', key: 'Ctrl+V' },
+    { label: 'Tempel ke layer… (pilih layer tujuan / geser / nomor)', cmd: 'paste2', key: 'Ctrl+Shift+V' },
     { label: 'Salin ke layer…', cmd: 'copyto' }, { label: 'Pindah ke layer…', cmd: 'moveto' }, { label: 'Hapus objek terpilih', cmd: 'del', key: 'Del' }] },
   { label: 'Gambar', items: [
     { h: 'Digitize' },
@@ -150,7 +153,7 @@ const MENUS = [
     { label: 'Gabungkan objek terpilih (ujung terdekat)', cmd: 'join-sel' }, { label: 'Join string sama', cmd: 'join-same' }, { label: 'Join antar string berbeda', cmd: 'join-any' }, { label: 'Hapus segmen', cmd: 'tool-sdel' },
     { h: 'String' },
     { label: 'Ganti nomor string…', cmd: 'renum' }, { label: 'Tutup / buka string', cmd: 'close' }, { label: 'Balik arah string', cmd: 'reverse' },
-    { label: 'Ubah garis ↔ titik', cmd: 'type' }, { label: 'Set / drape elevasi…', cmd: 'setz' }] },
+    { label: 'Ubah garis ↔ titik', cmd: 'type' }, { label: 'Konversi terpilih menjadi titik…', cmd: 'topts' }, { label: 'Set / drape elevasi…', cmd: 'setz' }] },
   { label: 'Modifikasi', items: [
     { h: 'Objek terpilih' },
     { label: 'Pindah dengan 2 titik (dari → ke)', cmd: 'move2' }, { label: 'Salin dengan 2 titik', cmd: 'copy2' }, { label: 'Geser ΔX ΔY ΔZ…', cmd: 'movexyz' },
@@ -258,6 +261,12 @@ function setToolOpt(tool, v) {
   try { localStorage.setItem('mg-edit-opts', JSON.stringify({ brkMode: S.settings.brkMode, joinMode: S.settings.joinMode, dupMode: S.settings.dupMode })); } catch { }
   renderRight();
 }
+function setSelShape(m) {
+  S.settings.selShape = m; T.cancelLasso();
+  if (S.tool !== 'select') setTool('select');
+  $$('.selsh').forEach(b => { if (b.dataset.sh !== 'cross') b.classList.toggle('on', b.dataset.sh === m); });
+  toast({ rect: 'Seleksi kotak', lasso: 'Seleksi bebas: seret untuk menggambar area (klik tanpa seret = pilih objek)', poly: 'Seleksi polygon: klik titik-titik area, Enter / klik kanan / klik ganda = selesai, Backspace = mundur, Esc = batal' }[m]);
+}
 function setSelMode(m) {
   S.selMode = m;
   if (S.tool !== 'select') setTool('select');
@@ -304,14 +313,18 @@ async function run(cmd) {
       if (T.SH.isShapeTool(S.tool) && T.SH.shapeCount()) { T.SH.undoShapePoint(); return; }
       if (undo()) { T.resetTemp(); invalidateStyles(); emit('changed'); emit('selection'); } else toast('Tidak ada yang bisa di-undo'); return;
     case 'redo': if (redo()) { T.resetTemp(); invalidateStyles(); emit('changed'); emit('selection'); } else toast('Tidak ada yang bisa di-redo'); return;
-    case 'copy': return A.copySel(); case 'paste': return A.pasteClip(false); case 'paste2': return A.pasteClip(true);
+    case 'copy': return A.copySel(); case 'cut': return A.cutSel(); case 'paste': return A.pasteClip(false); case 'paste2': return A.pasteClip(true);
+    case 'layer-dup': return A.duplicateLayer(S.activeLayerId); case 'layer-lock': return A.toggleLock(S.activeLayerId);
+    case 'selinv': return A.invertSelection(); case 'seldesc': return A.selectByDescription(); case 'selprev': return A.selectPrevious();
     case 'copyto': return A.moveSelToLayer(true); case 'moveto': return A.moveSelToLayer(false); case 'movexyz': return A.moveSel();
     case 'selsn': return A.selectBySn(); case 'sellayer': return A.selectLayerAll();
     case 'renum': return A.renumberDialog(); case 'close': return A.toggleClosed(); case 'reverse': return A.reverseSel();
     case 'type': return A.toggleType(); case 'offset': return A.offsetSel(); case 'setz': return A.setSelZ();
     case 'clip-sel': return A.clipDialog();
     case 'del': return A.deleteBySelMode();
-    case 'selm-segment': return setSelMode('segment'); case 'selm-string': return setSelMode('string'); 
+    case 'selm-segment': return setSelMode('segment'); case 'selm-string': return setSelMode('string');
+    case 'selm-rect': case 'selm-lasso': case 'selm-poly': return setSelShape(cmd.slice(5));
+    case 'selm-cross': S.settings.selCross = !S.settings.selCross; $$('.selsh[data-sh="cross"]').forEach(b => b.classList.toggle('on', !!S.settings.selCross)); toast(S.settings.selCross ? 'Area bebas / polygon: objek yang tersentuh ikut terpilih' : 'Area bebas / polygon: hanya objek yang seluruhnya di dalam'); return; 
     case 'field': return A.fieldImport(); case 'ds-new': return A.newDataStudio(); case 'pystudio': return A.runPyStudio(); case 'py': return A.runPython();
     case 'imp-dtm': return A.importSurpacDTM();
     case 'dtm-save': { const id = await pickDTMId('Simpan DTM'); if (id != null) return A.saveDTM(id, false); return; }
@@ -328,6 +341,9 @@ async function run(cmd) {
     case 'overlay': return A.overlayDialog(); case 'ortho': return A.loadOrtho(); case 'georef': V.setView('plan'); return A.georef2(); case 'sat': return A.loadSatellite(V); case 'imgcache': return A.imageCacheDialog();
     case 'pnl-layers': return togglePanel('layers'); case 'pnl-dtm': return togglePanel('dtm'); case 'pnl-img': return togglePanel('img'); case 'pnl-props': return togglePanel('props'); case 'panels': return panelDialog(); case 'pin-left': return togglePin('left'); case 'pin-right': return togglePin('right'); case 'crs': return A.crsDialog();
     case 'layer-new': return A.newLayer();
+    case 'recent': return A.recentDialog();
+    case 'topts': return A.convertToPoints();
+    case 'ptedit': { const s = selected(); const vs = s && vtxSel.itemId === s.item.id && selItems().length === 1 ? [...vtxSel.set] : []; return A.editPointsProps(vs.length ? [{ layer: s.layer, item: s.item, idxs: vs.sort((a, b) => a - b) }] : null); }
     case 'styles': return A.styleEditor();
     case 'colormode': S.settings.colorMode = S.settings.colorMode === 'style' ? 'layer' : 'style'; if (S.settings.colorMode === 'style' && !S.project.styles.length) toast('Belum ada style — buka Style → Kelola style', 'warn'); emit('styles'); return;
     case 'lbl-sn': S.settings.labels.sn = !S.settings.labels.sn; syncLabelBtns(); V.render(); return;
@@ -390,7 +406,12 @@ function buildToolbar() {
         [['segment', 'Obj', 'Pilih per objek / segmen (SM1)'], ['string', 'Str', 'Pilih per string — semua segmen bernomor sama (SM2)']].forEach(([m, l, t]) => {
           const b = document.createElement('button'); b.className = 'chip selm' + (S.selMode === m ? ' on' : ''); b.dataset.m = m; b.dataset.safe = '1'; b.textContent = l; b.title = t; b.onclick = () => runUI('selm-' + m); sm.appendChild(b);
         });
-        g.appendChild(sm); continue;
+        g.appendChild(sm);
+        const sh = document.createElement('div'); sh.className = 'selmodes selshape';
+        [['rect', '▭', 'Seleksi kotak (SELRECT) — kiri→kanan = di dalam, kanan→kiri = tersentuh'], ['lasso', '✎', 'Seleksi bebas / lasso (SELFREE) — seret menggambar area bebas'], ['poly', '⬠', 'Seleksi polygon (SELPOLY) — klik titik-titik area, Enter / klik kanan = selesai, Backspace = mundur, Esc = batal'], ['cross', '⋯', 'Area bebas / polygon: objek yang TERSENTUH ikut terpilih (mati = harus seluruhnya di dalam)']].forEach(([m, l, t]) => {
+          const b = document.createElement('button'); b.className = 'chip selsh' + ((m === 'cross' ? S.settings.selCross : (S.settings.selShape || 'rect') === m) ? ' on' : ''); b.dataset.sh = m; b.dataset.safe = '1'; b.textContent = l; b.title = t; b.onclick = () => runUI('selm-' + m); sh.appendChild(b);
+        });
+        g.appendChild(sh); continue;
       }
       if (it.digopts) {
         const d = document.createElement('div'); d.className = 'diggroup';
@@ -624,7 +645,8 @@ function msMenu(kind, id, e) {
     { label: 'Sembunyikan', fn: () => msSetVisible(kind, false) },
     { label: `Pilih semua ${nm}`, key: 'Ctrl+A', fn: () => { msIds(kind).forEach(i => MS[kind].add(i)); renderLeft(); } },
     { label: 'Batal pilih', key: 'Esc', fn: () => { MS[kind].clear(); renderLeft(); } },
-    ...(kind === 'layers' && n === 1 ? ['-', { label: 'Simpan layer', key: 'Ctrl+S', fn: () => A.saveLayer(id) }, { label: 'Simpan layer sebagai… (nama layer ikut file baru)', key: 'Ctrl+Shift+S', fn: () => A.saveLayer(id, true) }] : []),
+    ...(kind === 'layers' && n === 1 ? ['-', { label: 'Duplikat layer', key: 'Ctrl+Shift+D', fn: () => A.duplicateLayer(id) }, { label: S.project.layers.find(l => l.id === id)?.locked ? 'Buka kunci layer' : 'Kunci layer', fn: () => A.toggleLock(id) }, { label: S.clipCut ? 'Tempel ke layer ini (pindahkan objek Cut)' : 'Tempel ke layer ini', fn: () => { S.activeLayerId = id; A.pasteClip(false); } }, '-', { label: 'Simpan layer', key: 'Ctrl+S', fn: () => A.saveLayer(id) }, { label: 'Simpan layer sebagai… (file baru, file asli tetap)', key: 'Ctrl+Shift+S', fn: () => A.saveLayer(id, true) }] : []),
+    ...(kind === 'layers' && n > 1 ? ['-', { label: `Kunci ${n} layer`, fn: () => [...MS.layers].forEach(i => A.toggleLock(i, true)) }, { label: `Buka kunci ${n} layer`, fn: () => [...MS.layers].forEach(i => A.toggleLock(i, false)) }] : []),
     ...(kind === 'layers' ? [{ label: n > 1 ? `Ekspor ${n} layer ke format lain…` : 'Ekspor ke format lain (DWG, SHP, KML…)…', fn: () => A.exportLayersAs(null, null, [...MS.layers]) }] : []),
     ...(kind === 'dtm' && n === 1 ? ['-', { label: 'Simpan DTM', fn: () => A.saveDTM(id) }, { label: 'Simpan DTM sebagai…', fn: () => A.saveDTM(id, true) }, { label: 'Ekspor DTM ke format lain (LandXML, DWG…)…', fn: () => A.exportDTMAs(id) }] : []),
     ...(kind === 'layers' && n === 1 && S.project.layers.find(l => l.id === id)?.contour ? ['-', { label: 'Ubah parameter kontur…', fn: () => A.makeContours(id) }, { label: 'Perbarui kontur dari permukaan sumber', fn: () => A.updateContourLayer(id) }] : []),
@@ -653,11 +675,12 @@ function renderLeft() {
     const row = document.createElement('div');
     const dirty = isDirty(ly);
     const fname = ly.file ? ly.file.path.split(/[\\/]/).pop() : null;
-    row.className = 'lrow' + (ly.id === S.activeLayerId ? ' active' : '') + (dirty ? ' dirty' : '');
+    row.className = 'lrow' + (ly.id === S.activeLayerId ? ' active' : '') + (dirty ? ' dirty' : '') + (ly.locked ? ' locked' : '');
     row.innerHTML = `<button class="ib vis" title="Tampil / sembunyi">${ly.visible ? ICON.eye : ICON.eyeoff}</button>
       <input type="color" class="sw" value="${ly.color}" title="Warna layer (mode warna layer)">
-      <div class="lname" title="${esc(ly.name)}${fname ? ' — file: ' + esc(ly.file.path) : ''}${dirty ? ' — BELUM DISIMPAN' : ''} • klik = layer aktif, Ctrl/Shift+klik = pilih banyak, klik ganda = ganti nama"><span>${dirty ? '<b class="dot">●</b> ' : ''}${esc(ly.name)}</span></div>
+      <div class="lname" title="${esc(ly.name)}${fname ? ' — file: ' + esc(ly.file.path) : ''}${dirty ? ' — BELUM DISIMPAN' : ''} • klik = layer aktif, Ctrl/Shift+klik = pilih banyak, klik ganda = ganti nama"><span>${ly.locked ? `<b class="lkb" title="Layer terkunci">${ICON.lock}</b>` : ''}${dirty ? '<b class="dot">●</b> ' : ''}${esc(ly.name)}</span></div>
       <div class="lmeta"><small>${ly.contour ? `<span class="ctag" title="Layer kontur — klik kanan untuk ubah / perbarui">kontur ${ly.contour.iv} m</span> ` : ''}${ly.items.length} segmen • ${n.toLocaleString('id-ID')} titik${A.hiddenCount(ly) ? ` • <span class="warnc" title="Ctrl+G untuk menampilkan">${A.hiddenCount(ly)} disembunyikan</span>` : ''}${fname ? ' • ' + esc(fname) : ''}</small>
+      <button class="ib lk ${ly.locked ? 'on' : ''}" title="${ly.locked ? 'Terkunci — klik untuk membuka kunci' : 'Kunci layer (objek tidak bisa diubah)'}">${ly.locked ? ICON.lock : ICON.unlock}</button>
       <button class="ib sv ${dirty ? 'need' : ''}" title="${dirty ? 'Belum disimpan — klik untuk simpan' : 'Tersimpan'} (Shift+klik = simpan sebagai format lain)">${ICON.save}</button>
       <button class="ib zm" title="Zoom ke layer">${ICON.fit}</button>
       <button class="ib del" title="Hapus layer">${ICON.trash}</button></div>`;
@@ -668,6 +691,7 @@ function renderLeft() {
     $('.zm', row).onclick = () => { const pts = ly.items.flatMap(i => i.pts); if (pts.length) V.fit(bboxOf(pts)); };
     $('.sv', row).onclick = (e) => { cmdLog(`_${e.shiftKey ? 'SAVEAS' : 'LSAVE'}  — simpan layer "${ly.name}"   [pintasan: ${e.shiftKey ? 'LSA, Ctrl+Shift+S' : 'LS, Ctrl+S'}]`, 'ok'); A.saveLayer(ly.id, e.shiftKey); };
     $('.del', row).onclick = () => A.deleteLayer(ly.id);
+    $('.lk', row).onclick = (e) => { e.stopPropagation(); A.toggleLock(ly.id); };
     L.appendChild(row);
   }
   const D = $('#dtmList');
@@ -758,6 +782,10 @@ function styleBox(sel) {
       <label class="ck"><input type="checkbox" data-q="lblZ" ${st?.lblZ ? 'checked' : ''}> Z</label>
     </div>${S.settings.colorMode !== 'style' ? '<p class="muted small">Mode warna saat ini: <b>layer</b>. Mengubah style di sini otomatis beralih ke warna menurut style.</p>' : ''}`;
 }
+// vertex terpilih di tabel titik (untuk edit banyak titik sekaligus); otomatis kosong bila objek berganti
+const vtxSel = { itemId: null, set: new Set(), last: null };
+function vtxSelFor(item) { if (vtxSel.itemId !== item.id) { vtxSel.itemId = item.id; vtxSel.set = new Set(); vtxSel.last = null; } for (const i of [...vtxSel.set]) if (i >= item.pts.length) vtxSel.set.delete(i); return vtxSel.set; }
+function getVtxSel() { const s = selected(); return s && vtxSel.itemId === s.item.id ? [...vtxSel.set] : []; }
 function renderRight() {
   const R = $('#props');
   let html = '';
@@ -852,9 +880,10 @@ function renderRight() {
         <button class="btn" data-a="setz">Set Z</button>${s.item.type === 'line' && s.item.closed ? '<button class="btn" data-a="clip-sel">Klip dgn batas ini</button>' : ''}<button class="btn danger" data-a="del">Hapus</button>
       </div>
       ${styleBox(sel)}
-      <h4>Titik (${s.item.pts.length}) <small class="muted">— klik baris untuk edit</small></h4>
+      <h4>Titik (${s.item.pts.length}) <small class="muted">— klik = edit 1 titik • Ctrl/Shift+klik = pilih banyak titik</small></h4>
+      ${(() => { const vs = vtxSelFor(s.item); return `<div class="btnrow wrap"><button class="btn${vs.size ? ' primary' : ''}" id="vtxEditSel" ${vs.size ? '' : 'disabled'}>Edit ${vs.size || ''} titik terpilih</button><button class="btn" id="vtxEditAll">Edit semua ${s.item.pts.length} titik</button>${vs.size ? '<button class="btn" id="vtxSelClr">Batal pilih titik</button>' : ''}</div>`; })()}
       <div class="vtable"><table class="rep small"><tr><th>#</th><th>X</th><th>Y</th><th>Z</th><th>Desk.</th></tr>
-      ${s.item.pts.slice(0, 500).map((p, i) => `<tr data-i="${i}"><td>${i + 1}</td><td>${fCraw(+p[0])}</td><td>${fCraw(+p[1])}</td><td>${fCraw(+p[2])}</td><td>${esc(p[3] || '')}</td></tr>`).join('')}
+      ${s.item.pts.slice(0, 500).map((p, i) => `<tr data-i="${i}" class="${vtxSelFor(s.item).has(i) ? 'vsel' : ''}"><td>${i + 1}</td><td>${fCraw(+p[0])}</td><td>${fCraw(+p[1])}</td><td>${fCraw(+p[2])}</td><td>${esc(p[3] || '')}</td></tr>`).join('')}
       </table>${s.item.pts.length > 500 ? '<p class="muted">Menampilkan 500 titik pertama</p>' : ''}</div>`;
   } else if (sel.length > 1) {
     const nPts = sel.reduce((a, x) => a + x.item.pts.length, 0);
@@ -862,7 +891,7 @@ function renderRight() {
     html += `<h3>${sns.length === 1 ? `String ${sns[0]} terpilih <small class="muted">(${sel.length} segmen${sel.some(x => x.item.type === 'points') ? ' / kelompok titik' : ''})</small>` : `${sel.length} segmen terpilih <small class="muted">(${sns.length} nomor string)</small>`}</h3><table class="rep"><tr><td>Jumlah titik</td><td>${nPts.toLocaleString('id-ID')}</td></tr><tr><td>Nomor string</td><td>${sns.slice(0, 20).join(', ')}${sns.length > 20 ? '…' : ''}</td></tr>
       <tr><td>Layer</td><td>${esc([...new Set(sel.map(x => x.layer.name))].join(', '))}</td></tr></table>
       <div class="btnrow wrap"><button class="btn" data-a="copy">Salin</button><button class="btn" data-a="copyto">Salin ke layer</button><button class="btn" data-a="moveto">Pindah layer</button>
-      <button class="btn" data-a="movexyz">Geser XYZ</button><button class="btn" data-a="renum">No. string</button><button class="btn" data-a="setz">Set Z</button><button class="btn" data-a="reverse">Balik arah</button>
+      <button class="btn" data-a="movexyz">Geser XYZ</button><button class="btn" data-a="renum">No. string</button><button class="btn" data-a="setz">Set Z</button><button class="btn primary" data-a="ptedit" title="Ubah X / Y / Z / deskripsi semua titik objek terpilih sekaligus">Edit titik (${nPts})</button><button class="btn" data-a="topts">Jadikan titik…</button><button class="btn" data-a="reverse">Balik arah</button>
       <button class="btn" data-a="clip-sel">Klip dgn batas tertutup ini</button><button class="btn danger" data-a="del">Hapus</button></div>
       ${styleBox(sel)}`;
   } else {
@@ -884,7 +913,17 @@ function renderRight() {
   $$('[data-opt]', R).forEach(b => b.onclick = () => setToolOpt(S.tool, b.dataset.opt));
   if ($('#rpSn', R)) { $('#rpSn', R).onchange = (e) => { const v = parseInt(e.target.value, 10); S.settings.digSn = v > 0 ? Math.min(32000, v) : null; emit('dig-opts'); }; $('#rpDesc', R).onchange = (e) => { S.settings.digDesc = e.target.value.trim(); emit('dig-opts'); }; }
   $$('tr[data-err]', R).forEach(tr => tr.onclick = () => emit('zoom-error', +tr.dataset.err));
-  $$('tr[data-i]', R).forEach(tr => tr.onclick = () => { const s = selected(); if (s) T.editVertex(s.item, +tr.dataset.i); });
+  $$('tr[data-i]', R).forEach(tr => tr.onclick = (e) => {
+    const s = selected(); if (!s) return; const i = +tr.dataset.i; const vs = vtxSelFor(s.item);
+    if (e.ctrlKey || e.metaKey) { vs.has(i) ? vs.delete(i) : vs.add(i); vtxSel.last = i; renderRight(); V.render(); return; }
+    if (e.shiftKey) { const a = vtxSel.last ?? i; for (let k = Math.min(a, i); k <= Math.max(a, i); k++) vs.add(k); vtxSel.last = i; renderRight(); V.render(); return; }
+    if (vs.size > 1 && vs.has(i)) { A.editPointsProps([{ layer: s.layer, item: s.item, idxs: [...vs].sort((a, b) => a - b) }]); return; }
+    if (s.layer.locked) { toast(`Layer "${s.layer.name}" terkunci`, 'warn'); return; }
+    T.editVertex(s.item, i);
+  });
+  if ($('#vtxEditSel', R)) $('#vtxEditSel', R).onclick = () => { const s = selected(); if (s) A.editPointsProps([{ layer: s.layer, item: s.item, idxs: [...vtxSelFor(s.item)].sort((a, b) => a - b) }]); };
+  if ($('#vtxEditAll', R)) $('#vtxEditAll', R).onclick = () => { const s = selected(); if (s) A.editPointsProps([{ layer: s.layer, item: s.item }]); };
+  if ($('#vtxSelClr', R)) $('#vtxSelClr', R).onclick = () => { vtxSel.set.clear(); renderRight(); V.render(); };
   $$('[data-q]', R).forEach(inp => inp.addEventListener('change', () => {
     const q = inp.dataset.q;
     const v = inp.type === 'checkbox' ? inp.checked : (q === 'width' || q === 'msize') ? +inp.value : inp.value;
@@ -952,6 +991,7 @@ on('title', updateTitle);
 on('report', renderRight);
 on('settings', () => { V.needsRebuild = true; V.render(); refreshSection(); $('#zVal').value = S.settings.defaultZ; });
 on('section', () => { setTool('select'); refreshSection(); V.render(); toast('Penampang dibuat. Klik "Lihat di jendela" untuk melihat tegak lurus garis A–B.', 'ok'); });
+on('lock-reverted', (names) => toast(`Layer terkunci tidak diubah: ${names.join(', ')} — buka kunci dulu bila ingin mengedit`, 'warn'));
 on('mid', () => { setPrompt(); renderRight(); if (S.tool === 'mid') $('#hint').textContent = T.getMidA() ? 'Titik tengah: pilih titik kedua (B) • Backspace = ulang A • Esc = batal' : 'Titik tengah: pilih titik pertama (A)'; });
 on('dig', (d) => { digInfo = d; if (T.SH.isShapeTool(S.tool)) setPrompt(); else renderRight(); });
 on('shape-exit', () => setTool('select'));
@@ -1093,6 +1133,19 @@ const CMDS = [
   [['STY', 'STYLE', 'STYLES'], 'styles', 'Kelola style string'],
   [['PANEL', 'PNL'], 'panels', 'Atur tata letak panel (tampil / sembunyi)'],
   [['LA', 'LAYER'], 'layer-new', 'Layer baru'],
+  [['RECENT', 'TERAKHIR'], 'recent', 'Buka proyek terakhir'],
+  [['TOPTS', 'CONVPTS', 'TOPOINTS'], 'topts', 'Konversi objek terpilih menjadi titik (banyak sekaligus)'],
+  [['PTEDIT', 'EDITPT', 'PROPS'], 'ptedit', 'Edit X/Y/Z/deskripsi banyak titik sekaligus'],
+  [['LDUP', 'DUPLAYER', 'LAYDUP'], 'layer-dup', 'Duplikat layer aktif (salinan terpisah)'],
+  [['LOCK', 'LAYLCK', 'UNLOCK', 'LAYULK'], 'layer-lock', 'Kunci / buka kunci layer aktif'],
+  [['CUT', 'CUTCLIP'], 'cut', 'Potong objek terpilih (pindah ke layer lain dengan Tempel)'],
+  [['PASTETO', 'PASTELAYER'], 'paste2', 'Tempel ke layer yang dipilih'],
+  [['SELINV', 'INVERT', 'INV'], 'selinv', 'Balik seleksi'],
+  [['SELRECT', 'SELBOX'], 'selm-rect', 'Mode seleksi kotak'],
+  [['SELFREE', 'LASSO', 'SELLASSO'], 'selm-lasso', 'Mode seleksi bebas (lasso)'],
+  [['SELPOLY', 'WP', 'WPOLY'], 'selm-poly', 'Mode seleksi polygon'],
+  [['SELDESC', 'SELECTDESC', 'SELD'], 'seldesc', 'Pilih berdasarkan deskripsi'],
+  [['SELPREV', 'SELP'], 'selprev', 'Kembalikan seleksi sebelumnya'],
   [['RE', 'REGEN'], 'regen', 'Gambar ulang'],
   [['GO', 'GOTO'], 'goto', 'Pergi ke koordinat'],
   [['CARI', 'FIND', 'CMD'], 'palette', 'Cari perintah'],
@@ -1158,7 +1211,7 @@ function parsePoint(t) {
 const SHORTCUTS = [
   // file & edit
   ['Ctrl+N', 'new'], ['Ctrl+O', 'open'], ['Ctrl+I', 'imp-str'], ['Ctrl+S', 'lsave'], ['Ctrl+Shift+S', 'lsaveas'], ['Ctrl+Alt+S', 'save'],
-  ['Ctrl+Z', 'undo'], ['Ctrl+Y', 'redo'], ['Ctrl+Shift+Z', 'redo'], ['Ctrl+C', 'copy'], ['Ctrl+V', 'paste'], ['Ctrl+Shift+V', 'paste2'],
+  ['Ctrl+Z', 'undo'], ['Ctrl+Y', 'redo'], ['Ctrl+Shift+Z', 'redo'], ['Ctrl+C', 'copy'], ['Ctrl+X', 'cut'], ['Ctrl+Shift+O', 'recent'], ['Ctrl+Shift+D', 'layer-dup'], ['Ctrl+Shift+I', 'selinv'], ['Ctrl+V', 'paste'], ['Ctrl+Shift+V', 'paste2'],
   ['Ctrl+A', 'sellayer'], ['Delete', 'del'], ['Ctrl+K', 'palette'], ['Ctrl+D', 'field'],
   // tampil / sembunyi
   ['Ctrl+H', 'hide'], ['Ctrl+Shift+H', 'isolate'], ['Ctrl+G', 'unhide'], ['F4', 'strvis'], ['Ctrl+B', 'panels'], ['Alt+A', 'contour'], ['Ctrl+Shift+G', 'goto'],
@@ -1186,6 +1239,7 @@ async function execCmd(raw) {
   const t = raw.trim();
   const dig = ['line', 'point', 'poly', 'clip'].includes(S.tool);
   if (!t && S.tool === 'pick') { cmdLog('↵ selesai memilih'); T.finishPick(true); return; }
+  if (!t && S.tool === 'select' && T.finishPolySel()) { cmdLog('↵ seleksi polygon'); return; }
   if (!t && S.tool === 'mid') { cmdLog('↵ selesai'); setTool('select'); return; }
   if (!t && T.SH.isShapeTool(S.tool)) { if (T.SH.shapeCount()) { T.SH.resetShape(); cmdLog('↵ ulang'); } else { cmdLog('↵ selesai'); setTool('select'); } return; }
   if (!t) {
@@ -1258,6 +1312,7 @@ async function osnapDialog() {
 }
 function escAction() {
   if (T.cancelStackPick()) { cmdLog('*Batal*'); return; }
+  if (T.cancelLasso()) { cmdLog('*Batal seleksi area*'); return; }
   if (S.tool === 'pick') { T.finishPick(false); cmdLog('*Batal*'); return; }
   if (S.tool === 'ppoint') { T.cancelPPick(); cmdLog('*Batal*'); return; }
   if (T.SH.isShapeTool(S.tool)) { if (T.SH.shapeCount()) T.SH.resetShape(); else setTool('select'); cmdLog('*Batal*'); return; }
@@ -1294,7 +1349,7 @@ function onKey(e) {
   if (base && (e.ctrlKey || e.metaKey || e.altKey || /^F/.test(base))) {
     const combo = [(e.ctrlKey || e.metaKey) && 'Ctrl', e.altKey && 'Alt', e.shiftKey && 'Shift', base].filter(Boolean).join('+');
     const cmd = SC_MAP.get(combo);
-    if (cmd) { e.preventDefault(); if (cmd === 'osnap') { const on = !(S.settings.snap.point || S.settings.snap.line); S.settings.snap.point = on; S.settings.snap.line = on; syncSnapBtns(); cmdLog(on ? '<Osnap aktif>' : '<Osnap mati>'); return; } if (/^(undo|redo|copy|paste|del)$/.test(cmd)) run(cmd); else runUI(cmd); return; }
+    if (cmd) { e.preventDefault(); if (cmd === 'osnap') { const on = !(S.settings.snap.point || S.settings.snap.line); S.settings.snap.point = on; S.settings.snap.line = on; syncSnapBtns(); cmdLog(on ? '<Osnap aktif>' : '<Osnap mati>'); return; } if (/^(undo|redo|copy|cut|paste|del)$/.test(cmd)) run(cmd); else runUI(cmd); return; }
     if (e.ctrlKey || e.metaKey || e.altKey) { if (e.altKey) e.preventDefault(); return; }
   }
   if (e.ctrlKey || e.metaKey || e.altKey) return;
@@ -1302,6 +1357,7 @@ function onKey(e) {
   if (k === 'escape') { escAction(); return; }
   if (k === 'enter' || k === ' ') { e.preventDefault(); execCmd(''); return; }
   if (k === 'backspace' && (dig || S.tool === 'measure')) { e.preventDefault(); T.undoLastPoint(); return; }
+  if (k === 'backspace' && S.tool === 'select' && T.undoPolySel()) { e.preventDefault(); return; }
   if (k === 'backspace' && S.tool === 'mid') { e.preventDefault(); if (T.midBack()) cmdLog('Pilih ulang titik A'); return; }
   if (k === 'backspace' && T.SH.isShapeTool(S.tool)) { e.preventDefault(); T.SH.undoShapePoint(); return; }
   if (k === 'delete') { if (panelFocus && MS[panelFocus].size) { msDelete(panelFocus); return; } run('del'); return; }
@@ -1391,6 +1447,13 @@ function init() {
   $('#projName').ondblclick = () => A.renameProject();
   initLayout();
   T.initTools(V);
+  // vertex yang dipilih di tabel titik ditandai di layar
+  V.overlays.push((ctx, v) => {
+    const s = selected(); if (!s || vtxSel.itemId !== s.item.id || !vtxSel.set.size) return;
+    ctx.save(); ctx.strokeStyle = '#f59e0b'; ctx.lineWidth = 2;
+    for (const i of vtxSel.set) { const p = s.item.pts[i]; if (!p) continue; const q = v.project(p); ctx.beginPath(); ctx.arc(q[0], q[1], 7, 0, Math.PI * 2); ctx.stroke(); }
+    ctx.restore();
+  });
   applyTheme(theme);
   setTool('select');
   renderLeft(); renderRight(); updateTitle();
