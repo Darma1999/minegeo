@@ -36,6 +36,7 @@ const ICON = {
   vmove: I('<circle cx="12" cy="12" r="2.5"/><path d="M12 2v5M12 17v5M2 12h5M17 12h5M10 4l2-2 2 2M10 20l2 2 2-2M4 10l-2 2 2 2M20 10l2 2-2 2"/>'),
   vins: I('<path d="M3 18L10 8l4 6 7-9"/><circle cx="14" cy="14" r="2.2" fill="currentColor"/><path d="M18 19h4M20 17v4"/>'),
   vdup: I('<path d="M3 19l7-10 4 5"/><circle cx="10" cy="9" r="2.2"/><circle cx="17" cy="9" r="2.2" stroke-dasharray="2 1.5"/><path d="M17 15v6M14 18h6"/>'),
+  mid: I('<circle cx="4.5" cy="18" r="2.2"/><circle cx="19.5" cy="6" r="2.2"/><path d="M6.4 16.6l3.4-2.7M14.2 10.1l3.4-2.7" stroke-dasharray="2.4 1.6"/><path d="M12 8.6l3.4 3.4-3.4 3.4-3.4-3.4z" fill="currentColor" fill-opacity=".35"/>'),
   vdel: I('<path d="M3 18L10 8l4 6 7-9"/><circle cx="10" cy="8" r="2.2"/><path d="M17 17l4 4M21 17l-4 4"/>'),
   sdel: I('<path d="M3 18l5-7"/><path d="M16 9l5-5"/><path d="M8 11l8-2" stroke-dasharray="2 2.5"/><path d="M10 17l4 4M14 17l-4 4"/>'),
   brk: I('<path d="M3 18l6-6"/><path d="M15 9l6-6"/><path d="M9 6l1 4M14 18l-1-4M6 9l4 1M18 14l-4-1"/>'),
@@ -296,7 +297,12 @@ async function run(cmd) {
     case 'exp-dtm': return A.exportDTMAs(); case 'exp-landxml': return A.exportDTMAs(null, 'landxml'); case 'convert': return A.convertFiles();
     case 'exp-str': return A.exportSTRActive(); case 'exp-dxf': return A.exportDXFAll();
     case 'exp-csv': return A.exportCSVAll(); case 'exp-dtmstr': return A.exportDTMasSTR(); case 'exp-style': return A.exportStyles();
-    case 'undo': if (undo()) { T.resetTemp(); invalidateStyles(); emit('changed'); emit('selection'); } else toast('Tidak ada yang bisa di-undo'); return;
+    case 'undo':
+      // saat menggambar: Ctrl+Z mundur satu titik digitasi (proses menggambar tetap aktif); global undo bila belum ada titik
+      if (S.tool === 'mid' && T.midBack()) { cmdLog('Undo — titik A dibatalkan'); return; }
+      if (['line', 'point', 'poly', 'clip', 'measure'].includes(S.tool) && T.digCount() > (T.getCont() ? 1 : 0)) { T.undoLastPoint(); cmdLog(`Undo — titik digitasi terakhir dihapus (${T.digCount()} tersisa)`); return; }
+      if (T.SH.isShapeTool(S.tool) && T.SH.shapeCount()) { T.SH.undoShapePoint(); return; }
+      if (undo()) { T.resetTemp(); invalidateStyles(); emit('changed'); emit('selection'); } else toast('Tidak ada yang bisa di-undo'); return;
     case 'redo': if (redo()) { T.resetTemp(); invalidateStyles(); emit('changed'); emit('selection'); } else toast('Tidak ada yang bisa di-redo'); return;
     case 'copy': return A.copySel(); case 'paste': return A.pasteClip(false); case 'paste2': return A.pasteClip(true);
     case 'copyto': return A.moveSelToLayer(true); case 'moveto': return A.moveSelToLayer(false); case 'movexyz': return A.moveSel();
@@ -364,7 +370,7 @@ async function run(cmd) {
 const TOOLBAR = [
   { name: 'File', items: [{ cmd: 'imp-str', icon: 'open', title: 'Impor string Surpac (.str)' }, { cmd: 'lsave', icon: 'save', title: 'Simpan layer aktif ke filenya (Ctrl+S)' }, { cmd: 'lsaveas', icon: 'saveas', title: 'Simpan layer aktif sebagai file baru (Ctrl+Shift+S) — layer pindah ke file baru & namanya ikut, file asli tidak diubah' }, { cmd: 'field', icon: 'table', title: 'Data Studio: buka & edit data lapangan TXT (TXT)' }] },
   { name: 'Pilih & navigasi', items: [{ tool: 'select', title: 'Pilih / edit — klik objek, seret kotak kiri→kanan (window) atau kanan→kiri (crossing)' }, { selmodes: true }, { tool: 'pan', title: 'Geser tampilan (PAN)' }, { tool: 'orbit', title: 'Orbit 3D — seret kiri putar, kanan zoom (3DO)' }] },
-  { name: 'Gambar', items: [{ tool: 'point', title: 'Gambar titik (PO)' }, { tool: 'line', title: 'Gambar garis (L / PL)' }, { tool: 'poly', title: 'Gambar polygon (POL)' }, { cmd: 'dup-extend', icon: 'cont', title: 'Lanjutkan garis dari ujung / titik mandiri (LJ)' }, { cmd: 'typecoord', icon: 'key', title: 'Ketik koordinat titik (K)' }, { digopts: true }, { cmd: 'draw-line', icon: 'ruler2', title: 'Garis dengan panjang & azimuth (LL)' }, { tool: 'rect', title: 'Persegi panjang ala AutoCAD — 2 sudut / dari tengah, ukuran & rotasi di panel (REC)' }, { tool: 'circle', title: 'Lingkaran — pusat & jari-jari / 2P / 3P (CIRCLE)' }, { tool: 'arc', title: 'Busur — 3 titik / pusat-awal-akhir (ARC)' }, { tool: 'ngon', title: 'Poligon beraturan n sisi (NGON)' }, { tool: 'ellipse', title: 'Elips (EL)' }] },
+  { name: 'Gambar', items: [{ tool: 'point', title: 'Gambar titik (PO)' }, { tool: 'line', title: 'Gambar garis (L / PL)' }, { tool: 'poly', title: 'Gambar polygon (POL)' }, { cmd: 'dup-extend', icon: 'cont', title: 'Lanjutkan garis dari ujung / titik mandiri (LJ)' }, { cmd: 'typecoord', icon: 'key', title: 'Ketik koordinat titik (K)' }, { tool: 'mid', title: 'Titik tengah — klik titik A lalu B, titik baru dibuat di tengahnya (MID)' }, { digopts: true }, { cmd: 'draw-line', icon: 'ruler2', title: 'Garis dengan panjang & azimuth (LL)' }, { tool: 'rect', title: 'Persegi panjang ala AutoCAD — 2 sudut / dari tengah, ukuran & rotasi di panel (REC)' }, { tool: 'circle', title: 'Lingkaran — pusat & jari-jari / 2P / 3P (CIRCLE)' }, { tool: 'arc', title: 'Busur — 3 titik / pusat-awal-akhir (ARC)' }, { tool: 'ngon', title: 'Poligon beraturan n sisi (NGON)' }, { tool: 'ellipse', title: 'Elips (EL)' }] },
   { name: 'Titik & string', items: [{ tool: 'vmove', title: 'Pindah titik (MV)' }, { tool: 'vins', title: 'Sisip titik (IV)' }, { tool: 'vdup', title: 'Duplikat vertex / tambah titik dari ujung (DUP)' }, { tool: 'vdel', title: 'Hapus titik — pilih bila bertumpuk (DV)' }, { tool: 'sdel', title: 'Hapus segmen (DS)' }, { tool: 'brk', title: 'Break: di titik / antar vertex / segmen / string (BR)' }, { tool: 'join', title: 'Join: string sama / antar string (J)' }, { tool: 'renum', title: 'Ganti nomor string (SN)' }] },
   { name: 'Modifikasi', items: [{ cmd: 'move2', icon: 'move2', title: 'Pindah 2 titik (M)' }, { cmd: 'rotate', icon: 'rotate', title: 'Putar (RO)' }, { cmd: 'scale', icon: 'scale', title: 'Skala (SC)' }, { cmd: 'mirror', icon: 'mirror', title: 'Cermin (MI)' }, { cmd: 'offset', icon: 'offset', title: 'Offset ala Surpac (O)' }] },
   { name: 'Boundary & klip', items: [{ cmd: 'bnd', icon: 'boundary', title: 'Buat boundary otomatis dari titik terluar / DTM (BND)' }, { cmd: 'clip-sel', icon: 'clipb', title: 'Klip data dengan string batas terpilih (CLIPB)' }, { tool: 'clip', title: 'Klip manual — digitize batas (CLIP)' }] },
@@ -801,6 +807,11 @@ function renderRight() {
         if (f.dtms.length > 1) html += `<p class="muted">Selisih ${esc(f.dtms[0].name)} − ${esc(f.dtms[1].name)}: <b>${fD(f.dtms[0].z - f.dtms[1].z)} m</b></p>`;
       } else if (S.project.dtms.some(d => d.visible)) html += `<p class="muted">Posisi di luar DTM.</p>`;
     }
+  } else if (S.tool === 'mid') {
+    const a = T.getMidA(); const ly = activeLayer();
+    html += `<h3>Titik tengah (MID)</h3><table class="rep"><tr><td>Langkah</td><td><b>${a ? 'Pilih titik kedua (B)' : 'Pilih titik pertama (A)'}</b></td></tr><tr><td>Titik A</td><td>${a ? `${fC(a.p[0])}<br>${fC(a.p[1])}<br>Z ${fC(a.p[2])}` : '—'}</td></tr><tr><td>Hasil ke layer</td><td>${esc(ly.name)}${ly.locked ? ' 🔒' : ''}</td></tr><tr><td>String</td><td><b>${S.settings.digSn || 'otomatis (string titik layer)'}</b>${S.settings.digDesc ? ' • ' + esc(S.settings.digDesc) : ''}</td></tr></table>
+      <p class="muted">Rumus: X = (X<sub>A</sub>+X<sub>B</sub>)/2, Y = (Y<sub>A</sub>+Y<sub>B</sub>)/2, Z = (Z<sub>A</sub>+Z<sub>B</sub>)/2 — dihitung dari koordinat dunia hasil snap, tidak bergantung zoom. Snap vertex / titik selalu aktif; titik terdekat pada garis bila snap garis aktif. Bisa juga mengetik <b>x,y,z</b> atau <b>@dx,dy</b> (relatif dari A) di baris perintah.</p>
+      <p class="muted">Backspace / klik kanan = pilih ulang A • Esc = batal • Enter = selesai • Ctrl+Z = batalkan titik terakhir yang dibuat.</p>`;
   } else if (S.tool === 'ppoint') {
     html += `<h3>Tentukan titik</h3><p class="muted">${esc(T.getPPick()?.prompt || 'Klik titik di layar')}</p><p class="muted">Snap titik / garis / permukaan berlaku. Bisa juga ketik koordinat <b>x,y,z</b> atau <b>@dx,dy</b> di baris perintah. Esc = batal.</p>`;
   } else if (S.tool === 'vdup') {
@@ -941,6 +952,7 @@ on('title', updateTitle);
 on('report', renderRight);
 on('settings', () => { V.needsRebuild = true; V.render(); refreshSection(); $('#zVal').value = S.settings.defaultZ; });
 on('section', () => { setTool('select'); refreshSection(); V.render(); toast('Penampang dibuat. Klik "Lihat di jendela" untuk melihat tegak lurus garis A–B.', 'ok'); });
+on('mid', () => { setPrompt(); renderRight(); if (S.tool === 'mid') $('#hint').textContent = T.getMidA() ? 'Titik tengah: pilih titik kedua (B) • Backspace = ulang A • Esc = batal' : 'Titik tengah: pilih titik pertama (A)'; });
 on('dig', (d) => { digInfo = d; if (T.SH.isShapeTool(S.tool)) setPrompt(); else renderRight(); });
 on('shape-exit', () => setTool('select'));
 on('shape-preview', () => V.render());
@@ -1009,6 +1021,7 @@ const CMDS = [
   [['JSEL', 'JOINSEL', 'GABUNG'], 'join-sel', 'Gabungkan objek terpilih (ujung terdekat)'],
   [['J', 'JOIN'], 'tool-join', 'Join ujung garis / titik mandiri (opsi terakhir)'],
   [['DUP', 'DUPV', 'VDUP'], 'tool-vdup', 'Duplikat vertex (opsi terakhir)'],
+  [['MID', 'MIDPT', 'MIDPOINT', 'TENGAH'], 'tool-mid', 'Titik tengah di antara 2 titik (X, Y, Z rata-rata)'],
   [['DPT', 'DUP2'], 'dup-dup', 'Duplikat vertex di tempat (1 → 2 titik)'],
   [['DSP', 'DUPPT'], 'dup-standalone', 'Salin vertex jadi titik mandiri'],
   [['JS', 'JOINS'], 'join-same', 'Join hanya string yang sama'],
@@ -1100,7 +1113,7 @@ const PROMPT = {
   select: 'Pilih objek:', pan: 'PAN  seret untuk menggeser:', orbit: '3DORBIT  seret kiri = putar, kanan = zoom:',
   point: 'POINT  tentukan titik (klik / x,y,z / @dx,dy):', line: 'LINE  tentukan titik berikut [C=tutup  U=batal titik]:', poly: 'POLYGON  tentukan titik berikut [U=batal titik]:',
   clip: 'CLIP  digitize batas, Enter untuk selesai:', pick: 'PILIH BATAS  klik polygon tertutup, Enter = selesai, Esc = batal:', measure: 'DIST  tentukan titik:', section: 'SECTION  tentukan titik A lalu B:', identify: 'ID  tentukan titik / objek:',
-  ppoint: 'TITIK  klik / ketik x,y,z atau @dx,dy [Esc batal]:', tridel: 'TRIDEL  klik segitiga / seret kotak:', vmove: 'MOVEPT  seret vertex:', vins: 'INSPT  klik pada segmen:', vdel: 'DELPT  klik vertex:', vdup: 'DUP  klik vertex:', sdel: 'DELSEG  klik segmen:', brk: 'BREAK  klik vertex / segmen:', join: 'JOIN  klik ujung string pertama lalu kedua:', renum: 'RENUM  klik string:'
+  ppoint: 'TITIK  klik / ketik x,y,z atau @dx,dy [Esc batal]:', tridel: 'TRIDEL  klik segitiga / seret kotak:', vmove: 'MOVEPT  seret vertex:', vins: 'INSPT  klik pada segmen:', vdel: 'DELPT  klik vertex:', vdup: 'DUP  klik vertex:', mid: 'MIDPOINT  pilih titik pertama (A) [klik / x,y,z]:', sdel: 'DELSEG  klik segmen:', brk: 'BREAK  klik vertex / segmen:', join: 'JOIN  klik ujung string pertama lalu kedua:', renum: 'RENUM  klik string:'
 };
 let lastCmd = null;
 on('log', (t) => cmdLog(t));
@@ -1108,7 +1121,7 @@ function cmdLog(t, kind = '') {
   const h = $('#cmdHist'); const d = document.createElement('div'); d.className = 'cl ' + kind; d.textContent = t; h.appendChild(d);
   while (h.children.length > 3) h.firstChild.remove();
 }
-function setPrompt() { $('#cmdPrompt').textContent = T.SH.isShapeTool(S.tool) ? T.SH.shapePrompt() : S.tool === 'ppoint' && T.getPPick() ? T.getPPick().prompt + ' [x,y,z / Esc]:' : (PROMPT[S.tool] || 'Perintah:'); }
+function setPrompt() { $('#cmdPrompt').textContent = S.tool === 'mid' && T.getMidA() ? 'MIDPOINT  pilih titik kedua (B) [Backspace = ulang A, Esc = batal]:' : T.SH.isShapeTool(S.tool) ? T.SH.shapePrompt() : S.tool === 'ppoint' && T.getPPick() ? T.getPPick().prompt + ' [x,y,z / Esc]:' : (PROMPT[S.tool] || 'Perintah:'); }
 function parsePoint(t) {
   const last = T.lastPoint();
   const zDef = () => {
@@ -1173,6 +1186,7 @@ async function execCmd(raw) {
   const t = raw.trim();
   const dig = ['line', 'point', 'poly', 'clip'].includes(S.tool);
   if (!t && S.tool === 'pick') { cmdLog('↵ selesai memilih'); T.finishPick(true); return; }
+  if (!t && S.tool === 'mid') { cmdLog('↵ selesai'); setTool('select'); return; }
   if (!t && T.SH.isShapeTool(S.tool)) { if (T.SH.shapeCount()) { T.SH.resetShape(); cmdLog('↵ ulang'); } else { cmdLog('↵ selesai'); setTool('select'); } return; }
   if (!t) {
     if (dig || S.tool === 'measure') { cmdLog('↵ selesai'); T.finishDigitize(true); return; }
@@ -1247,7 +1261,9 @@ function escAction() {
   if (S.tool === 'pick') { T.finishPick(false); cmdLog('*Batal*'); return; }
   if (S.tool === 'ppoint') { T.cancelPPick(); cmdLog('*Batal*'); return; }
   if (T.SH.isShapeTool(S.tool)) { if (T.SH.shapeCount()) T.SH.resetShape(); else setTool('select'); cmdLog('*Batal*'); return; }
+  if (S.tool === 'mid') { if (!T.midBack()) setTool('select'); cmdLog('*Batal*'); return; }
   const dig = ['line', 'point', 'poly', 'clip'].includes(S.tool);
+  if (dig && T.getCont()) { T.finishDigitize(true); cmdLog('*Selesai — titik yang sudah ditambahkan disimpan*'); return; }
   if (dig) T.finishDigitize(false);
   else if (S.tool !== 'select') { T.resetTemp(); if (S.tool === 'measure') renderRight(); else setTool('select'); }
   else { S.sel = []; emit('selection'); }
@@ -1286,6 +1302,7 @@ function onKey(e) {
   if (k === 'escape') { escAction(); return; }
   if (k === 'enter' || k === ' ') { e.preventDefault(); execCmd(''); return; }
   if (k === 'backspace' && (dig || S.tool === 'measure')) { e.preventDefault(); T.undoLastPoint(); return; }
+  if (k === 'backspace' && S.tool === 'mid') { e.preventDefault(); if (T.midBack()) cmdLog('Pilih ulang titik A'); return; }
   if (k === 'backspace' && T.SH.isShapeTool(S.tool)) { e.preventDefault(); T.SH.undoShapePoint(); return; }
   if (k === 'delete') { if (panelFocus && MS[panelFocus].size) { msDelete(panelFocus); return; } run('del'); return; }
   if (k === 'home') { V.setView('plan'); return; }

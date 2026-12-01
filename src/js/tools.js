@@ -44,11 +44,14 @@ export const TOOL_INFO = {
   ppoint: 'Klik titik (snap titik/garis/permukaan berlaku) atau ketik koordinat di baris perintah • Esc = batal',
   tridel: 'Hapus segitiga DTM: klik segitiga, atau seret kotak untuk menghapus banyak segitiga • Ctrl+Z = undo',
   pick: 'Klik polygon tertutup untuk dipilih / batal pilih • Enter / Spasi / klik kanan = selesai • Esc = batal',
+  mid: 'Titik tengah (MID): klik titik pertama A lalu titik kedua B (snap vertex / titik / garis) — titik baru dibuat tepat di tengah A–B (X, Y, Z rata-rata) di layer aktif • Backspace = pilih ulang A • Esc = batal / keluar • Enter = selesai',
   identify: 'Identifikasi (ID): klik objek / permukaan — koordinat, string, panjang, luas, kemiringan segmen & permukaan (% dan derajat)',
   pan: 'Geser (PAN): seret kiri untuk menggeser tampilan',
   clip: 'Klip manual: gambar polygon batas, Enter / klik kanan untuk selesai'
 };
 const DIG = new Set(['point', 'line', 'poly', 'clip', 'measure', 'section']);
+let midA = null;   // alat titik tengah: { p:[x,y,z], ref } titik A terpilih
+export const getMidA = () => midA;
 let cont = null;   // lanjutkan garis dari vertex / titik mandiri (alat duplikat vertex)
 export const getCont = () => cont;
 
@@ -63,11 +66,11 @@ export function setTool(t) {
   if (S.tool === 'ppoint' && ppick && t !== 'ppoint') { const r = ppick; ppick = null; r.resolve(null); }
   if ((S.tool === 'line' || S.tool === 'point' || S.tool === 'poly') && tmp.length) finishDigitize(true);
   const wasShape = SH.isShapeTool(S.tool);
-  S.tool = t; tmp = []; joinFirst = null; box = null; cont = null; stackPick = null; hoverV = null; if (t !== 'identify') idInfo = null;
+  S.tool = t; tmp = []; joinFirst = null; box = null; cont = null; stackPick = null; hoverV = null; midA = null; if (t !== 'identify') idInfo = null;
   if (SH.isShapeTool(t)) SH.beginShape(t); else if (wasShape) SH.endShape();
   emit('tool', t); V.render();
 }
-export function resetTemp() { tmp = []; joinFirst = null; cont = null; V.render(); emitDig(); }
+export function resetTemp() { tmp = []; joinFirst = null; cont = null; midA = null; V.render(); emitDig(); }
 
 // ---------------- hit-test & snap ----------------
 let projFrame = -1; const projCache = new Map();
@@ -325,6 +328,55 @@ export function snapAt(sx, sy, exclude) {
   return { kind: 'plane', p: V.planePoint(sx, sy, S.settings.defaultZ) };
 }
 
+// ---------------- titik tengah (MID) ----------------
+// Snap khusus: vertex / titik selalu diutamakan (walau Osnap titik dimatikan), lalu titik terdekat pada garis
+// bila snap garis aktif. Klik di ruang kosong tidak diterima: A dan B harus berasal dari objek yang ada.
+export function midSnapAt(sx, sy) {
+  const v = findVertex(sx, sy, 12);
+  if (v) return { kind: 'point', p: v.p.slice(0, 3), ref: v };
+  if (S.settings.snap.line) { const g = findSegment(sx, sy, 8); if (g) return { kind: 'line', p: g.p.slice(0, 3), ref: g }; }
+  return null;
+}
+// vertex bertumpuk dengan elevasi berbeda → pengguna memilih yang benar (posisi X/Y sama, Z bisa beda)
+async function midResolve(s) {
+  if (!s || s.kind !== 'point') return s;
+  const st = verticesAt(s.ref, 4, 0.0005);
+  const zs = [...new Set(st.map(x => (+x.p[2] || 0).toFixed(4)))];
+  if (st.length < 2 || zs.length < 2) return s;
+  const v = await form(`${st.length} vertex bertumpuk dengan elevasi berbeda — pilih titik`, [
+    { key: 'k', label: 'Vertex', type: 'select', value: '0', options: st.map((x, i) => ({ value: String(i), label: `${x.layer.name} • string ${x.item.sn} • ${x.item.type === 'points' ? 'titik mandiri' : (x.item.closed ? 'polygon' : 'garis')} • vertex ${x.idx + 1}${x.p[3] ? ' • ' + x.p[3] : ''} • Z ${(+x.p[2] || 0).toFixed(3)}` })) }
+  ], { okText: 'Pakai titik ini' });
+  if (!v) return null;
+  const x = st[+v.k]; return { kind: 'point', p: x.p.slice(0, 3), ref: x };
+}
+export const midOf = (a, b) => [(+a[0] + +b[0]) / 2, (+a[1] + +b[1]) / 2, ((+a[2] || 0) + (+b[2] || 0)) / 2];
+let midBusy = false;
+export async function midPick(s) {
+  if (midBusy) return false;
+  midBusy = true;
+  try {
+    s = await midResolve(s);
+    if (!s || S.tool !== 'mid') return false;
+    if (!midA) { midA = s; emit('mid'); V.render(); toast(`Titik A: X ${fmt(s.p[0], 3)}  Y ${fmt(s.p[1], 3)}  Z ${fmt(s.p[2], 3)} — pilih titik kedua (B)`, 'info'); return true; }
+    const A = midA.p, B = s.p;
+    if (Math.abs(A[0] - B[0]) < 1e-9 && Math.abs(A[1] - B[1]) < 1e-9 && Math.abs((+A[2] || 0) - (+B[2] || 0)) < 1e-9) { toast('Titik B sama dengan titik A — pilih titik lain', 'warn'); return false; }
+    const ly = activeLayer();
+    if (ly.locked) { toast(`Layer aktif "${ly.name}" terkunci — buka kunci atau pilih layer lain`, 'warn'); return false; }
+    if (!ly.visible) { toast(`Layer aktif "${ly.name}" disembunyikan — tampilkan dulu agar titik baru terlihat`, 'warn'); }
+    const m = midOf(A, B);
+    checkpoint();
+    const want = S.settings.digSn > 0 ? Math.round(S.settings.digSn) : null;
+    const sn = want || ly.items.find(i => i.type === 'points')?.sn || nextSn(ly);
+    const it = addItem(ly, { type: 'points', sn, closed: false, pts: [[m[0], m[1], m[2], S.settings.digDesc || '']] });
+    midA = null;
+    setSel([{ layer: ly, item: it }]);
+    emit('changed'); emit('selection'); emit('mid');
+    toast(`Titik tengah dibuat di layer "${ly.name}" string ${sn}: X ${fmt(m[0], 3)}  Y ${fmt(m[1], 3)}  Z ${fmt(m[2], 3)} — pilih titik A berikutnya`, 'ok');
+    return it;
+  } finally { midBusy = false; }
+}
+export function midBack() { if (!midA) return false; midA = null; emit('mid'); V.render(); return true; }
+
 // ---------------- event ----------------
 function onDown(e, sx, sy) {
   if (stackPick) { stackClick(sx, sy); return; }
@@ -357,6 +409,7 @@ function onDown(e, sx, sy) {
     emit('pick'); V.render(); return;
   }
   if (t === 'identify') { idInfo = identifyAt(sx, sy); emit('identify', idInfo); V.render(); return; }
+  if (t === 'mid') { const s = midSnapAt(sx, sy); if (!s) { toast('Klik tepat pada vertex / titik' + (S.settings.snap.line ? ' atau garis' : '') + ' yang sudah ada', 'warn'); return; } midPick(s); return; }
   if (t === 'vins') {
     const s = findSegment(sx, sy, 8);
     if (!s) { toast('Klik tepat pada segmen garis', 'warn'); return; }
@@ -478,12 +531,12 @@ function onMove(e, sx, sy) {
   }
   if (box) { box.x1 = sx; box.y1 = sy; if (Math.abs(sx - box.x0) + Math.abs(sy - box.y0) > 4) box.pending = false; V.render(); return; }
   const wantSnap = DIG.has(S.tool) || S.tool === 'vmove' || S.tool === 'identify' || S.tool === 'ppoint' || SH.isShapeTool(S.tool);
-  snapNow = wantSnap ? snapAt(sx, sy) : null;
+  snapNow = S.tool === 'mid' ? midSnapAt(sx, sy) : wantSnap ? snapAt(sx, sy) : null;
   const w = snapNow ? snapNow.p : (S.project.dtms.some(d => d.visible) ? (V.surfaceAt(sx, sy) || V.planePoint(sx, sy, S.settings.defaultZ)) : V.planePoint(sx, sy, S.settings.defaultZ));
   const v = snapNow ? null : findVertex(sx, sy, 6);
   emit('cursor', { x: v ? v.p[0] : w[0], y: v ? v.p[1] : w[1], z: v ? v.p[2] : (snapNow && snapNow.kind !== 'plane') || S.project.dtms.length ? w[2] : null, snap: snapNow ? snapNow.kind : (v ? 'point' : null) });
   if (SH.isShapeTool(S.tool)) SH.setCursor(snapNow ? snapNow.p : V.planePoint(sx, sy, S.settings.defaultZ));
-  if (DIG.has(S.tool) || wantSnap || S.tool === 'join') V.render();
+  if (DIG.has(S.tool) || wantSnap || S.tool === 'join' || S.tool === 'mid') V.render();
 }
 function onUp() {
   if (drag) { if (drag.moved) emit('changed'); drag = null; snapNow = null; return; }
@@ -596,6 +649,7 @@ function onRight(e, sx, sy) {
   if (t === 'pick') { finishPick(true); return; }
   if (t === 'measure') { resetTemp(); emit('measure'); return; }
   if (t === 'join') { joinFirst = null; V.render(); return; }
+  if (t === 'mid') { if (!midBack()) setTool('select'); return; }
 }
 async function joinClick(sx, sy) {
   const hit = await pickJoinCandidate(sx, sy, joinFirst);
@@ -854,6 +908,25 @@ function drawOverlay(ctx, v) {
     }
   }
 
+  if (S.tool === 'mid') {
+    // A terpilih (lingkaran), calon B (kursor/snap), garis bantu A–B, dan tanda titik tengah (belah ketupat)
+    const B = snapNow && snapNow.p;
+    const hl = (p, col) => { const q = v.project(p); ctx.strokeStyle = col; ctx.lineWidth = 2.5; ctx.beginPath(); ctx.arc(q[0], q[1], 8, 0, Math.PI * 2); ctx.stroke(); return q; };
+    if (midA) {
+      const qa = hl(midA.p, '#22d3ee');
+      ctx.fillStyle = '#22d3ee'; ctx.font = 'bold 11px Segoe UI, sans-serif'; ctx.fillText('A', qa[0] + 10, qa[1] - 9);
+      if (B) {
+        const qb = hl(B, '#a78bfa'); ctx.fillStyle = '#a78bfa'; ctx.fillText('B', qb[0] + 10, qb[1] - 9);
+        ctx.strokeStyle = '#e2e8f0'; ctx.globalAlpha = 0.8; ctx.lineWidth = 1.5; ctx.setLineDash([6, 4]); ctx.beginPath(); ctx.moveTo(qa[0], qa[1]); ctx.lineTo(qb[0], qb[1]); ctx.stroke(); ctx.setLineDash([]); ctx.globalAlpha = 1;
+        const m = midOf(midA.p, B); const qm = v.project(m);
+        ctx.fillStyle = '#f59e0b'; ctx.strokeStyle = '#0f172a'; ctx.lineWidth = 1.5;
+        ctx.beginPath(); ctx.moveTo(qm[0], qm[1] - 8); ctx.lineTo(qm[0] + 8, qm[1]); ctx.lineTo(qm[0], qm[1] + 8); ctx.lineTo(qm[0] - 8, qm[1]); ctx.closePath(); ctx.fill(); ctx.stroke();
+        const t = `Tengah  X ${fmt(m[0], 3)}  Y ${fmt(m[1], 3)}  Z ${fmt(m[2], 3)}`;
+        ctx.font = '12px Consolas, monospace'; const w = ctx.measureText(t).width + 10;
+        ctx.fillStyle = v.colors.overlay; ctx.fillRect(qm[0] + 12, qm[1] + 6, w, 18); ctx.fillStyle = v.colors.text; ctx.fillText(t, qm[0] + 17, qm[1] + 19);
+      }
+    } else if (B) hl(B, '#22d3ee');
+  }
   if (pick && pick.list.length) {
     ctx.strokeStyle = '#f59e0b'; ctx.fillStyle = 'rgba(245,158,11,0.13)'; ctx.lineWidth = 3.5;
     pick.list.forEach(({ item }, k) => {
@@ -910,12 +983,12 @@ function drawOverlay(ctx, v) {
 export { findItem };
 
 // ---------------- API untuk command line ----------------
-export function lastPoint() { if (SH.isShapeTool(S.tool)) { const st = SH.shapeState(); return st.pts.length ? st.pts[st.pts.length - 1] : null; } return tmp.length ? tmp[tmp.length - 1] : null; }
+export function lastPoint() { if (S.tool === 'mid') return midA ? midA.p : null; if (SH.isShapeTool(S.tool)) { const st = SH.shapeState(); return st.pts.length ? st.pts[st.pts.length - 1] : null; } return tmp.length ? tmp[tmp.length - 1] : null; }
 export function cursorWorld() {
   if (!cursorS) return null;
   return snapNow ? snapNow.p : V.planePoint(cursorS[0], cursorS[1], lastPoint() ? lastPoint()[2] : S.settings.defaultZ);
 }
-export function acceptsPoint() { return DIG.has(S.tool) || S.tool === 'identify' || S.tool === 'ppoint' || SH.isShapeTool(S.tool); }
+export function acceptsPoint() { return DIG.has(S.tool) || S.tool === 'identify' || S.tool === 'ppoint' || S.tool === 'mid' || SH.isShapeTool(S.tool); }
 export function addPointWorld(p, hasZ = true) {
   const t = S.tool;
   if (t === 'ppoint') { if (!hasZ) { const d = S.project.dtms.find(x => x.visible); if (d) { const z = tinIndexOf(d).zAt(p[0], p[1]); if (z != null) p = [p[0], p[1], z]; } } feedPPick(p.slice(0, 3)); return; }
@@ -927,6 +1000,7 @@ export function addPointWorld(p, hasZ = true) {
     emit('identify', idInfo); V.render(); return;
   }
   if (SH.isShapeTool(t)) { SH.shapeClick(p.slice(0, 3)); emitDig(); return; }
+  if (t === 'mid') { midPick({ kind: 'typed', p: [p[0], p[1], +p[2] || 0] }); return; }
   if (!DIG.has(t)) return;
   tmp.push(p.slice(0, 3));
   if (t === 'section' && tmp.length === 2) { S.section = { A: [tmp[0][0], tmp[0][1]], B: [tmp[1][0], tmp[1][1]] }; tmp = []; emit('section'); }
