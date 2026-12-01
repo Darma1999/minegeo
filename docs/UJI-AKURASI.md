@@ -1,6 +1,6 @@
 # Laporan uji akurasi MineGeo
 
-Tanggal: 2026-12-01 • 196/196 uji lulus
+Tanggal: 2026-12-01 • 217/217 uji lulus
 
 Setiap uji membandingkan hasil MineGeo dengan nilai teoretis yang diketahui pasti (rumus geometri, bidang analitik, nilai referensi UTM). Koordinat uji memakai angka UTM besar (E 538.000, N 9.935.000) untuk memastikan tidak ada kehilangan presisi.
 
@@ -35,7 +35,7 @@ Setiap uji membandingkan hasil MineGeo dengan nilai teoretis yang diketahui past
 
 | Uji | Nilai seharusnya | Hasil MineGeo | Deviasi | Toleransi | Status |
 |---|---|---|---|---|---|
-| Interpolasi Z pada bidang (200 titik acak, deviasi maks) | 0 m | 5.68434188608e-13 m | 5.7e-13 | 0.000001 | ✅ lulus |
+| Interpolasi Z pada bidang (200 titik acak, deviasi maks) | 0 m | 5.54223333893e-13 m | 5.5e-13 | 0.000001 | ✅ lulus |
 | Z sepanjang breakline crest (deviasi maks) | 0 m | 0 m | 0.0e+0 | 0.000001 | ✅ lulus |
 | Sisi segitiga yang memotong breakline | 0 buah | 0 buah | 0.0e+0 | 0 | ✅ lulus |
 | Persilangan breakline beda Z terdeteksi sebagai error | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
@@ -48,7 +48,7 @@ Setiap uji membandingkan hasil MineGeo dengan nilai teoretis yang diketahui past
 | Penyederhanaan 5 cm: vertex berkurang, bentuk menyimpang < 5 cm | benar 208 → 64 | benar 208 → 64 | 0.0e+0 | 0 | ✅ lulus |
 | Batas polygon: kontur tertutup terpotong jadi 1 busur di dalam batas | benar 1 | benar 1 | 0.0e+0 | 0 | ✅ lulus |
 | Panjang busur setengah lingkaran r 20 m | 62.8318530718 m | 62.8224029779 m | 9.5e-3 | 0.5 | ✅ lulus |
-| Kontur 500 rb segitiga, 99 level < 4 dtk (0.32 dtk) | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| Kontur 500 rb segitiga, 99 level < 4 dtk (0.37 dtk) | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
 
 ## 4. Volume (metode eksak segitiga TIN)
 
@@ -280,3 +280,34 @@ Setiap uji membandingkan hasil MineGeo dengan nilai teoretis yang diketahui past
 | DTM → DXF: 3DFACE | 4  | 4  | 0.0e+0 | 0 | ✅ lulus |
 | KML Google Earth: folder → layer, polygon + lubang + titik | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
 | KML: zona otomatis 51 (utara) | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+
+## 17. Volume: luas cut / fill (plan & miring), zero crossing, batas, ketelitian
+
+| Uji | Nilai seharusnya | Hasil MineGeo | Deviasi | Toleransi | Status |
+|---|---|---|---|---|---|
+| Zero crossing: luas plan CUT (x 4..10) | 60 m² | 60 m² | 0.0e+0 | 1e-9 | ✅ lulus |
+| Zero crossing: luas plan FILL (x 0..4) | 40 m² | 40 m² | 0.0e+0 | 1e-9 | ✅ lulus |
+| Luas cut + fill = luas total | 100 m² | 100 m² | 0.0e+0 | 1e-9 | ✅ lulus |
+| Volume CUT ∫(0.5x−2)·10 dx, x 4..10 | 90 m³ | 90 m³ | 2.8e-14 | 1e-9 | ✅ lulus |
+| Volume FILL ∫(2−0.5x)·10 dx, x 0..4 | 40 m³ | 40 m³ | 7.1e-15 | 1e-9 | ✅ lulus |
+| Luas miring CUT pada P1 = 60·√1.25 | 67.082039325 m² | 67.082039325 m² | 8.5e-14 | 1e-9 | ✅ lulus |
+| Luas miring FILL pada P1 = 40·√1.25 | 44.72135955 m² | 44.72135955 m² | 2.1e-14 | 1e-9 | ✅ lulus |
+| Luas miring pada acuan datar = luas plan | 60 m² | 60 m² | 0.0e+0 | 1e-9 | ✅ lulus |
+| Kondisi CUT saja: fill = 0, luas fill = 0 | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| Kondisi FILL saja: cut = 0, luas cut = 0 | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| DTM–DTM + BDY (segitiga terpotong): volume cut vs integrasi halus | 3.36968875 m³ | 3.36980022165 m³ | 1.1e-4 | 0.002 | ✅ lulus |
+| DTM–DTM + BDY: volume fill vs integrasi halus | 25.9821535 m³ | 25.981783555 m³ | 3.7e-4 | 0.002 | ✅ lulus |
+| DTM–DTM + BDY: luas cut vs integrasi halus | 13.9505 m² | 13.9506245795 m² | 1.2e-4 | 0.005 | ✅ lulus |
+| DTM–DTM + BDY: luas fill vs integrasi halus | 42.5750000003 m² | 42.5743754205 m² | 6.2e-4 | 0.005 | ✅ lulus |
+| Hasil internal tidak dibulatkan (presisi penuh) | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+
+## 18. DTM Surpac mempertahankan struktur string
+
+| Uji | Nilai seharusnya | Hasil MineGeo | Deviasi | Toleransi | Status |
+|---|---|---|---|---|---|
+| Jumlah segitiga terbaca kembali | 12  | 12  | 0.0e+0 | 0 | ✅ lulus |
+| Permukaan identik (volume terhadap Z=0) | 88150 m³ | 88150 m³ | 0.0e+0 | 0.000001 | ✅ lulus |
+| Nomor string asli dipertahankan (5, 12, 30) + 32000 untuk titik tambahan | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| String polygon tetap satu string berurutan & deskripsi ada | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| Titik mandiri tetap per titik dengan deskripsi | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| Tanpa string sumber: format lama tetap valid | 12  | 12  | 0.0e+0 | 0 | ✅ lulus |

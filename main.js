@@ -214,6 +214,18 @@ ipcMain.handle('cad:write-dwg', async (_e, dxfText, outPath, opts = {}) => {
   if (!exe) return { ok: false, noOda: true, error: 'ODA File Converter tidak ditemukan' };
   return odaDxfToDwg(dxfText, outPath, exe, opts.version);
 });
+// HTML → PDF (laporan volume, plot peta) memakai mesin cetak Chromium bawaan Electron
+ipcMain.handle('pdf:fromHtml', async (_e, html, outPath, opts = {}) => {
+  let w;
+  try {
+    w = new BrowserWindow({ show: false, width: 1240, height: 1754, webPreferences: { sandbox: true, javascript: false } });
+    await w.loadURL('data:text/html;charset=utf-8,' + encodeURIComponent(html));
+    const buf = await w.webContents.printToPDF({ pageSize: opts.pageSize || 'A4', landscape: !!opts.landscape, printBackground: true, margins: opts.margins || { marginType: 'custom', top: 0.4, bottom: 0.4, left: 0.4, right: 0.4 }, preferCSSPageSize: !!opts.cssPage });
+    fs.writeFileSync(outPath, buf);
+    return { ok: true, path: outPath, size: buf.length };
+  } catch (e) { return { ok: false, error: String(e) }; }
+  finally { try { w && w.destroy(); } catch { } }
+});
 ipcMain.handle('file:pickDir', async (_e, opts = {}) => {
   const r = await dialog.showOpenDialog(senderWin(_e), { title: opts.title || 'Pilih folder', defaultPath: opts.defaultPath, properties: ['openDirectory', 'createDirectory'] });
   return r.canceled || !r.filePaths[0] ? null : r.filePaths[0];

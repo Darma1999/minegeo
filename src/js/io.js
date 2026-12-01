@@ -513,13 +513,38 @@ export function exportGeoJSON(items, layerName = '') {
 // record segitiga "no, v1, v2, v3, n1, n2, n3," (v = nomor record titik di .str, n = tetangga:
 // n1 berhadapan v3 (sisi v1-v2), n2 berhadapan v1 (sisi v2-v3), n3 berhadapan v2 (sisi v3-v1)), END.
 // Nomor titik .str dihitung dari record pertama setelah 2 baris header, record pemisah (0) ikut dihitung.
-export function exportSurpacDTM(dtm, strName, title = 'MineGeo DTM') {
+// strings (opsional): string sumber DTM [{ sn, closed, pts:[[x,y,z,desc]] }]. Bila ada, file .str berisi string
+// asli (nomor string, urutan vertex, deskripsi, polygon tertutup) seperti Surpac, dan segitiga merujuk nomor
+// record titik string itu. Titik DTM yang tidak ada di string (mis. titik potong) ditambahkan sebagai titik
+// mandiri string 32000. Tanpa strings: tiap titik DTM = 1 segmen titik (cara lama).
+export function exportSurpacDTM(dtm, strName, title = 'MineGeo DTM', strings = null) {
   const f = (v) => (+v).toFixed(3);
   const d = new Date();
   const ds = `${String(d.getDate()).padStart(2, '0')}-${['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'][d.getMonth()]}-${String(d.getFullYear()).slice(2)}`;
-  // .str: tiap titik = 1 segmen titik tunggal (record titik + record pemisah) -> nomor titik k = 2k+1
   const str = [`${title.replace(/,/g, ' ')},${ds},,MineGeo DTM`, '0,           0.000,           0.000,           0.000,           0.000,           0.000,           0.000'];
-  dtm.pts.forEach(p => { str.push(`1, ${f(p[1])}, ${f(p[0])}, ${f(p[2])},`); str.push('0, 0.000, 0.000, 0.000,'); });
+  // nomor record = urutan baris setelah baris sumbu (record pemisah ikut dihitung)
+  const rec = new Array(dtm.pts.length);
+  if (strings && strings.length) {
+    const key = (x, y, z) => `${Math.round(x * 1000)},${Math.round(y * 1000)},${Math.round((+z || 0) * 1000)}`;
+    const byKey = new Map(); dtm.pts.forEach((p, i) => { const k = key(p[0], p[1], p[2]); const a = byKey.get(k); if (a) a.push(i); else byKey.set(k, [i]); });
+    let r = 0;
+    const desc = (p) => p[3] ? String(p[3]).replace(/[\r\n]/g, ' ') : '';
+    for (const s of strings) {
+      const sn = Math.max(1, Math.min(32000, s.sn | 0 || 1));
+      const pts = s.closed && s.pts.length > 2 ? [...s.pts, s.pts[0]] : s.pts;
+      if (s.type === 'points' && pts.length > 1) {
+        // titik mandiri: tiap titik segmen sendiri (perilaku Surpac untuk spot height)
+        for (const p of pts) { r++; str.push(`${sn}, ${f(p[1])}, ${f(p[0])}, ${f(p[2])}, ${desc(p)}`); const a = byKey.get(key(p[0], p[1], p[2])); if (a) a.forEach(i => { if (rec[i] === undefined) rec[i] = r; }); r++; str.push('0, 0.000, 0.000, 0.000,'); }
+        continue;
+      }
+      for (const p of pts) { r++; str.push(`${sn}, ${f(p[1])}, ${f(p[0])}, ${f(p[2])}, ${desc(p)}`); const a = byKey.get(key(p[0], p[1], p[2])); if (a) a.forEach(i => { if (rec[i] === undefined) rec[i] = r; }); }
+      r++; str.push('0, 0.000, 0.000, 0.000,');
+    }
+    dtm.pts.forEach((p, i) => { if (rec[i] !== undefined) return; r++; str.push(`32000, ${f(p[1])}, ${f(p[0])}, ${f(p[2])}, DTM`); rec[i] = r; r++; str.push('0, 0.000, 0.000, 0.000,'); });
+  } else {
+    // tiap titik = 1 segmen titik tunggal (record titik + record pemisah) -> nomor titik k = 2k+1
+    dtm.pts.forEach((p, i) => { str.push(`1, ${f(p[1])}, ${f(p[0])}, ${f(p[2])},`); str.push('0, 0.000, 0.000, 0.000,'); rec[i] = 2 * i + 1; });
+  }
   str.push('0, 0.000, 0.000, 0.000, END');
   // tetangga
   const T = dtm.tris, nT = T.length / 3;
@@ -536,7 +561,7 @@ export function exportSurpacDTM(dtm, strName, title = 'MineGeo DTM') {
     // orientasi berlawanan jarum jam dilihat dari atas
     const A = dtm.pts[a], B = dtm.pts[b], C = dtm.pts[c];
     if ((B[0] - A[0]) * (C[1] - A[1]) - (C[0] - A[0]) * (B[1] - A[1]) < 0) { const tmp = b; b = c; c = tmp; }
-    out.push(`${t + 1}, ${2 * a + 1}, ${2 * b + 1}, ${2 * c + 1}, ${nb(t, a, b)}, ${nb(t, b, c)}, ${nb(t, c, a)},`);
+    out.push(`${t + 1}, ${rec[a]}, ${rec[b]}, ${rec[c]}, ${nb(t, a, b)}, ${nb(t, b, c)}, ${nb(t, c, a)},`);
   }
   out.push('END');
   return { str: str.join('\r\n') + '\r\n', dtm: out.join('\r\n') + '\r\n' };

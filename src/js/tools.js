@@ -76,9 +76,12 @@ export function setTool(t) {
 export function resetTemp() { tmp = []; joinFirst = null; cont = null; midA = null; V.render(); emitDig(); }
 
 // ---------------- hit-test & snap ----------------
-let projFrame = -1; const projCache = new Map();
+// Cache proyeksi layar per objek. Hanya dikosongkan bila kamera / tampilan berubah (bukan setiap frame) atau data
+// berubah (invalidateProj). Saat menyeret vertex hanya objek yang diseret yang dihitung ulang.
+let projFrame = -1, projSig = ''; const projCache = new Map();
+const camSig = () => `${V.C[0]},${V.C[1]},${V.C[2]}|${V.az}|${V.el}|${V.upp}|${V.W}x${V.H}|${V.ex}|${V.O ? V.O.join(',') : ''}`;
 function proj(item) {
-  if (projFrame !== V.frameId) { projCache.clear(); projFrame = V.frameId; }
+  if (projFrame !== V.frameId) { const sg = camSig(); if (sg !== projSig) { projCache.clear(); projSig = sg; } projFrame = V.frameId; }
   let a = projCache.get(item.id);
   if (!a) { a = item.pts.map(p => V.project(p)); projCache.set(item.id, a); }
   return a;
@@ -554,7 +557,11 @@ function onMove(e, sx, sy) {
     const q = s.kind === 'point' || s.kind === 'line' || s.kind === 'surface' ? s.p : V.planePoint(sx, sy, P[2]);
     P[0] = q[0]; P[1] = q[1]; if (s.kind !== 'plane') P[2] = q[2];
     snapNow = s;
-    V.needsStrings = true; V.render();
+    projCache.delete(drag.item.id);
+    // pratinjau ringan: geometri GPU semua string TIDAK dibangun ulang tiap gerakan mouse — segmen yang terdampak
+    // digambar di overlay (garis karet), geometri penuh dibangun sekali saat tombol dilepas
+    if (S.settings.fastDrag === false) V.needsStrings = true; else drag.preview = true;
+    V.render();
     return;
   }
   if (box) { box.x1 = sx; box.y1 = sy; if (Math.abs(sx - box.x0) + Math.abs(sy - box.y0) > 4) box.pending = false; V.render(); return; }
@@ -576,7 +583,7 @@ function onUp() {
     if (l.pending) { clickSelect(l.pts[0][0], l.pts[0][1], l.add); return; }
     finishShapeSel(l.pts, l.add); return;
   }
-  if (drag) { if (drag.moved) emit('changed'); drag = null; snapNow = null; return; }
+  if (drag) { const d = drag; drag = null; snapNow = null; if (d.moved) { V.needsStrings = true; emit('changed'); } else if (d.preview) { V.needsStrings = true; V.render(); } return; }
   if (box && box.tri) {
     const b = box; box = null;
     if (b.pending) { const h = V.pickTriangle(b.x0, b.y0); if (h) emit('tri-delete', { dtm: h.dtm, tris: [h.t] }); else toast('Klik tepat pada permukaan DTM', 'warn'); V.render(); return; }
@@ -960,6 +967,22 @@ function drawOverlay(ctx, v) {
     const q = v.project(hoverV.p);
     ctx.save(); ctx.strokeStyle = '#facc15'; ctx.lineWidth = 2; ctx.beginPath(); ctx.arc(q[0], q[1], 8, 0, Math.PI * 2); ctx.stroke();
     if (hoverV.n > 1) { const t = `${hoverV.n} titik bertumpuk`; ctx.font = 'bold 11px Segoe UI, sans-serif'; const w = ctx.measureText(t).width + 10; ctx.fillStyle = 'rgba(15,23,42,.92)'; ctx.fillRect(q[0] + 11, q[1] - 24, w, 17); ctx.fillStyle = '#facc15'; ctx.textBaseline = 'middle'; ctx.fillText(t, q[0] + 16, q[1] - 15.5); }
+    ctx.restore();
+  }
+  if (drag && drag.kind === 'vertex' && drag.preview) {
+    const it = drag.item, n = it.pts.length, i = drag.idx;
+    const Q = (k) => v.project(it.pts[k]);
+    const col = effStyle(drag.layer, it).color || accent;
+    ctx.save(); ctx.strokeStyle = col; ctx.lineWidth = 2; ctx.setLineDash([6, 3]);
+    ctx.beginPath();
+    if (it.type !== 'points' && n > 1) {
+      const c = Q(i);
+      if (i > 0 || it.closed) { const a = Q((i - 1 + n) % n); ctx.moveTo(a[0], a[1]); ctx.lineTo(c[0], c[1]); }
+      if (i < n - 1 || it.closed) { const b = Q((i + 1) % n); ctx.moveTo(c[0], c[1]); ctx.lineTo(b[0], b[1]); }
+      ctx.stroke();
+    }
+    ctx.setLineDash([]); const c = Q(i); ctx.fillStyle = col; ctx.strokeStyle = '#0f172a'; ctx.lineWidth = 1.5;
+    ctx.beginPath(); ctx.arc(c[0], c[1], 4.5, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
     ctx.restore();
   }
   if (stackPick) { ctx.save(); drawStackPick(ctx, v); ctx.restore(); }

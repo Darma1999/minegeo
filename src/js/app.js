@@ -108,7 +108,7 @@ const MENUS = [
     { label: 'Proyek baru', cmd: 'new' }, { label: 'Buka proyek (.mgp)…', cmd: 'open', key: 'Ctrl+O' }, { label: 'Proyek terakhir…', cmd: 'recent', key: 'Ctrl+Shift+O' },
     { label: 'Simpan proyek', cmd: 'save' }, { label: 'Simpan proyek sebagai…', cmd: 'saveas' }, { label: 'Ganti nama proyek…', cmd: 'rename' },
     { h: 'Layer' },
-    { label: 'Layer baru', cmd: 'layer-new' }, { label: 'Duplikat layer aktif', cmd: 'layer-dup', key: 'Ctrl+Shift+D' }, { label: 'Kunci / buka kunci layer aktif', cmd: 'layer-lock' }, { label: 'Simpan layer aktif', cmd: 'lsave', key: 'Ctrl+S' },
+    { label: 'Layer baru', cmd: 'layer-new' }, { label: 'Duplikat layer aktif', cmd: 'layer-dup', key: 'Ctrl+Shift+D' }, { label: 'Kunci / buka kunci layer aktif', cmd: 'layer-lock' }, { label: 'Label vertex layer aktif…', cmd: 'vlabel' }, { label: 'Simpan layer aktif', cmd: 'lsave', key: 'Ctrl+S' },
     { label: 'Simpan layer aktif sebagai… (file baru; file asli tetap)', cmd: 'lsaveas', key: 'Ctrl+Shift+S' }, { label: 'Simpan semua layer yang berubah', cmd: 'lsaveall' },
     { h: 'Lainnya' },
     { label: 'Simpan gambar tampilan (PNG)', cmd: 'png' }, { label: 'Pengaturan…', cmd: 'settings' }, '-', { label: 'Keluar', cmd: 'quit' }] },
@@ -314,6 +314,7 @@ async function run(cmd) {
       if (undo()) { T.resetTemp(); invalidateStyles(); emit('changed'); emit('selection'); } else toast('Tidak ada yang bisa di-undo'); return;
     case 'redo': if (redo()) { T.resetTemp(); invalidateStyles(); emit('changed'); emit('selection'); } else toast('Tidak ada yang bisa di-redo'); return;
     case 'copy': return A.copySel(); case 'cut': return A.cutSel(); case 'paste': return A.pasteClip(false); case 'paste2': return A.pasteClip(true);
+    case 'vlabel': return A.vertexLabels(S.activeLayerId);
     case 'layer-dup': return A.duplicateLayer(S.activeLayerId); case 'layer-lock': return A.toggleLock(S.activeLayerId);
     case 'selinv': return A.invertSelection(); case 'seldesc': return A.selectByDescription(); case 'selprev': return A.selectPrevious();
     case 'copyto': return A.moveSelToLayer(true); case 'moveto': return A.moveSelToLayer(false); case 'movexyz': return A.moveSel();
@@ -645,7 +646,7 @@ function msMenu(kind, id, e) {
     { label: 'Sembunyikan', fn: () => msSetVisible(kind, false) },
     { label: `Pilih semua ${nm}`, key: 'Ctrl+A', fn: () => { msIds(kind).forEach(i => MS[kind].add(i)); renderLeft(); } },
     { label: 'Batal pilih', key: 'Esc', fn: () => { MS[kind].clear(); renderLeft(); } },
-    ...(kind === 'layers' && n === 1 ? ['-', { label: 'Duplikat layer', key: 'Ctrl+Shift+D', fn: () => A.duplicateLayer(id) }, { label: S.project.layers.find(l => l.id === id)?.locked ? 'Buka kunci layer' : 'Kunci layer', fn: () => A.toggleLock(id) }, { label: S.clipCut ? 'Tempel ke layer ini (pindahkan objek Cut)' : 'Tempel ke layer ini', fn: () => { S.activeLayerId = id; A.pasteClip(false); } }, '-', { label: 'Simpan layer', key: 'Ctrl+S', fn: () => A.saveLayer(id) }, { label: 'Simpan layer sebagai… (file baru, file asli tetap)', key: 'Ctrl+Shift+S', fn: () => A.saveLayer(id, true) }] : []),
+    ...(kind === 'layers' && n === 1 ? ['-', { label: 'Duplikat layer', key: 'Ctrl+Shift+D', fn: () => A.duplicateLayer(id) }, { label: S.project.layers.find(l => l.id === id)?.locked ? 'Buka kunci layer' : 'Kunci layer', fn: () => A.toggleLock(id) }, { label: 'Label vertex (nomor / deskripsi / Z)…', fn: () => A.vertexLabels(id) }, { label: S.clipCut ? 'Tempel ke layer ini (pindahkan objek Cut)' : 'Tempel ke layer ini', fn: () => { S.activeLayerId = id; A.pasteClip(false); } }, '-', { label: 'Simpan layer', key: 'Ctrl+S', fn: () => A.saveLayer(id) }, { label: 'Simpan layer sebagai… (file baru, file asli tetap)', key: 'Ctrl+Shift+S', fn: () => A.saveLayer(id, true) }] : []),
     ...(kind === 'layers' && n > 1 ? ['-', { label: `Kunci ${n} layer`, fn: () => [...MS.layers].forEach(i => A.toggleLock(i, true)) }, { label: `Buka kunci ${n} layer`, fn: () => [...MS.layers].forEach(i => A.toggleLock(i, false)) }] : []),
     ...(kind === 'layers' ? [{ label: n > 1 ? `Ekspor ${n} layer ke format lain…` : 'Ekspor ke format lain (DWG, SHP, KML…)…', fn: () => A.exportLayersAs(null, null, [...MS.layers]) }] : []),
     ...(kind === 'dtm' && n === 1 ? ['-', { label: 'Simpan DTM', fn: () => A.saveDTM(id) }, { label: 'Simpan DTM sebagai…', fn: () => A.saveDTM(id, true) }, { label: 'Ekspor DTM ke format lain (LandXML, DWG…)…', fn: () => A.exportDTMAs(id) }] : []),
@@ -679,7 +680,7 @@ function renderLeft() {
     row.innerHTML = `<button class="ib vis" title="Tampil / sembunyi">${ly.visible ? ICON.eye : ICON.eyeoff}</button>
       <input type="color" class="sw" value="${ly.color}" title="Warna layer (mode warna layer)">
       <div class="lname" title="${esc(ly.name)}${fname ? ' — file: ' + esc(ly.file.path) : ''}${dirty ? ' — BELUM DISIMPAN' : ''} • klik = layer aktif, Ctrl/Shift+klik = pilih banyak, klik ganda = ganti nama"><span>${ly.locked ? `<b class="lkb" title="Layer terkunci">${ICON.lock}</b>` : ''}${dirty ? '<b class="dot">●</b> ' : ''}${esc(ly.name)}</span></div>
-      <div class="lmeta"><small>${ly.contour ? `<span class="ctag" title="Layer kontur — klik kanan untuk ubah / perbarui">kontur ${ly.contour.iv} m</span> ` : ''}${ly.items.length} segmen • ${n.toLocaleString('id-ID')} titik${A.hiddenCount(ly) ? ` • <span class="warnc" title="Ctrl+G untuk menampilkan">${A.hiddenCount(ly)} disembunyikan</span>` : ''}${fname ? ' • ' + esc(fname) : ''}</small>
+      <div class="lmeta"><small>${ly.vlabels ? '<span class="ctag" title="Label vertex aktif (klik kanan → Label vertex)">label</span> ' : ''}${ly.contour ? `<span class="ctag" title="Layer kontur — klik kanan untuk ubah / perbarui">kontur ${ly.contour.iv} m</span> ` : ''}${ly.items.length} segmen • ${n.toLocaleString('id-ID')} titik${A.hiddenCount(ly) ? ` • <span class="warnc" title="Ctrl+G untuk menampilkan">${A.hiddenCount(ly)} disembunyikan</span>` : ''}${fname ? ' • ' + esc(fname) : ''}</small>
       <button class="ib lk ${ly.locked ? 'on' : ''}" title="${ly.locked ? 'Terkunci — klik untuk membuka kunci' : 'Kunci layer (objek tidak bisa diubah)'}">${ly.locked ? ICON.lock : ICON.unlock}</button>
       <button class="ib sv ${dirty ? 'need' : ''}" title="${dirty ? 'Belum disimpan — klik untuk simpan' : 'Tersimpan'} (Shift+klik = simpan sebagai format lain)">${ICON.save}</button>
       <button class="ib zm" title="Zoom ke layer">${ICON.fit}</button>
@@ -956,10 +957,10 @@ on('changed', () => { clearTimeout(autoTimer); autoTimer = setTimeout(() => A.au
 on('layers-saved', () => { renderLeft(); updateTitle(); });
 on('pick', () => renderRight());
 on('changed', () => { T.cancelStackPick(); S.dirty = true; T.invalidateProj(); V.needsRebuild = true; V.render(); renderLeft(); renderRight(); updateTitle(); if (S.section) refreshSection(); });
-on('visual', () => { V.needsRebuild = true; V.render(); renderLeft(); updateTitle(); if (S.section) refreshSection(); });
+on('visual', () => { T.invalidateProj(); V.needsRebuild = true; V.render(); renderLeft(); updateTitle(); if (S.section) refreshSection(); });
 on('styles', () => { S.dirty = true; invalidateStyles(); V.needsStrings = true; V.render(); renderRight(); updateTitle(); });
-on('imported', () => { S.dirty = true; V.ensureOrigin(); V.needsRebuild = true; renderLeft(); renderRight(); updateTitle(); V.fit(); });
-on('project', () => { A.reloadImages(); invalidateStyles(); V.resetOrigin(); V.needsRebuild = true; renderLeft(); renderRight(); updateTitle(); V.setView('plan'); V.fit(); refreshSection(); $('#zVal').value = S.settings.defaultZ; syncLabelBtns(); syncSnapBtns(); });
+on('imported', () => { T.invalidateProj(); S.dirty = true; V.ensureOrigin(); V.rebaseOrigin(); V.needsRebuild = true; renderLeft(); renderRight(); updateTitle(); V.fit(); });
+on('project', () => { T.invalidateProj(); A.reloadImages(); invalidateStyles(); V.resetOrigin(); V.needsRebuild = true; renderLeft(); renderRight(); updateTitle(); V.setView('plan'); V.fit(); refreshSection(); $('#zVal').value = S.settings.defaultZ; syncLabelBtns(); syncSnapBtns(); });
 on('selection', () => { renderRight(); V.render(); });
 // ---------- sinkron ke jendela Foto Udara ----------
 let ovOpen = false, ovTimer = null, ovSendState = false;
@@ -1137,6 +1138,7 @@ const CMDS = [
   [['TOPTS', 'CONVPTS', 'TOPOINTS'], 'topts', 'Konversi objek terpilih menjadi titik (banyak sekaligus)'],
   [['PTEDIT', 'EDITPT', 'PROPS'], 'ptedit', 'Edit X/Y/Z/deskripsi banyak titik sekaligus'],
   [['LDUP', 'DUPLAYER', 'LAYDUP'], 'layer-dup', 'Duplikat layer aktif (salinan terpisah)'],
+  [['VLABEL', 'LABELV', 'PTLABEL'], 'vlabel', 'Label vertex layer aktif (nomor titik / deskripsi / Z)'],
   [['LOCK', 'LAYLCK', 'UNLOCK', 'LAYULK'], 'layer-lock', 'Kunci / buka kunci layer aktif'],
   [['CUT', 'CUTCLIP'], 'cut', 'Potong objek terpilih (pindah ke layer lain dengan Tempel)'],
   [['PASTETO', 'PASTELAYER'], 'paste2', 'Tempel ke layer yang dipilih'],

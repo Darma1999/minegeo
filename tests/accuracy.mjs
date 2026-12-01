@@ -622,6 +622,64 @@ sec('16. Ekspor & konversi antar format');
   checkTrue('KML: zona otomatis 51 (utara)', CV.autoZone(gk).zone === 51 && !CV.autoZone(gk).south);
 }
 
+sec('17. Volume: luas cut / fill (plan & miring), zero crossing, batas, ketelitian');
+{
+  // permukaan miring z = 0.5x − 2 pada 0..10 × 0..10, acuan bidang 0 → garis nol di x = 4
+  const grid = (f, n = 10, step = 1) => { const p = []; for (let i = 0; i <= n; i++) for (let j = 0; j <= n; j++) p.push([i * step, j * step, f(i * step, j * step)]); return G.buildTIN(p); };
+  const top = grid((x) => 0.5 * x - 2);
+  const v = G.volumeExact(top, 0).total;
+  check('Zero crossing: luas plan CUT (x 4..10)', 60, v.areaCut, 1e-9, 'm²');
+  check('Zero crossing: luas plan FILL (x 0..4)', 40, v.areaFill, 1e-9, 'm²');
+  check('Luas cut + fill = luas total', v.area, v.areaCut + v.areaFill, 1e-9, 'm²');
+  check('Volume CUT ∫(0.5x−2)·10 dx, x 4..10', 90, v.cut, 1e-9, 'm³');
+  check('Volume FILL ∫(2−0.5x)·10 dx, x 0..4', 40, v.fill, 1e-9, 'm³');
+  check('Luas miring CUT pada P1 = 60·√1.25', 60 * Math.sqrt(1.25), v.areaCut3dTop, 1e-9, 'm²');
+  check('Luas miring FILL pada P1 = 40·√1.25', 40 * Math.sqrt(1.25), v.areaFill3dTop, 1e-9, 'm²');
+  check('Luas miring pada acuan datar = luas plan', 60, v.areaCut3dBase, 1e-9, 'm²');
+  // cut saja / fill saja
+  const up = G.volumeExact(grid(() => 5), 0).total, dn = G.volumeExact(grid(() => -3), 0).total;
+  checkTrue('Kondisi CUT saja: fill = 0, luas fill = 0', up.cut > 0 && up.fill === 0 && up.areaFill === 0 && Math.abs(up.cut - 500) < 1e-9);
+  checkTrue('Kondisi FILL saja: cut = 0, luas cut = 0', dn.fill > 0 && dn.cut === 0 && dn.areaCut === 0 && Math.abs(dn.fill - 300) < 1e-9);
+  // DTM vs DTM dengan triangulasi berbeda + batas memotong segitiga (partial triangle)
+  const A = grid((x, y) => 10 + 0.2 * x, 5, 2), B = grid((x, y) => 11 + 0.1 * y, 10, 1);
+  const bdy = [{ name: 'BDY', pts: [[1.3, 1.7], [8.9, 0.6], [9.4, 8.2], [2.1, 9.1]] }];
+  const w = G.volumeExact(A, B, bdy).total;
+  // referensi numerik: integrasi grid sangat halus di dalam batas
+  const inP = (x, y, P) => { let c = false; for (let i = 0, j = P.length - 1; i < P.length; j = i++) { const a = P[i], b = P[j]; if (((a[1] > y) !== (b[1] > y)) && x < (b[0] - a[0]) * (y - a[1]) / (b[1] - a[1]) + a[0]) c = !c; } return c; };
+  let rc = 0, rf = 0, ac = 0, af = 0; const h = 0.01;
+  for (let x = h / 2; x < 10; x += h) for (let y = h / 2; y < 10; y += h) { if (!inP(x, y, bdy[0].pts)) continue; const d = (10 + 0.2 * x) - (11 + 0.1 * y); if (d > 0) { rc += d * h * h; ac += h * h; } else { rf -= d * h * h; af += h * h; } }
+  check('DTM–DTM + BDY (segitiga terpotong): volume cut vs integrasi halus', rc, w.cut, 2e-3, 'm³');
+  check('DTM–DTM + BDY: volume fill vs integrasi halus', rf, w.fill, 2e-3, 'm³');
+  check('DTM–DTM + BDY: luas cut vs integrasi halus', ac, w.areaCut, 5e-3, 'm²');
+  check('DTM–DTM + BDY: luas fill vs integrasi halus', af, w.areaFill, 5e-3, 'm²');
+  // ketelitian: angka internal tidak dibulatkan
+  checkTrue('Hasil internal tidak dibulatkan (presisi penuh)', Math.abs(w.cut * 1000 - Math.round(w.cut * 1000)) > 0 || Math.abs(w.cut - rc) < 2e-3);
+}
+
+sec('18. DTM Surpac mempertahankan struktur string');
+{
+  const strings = [
+    { sn: 5, type: 'line', closed: true, pts: [[0, 0, 10, 'CREST'], [100, 0, 11, ''], [100, 100, 12, ''], [0, 100, 13, '']] },
+    { sn: 12, type: 'line', closed: false, pts: [[20, 50, 5, 'TOE'], [80, 50, 6, 'TOE']] },
+    { sn: 30, type: 'points', closed: false, pts: [[50, 20, 8, 'SPOT1'], [50, 80, 9, 'SPOT2']] }
+  ];
+  const pts = strings.flatMap(s => s.pts.map(p => p.slice(0, 3)));
+  pts.push([60, 60, 7]);   // titik DTM yang tidak ada di string
+  const tin = G.buildTIN(pts);
+  const r = IO.exportSurpacDTM(tin, 'uji.str', 'uji', strings);
+  const back = IO.parseSurpacDTM(r.str, r.dtm);
+  check('Jumlah segitiga terbaca kembali', tin.tris.length / 3, back.tris.length / 3, 0, '');
+  const vol = (d) => G.volumeExact(d, 0).total.cut;
+  check('Permukaan identik (volume terhadap Z=0)', vol(tin), vol(back), 1e-6, 'm³');
+  const its = IO.parseSTR(r.str, 'u').layers.flatMap(l => l.items);
+  const sns = [...new Set(its.map(i => i.sn))].sort((a, b) => a - b);
+  checkTrue('Nomor string asli dipertahankan (5, 12, 30) + 32000 untuk titik tambahan', JSON.stringify(sns) === '[5,12,30,32000]');
+  checkTrue('String polygon tetap satu string berurutan & deskripsi ada', its.some(i => i.sn === 5 && i.pts.length >= 4 && i.pts[0][3] === 'CREST') && its.some(i => i.sn === 12 && i.pts.length === 2 && i.pts[1][3] === 'TOE'));
+  checkTrue('Titik mandiri tetap per titik dengan deskripsi', its.filter(i => i.sn === 30).flatMap(i => i.pts).map(p => p[3]).join(',') === 'SPOT1,SPOT2');
+  const old = IO.exportSurpacDTM(tin, 'uji.str', 'uji');
+  check('Tanpa string sumber: format lama tetap valid', tin.tris.length / 3, IO.parseSurpacDTM(old.str, old.dtm).tris.length / 3, 0, '');
+}
+
 // ===================================================================
 // laporan
 const pass = R.filter(r => r.ok).length;

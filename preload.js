@@ -21,6 +21,7 @@ contextBridge.exposeInMainWorld('mg', {
   odaFind: (custom) => ipcRenderer.invoke('cad:oda-find', custom),
   cadWriteDwg: (dxfText, outPath, opts) => ipcRenderer.invoke('cad:write-dwg', dxfText, outPath, opts),
   pickDir: (opts) => ipcRenderer.invoke('file:pickDir', opts),
+  htmlToPdf: (html, outPath, opts) => ipcRenderer.invoke('pdf:fromHtml', html, outPath, opts),
   imgCacheGet: (key) => ipcRenderer.invoke('imgcache:get', key),
   imgCachePut: (key, data) => ipcRenderer.invoke('imgcache:put', key, data),
   runPython: (o) => ipcRenderer.invoke('py:run', o),

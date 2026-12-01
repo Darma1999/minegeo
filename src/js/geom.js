@@ -566,16 +566,20 @@ export function volumeExact(top, base, boundaries = null) {
     const bb = bboxOf(tris.flat());
     return { name: b.name, tris, bb };
   }) : null;
-  const mk = () => ({ cut: 0, fill: 0, area: 0, areaCut: 0, areaFill: 0, maxCut: 0, maxFill: 0 });
+  // Luas plan (proyeksi horizontal) dan luas permukaan miring (3D) dihitung bersamaan: dalam satu sel
+  // perpotongan kedua permukaan berupa bidang, sehingga luas miring = luas plan × √(1 + gx² + gy²) — eksak.
+  const AK = ['cut', 'fill', 'area', 'areaCut', 'areaFill', 'area3dTop', 'area3dBase', 'areaCut3dTop', 'areaFill3dTop', 'areaCut3dBase', 'areaFill3dBase'];
+  const mk = () => { const o = { maxCut: 0, maxFill: 0 }; for (const k of AK) o[k] = 0; return o; };
   const parts = bnds ? bnds.map(() => mk()) : [mk()];
-  const acc = (R, poly, pl) => {
+  const acc = (R, poly, pl, tp, bp) => {
     const a = pl[0], b = pl[1], c = pl[2];
+    const ft = Math.sqrt(1 + tp[0] * tp[0] + tp[1] * tp[1]), fb = bp ? Math.sqrt(1 + bp[0] * bp[0] + bp[1] * bp[1]) : 1;
     const [A0] = areaCentroid(poly); if (A0 <= 0) return;
-    R.area += A0;
+    R.area += A0; R.area3dTop += A0 * ft; R.area3dBase += A0 * fb;
     const pos = halfPlane(poly, a, b, c, 1);
-    if (pos.length > 2) { const [Ap, cx, cy] = areaCentroid(pos); if (Ap > 0) { R.cut += Ap * (a * cx + b * cy + c); R.areaCut += Ap; } }
+    if (pos.length > 2) { const [Ap, cx, cy] = areaCentroid(pos); if (Ap > 0) { R.cut += Ap * (a * cx + b * cy + c); R.areaCut += Ap; R.areaCut3dTop += Ap * ft; R.areaCut3dBase += Ap * fb; } }
     const neg = halfPlane(poly, a, b, c, -1);
-    if (neg.length > 2) { const [An, cx, cy] = areaCentroid(neg); if (An > 0) { R.fill -= An * (a * cx + b * cy + c); R.areaFill += An; } }
+    if (neg.length > 2) { const [An, cx, cy] = areaCentroid(neg); if (An > 0) { R.fill -= An * (a * cx + b * cy + c); R.areaFill += An; R.areaFill3dTop += An * ft; R.areaFill3dBase += An * fb; } }
     for (const p of poly) { const d = a * p[0] + b * p[1] + c; if (d > R.maxCut) R.maxCut = d; if (-d > R.maxFill) R.maxFill = -d; }
   };
   for (const t of T) {
@@ -584,19 +588,19 @@ export function volumeExact(top, base, boundaries = null) {
       const poly = basePlane ? t.p.map(q => [q[0], q[1]]) : clipConvex(t.p.map(q => [q[0], q[1]]), s.p);
       if (poly.length < 3) continue;
       const d = [t.pl[0] - s.pl[0], t.pl[1] - s.pl[1], t.pl[2] - s.pl[2]];
-      if (!bnds) { acc(parts[0], poly, d); continue; }
+      if (!bnds) { acc(parts[0], poly, d, t.pl, s.pl); continue; }
       const pb = bboxOf(poly);
       bnds.forEach((B, k) => {
         if (pb[2] < B.bb[0] || pb[0] > B.bb[2] || pb[3] < B.bb[1] || pb[1] > B.bb[3]) return;
         for (const tri of B.tris) {
           const q = clipConvex(poly, tri);
-          if (q.length > 2) acc(parts[k], q, d);
+          if (q.length > 2) acc(parts[k], q, d, t.pl, s.pl);
         }
       });
     }
   }
   const total = mk();
-  parts.forEach(p => { for (const k of ['cut', 'fill', 'area', 'areaCut', 'areaFill']) total[k] += p[k]; total.maxCut = Math.max(total.maxCut, p.maxCut); total.maxFill = Math.max(total.maxFill, p.maxFill); });
+  parts.forEach(p => { for (const k of AK) total[k] += p[k]; total.maxCut = Math.max(total.maxCut, p.maxCut); total.maxFill = Math.max(total.maxFill, p.maxFill); });
   const fin = (r) => ({ ...r, net: r.cut - r.fill });
   if (!(total.area > 0)) throw new Error('Tidak ada area tumpang tindih antara permukaan / batas');
   return { total: fin(total), parts: bnds ? parts.map((p, k) => ({ name: bnds[k].name, ...fin(p) })) : null };

@@ -377,7 +377,7 @@ export function buildExport(fmt, data, o = {}) {
     if (!dtms.length) throw new Error('Tidak ada DTM');
     if (fmt === 'surpac') {
       const stem = o.stem || name.replace(/[\\/:*?"<>|\s]+/g, '_');
-      const r = IO.exportSurpacDTM(dtms[0], stem + '.str', dtms[0].name);
+      const r = IO.exportSurpacDTM(dtms[0], stem + '.str', dtms[0].name, o.strings || null);
       return { kind: 'siblings', files: [{ ext: '.str', text: r.str }, { ext: '.dtm', text: r.dtm }] };
     }
     if (fmt === 'dxf') return { kind: 'text', text: exportDXFFull([], dtms) };

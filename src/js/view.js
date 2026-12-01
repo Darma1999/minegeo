@@ -175,8 +175,22 @@ export class GView {
     this.needsRebuild = true;
   }
   resetOrigin() { this.O = null; this.ensureOrigin(); }
+  // Titik asal lokal (O) dipakai agar koordinat GPU (float32) kecil. Bila data baru jauh dari O (mis. data
+  // proyek lama dihapus lalu data di lokasi lain dimuat), presisi float32 turun dan garis GPU bisa tampak
+  // bergeser terhadap overlay / titik klik. Geser O ke tengah data tanpa mengubah tampilan.
+  rebaseOrigin(limit = 20000) {
+    if (!this.O) return false;
+    const b = extent(false); if (!b) return false;
+    const cx = (b[0] + b[2]) / 2, cy = (b[1] + b[3]) / 2;
+    if (Math.abs(cx - this.O[0]) < limit && Math.abs(cy - this.O[1]) < limit && b[2] - this.O[0] < 4 * limit && this.O[0] - b[0] < 4 * limit && b[3] - this.O[1] < 4 * limit && this.O[1] - b[1] < 4 * limit) return false;
+    const wC = this.toWorld(this.C);
+    this.O = [Math.round(cx), Math.round(cy), Math.floor(b[4])];
+    this.C = this.toLocal(wC);
+    this.needsRebuild = true; this.render();
+    return true;
+  }
   fit(b) {
-    this.ensureOrigin();
+    this.ensureOrigin(); this.rebaseOrigin();
     b = b || extent(true) || this.imagesExtent();
     if (!b) { this.render(); return; }
     const corners = [];
@@ -217,7 +231,18 @@ export class GView {
       for (const ly of S.project.layers) { if (!ly.visible) continue; for (const it of ly.items) if (!it.hidden) for (const p of it.pts) {
         const s = this.project(p); const d = Math.hypot(s[0] - this.W / 2, s[1] - this.H / 2); if (d < bd) { bd = d; best = p; } } }
       if (best) target = this.toLocal(best);
-      else { const ext = extent(true); if (ext) target = this.toLocal([0, 0, (ext[4] + ext[5]) / 2]); target = target && this.planeHit(target[2]); }
+      else {
+        // tidak ada data tepat di tengah: pakai kedalaman rata-rata data yang TERLIHAT di layar (bukan seluruh
+        // extent), sehingga pusat putar berada di tengah data yang sedang dilihat pada tampilan apa pun (plan,
+        // tampak samping, isometrik). Posisi di layar tidak berubah — hanya kedalaman pusat.
+        let sx = 0, sy = 0, sz = 0, n = 0, step = 1, cnt = 0;
+        for (const ly of S.project.layers) if (ly.visible) for (const it of ly.items) if (!it.hidden) cnt += it.pts.length;
+        step = Math.max(1, Math.floor(cnt / 20000));
+        let k = 0;
+        for (const ly of S.project.layers) { if (!ly.visible) continue; for (const it of ly.items) { if (it.hidden) continue; for (const p of it.pts) { if ((k++ % step) !== 0) continue; const s = this.project(p); if (s[0] < 0 || s[1] < 0 || s[0] > this.W || s[1] > this.H) continue; const l = this.toLocal(p); sx += l[0]; sy += l[1]; sz += l[2]; n++; } } }
+        if (n) target = [sx / n, sy / n, sz / n];
+        else { const ext = extent(true); if (ext) target = this.toLocal([(ext[0] + ext[2]) / 2, (ext[1] + ext[3]) / 2, (ext[4] + ext[5]) / 2]); }
+      }
     }
     if (!target) return;
     const d = dot([target[0] - this.C[0], target[1] - this.C[1], target[2] - this.C[2]], this.f);
@@ -695,6 +720,7 @@ export class GView {
     for (const ly of S.project.layers) {
       if (!ly.visible) continue;
       if (ly.contour) { budget = this.drawContourLabels(ly, budget); continue; }
+      if (ly.vlabels && (ly.vlabels.num || ly.vlabels.desc || ly.vlabels.z)) budget = this.drawVertexLabels(ly, budget);
       for (const it of ly.items) {
         if (it.hidden) continue;
         const st = effStyle(ly, it);
@@ -715,6 +741,37 @@ export class GView {
       }
     }
     ctx.restore();
+  }
+  // label vertex per layer (nomor titik / deskripsi / Z) — hanya layer yang diaktifkan labelnya. Label yang
+  // akan bertumpuk dengan label lain dilewati (sel grid layar), teks diberi halo agar terbaca; data tidak diubah.
+  drawVertexLabels(ly, budget) {
+    const ctx = this.ctx, o = ly.vlabels; const halo = getComputedStyle(document.documentElement).getPropertyValue('--bg').trim() || '#0b1020';
+    const dz = o.zdec ?? 3; const occ = new Set();
+    ctx.save(); ctx.font = '11px Consolas, Segoe UI, monospace'; ctx.textBaseline = 'middle'; ctx.lineJoin = 'round'; ctx.lineWidth = 3; ctx.strokeStyle = halo;
+    let k = 0;
+    for (const it of ly.items) {
+      if (it.hidden) continue;
+      const st = effStyle(ly, it); if (!st.visible) continue;
+      for (let i = 0; i < it.pts.length; i++) {
+        k++;
+        const p = it.pts[i]; if (this.slab && !this.inSlab(p)) continue; const s = this.project(p);
+        if (s[0] < -20 || s[1] < -10 || s[0] > this.W + 20 || s[1] > this.H + 10) continue;
+        const parts = [];
+        if (o.num) parts.push(it.type === 'points' ? String(k) : `${it.sn}.${i + 1}`);
+        if (o.desc && p[3]) parts.push(p[3]);
+        if (o.z) parts.push((+p[2] || 0).toFixed(dz));
+        if (!parts.length) continue;
+        const txt = parts.join(' │ '); const w = txt.length * 6.3 + 6;
+        const cx0 = Math.floor((s[0] + 6) / 24), cx1 = Math.floor((s[0] + 6 + w) / 24), cy = Math.floor((s[1] - 7) / 13);
+        let busy = false; for (let c = cx0; c <= cx1 && !busy; c++) if (occ.has(c + ',' + cy)) busy = true;
+        if (busy) continue;
+        if (--budget < 0) { ctx.restore(); return budget; }
+        for (let c = cx0; c <= cx1; c++) occ.add(c + ',' + cy);
+        ctx.strokeText(txt, s[0] + 6, s[1] - 7); ctx.fillStyle = st.color; ctx.fillText(txt, s[0] + 6, s[1] - 7);
+      }
+    }
+    ctx.restore();
+    return budget;
   }
   // label elevasi kontur: sejajar garis, selalu tegak terbaca, dengan halo gelap
   drawContourLabels(ly, budget) {
