@@ -786,6 +786,7 @@ function onMove(e, sx, sy) {
   const v = snapNow ? null : findVertex(sx, sy, 6);
   emit('cursor', { x: v ? v.p[0] : w[0], y: v ? v.p[1] : w[1], z: v ? v.p[2] : (snapNow && snapNow.kind !== 'plane') || S.project.dtms.length ? w[2] : null, snap: snapNow ? snapNow.kind : (v ? 'point' : null) });
   if (SH.isShapeTool(S.tool)) SH.setCursor(snapNow ? snapNow.p : V.planePoint(sx, sy, S.settings.defaultZ));
+  if (S.tool === 'ppoint' && ppick && ppick.onMove) { try { ppick.onMove(snapNow && snapNow.kind !== 'plane' ? snapNow.p : (V.surfaceAt(sx, sy) || V.planePoint(sx, sy, S.settings.defaultZ))); } catch (e) { console.warn(e); } }
   if (DIG.has(S.tool) || wantSnap || S.tool === 'join' || S.tool === 'mid') V.render();
 }
 function onUp() {
@@ -1112,10 +1113,10 @@ export function pickStrings({ title = 'Pilih string', filter = null, hint = null
   });
 }
 // pilih satu titik (dengan snap) di layar
-export function pickPoint(prompt = 'Klik titik di layar') {
+export function pickPoint(prompt = 'Klik titik di layar', onMove = null) {
   return new Promise(resolve => {
     if (ppick) ppick.resolve(null);
-    ppick = { prompt, resolve, prevTool: S.tool === 'ppoint' ? 'select' : S.tool };
+    ppick = { prompt, resolve, onMove, prevTool: S.tool === 'ppoint' ? 'select' : S.tool };
     S.tool = 'ppoint'; emit('tool', 'ppoint'); toast(prompt + ' (atau ketik koordinat x,y,z; Esc = batal)');
   });
 }

@@ -136,6 +136,7 @@ export function form(title, fields, opts = {}) {
   const refresh = () => {
     const v = read();
     for (const f of fields) if (f.show) rows[f.key].style.display = f.show(v) ? '' : 'none';
+    if (opts.onChange) { try { opts.onChange(v); } catch (e) { console.warn(e); } }   // pratinjau langsung di jendela
   };
   body.addEventListener('input', refresh); body.addEventListener('change', refresh);
   refresh();
@@ -143,7 +144,7 @@ export function form(title, fields, opts = {}) {
   return openModal(title, body, [
     { label: opts.cancelText || 'Batal', value: null, cancel: true },
     { label: opts.okText || 'OK', primary: true, onClick: () => { const v = read(); if (opts.validate) { const err = opts.validate(v); if (err) { toast(err, 'error'); return false; } } return v; } }
-  ], opts).then(v => v || null);
+  ], opts).then(v => { if (opts.onClose) { try { opts.onClose(v); } catch { } } return v || null; });
 }
 
 // ---------- menu dropdown ----------

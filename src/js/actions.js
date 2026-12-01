@@ -1038,14 +1038,6 @@ export async function pasteClip(withOptions = false) {
   S.activeLayerId = ly.id; setSel(made.map(item => ({ layer: ly, item })));
   emit('changed'); emit('selection'); toast(`${made.length} string ditempel ke "${ly.name}"`, 'ok');
 }
-export async function moveSel() {
-  const a = await ensureSel('Geser ΔXYZ'); if (!a.length) return;
-  const v = await form(`Geser ${a.length} string`, [
-    { key: 'dx', label: 'ΔX (m)', type: 'number', value: 0, step: 'any' }, { key: 'dy', label: 'ΔY (m)', type: 'number', value: 0, step: 'any' }, { key: 'dz', label: 'ΔZ (m)', type: 'number', value: 0, step: 'any' }
-  ], { okText: 'Geser' });
-  if (!v) return;
-  checkpoint(); E.moveItems(a, v.dx || 0, v.dy || 0, v.dz || 0); emit('changed'); emit('selection');
-}
 // ================= KLIP =================
 export async function clipDialog(polyPts) {
   let polys = [];
@@ -2142,9 +2134,12 @@ function srcBoundaries(src) {
 // string sumber DTM (untuk .str Surpac yang mempertahankan struktur string): layer sumber DTM bila masih ada,
 // atau string asli dari file .str saat DTM diimpor
 export function dtmSourceStrings(d) {
-  if (d.source && d.source.src === 'layers') {
+  // sumber dari layer (DTM dibuat dari layer menyimpan layerIds; src 'dtm' = DTM turunan DTM lain)
+  if (d.source && d.source.src !== 'dtm' && Array.isArray(d.source.layerIds)) {
     const out = [];
-    for (const id of d.source.layerIds || []) { const l = getLayer(id); if (!l) continue; for (const it of l.items) if (!it.hidden && it.pts.length) out.push({ sn: it.sn, type: it.type, closed: it.closed, pts: it.pts }); }
+    // seluruh string layer sumber dengan urutan, nomor string, deskripsi & tertutup asli (termasuk yang disembunyikan /
+    // layer yang tidak tampil) sehingga .str hasil Simpan DTM sama dengan file sumbernya
+    for (const id of d.source.layerIds) { const l = getLayer(id); if (!l) continue; for (const it of l.items) if (it.pts.length) out.push({ sn: it.sn, type: it.type, closed: it.closed, pts: it.pts }); }
     if (out.length) return out;
   }
   return d.srcStrings || null;
@@ -2202,6 +2197,11 @@ import * as IMG from './imagery.js';
 import * as DS from './datastudio.js';
 import { openDataStudio } from './datastudio.js';
 
+// ---------- pratinjau langsung (ghost) untuk perintah modifikasi: berubah setiap angka diketik / kursor bergerak ----------
+export const preview = { items: null, base: null, line: null, info: '' };
+export function setPreview(items, extra = {}) { preview.items = items; preview.base = extra.base || null; preview.line = extra.line || null; preview.info = extra.info || ''; emit('preview'); }
+export function clearPreview() { preview.items = null; preview.base = null; preview.line = null; preview.info = ''; emit('preview'); }
+const cloneGeo = (a) => a.map(({ item }) => ({ type: item.type, closed: item.closed, pts: item.pts.map(p => p.slice()) }));
 async function basePointDialog(title, list) {
   const c = MOD.centroidOf(list.map(x => x.item || x));
   const v = await form(title, [
@@ -2209,49 +2209,80 @@ async function basePointDialog(title, list) {
     { key: 'x', label: 'X', type: 'number', value: c[0].toFixed(3), step: 'any', show: v => v.bp === 'type' },
     { key: 'y', label: 'Y', type: 'number', value: c[1].toFixed(3), step: 'any', show: v => v.bp === 'type' },
     { key: 'z', label: 'Z', type: 'number', value: c[2].toFixed(3), step: 'any', show: v => v.bp === 'type' }
-  ], { okText: 'Lanjut' });
+  ], { okText: 'Lanjut', onChange: (x) => setPreview(null, { base: x.bp === 'cent' ? c : x.bp === 'type' && isFinite(x.x) && isFinite(x.y) ? [x.x, x.y, x.z || 0] : null }) });
+  clearPreview();
   if (!v) return null;
   if (v.bp === 'cent') return c;
   if (v.bp === 'type') return [v.x, v.y, v.z || 0];
   return await T.pickPoint('Klik titik dasar');
 }
-export async function rotateSel() {
+export async function moveSel(preset = null) {
+  const a = await ensureSel('Geser ΔXYZ'); if (!a.length) return;
+  const orig = cloneGeo(a);
+  const show = (x) => { const dx = x.dx || 0, dy = x.dy || 0, dz = x.dz || 0; setPreview(orig.map(o => ({ ...o, pts: o.pts.map(p => [p[0] + dx, p[1] + dy, (+p[2] || 0) + dz]) })), { info: `Geser ΔX ${fD(dx)}  ΔY ${fD(dy)}  ΔZ ${fD(dz)}` }); };
+  const v = preset || await form(`Geser ${a.length} string`, [
+    { key: 'dx', label: 'ΔX (m)', type: 'number', value: 0, step: 'any' }, { key: 'dy', label: 'ΔY (m)', type: 'number', value: 0, step: 'any' }, { key: 'dz', label: 'ΔZ (m)', type: 'number', value: 0, step: 'any' }
+  ], { okText: 'Geser', onChange: show });
+  clearPreview();
+  if (!v) return;
+  checkpoint(); E.moveItems(a, v.dx || 0, v.dy || 0, v.dz || 0); emit('changed'); emit('selection');
+}
+export async function rotateSel(preset = null) {
   const a = await ensureSel('Putar'); if (!a.length) return;
-  const v = await form(`Putar ${a.length} objek (ROTATE)`, [
+  const base = preset?.base || await basePointDialog('Titik pusat putar', a); if (!base) return;
+  const orig = cloneGeo(a);
+  const show = (x) => { if (!isFinite(x.ang)) { setPreview(null, { base }); return; } const ang = x.dir === 'cw' ? -x.ang : x.ang; const g = orig.map(o => ({ ...o, pts: o.pts.map(p => p.slice()) })); MOD.rotateItems(g, base, ang); setPreview(g, { base, info: `Putar ${fD(x.ang)}° ${x.dir === 'cw' ? 'searah' : 'berlawanan'} jarum jam` }); };
+  const v = preset || await form(`Putar ${a.length} objek (ROTATE)`, [
     { key: 'ang', label: 'Sudut putar (derajat)', type: 'number', value: 90, step: 'any' },
     { key: 'dir', label: 'Arah', type: 'select', value: 'ccw', options: [{ value: 'ccw', label: 'Berlawanan jarum jam (konvensi AutoCAD)' }, { value: 'cw', label: 'Searah jarum jam (konvensi azimuth)' }] }
-  ], { okText: 'Lanjut' });
+  ], { okText: 'Putar', onChange: show });
+  clearPreview();
   if (!v || !isFinite(v.ang)) return;
-  const base = await basePointDialog('Titik pusat putar', a); if (!base) return;
   checkpoint(); MOD.rotateItems(a.map(x => x.item), base, v.dir === 'cw' ? -v.ang : v.ang);
   emit('changed'); emit('selection'); toast(`${a.length} objek diputar ${v.ang}° ${v.dir === 'cw' ? 'searah' : 'berlawanan'} jarum jam`, 'ok');
 }
-export async function scaleSel() {
+export async function scaleSel(preset = null) {
   const a = await ensureSel('Skala'); if (!a.length) return;
-  const v = await form(`Skala ${a.length} objek (SCALE)`, [
+  const base = preset?.base || await basePointDialog('Titik dasar skala', a); if (!base) return;
+  const orig = cloneGeo(a);
+  const show = (x) => { if (!(x.f > 0)) { setPreview(null, { base }); return; } const g = orig.map(o => ({ ...o, pts: o.pts.map(p => p.slice()) })); MOD.scaleItems(g, base, x.f, x.z); setPreview(g, { base, info: `Skala × ${x.f}${x.z ? ' (termasuk Z)' : ''}` }); };
+  const v = preset || await form(`Skala ${a.length} objek (SCALE)`, [
     { key: 'f', label: 'Faktor skala', type: 'number', value: 2, step: 'any' },
     { key: 'z', label: 'Skala juga elevasi (Z)', type: 'checkbox', value: false }
-  ], { okText: 'Lanjut' });
+  ], { okText: 'Skala', onChange: show });
+  clearPreview();
   if (!v || !(v.f > 0)) return;
-  const base = await basePointDialog('Titik dasar skala', a); if (!base) return;
   checkpoint(); MOD.scaleItems(a.map(x => x.item), base, v.f, v.z); emit('changed'); emit('selection');
 }
-export async function mirrorSel() {
+export async function mirrorSel(preset = null) {
   const a = await ensureSel('Cermin'); if (!a.length) return;
-  const v = await form(`Cermin ${a.length} objek (MIRROR)`, [{ key: 'keep', label: 'Pertahankan objek asli (buat salinan cermin)', type: 'checkbox', value: true }], { okText: 'Pilih garis cermin…' });
+  const v = preset || await form(`Cermin ${a.length} objek (MIRROR)`, [{ key: 'keep', label: 'Pertahankan objek asli (buat salinan cermin)', type: 'checkbox', value: true }], { okText: 'Pilih garis cermin…' });
   if (!v) return;
-  const A = await T.pickPoint('Klik titik pertama garis cermin'); if (!A) return;
-  const B = await T.pickPoint('Klik titik kedua garis cermin'); if (!B) return;
+  const orig = cloneGeo(a);
+  const A = v.A || await T.pickPoint('Klik titik pertama garis cermin'); if (!A) return;
+  const B = v.B || await T.pickPoint('Klik titik kedua garis cermin — hasil cermin tampil mengikuti kursor', (q) => {
+    if (Math.hypot(q[0] - A[0], q[1] - A[1]) < 1e-9) return;
+    setPreview(orig.map(o => ({ ...o, pts: MOD.mirrorPoints(o.pts, A, q) })), { line: [A, q], info: 'Garis cermin' });
+  });
+  clearPreview();
+  if (!B) return;
   checkpoint();
   if (v.keep) { const made = a.map(({ layer, item }) => { const it = addItem(layer, { ...item, pts: MOD.mirrorPoints(item.pts, A, B) }); return { layer, item: it }; }); setSel(made); }
   else a.forEach(({ item }) => { item.pts = MOD.mirrorPoints(item.pts, A, B); });
   emit('changed'); emit('selection');
 }
-export async function move2pt(copy = false) {
+export async function move2pt(copy = false, preset = null) {
   const a = await ensureSel(copy ? 'Salin' : 'Pindah'); if (!a.length) return;
-  const A = await T.pickPoint('Klik titik dasar (dari)'); if (!A) return;
-  const B = await T.pickPoint('Klik titik tujuan (ke)'); if (!B) return;
-  const v = await form('Pindah dengan 2 titik', [{ key: 'z', label: 'Ikut pindahkan elevasi (ΔZ)', type: 'checkbox', value: false }, { key: 'copy', label: 'Salin (objek asli tetap)', type: 'checkbox', value: copy }], { okText: 'Pindah' });
+  const orig = cloneGeo(a);
+  const A = preset?.A || await T.pickPoint('Klik titik dasar (dari)'); if (!A) return;
+  const B = preset?.B || await T.pickPoint('Klik titik tujuan (ke) — objek mengikuti kursor', (q) => {
+    const dx = q[0] - A[0], dy = q[1] - A[1];
+    setPreview(orig.map(o => ({ ...o, pts: o.pts.map(p => [p[0] + dx, p[1] + dy, p[2]]) })), { line: [A, q], info: `ΔX ${fD(dx)}  ΔY ${fD(dy)}` });
+  });
+  if (!B) { clearPreview(); return; }
+  const show = (x) => { const dx = B[0] - A[0], dy = B[1] - A[1], dz = x.z ? B[2] - A[2] : 0; setPreview(orig.map(o => ({ ...o, pts: o.pts.map(p => [p[0] + dx, p[1] + dy, (+p[2] || 0) + dz]) })), { line: [A, B], info: `ΔX ${fD(dx)}  ΔY ${fD(dy)}${dz ? '  ΔZ ' + fD(dz) : ''}${x.copy ? ' (salin)' : ''}` }); };
+  const v = preset || await form('Pindah dengan 2 titik', [{ key: 'z', label: 'Ikut pindahkan elevasi (ΔZ)', type: 'checkbox', value: false }, { key: 'copy', label: 'Salin (objek asli tetap)', type: 'checkbox', value: copy }], { okText: 'Pindah', onChange: show });
+  clearPreview();
   if (!v) return;
   checkpoint();
   const dx = B[0] - A[0], dy = B[1] - A[1], dz = v.z ? B[2] - A[2] : 0;
@@ -2263,6 +2294,13 @@ export async function move2pt(copy = false) {
 export async function offsetSel() {
   let s = selected();
   if (!s || s.item.type !== 'line' || s.item.pts.length < 2) { S.sel = []; const a = await ensureSel('Offset', it => it.type === 'line' && it.pts.length > 1); s = a[a.length - 1]; if (!s) return; }
+  // pratinjau: garis offset dihitung ulang setiap nilai berubah (jarak, ΔZ / grade / sudut, jumlah, sisi)
+  const offPrev = (x, sides) => {
+    if (!(x.d > 0)) { setPreview(null); return; }
+    const g = [];
+    for (const side of sides) { let cur = s.item.pts; for (let k = 0; k < Math.max(1, Math.min(50, x.n | 0)); k++) { cur = MOD.offsetPolyline(cur, s.item.closed, x.d, side, x.vm, x.vv); g.push({ type: 'line', closed: s.item.closed, pts: cur }); } }
+    setPreview(g, { info: `Offset ${fD(x.d)} m × ${Math.max(1, x.n | 0)}` });
+  };
   const v = await form('Offset string (OFFSET)', [
     { key: 'd', label: 'Jarak offset horizontal (m)', type: 'number', value: 5, step: 'any' },
     { key: 'vm', label: 'Perubahan elevasi', type: 'select', value: 'dz', options: [{ value: 'dz', label: 'Beda tinggi tetap (ΔZ)' }, { value: 'grade', label: 'Grade (%) — mis. kemiringan jalan / lereng' }, { value: 'angle', label: 'Sudut lereng (derajat dari horizontal)' }] },
@@ -2270,10 +2308,11 @@ export async function offsetSel() {
     { key: 'n', label: 'Jumlah offset berulang', type: 'number', value: 1, hint: 'Mis. 3 = membuat 3 garis berurutan (desain jenjang/berm)' },
     { key: 'side', label: 'Sisi offset', type: 'select', value: 'pick', options: [{ value: 'pick', label: 'Klik di sisi yang diinginkan (seperti Surpac)' }, { value: 'r', label: 'Kanan arah string' }, { value: 'l', label: 'Kiri arah string' }, { value: 'b', label: 'Kedua sisi' }] },
     { key: 'sn', label: 'Nomor string hasil (kosong = sama)', value: '' }
-  ], { okText: 'Offset', wide: true });
-  if (!v || !(v.d > 0)) return;
+  ], { okText: 'Offset', wide: true, onChange: (x) => offPrev(x, x.side === 'r' ? [1] : x.side === 'l' ? [-1] : [1, -1]) });
+  if (!v || !(v.d > 0)) { clearPreview(); return; }
   let sides = v.side === 'r' ? [1] : v.side === 'l' ? [-1] : v.side === 'b' ? [1, -1] : null;
-  if (!sides) { const q = await T.pickPoint('Klik di sisi offset'); if (!q) return; sides = [MOD.sideOfPoint(s.item.pts, s.item.closed, q)]; }
+  if (!sides) { const q = await T.pickPoint('Klik di sisi offset — hasil tampil di sisi kursor', (c) => offPrev(v, [MOD.sideOfPoint(s.item.pts, s.item.closed, c)])); if (!q) { clearPreview(); return; } sides = [MOD.sideOfPoint(s.item.pts, s.item.closed, q)]; }
+  clearPreview();
   checkpoint();
   const made = []; const sn = v.sn ? (parseInt(v.sn, 10) || s.item.sn) : s.item.sn;
   for (const side of sides) {

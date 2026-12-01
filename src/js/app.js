@@ -1462,6 +1462,27 @@ function init() {
     clearTimeout(el._t); if ((d.pct || 0) >= 100) el._t = setTimeout(() => el.remove(), 900); else el._t = setTimeout(() => el.remove(), 120000);
   });
   T.initTools(V);
+  // pratinjau langsung perintah modifikasi (geser, putar, skala, cermin, pindah 2 titik, offset)
+  on('preview', () => V.render());
+  V.overlays.push((ctx, v) => {
+    const P = A.preview; if (!P.items && !P.base && !P.line) return;
+    ctx.save();
+    if (P.items) {
+      ctx.strokeStyle = '#f59e0b'; ctx.fillStyle = '#f59e0b'; ctx.lineWidth = 2; ctx.setLineDash([7, 4]);
+      let n = 0;
+      for (const it of P.items) {
+        if (++n > 4000) break;
+        const Q = it.pts.map(p => v.project(p));
+        if (it.type === 'points' || Q.length === 1) { Q.forEach(q => ctx.fillRect(q[0] - 3, q[1] - 3, 6, 6)); continue; }
+        ctx.beginPath(); Q.forEach((q, i) => i ? ctx.lineTo(q[0], q[1]) : ctx.moveTo(q[0], q[1])); if (it.closed) ctx.closePath(); ctx.stroke();
+      }
+      ctx.setLineDash([]);
+    }
+    if (P.line) { const a = v.project(P.line[0]), b = v.project(P.line[1]); ctx.strokeStyle = '#e2e8f0'; ctx.lineWidth = 1.2; ctx.setLineDash([4, 4]); ctx.beginPath(); ctx.moveTo(a[0], a[1]); ctx.lineTo(b[0], b[1]); ctx.stroke(); ctx.setLineDash([]); }
+    if (P.base) { const q = v.project(P.base); ctx.strokeStyle = '#f43f5e'; ctx.lineWidth = 2; ctx.beginPath(); ctx.arc(q[0], q[1], 6, 0, Math.PI * 2); ctx.moveTo(q[0] - 11, q[1]); ctx.lineTo(q[0] + 11, q[1]); ctx.moveTo(q[0], q[1] - 11); ctx.lineTo(q[0], q[1] + 11); ctx.stroke(); }
+    if (P.info) { ctx.font = '12px Consolas, monospace'; const t = 'Pratinjau: ' + P.info; const w = ctx.measureText(t).width + 12; ctx.fillStyle = 'rgba(15,23,42,.92)'; ctx.fillRect(12, 12, w, 22); ctx.fillStyle = '#f59e0b'; ctx.fillText(t, 18, 27); }
+    ctx.restore();
+  });
   // penampang banyak: garis penampang bernomor, posisi kursor penampang & penanda di peta
   on('xsec', () => V.render());
   V.overlays.push((ctx, v) => {
