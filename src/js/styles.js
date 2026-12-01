@@ -61,6 +61,7 @@ export function styleForSn(sn) {
   return st;
 }
 
+const NO_LBL = Object.freeze({});
 // gaya efektif untuk menggambar sebuah string
 export function effStyle(layer, item) {
   // layer kontur: warna & tebal dari parameter kontur (tidak terpengaruh style nomor string data lain)
@@ -70,7 +71,7 @@ export function effStyle(layer, item) {
   }
   const st = styleForSn(item.sn);
   const use = S.settings.colorMode === 'style' && st;
-  const L = S.settings.labels;
+  const L = (layer && layer.labels) || NO_LBL;   // label No./Desk/Z berlaku per layer
   const isPts = item.type === 'points' || item.pts.length === 1;
   let line = 'solid', marker = 'none';
   if (isPts) { line = 'none'; marker = use ? (st.pointMarker && st.pointMarker !== 'none' ? st.pointMarker : (st.marker !== 'none' ? st.marker : 'cross')) : 'square'; }

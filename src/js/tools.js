@@ -322,10 +322,11 @@ async function pickJoinCandidate(sx, sy, first) {
   }
   const uniq = []; for (const x of pool) if (!uniq.some(u => u.item === x.item && u.end === x.end && u.idx === x.idx)) uniq.push(x);
   if (uniq.length === 1 || new Set(uniq.map(x => x.item.id)).size === 1) return uniq[0];
-  const v = await form(`${uniq.length} ujung bertumpuk di lokasi ini — pilih yang akan digabung`, [
-    { key: 'k', label: 'Ujung / titik', type: 'select', value: '0', options: uniq.map((x, i) => ({ value: String(i), label: `String ${x.item.sn} • ${endName(x)} • ${x.item.pts.length} titik • layer ${x.layer.name}` })) }
-  ], { okText: 'Pilih' });
-  return v ? uniq[+v.k] : null;
+  // pemilih kipas bernomor ala DV (sama dengan pilihan objek bertumpuk lainnya)
+  const list = uniq.map(x => { const i = x.idx !== undefined ? x.idx : x.end === 'start' ? 0 : x.item.pts.length - 1; const p = x.item.pts[i];
+    return { ...x, idx: i, p, src: x, short: `Str ${x.item.sn} • ${endName(x)}`, main: `${x.layer.name} • string ${x.item.sn} • ${endName(x)} • ${x.item.pts.length} titik`, sub: `${p[3] ? p[3] + ' • ' : ''}X ${fmt(p[0], 3)} Y ${fmt(p[1], 3)} Z ${fmt(p[2], 3)}` }; });
+  const ch = await chooseCandidate(list, sx, sy, 'Ujung bertumpuk — pilih yang digabung');
+  return ch ? ch.src : null;
 }
 export function findAnyItem(sx, sy, r = 8, filter) {
   const s = findSegment(sx, sy, r, null, filter); if (s) return s;
@@ -361,12 +362,14 @@ async function midResolve(s) {
   const st = verticesAt(s.ref, 4, 0.0005);
   const zs = [...new Set(st.map(x => (+x.p[2] || 0).toFixed(4)))];
   if (st.length < 2 || zs.length < 2) return s;
-  const v = await form(`${st.length} vertex bertumpuk dengan elevasi berbeda — pilih titik`, [
-    { key: 'k', label: 'Vertex', type: 'select', value: '0', options: st.map((x, i) => ({ value: String(i), label: `${x.layer.name} • string ${x.item.sn} • ${x.item.type === 'points' ? 'titik mandiri' : (x.item.closed ? 'polygon' : 'garis')} • vertex ${x.idx + 1}${x.p[3] ? ' • ' + x.p[3] : ''} • Z ${(+x.p[2] || 0).toFixed(3)}` })) }
-  ], { okText: 'Pakai titik ini' });
-  if (!v) return null;
-  const x = st[+v.k]; return { kind: 'point', p: x.p.slice(0, 3), ref: x };
+  const sp = V.project(s.p); const sx = sp ? sp[0] : V.W / 2, sy = sp ? sp[1] : V.H / 2;
+  const list = st.map(x => ({ ...x, short: `Str ${x.item.sn} • Z ${fmt(+x.p[2] || 0, 3)}`, sub: `vertex ${x.idx + 1}/${x.item.pts.length}${x.p[3] ? ' • ' + x.p[3] : ''} • Z ${fmt(+x.p[2] || 0, 3)}` }));
+  const x = await chooseCandidate(list, sx, sy, 'Vertex bertumpuk beda elevasi — pilih titik');
+  if (!x) return null;
+  return { kind: 'point', p: x.p.slice(0, 3), ref: x };
 }
+// deskripsi titik baru yang dibuat dari objek yang ada: ikut titik dasarnya, kecuali deskripsi di toolbar diisi
+export const inheritDesc = (baseDesc) => (S.settings.digDesc || '').trim() || baseDesc || '';
 export const midOf = (a, b) => [(+a[0] + +b[0]) / 2, (+a[1] + +b[1]) / 2, ((+a[2] || 0) + (+b[2] || 0)) / 2];
 let midBusy = false;
 export async function midPick(s) {
@@ -385,7 +388,7 @@ export async function midPick(s) {
     checkpoint();
     const want = S.settings.digSn > 0 ? Math.round(S.settings.digSn) : null;
     const sn = want || ly.items.find(i => i.type === 'points')?.sn || nextSn(ly);
-    const it = addItem(ly, { type: 'points', sn, closed: false, pts: [[m[0], m[1], m[2], S.settings.digDesc || '']] });
+    const it = addItem(ly, { type: 'points', sn, closed: false, pts: [[m[0], m[1], m[2], inheritDesc(midA.ref?.p?.[3] || s.ref?.p?.[3])]] });
     midA = null;
     setSel([{ layer: ly, item: it }]);
     emit('changed'); emit('selection'); emit('mid');
@@ -430,7 +433,8 @@ function candLabel(c) {
   const vi = c.idx !== undefined ? c.idx : c.seg;
   const p = c.idx !== undefined ? c.p : it.pts[c.seg];
   const desc = (c.idx !== undefined ? c.p[3] : it.pts.find(q => q[3])?.[3]) || '';
-  return { main: `${c.layer.name} • string ${it.sn} • ${kind}${c.layer.locked ? ' 🔒' : ''}`, sub: `${c.idx !== undefined ? 'vertex' : 'segmen'} ${vi + 1}/${it.pts.length}${desc ? ' • ' + desc : ''} • X ${fmt(p[0], 3)} Y ${fmt(p[1], 3)} Z ${fmt(p[2], 3)}` };
+  if (c.main && c.sub) return { main: c.main, sub: c.sub };
+  return { main: c.main || `${c.layer.name} • string ${it.sn} • ${kind}${c.layer.locked ? ' 🔒' : ''}`, sub: c.sub || `${c.idx !== undefined ? 'vertex' : 'segmen'} ${vi + 1}/${it.pts.length}${desc ? ' • ' + desc : ''} • X ${fmt(p[0], 3)} Y ${fmt(p[1], 3)} Z ${fmt(p[2], 3)}` };
 }
 // tampilan ala hapus titik (DV): nomor-nomor dikipas di sekitar lokasi klik, arahkan = sorot objek, klik nomor = pilih
 export function chooseCandidate(list, sx, sy, title = 'Objek bertumpuk — pilih') {
@@ -456,7 +460,7 @@ function layoutCand() {
   cand.pos = cand.list.map((_, k) => { const a = (up ? -Math.PI / 2 : Math.PI / 2) - span / 2 + k * step; return [Math.max(16, Math.min(V.W - 16, c[0] + R * Math.cos(a))), Math.max(16, Math.min(V.H - 16, c[1] + R * Math.sin(a)))]; });
 }
 function candHit(sx, sy) { if (!cand) return -1; for (let k = 0; k < cand.pos.length; k++) if (Math.hypot(cand.pos[k][0] - sx, cand.pos[k][1] - sy) <= 15) return k; return -1; }
-function candShort(c) { const it = c.item; return `Str ${it.sn} • ${it.type === 'points' ? 'titik' : it.closed ? 'polygon' : 'garis'}${c.layer.locked ? ' 🔒' : ''}`; }
+function candShort(c) { if (c.short) return c.short; const it = c.item; return `Str ${it.sn} • ${it.type === 'points' ? 'titik' : it.closed ? 'polygon' : 'garis'}${c.layer.locked ? ' 🔒' : ''}`; }
 function drawCand(ctx, v) {
   const cp = cand; const c = cp.c, n = cp.list.length;
   if (cp.hover >= 0) { const h = cp.list[cp.hover]; drawItemPath(ctx, v, h.item, '#facc15'); }
@@ -662,7 +666,7 @@ function onDown(e, sx, sy) {
     const ins = (s, dragIt) => {
       if (!s) { toast('Klik tepat pada segmen garis', 'warn'); return; }
       if (lockedHit(s)) return;
-      checkpoint(); E.insertVertex(s.item, s.seg, s.p); setSel([s]); emit('changed');
+      checkpoint(); E.insertVertex(s.item, s.seg, [s.p[0], s.p[1], s.p[2], inheritDesc(s.item.pts[s.seg]?.[3])]); setSel([s]); emit('changed');
       // tahan & seret = titik baru langsung dipindah (satu langkah undo bersama penyisipan)
       if (dragIt) drag = { kind: 'vertex', layer: s.layer, item: s.item, idx: s.seg + 1, moved: false, x0: sx, y0: sy, dup: true };
     };
@@ -690,7 +694,7 @@ function onDown(e, sx, sy) {
     }
     checkpoint();
     let item = v.item, idx;
-    const copy = v.p.slice();
+    const copy = v.p.slice(0, 3); copy[3] = inheritDesc(v.p[3]);
     if (mode === 'standalone') { item = E.addStandalone(v.layer, v.item.sn, [copy], v.item); idx = item.pts.length - 1; }
     else if (v.item.type === 'points') { v.item.pts.splice(v.idx + 1, 0, copy); idx = v.idx + 1; }
     else { v.item.pts.splice(v.idx + 1, 0, copy); idx = v.idx + 1; }
@@ -786,7 +790,7 @@ function onMove(e, sx, sy) {
   const v = snapNow ? null : findVertex(sx, sy, 6);
   emit('cursor', { x: v ? v.p[0] : w[0], y: v ? v.p[1] : w[1], z: v ? v.p[2] : (snapNow && snapNow.kind !== 'plane') || S.project.dtms.length ? w[2] : null, snap: snapNow ? snapNow.kind : (v ? 'point' : null) });
   if (SH.isShapeTool(S.tool)) SH.setCursor(snapNow ? snapNow.p : V.planePoint(sx, sy, S.settings.defaultZ));
-  if (S.tool === 'ppoint' && ppick && ppick.onMove) { try { ppick.onMove(snapNow && snapNow.kind !== 'plane' ? snapNow.p : (V.surfaceAt(sx, sy) || V.planePoint(sx, sy, S.settings.defaultZ))); } catch (e) { console.warn(e); } }
+  if (S.tool === 'ppoint' && ppick && ppick.onMove) { try { ppick.onMove(snapNow && snapNow.kind !== 'plane' ? snapNow.p : (V.surfaceAt(sx, sy) || V.planePoint(sx, sy, S.settings.defaultZ)), e || {}); } catch (err) { console.warn(err); } }
   if (DIG.has(S.tool) || wantSnap || S.tool === 'join' || S.tool === 'mid') V.render();
 }
 function onUp() {
@@ -936,7 +940,11 @@ async function onDbl(e, sx, sy) {
   if (lasso && lasso.mode === 'poly') { finishPolySel(); return; }
   const s = selected(); if (!s) return;
   const P = proj(s.item);
-  for (let i = 0; i < P.length; i++) if (Math.abs(P[i][0] - sx) < 8 && Math.abs(P[i][1] - sy) < 8) { await editVertex(s.item, i); return; }
+  const hits = []; for (let i = 0; i < P.length; i++) if (Math.abs(P[i][0] - sx) < 8 && Math.abs(P[i][1] - sy) < 8) hits.push({ layer: s.layer, item: s.item, idx: i, p: s.item.pts[i], d: Math.hypot(P[i][0] - sx, P[i][1] - sy) });
+  if (!hits.length) return;
+  hits.sort((a, b) => a.d - b.d);
+  const h = hits.length > 1 && hits[1].d - hits[0].d <= 1.5 ? await chooseCandidate(hits, sx, sy, 'Vertex bertumpuk — pilih yang diedit') : hits[0];
+  if (h) await editVertex(s.item, h.idx);
 }
 function onRight(e, sx, sy) {
   if (cancelStackPick()) return;
@@ -1043,7 +1051,9 @@ export function finishDigitize(save, closeIt = false) {
   const t = S.tool;
   if (cont && t === 'line') {
     const c = cont; cont = null;
-    const add = tmp.slice(1).map(p => [p[0], p[1], p[2], S.settings.digDesc || '']);
+    const bi = c.kind === 'end' ? c.item.pts.length - 1 : c.kind === 'start' ? 0 : c.idx;
+    const dsc = inheritDesc(c.item.pts[bi]?.[3]);
+    const add = tmp.slice(1).map(p => [p[0], p[1], p[2], dsc]);
     tmp = [];
     if (save && add.length) {
       checkpoint();
@@ -1113,15 +1123,18 @@ export function pickStrings({ title = 'Pilih string', filter = null, hint = null
   });
 }
 // pilih satu titik (dengan snap) di layar
-export function pickPoint(prompt = 'Klik titik di layar', onMove = null) {
+// opts.onText(teks) → nilai untuk diselesaikan (mis. { ang }) / 'keep' (sudah ditangani) / undefined (bukan untuknya)
+// opts.onEnter() → nilai saat Enter tanpa teks
+export function pickPoint(prompt = 'Klik titik di layar', onMove = null, opts = {}) {
   return new Promise(resolve => {
     if (ppick) ppick.resolve(null);
-    ppick = { prompt, resolve, onMove, prevTool: S.tool === 'ppoint' ? 'select' : S.tool };
+    ppick = { prompt, resolve, onMove, onText: opts.onText || null, onEnter: opts.onEnter || null, prevTool: S.tool === 'ppoint' ? 'select' : S.tool };
     S.tool = 'ppoint'; emit('tool', 'ppoint'); toast(prompt + ' (atau ketik koordinat x,y,z; Esc = batal)');
   });
 }
 export const getPPick = () => ppick;
 export function cancelPPick() { if (!ppick) return; const r = ppick; ppick = null; S.tool = r.prevTool || 'select'; emit('tool', S.tool); r.resolve(null); }
+export function feedPPickValue(v) { return feedPPick(v); }
 export function feedPPick(p) { if (!ppick) return false; const r = ppick; ppick = null; S.tool = r.prevTool || 'select'; emit('tool', S.tool); r.resolve(p); return true; }
 export function finishPick(ok) {
   if (!pick) return;

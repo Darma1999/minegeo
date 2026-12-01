@@ -2227,32 +2227,82 @@ export async function moveSel(preset = null) {
   if (!v) return;
   checkpoint(); E.moveItems(a, v.dx || 0, v.dy || 0, v.dz || 0); emit('changed'); emit('selection');
 }
+// ---- PUTAR & SKALA interaktif ala AutoCAD: titik dasar diklik, lalu sudut / faktor mengikuti kursor (real time) atau
+// diketik di baris perintah. Enter = pakai nilai saat ini. Opsi: C = salin, R = referensi, Shift = kelipatan.
+const R2D = 180 / Math.PI;
+const numOf = (t) => { const v = parseFloat(String(t).trim().replace(',', '.')); return /^[-+]?\d*[.,]?\d+(e[-+]?\d+)?$/i.test(String(t).trim()) && isFinite(v) ? v : null; };
+async function pickBase(cmd, a) {
+  const c = MOD.centroidOf(a.map(x => x.item));
+  setPreview(null, { base: c, info: `${cmd}: klik titik dasar (snap) / ketik x,y[,z] / Enter = pusat objek terpilih` });
+  const b = await T.pickPoint(`${cmd}  titik dasar — klik / ketik x,y / Enter = pusat objek`, null, { onEnter: () => c.slice() });
+  if (!b) clearPreview(); else setPreview(null, { base: b, info: `${cmd}: titik dasar ${fC(b[0])}, ${fC(b[1])}` });
+  return b;
+}
 export async function rotateSel(preset = null) {
   const a = await ensureSel('Putar'); if (!a.length) return;
-  const base = preset?.base || await basePointDialog('Titik pusat putar', a); if (!base) return;
+  const base = preset?.base || await pickBase('ROTATE', a); if (!base) return;
   const orig = cloneGeo(a);
-  const show = (x) => { if (!isFinite(x.ang)) { setPreview(null, { base }); return; } const ang = x.dir === 'cw' ? -x.ang : x.ang; const g = orig.map(o => ({ ...o, pts: o.pts.map(p => p.slice()) })); MOD.rotateItems(g, base, ang); setPreview(g, { base, info: `Putar ${fD(x.ang)}° ${x.dir === 'cw' ? 'searah' : 'berlawanan'} jarum jam` }); };
-  const v = preset || await form(`Putar ${a.length} objek (ROTATE)`, [
-    { key: 'ang', label: 'Sudut putar (derajat)', type: 'number', value: 90, step: 'any' },
-    { key: 'dir', label: 'Arah', type: 'select', value: 'ccw', options: [{ value: 'ccw', label: 'Berlawanan jarum jam (konvensi AutoCAD)' }, { value: 'cw', label: 'Searah jarum jam (konvensi azimuth)' }] }
-  ], { okText: 'Putar', onChange: show });
+  let copy = !!preset?.copy, ref = 0, last = 0, lastQ = null;
+  const rot = (ang) => orig.map(o => { const g = { ...o, pts: o.pts.map(p => p.slice()) }; MOD.rotateItems([g], base, ang); return g; });
+  const show = (ang, q) => { last = ang; setPreview(rot(ang), { base, line: q ? [base, q] : null, info: `Putar ${fD(ang)}° ${ang >= 0 ? 'berlawanan' : 'searah'} jarum jam${ref ? ` (referensi ${fD(ref * 1)}°)` : ''}${copy ? ' • SALIN' : ''}  —  ketik sudut + Enter • C salin • R referensi • Shift = kelipatan 15°` }); };
+  let ang = preset?.ang;
+  while (ang === undefined) {
+    const r = await T.pickPoint(`ROTATE  sudut putar — gerakkan kursor / ketik sudut (°, + = berlawanan jarum jam) [C = salin${copy ? ' ✓' : ''}, R = referensi]`, (q, e) => {
+      let g = Math.atan2(q[1] - base[1], q[0] - base[0]) * R2D - ref; if (e.shiftKey) g = Math.round(g / 15) * 15;
+      g = ((g + 540) % 360) - 180; lastQ = q; show(+g.toFixed(6), q);
+    }, { onText: (t) => { const u = t.trim().toUpperCase(); if (u === 'C') { copy = !copy; show(last); return 'keep'; } if (u === 'R') return { refMode: true }; const n = numOf(t); return n === null ? undefined : { ang: ref ? n - ref : n }; }, onEnter: () => ({ ang: last }) });
+    if (!r) { clearPreview(); return; }
+    if (r.refMode) {
+      const p1 = await T.pickPoint('ROTATE referensi — klik titik pertama arah acuan'); if (!p1) { clearPreview(); return; }
+      const p2 = await T.pickPoint('ROTATE referensi — klik titik kedua arah acuan', (q) => setPreview(rot(0), { base, line: [p1, q], info: 'Arah acuan' })); if (!p2) { clearPreview(); return; }
+      ref = Math.atan2(p2[1] - p1[1], p2[0] - p1[0]) * R2D; continue;
+    }
+    if (r.ang !== undefined) ang = r.ang;
+    else if (lastQ && Math.hypot(r[0] - lastQ[0], r[1] - lastQ[1]) < 1e-6) ang = last; // klik = sudut yang sedang dipratinjau (termasuk snap Shift)
+    else { const g = Math.atan2(r[1] - base[1], r[0] - base[0]) * R2D - ref; ang = ((g + 540) % 360) - 180; } // koordinat diketik
+  }
   clearPreview();
-  if (!v || !isFinite(v.ang)) return;
-  checkpoint(); MOD.rotateItems(a.map(x => x.item), base, v.dir === 'cw' ? -v.ang : v.ang);
-  emit('changed'); emit('selection'); toast(`${a.length} objek diputar ${v.ang}° ${v.dir === 'cw' ? 'searah' : 'berlawanan'} jarum jam`, 'ok');
+  if (!isFinite(ang)) return;
+  checkpoint();
+  if (copy) { const made = a.map(({ layer, item }) => { const g = { ...item, pts: item.pts.map(p => p.slice()) }; MOD.rotateItems([g], base, ang); return { layer, item: addItem(layer, { ...g }) }; }); setSel(made); }
+  else MOD.rotateItems(a.map(x => x.item), base, ang);
+  emit('changed'); emit('selection'); toast(`${a.length} objek ${copy ? 'disalin & ' : ''}diputar ${fD(Math.abs(ang))}° ${ang >= 0 ? 'berlawanan' : 'searah'} jarum jam`, 'ok');
+  return ang;
 }
 export async function scaleSel(preset = null) {
   const a = await ensureSel('Skala'); if (!a.length) return;
-  const base = preset?.base || await basePointDialog('Titik dasar skala', a); if (!base) return;
+  const base = preset?.base || await pickBase('SCALE', a); if (!base) return;
   const orig = cloneGeo(a);
-  const show = (x) => { if (!(x.f > 0)) { setPreview(null, { base }); return; } const g = orig.map(o => ({ ...o, pts: o.pts.map(p => p.slice()) })); MOD.scaleItems(g, base, x.f, x.z); setPreview(g, { base, info: `Skala × ${x.f}${x.z ? ' (termasuk Z)' : ''}` }); };
-  const v = preset || await form(`Skala ${a.length} objek (SCALE)`, [
-    { key: 'f', label: 'Faktor skala', type: 'number', value: 2, step: 'any' },
-    { key: 'z', label: 'Skala juga elevasi (Z)', type: 'checkbox', value: false }
-  ], { okText: 'Skala', onChange: show });
+  // jarak acuan: kursor di vertex terjauh dari titik dasar = faktor 1 (seperti menarik pegangan di AutoCAD)
+  let R0 = 0; for (const o of orig) for (const p of o.pts) R0 = Math.max(R0, Math.hypot(p[0] - base[0], p[1] - base[1]));
+  if (!(R0 > 0)) R0 = 1;
+  let copy = !!preset?.copy, sz = !!preset?.z, last = 1, refLen = null, lastQ = null;
+  const sc = (f) => orig.map(o => { const g = { ...o, pts: o.pts.map(p => p.slice()) }; MOD.scaleItems([g], base, f, sz); return g; });
+  const show = (f, q) => { last = f; setPreview(sc(f), { base, line: q ? [base, q] : null, info: `Skala × ${fD(f)}${sz ? ' (termasuk Z)' : ''}${copy ? ' • SALIN' : ''}${refLen ? ` • referensi ${fD(refLen)} m` : ''}  —  ketik ${refLen ? 'panjang baru' : 'faktor'} + Enter • C salin • Z elevasi • R referensi • Shift = kelipatan 0,1` }); };
+  let f = preset?.f;
+  while (f === undefined) {
+    const r = await T.pickPoint(`SCALE  ${refLen ? 'panjang baru' : 'faktor skala'} — gerakkan kursor / ketik angka [C = salin${copy ? ' ✓' : ''}, Z = elevasi${sz ? ' ✓' : ''}, R = referensi]`, (q, e) => {
+      const d = Math.hypot(q[0] - base[0], q[1] - base[1]); let k = refLen ? d / refLen : d / R0;
+      if (e.shiftKey) k = Math.max(0.1, Math.round(k * 10) / 10);
+      lastQ = q; show(+k.toFixed(6), q);
+    }, { onText: (t) => { const u = t.trim().toUpperCase(); if (u === 'C') { copy = !copy; show(last); return 'keep'; } if (u === 'Z') { sz = !sz; show(last); return 'keep'; } if (u === 'R') return { refMode: true }; const n = numOf(t); return n === null || !(n > 0) ? undefined : { f: refLen ? n / refLen : n }; }, onEnter: () => ({ f: last }) });
+    if (!r) { clearPreview(); return; }
+    if (r.refMode) {
+      const p1 = await T.pickPoint('SCALE referensi — klik titik pertama panjang acuan'); if (!p1) { clearPreview(); return; }
+      const p2 = await T.pickPoint('SCALE referensi — klik titik kedua panjang acuan', (q) => setPreview(sc(1), { base, line: [p1, q], info: `Panjang acuan ${fD(Math.hypot(q[0] - p1[0], q[1] - p1[1]))} m` })); if (!p2) { clearPreview(); return; }
+      refLen = Math.hypot(p2[0] - p1[0], p2[1] - p1[1]) || null; continue;
+    }
+    if (r.f !== undefined) f = r.f;
+    else if (lastQ && Math.hypot(r[0] - lastQ[0], r[1] - lastQ[1]) < 1e-6) f = last;
+    else f = Math.hypot(r[0] - base[0], r[1] - base[1]) / (refLen || R0);
+  }
   clearPreview();
-  if (!v || !(v.f > 0)) return;
-  checkpoint(); MOD.scaleItems(a.map(x => x.item), base, v.f, v.z); emit('changed'); emit('selection');
+  if (!(f > 0)) return;
+  checkpoint();
+  if (copy) { const made = a.map(({ layer, item }) => { const g = { ...item, pts: item.pts.map(p => p.slice()) }; MOD.scaleItems([g], base, f, sz); return { layer, item: addItem(layer, { ...g }) }; }); setSel(made); }
+  else MOD.scaleItems(a.map(x => x.item), base, f, sz);
+  emit('changed'); emit('selection'); toast(`${a.length} objek ${copy ? 'disalin & ' : ''}diskala × ${fD(f)}${sz ? ' (termasuk Z)' : ''}`, 'ok');
+  return f;
 }
 export async function mirrorSel(preset = null) {
   const a = await ensureSel('Cermin'); if (!a.length) return;

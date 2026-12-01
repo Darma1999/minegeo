@@ -149,7 +149,7 @@ export function serialize() {
   return JSON.stringify({
     app: 'MineGeo', format: 2, name: S.project.name, nextId: S.project.nextId,
     layers: S.project.layers, dtms: S.project.dtms, styles: S.project.styles, images: S.images, crs: S.project.crs, oblique: S.project.oblique || null,
-    settings: { zExag: st.zExag, defaultZ: st.defaultZ, colorMode: st.colorMode, labels: st.labels, snap: st.snap, pointSize: st.pointSize, prec: st.prec, stringsOnTop: st.stringsOnTop, brkMode: st.brkMode, joinMode: st.joinMode, dupMode: st.dupMode }
+    settings: { zExag: st.zExag, defaultZ: st.defaultZ, colorMode: st.colorMode, snap: st.snap, pointSize: st.pointSize, prec: st.prec, stringsOnTop: st.stringsOnTop, brkMode: st.brkMode, joinMode: st.joinMode, dupMode: st.dupMode }
   });
 }
 export function loadProject(json) {
@@ -165,7 +165,8 @@ export function loadProject(json) {
     const s = o.settings;
     for (const k of ['zExag', 'defaultZ', 'colorMode', 'pointSize', 'stringsOnTop']) if (s[k] !== undefined) S.settings[k] = s[k];
     if (s.prec) S.settings.prec = { ...S.settings.prec, ...s.prec };
-    if (s.labels && typeof s.labels === 'object') S.settings.labels = { ...S.settings.labels, ...s.labels };
+    // label No./Desk/Z kini per layer; proyek lama (label global) → diterapkan ke semua layer yang belum punya pengaturan sendiri
+    if (s.labels && typeof s.labels === 'object' && (s.labels.sn || s.labels.desc || s.labels.z)) for (const l of S.project.layers) if (!l.labels) l.labels = { sn: !!s.labels.sn, desc: !!s.labels.desc, z: !!s.labels.z };
     if (s.snap && typeof s.snap === 'object') S.settings.snap = { ...S.settings.snap, ...s.snap };
   }
   S.activeLayerId = S.project.layers[0]?.id ?? null;

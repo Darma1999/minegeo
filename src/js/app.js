@@ -349,9 +349,9 @@ async function run(cmd) {
     case 'ptedit': { const s = selected(); const vs = s && vtxSel.itemId === s.item.id && selItems().length === 1 ? [...vtxSel.set] : []; return A.editPointsProps(vs.length ? [{ layer: s.layer, item: s.item, idxs: vs.sort((a, b) => a - b) }] : null); }
     case 'styles': return A.styleEditor();
     case 'colormode': S.settings.colorMode = S.settings.colorMode === 'style' ? 'layer' : 'style'; if (S.settings.colorMode === 'style' && !S.project.styles.length) toast('Belum ada style — buka Style → Kelola style', 'warn'); emit('styles'); return;
-    case 'lbl-sn': S.settings.labels.sn = !S.settings.labels.sn; syncLabelBtns(); V.render(); return;
-    case 'lbl-desc': S.settings.labels.desc = !S.settings.labels.desc; syncLabelBtns(); V.render(); return;
-    case 'lbl-z': S.settings.labels.z = !S.settings.labels.z; syncLabelBtns(); V.render(); return;
+    case 'lbl-sn': toggleLayerLabel('sn'); return;
+    case 'lbl-desc': toggleLayerLabel('desc'); return;
+    case 'lbl-z': toggleLayerLabel('z'); return;
     case 'dtm-clip': return A.clipDTMDialog();
     case 'dtm-errors': return A.showDtmErrors();
     case 'dtm-errclear': S.dtmErrors = []; emit('dtm-errors'); return;
@@ -464,7 +464,19 @@ function buildToolbar() {
   syncSnapBtns(); syncLabelBtns();
 }
 function syncSnapBtns() { $$('.snapc').forEach(b => b.classList.toggle('on', !!S.settings.snap[b.dataset.snap])); }
-function syncLabelBtns() { $$('.lblc').forEach(b => b.classList.toggle('on', b.dataset.lbl === 'vtx' ? !!S.settings.showVertices : !!S.settings.labels[b.dataset.lbl])); }
+// label No. / Desk / Z berlaku per layer: layer yang dipilih di panel (Ctrl/Shift+klik) atau layer aktif
+function labelTargets() { const ids = MS.layers.size > 1 ? MS.layers : new Set([S.activeLayerId]); return S.project.layers.filter(l => ids.has(l.id)); }
+function toggleLayerLabel(k) {
+  const ls = labelTargets(); if (!ls.length) { toast('Belum ada layer — label berlaku per layer', 'warn'); return; }
+  const on = !ls.every(l => l.labels && l.labels[k]);
+  for (const l of ls) { const o = { ...(l.labels || {}), [k]: on }; if (!o.sn && !o.desc && !o.z) delete l.labels; else l.labels = o; }
+  S.dirty = true; V.needsStrings = true; V.render(); syncLabelBtns(); renderLeft(); updateTitle();
+  cmdLog(`Label ${{ sn: 'nomor string', desc: 'deskripsi', z: 'elevasi' }[k]} ${on ? 'ditampilkan' : 'disembunyikan'} di layer ${ls.map(l => '"' + l.name + '"').join(', ')}`);
+}
+function syncLabelBtns() {
+  const ls = labelTargets();
+  $$('.lblc').forEach(b => { const k = b.dataset.lbl; b.classList.toggle('on', k === 'vtx' ? !!S.settings.showVertices : ls.length > 0 && ls.every(l => l.labels && l.labels[k])); if (k !== 'vtx') b.title = b.title.replace(/ — berlaku.*$/, '') + ` — berlaku untuk layer ${ls.length > 1 ? ls.length + ' layer terpilih' : ls[0] ? '"' + ls[0].name + '"' : 'aktif'}`; });
+}
 
 function setTool(t) { T.setTool(t); }
 on('tool', (t) => {
@@ -497,15 +509,21 @@ function applyLayout() {
   const autoL = !noL && !LY.pin.left, autoR = !noR && !LY.pin.right;
   main.classList.toggle('noleft', noL); main.classList.toggle('noright', noR);
   main.classList.toggle('autoleft', autoL); main.classList.toggle('autoright', autoR);
+  // panel yang ditutup tetap punya tab di tepi agar bisa dikembalikan dengan satu klik (seperti tab panel lain)
+  const hidL = ['layers', 'dtm', 'img'].filter(k => LY.hide[k]), hidR = LY.hide.props ? ['props'] : [];
+  const tabsL = autoL || hidL.length > 0, tabsR = autoR || hidR.length > 0;
+  main.classList.toggle('tabsleft', tabsL); main.classList.toggle('tabsright', tabsR);
   const set = (k, v) => main.style.setProperty(k, v);
-  set('--ltc', autoL ? '30px' : '0px'); set('--lwc', noL || autoL ? '0px' : LY.lw + 'px'); set('--lsc', noL || autoL ? '0px' : '5px');
-  set('--rtc', autoR ? '30px' : '0px'); set('--rwc', noR || autoR ? '0px' : LY.rw + 'px'); set('--rsc', noR || autoR ? '0px' : '5px');
+  set('--ltc', tabsL ? '30px' : '0px'); set('--lwc', noL || autoL ? '0px' : LY.lw + 'px'); set('--lsc', noL || autoL ? '0px' : '5px');
+  set('--rtc', tabsR ? '30px' : '0px'); set('--rwc', noR || autoR ? '0px' : LY.rw + 'px'); set('--rsc', noR || autoR ? '0px' : '5px');
   if (!autoL) $('#left')?.classList.remove('open');
   if (!autoR) $('#right')?.classList.remove('open');
   // tab di strip samping untuk panel yang disembunyikan otomatis
   const lt = $('#leftTabs'), rt = $('#rightTabs');
-  if (lt) lt.innerHTML = autoL ? ['layers', 'dtm', 'img'].filter(k => !LY.hide[k]).map(k => `<button class="sidetab" data-tab="${k}" title="${PANELS[k]} — arahkan kursor / klik untuk membuka">${PANELS[k].replace(' / Orthophoto', '')}</button>`).join('') : '';
-  if (rt) rt.innerHTML = autoR ? `<button class="sidetab" data-tab="props" title="Properti — arahkan kursor / klik untuk membuka">Properti</button>` : '';
+  const short = (k) => PANELS[k].replace(' / Orthophoto', '').replace(' (DTM)', '');
+  const restoreTab = (k) => `<button class="sidetab restore" data-restore="${k}" title="Panel ${PANELS[k]} ditutup — klik untuk menampilkan lagi">＋ ${short(k)}</button>`;
+  if (lt) lt.innerHTML = (autoL ? ['layers', 'dtm', 'img'].filter(k => !LY.hide[k]).map(k => `<button class="sidetab" data-tab="${k}" title="${PANELS[k]} — arahkan kursor / klik untuk membuka">${PANELS[k].replace(' / Orthophoto', '')}</button>`).join('') : '') + hidL.map(restoreTab).join('');
+  if (rt) rt.innerHTML = (autoR ? `<button class="sidetab" data-tab="props" title="Properti — arahkan kursor / klik untuk membuka">Properti</button>` : '') + hidR.map(restoreTab).join('');
   for (const b of $$('.ppin')) { const side = b.closest('#right') ? 'right' : 'left'; b.innerHTML = LY.pin[side] ? ICON.pinOn : ICON.unpin; b.title = LY.pin[side] ? 'Sembunyikan otomatis ke samping (panel menjadi tab di tepi, muncul saat disentuh)' : 'Sematkan panel (tetap terbuka)'; }
   saveLayout();
 }
@@ -518,7 +536,7 @@ function flyOpen(side, tab) {
   $$(`#${side}Tabs .sidetab`).forEach(b => b.classList.toggle('on', b.dataset.tab === tab));
   if (side === 'left' && tab) {
     if (LY.col[tab]) { LY.col[tab] = false; applyLayout(); el.classList.add('open'); }
-    $(`[data-panel="${tab}"]`)?.scrollIntoView({ block: 'nearest' });
+    { const pe = $(`[data-panel="${tab}"]`); if (pe) { const L = $('#left'); L.scrollTop = Math.max(0, pe.offsetTop - 4); } }
   }
 }
 function flyCloseSoon(side, ms = 380) {
@@ -555,6 +573,10 @@ async function panelDialog() {
   applyLayout();
 }
 function initLayout() {
+  // jendela tidak boleh bergeser / 'bersembunyi' ke tepi: kerangka aplikasi tidak pernah digulir (mis. akibat fokus / scrollIntoView)
+  const pinFrame = () => { for (const el of [document.scrollingElement, document.body, $('#app'), $('main')]) if (el && (el.scrollLeft || el.scrollTop)) { el.scrollLeft = 0; el.scrollTop = 0; } };
+  document.addEventListener('scroll', pinFrame, true); addEventListener('resize', pinFrame); addEventListener('focus', pinFrame);
+  window.__pinFrame = pinFrame;
   for (const sec of $$('#left .panel')) {
     const k = sec.dataset.panel;
     $('.pcol', sec).onclick = () => { LY.col[k] = !LY.col[k]; applyLayout(); };
@@ -577,8 +599,8 @@ function initLayout() {
   for (const b of $$('.ppin')) b.onclick = (e) => { e.stopPropagation(); togglePin(b.closest('#right') ? 'right' : 'left'); };
   for (const side of ['left', 'right']) {
     const tabs = $(`#${side}Tabs`), el = side === 'left' ? $('#left') : $('#right');
-    tabs.addEventListener('mouseover', (e) => { const b = e.target.closest('.sidetab'); if (b) flyOpen(side, b.dataset.tab); });
-    tabs.addEventListener('click', (e) => { const b = e.target.closest('.sidetab'); if (b) flyOpen(side, b.dataset.tab); });
+    tabs.addEventListener('mouseover', (e) => { const b = e.target.closest('.sidetab'); if (b && b.dataset.tab) flyOpen(side, b.dataset.tab); });
+    tabs.addEventListener('click', (e) => { const b = e.target.closest('.sidetab'); if (!b) return; if (b.dataset.restore) { togglePanel(b.dataset.restore, true); if ($('main').classList.contains(side === 'left' ? 'autoleft' : 'autoright')) flyOpen(side, b.dataset.restore === 'props' ? 'props' : b.dataset.restore); return; } flyOpen(side, b.dataset.tab); });
     tabs.addEventListener('mouseleave', () => flyCloseSoon(side));
     el.addEventListener('mouseenter', () => { if ($('main').classList.contains(side === 'left' ? 'autoleft' : 'autoright')) clearTimeout(fly[side].t); });
     el.addEventListener('mouseleave', () => { if ($('main').classList.contains(side === 'left' ? 'autoleft' : 'autoright')) flyCloseSoon(side); });
@@ -649,6 +671,7 @@ function msMenu(kind, id, e) {
     { label: 'Sembunyikan', fn: () => msSetVisible(kind, false) },
     { label: `Pilih semua ${nm}`, key: 'Ctrl+A', fn: () => { msIds(kind).forEach(i => MS[kind].add(i)); renderLeft(); } },
     { label: 'Batal pilih', key: 'Esc', fn: () => { MS[kind].clear(); renderLeft(); } },
+    ...(kind === 'layers' || kind === 'dtm' ? orderMenu(kind, [...MS[kind]]) : []),
     ...(kind === 'layers' && n === 1 ? ['-', { label: 'Duplikat layer', key: 'Ctrl+Shift+D', fn: () => A.duplicateLayer(id) }, { label: S.project.layers.find(l => l.id === id)?.locked ? 'Buka kunci layer' : 'Kunci layer', fn: () => A.toggleLock(id) }, { label: 'Label vertex (nomor / deskripsi / Z)…', fn: () => A.vertexLabels(id) }, { label: S.clipCut ? 'Tempel ke layer ini (pindahkan objek Cut)' : 'Tempel ke layer ini', fn: () => { S.activeLayerId = id; A.pasteClip(false); } }, '-', { label: 'Simpan layer', key: 'Ctrl+S', fn: () => A.saveLayer(id) }, { label: 'Simpan layer sebagai… (file baru, file asli tetap)', key: 'Ctrl+Shift+S', fn: () => A.saveLayer(id, true) }] : []),
     ...(kind === 'layers' && n > 1 ? ['-', { label: `Kunci ${n} layer`, fn: () => [...MS.layers].forEach(i => A.toggleLock(i, true)) }, { label: `Buka kunci ${n} layer`, fn: () => [...MS.layers].forEach(i => A.toggleLock(i, false)) }] : []),
     ...(kind === 'layers' ? [{ label: n > 1 ? `Ekspor ${n} layer ke format lain…` : 'Ekspor ke format lain (DWG, SHP, KML…)…', fn: () => A.exportLayersAs(null, null, [...MS.layers]) }] : []),
@@ -658,10 +681,66 @@ function msMenu(kind, id, e) {
     { label: `Hapus ${n > 1 ? n + ' ' + nm + ' terpilih' : nm + ' ini'}`, key: 'Delete', danger: true, fn: () => msDelete(kind) }
   ]);
 }
+// ---- urutan layer / DTM: naik, turun, paling atas, paling bawah, atau seret di daftar ----
+const ORDER_ARR = { layers: () => S.project.layers, dtm: () => S.project.dtms };
+function reorderList(kind, ids, how, targetId = null, after = false) {
+  const arr = ORDER_ARR[kind]?.(); if (!arr || !arr.length) return false;
+  const set = new Set(ids); const moving = arr.filter(o => set.has(o.id)); if (!moving.length) return false;
+  const before = arr.map(o => o.id).join(',');
+  let res;
+  if (how === 'top') res = [...moving, ...arr.filter(o => !set.has(o.id))];
+  else if (how === 'bottom') res = [...arr.filter(o => !set.has(o.id)), ...moving];
+  else if (how === 'up' || how === 'down') {
+    res = arr.slice();
+    const idx = res.map((o, i) => set.has(o.id) ? i : -1).filter(i => i >= 0);
+    if (how === 'up') { for (const i of idx) if (i > 0 && !set.has(res[i - 1].id)) [res[i - 1], res[i]] = [res[i], res[i - 1]]; }
+    else { for (const i of idx.reverse()) if (i < res.length - 1 && !set.has(res[i + 1].id)) [res[i + 1], res[i]] = [res[i], res[i + 1]]; }
+  } else if (how === 'to') {
+    if (set.has(targetId)) return false;
+    const rest = arr.filter(o => !set.has(o.id)); let k = rest.findIndex(o => o.id === targetId); if (k < 0) return false;
+    if (after) k++; res = [...rest.slice(0, k), ...moving, ...rest.slice(k)];
+  } else return false;
+  if (res.map(o => o.id).join(',') === before) return false;
+  checkpoint(); arr.splice(0, arr.length, ...res);
+  S.dirty = true; T.invalidateProj(); V.needsRebuild = true; V.needsStrings = true; V.render(); renderLeft(); updateTitle();
+  cmdLog(`Urutan ${MS_NAME[kind]} diubah (${moving.length} dipindah ${{ top: 'ke paling atas', bottom: 'ke paling bawah', up: 'naik', down: 'turun', to: 'dengan seret' }[how]})`);
+  return true;
+}
+window.__reorder = reorderList;
+// seret baris untuk mengubah urutan (tidak mengganggu tombol / slider / warna di dalam baris)
+function rowDrag(row, kind, id) {
+  row.dataset.oid = id;
+  row.addEventListener('mousedown', (e) => {
+    if (e.button !== 0 || e.target.closest('button,input,select,textarea')) return;
+    const y0 = e.clientY, list = row.parentElement; let on = false, tgt = null, aft = false;
+    const clear = () => list.querySelectorAll('.drop-b,.drop-a').forEach(r => r.classList.remove('drop-b', 'drop-a'));
+    const mv = (ev) => {
+      if (!on && Math.abs(ev.clientY - y0) < 6) return;
+      if (!on) { on = true; row.classList.add('dragging'); document.body.classList.add('rowdrag'); }
+      clear(); const r = document.elementFromPoint(ev.clientX, ev.clientY)?.closest('.lrow');
+      tgt = r && r.parentElement === list ? r : null;
+      if (tgt) { const b = tgt.getBoundingClientRect(); aft = ev.clientY > b.top + b.height / 2; tgt.classList.add(aft ? 'drop-a' : 'drop-b'); }
+    };
+    const up = () => {
+      removeEventListener('mousemove', mv); removeEventListener('mouseup', up);
+      if (!on) return;
+      row.classList.remove('dragging'); document.body.classList.remove('rowdrag'); clear();
+      row.__noClick = true; setTimeout(() => { row.__noClick = false; }, 0);
+      if (tgt && tgt !== row) { const ids = MS[kind].has(id) && MS[kind].size > 1 ? [...MS[kind]] : [id]; reorderList(kind, ids, 'to', +tgt.dataset.oid || tgt.dataset.oid, aft); }
+    };
+    addEventListener('mousemove', mv); addEventListener('mouseup', up);
+  });
+}
+function orderMenu(kind, ids) {
+  const n = ids.length, nm = n > 1 ? `${n} ${MS_NAME[kind]}` : MS_NAME[kind];
+  return ['-', { label: `Naikkan ${nm}`, key: 'Alt+↑', fn: () => reorderList(kind, ids, 'up') }, { label: `Turunkan ${nm}`, key: 'Alt+↓', fn: () => reorderList(kind, ids, 'down') },
+    { label: 'Pindah ke paling atas', fn: () => reorderList(kind, ids, 'top') }, { label: 'Pindah ke paling bawah', fn: () => reorderList(kind, ids, 'bottom') }];
+}
 function msRow(row, kind, id, onPlain) {
+  if (kind === 'layers' || kind === 'dtm') rowDrag(row, kind, id);
   if (MS[kind].has(id) && (kind !== 'layers' || MS[kind].size > 1)) row.classList.add('msel');
   row.addEventListener('click', (e) => {
-    if (e.target.closest('button,input')) return;
+    if (e.target.closest('button,input') || row.__noClick) return;
     const multi = e.ctrlKey || e.metaKey || e.shiftKey;
     msClick(kind, id, e);
     if (!multi && onPlain) onPlain();
@@ -683,7 +762,7 @@ function renderLeft() {
     row.innerHTML = `<button class="ib vis" title="Tampil / sembunyi">${ly.visible ? ICON.eye : ICON.eyeoff}</button>
       <input type="color" class="sw" value="${ly.color}" title="Warna layer (mode warna layer)">
       <div class="lname" title="${esc(ly.name)}${fname ? ' — file: ' + esc(ly.file.path) : ''}${dirty ? ' — BELUM DISIMPAN' : ''} • klik = layer aktif, Ctrl/Shift+klik = pilih banyak, klik ganda = ganti nama"><span>${ly.locked ? `<b class="lkb" title="Layer terkunci">${ICON.lock}</b>` : ''}${dirty ? '<b class="dot">●</b> ' : ''}${esc(ly.name)}</span></div>
-      <div class="lmeta"><small>${ly.vlabels ? '<span class="ctag" title="Label vertex aktif (klik kanan → Label vertex)">label</span> ' : ''}${ly.contour ? `<span class="ctag" title="Layer kontur — klik kanan untuk ubah / perbarui">kontur ${ly.contour.iv} m</span> ` : ''}${ly.items.length} segmen • ${n.toLocaleString('id-ID')} titik${A.hiddenCount(ly) ? ` • <span class="warnc" title="Ctrl+G untuk menampilkan">${A.hiddenCount(ly)} disembunyikan</span>` : ''}${fname ? ' • ' + esc(fname) : ''}</small>
+      <div class="lmeta"><small>${ly.labels ? `<span class="ctag" title="Label string aktif di layer ini (chip No./Desk/Z di toolbar)">${[ly.labels.sn && 'No', ly.labels.desc && 'Desk', ly.labels.z && 'Z'].filter(Boolean).join('·')}</span> ` : ''}${ly.vlabels ? '<span class="ctag" title="Label vertex aktif (klik kanan → Label vertex)">label</span> ' : ''}${ly.contour ? `<span class="ctag" title="Layer kontur — klik kanan untuk ubah / perbarui">kontur ${ly.contour.iv} m</span> ` : ''}${ly.items.length} segmen • ${n.toLocaleString('id-ID')} titik${A.hiddenCount(ly) ? ` • <span class="warnc" title="Ctrl+G untuk menampilkan">${A.hiddenCount(ly)} disembunyikan</span>` : ''}${fname ? ' • ' + esc(fname) : ''}</small>
       <button class="ib lk ${ly.locked ? 'on' : ''}" title="${ly.locked ? 'Terkunci — klik untuk membuka kunci' : 'Kunci layer (objek tidak bisa diubah)'}">${ly.locked ? ICON.lock : ICON.unlock}</button>
       <button class="ib sv ${dirty ? 'need' : ''}" title="${dirty ? 'Belum disimpan — klik untuk simpan' : 'Tersimpan'} (Shift+klik = simpan sebagai format lain)">${ICON.save}</button>
       <button class="ib zm" title="Zoom ke layer">${ICON.fit}</button>
@@ -726,6 +805,7 @@ function renderLeft() {
   }
   renderImages();
   for (const k of Object.keys(MS)) msHeader(k);
+  syncLabelBtns();
 }
 function renderImages() {
   const G = $('#imgList'); if (!G) return;
@@ -1245,6 +1325,12 @@ function runUI(act) {
 async function execCmd(raw) {
   const t = raw.trim();
   const dig = ['line', 'point', 'poly', 'clip'].includes(S.tool);
+  // perintah interaktif (putar / skala): angka atau opsi yang diketik saat menunggu titik
+  if (S.tool === 'ppoint' && T.getPPick()) {
+    const pk = T.getPPick();
+    if (!t && pk.onEnter) { const r = pk.onEnter(); if (r !== undefined && r !== null) { cmdLog('↵'); T.feedPPickValue(r); } return; }
+    if (t && pk.onText) { const r = pk.onText(t); if (r === 'keep') { cmdLog(t); setPrompt(); return; } if (r !== undefined && r !== null) { cmdLog(t); T.feedPPickValue(r); return; } }
+  }
   if (!t && S.tool === 'pick') { cmdLog('↵ selesai memilih'); T.finishPick(true); return; }
   if (!t && S.tool === 'select' && T.finishPolySel()) { cmdLog('↵ seleksi polygon'); return; }
   if (!t && S.tool === 'mid') { cmdLog('↵ selesai'); setTool('select'); return; }
@@ -1359,6 +1445,10 @@ function onKey(e) {
     const cmd = SC_MAP.get(combo);
     if (cmd) { e.preventDefault(); if (cmd === 'osnap') { const on = !(S.settings.snap.point || S.settings.snap.line); S.settings.snap.point = on; S.settings.snap.line = on; syncSnapBtns(); cmdLog(on ? '<Osnap aktif>' : '<Osnap mati>'); return; } if (/^(undo|redo|copy|cut|paste|del)$/.test(cmd)) run(cmd); else runUI(cmd); return; }
     if (e.ctrlKey || e.metaKey || e.altKey) { if (e.altKey) e.preventDefault(); return; }
+  }
+  if (e.altKey && !e.ctrlKey && (k === 'arrowup' || k === 'arrowdown') && (panelFocus === 'layers' || panelFocus === 'dtm')) {
+    e.preventDefault(); const ids = MS[panelFocus].size ? [...MS[panelFocus]] : panelFocus === 'layers' && S.activeLayerId ? [S.activeLayerId] : [];
+    if (ids.length) reorderList(panelFocus, ids, k === 'arrowup' ? 'up' : 'down'); return;
   }
   if (e.ctrlKey || e.metaKey || e.altKey) return;
   const dig = ['line', 'point', 'poly', 'clip'].includes(S.tool);
@@ -1515,6 +1605,6 @@ function init() {
     api.onOpenProject((p) => A.openProject(p));
     api.startupFile().then(p => { if (p) A.openProject(p); }).catch(() => { });
   } else window.addEventListener('beforeunload', (e) => { if (S.dirty) { e.preventDefault(); e.returnValue = ''; } });
-  window.__mg = { S, V, run, emit, A, T, IMG };
+  window.__mg = { S, V, run, emit, A, T, IMG, layout: () => LY, togglePanel, reorder: reorderList };
 }
 window.addEventListener('DOMContentLoaded', init);
