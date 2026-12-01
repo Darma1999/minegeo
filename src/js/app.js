@@ -391,7 +391,7 @@ const TOOLBAR = [
   { name: 'File', items: [{ cmd: 'imp-str', icon: 'open', title: 'Impor string Surpac (.str)' }, { cmd: 'lsave', icon: 'save', title: 'Simpan layer aktif ke filenya (Ctrl+S)' }, { cmd: 'lsaveas', icon: 'saveas', title: 'Simpan layer aktif sebagai file baru (Ctrl+Shift+S) — file asli tidak diubah; file baru dibuka sebagai layer baru (atau layer dipindah ke file baru, bisa dipilih)' }, { cmd: 'field', icon: 'table', title: 'Data Studio: buka & edit data lapangan TXT (TXT)' }] },
   { name: 'Pilih & navigasi', items: [{ tool: 'select', title: 'Pilih / edit — klik objek, seret kotak kiri→kanan (window) atau kanan→kiri (crossing)' }, { selmodes: true }, { tool: 'pan', title: 'Geser tampilan (PAN)' }, { tool: 'orbit', title: 'Orbit 3D — seret kiri putar, kanan zoom (3DO)' }] },
   { name: 'Gambar', items: [{ tool: 'point', title: 'Gambar titik (PO)' }, { tool: 'line', title: 'Gambar garis (L / PL)' }, { tool: 'poly', title: 'Gambar polygon (POL)' }, { cmd: 'dup-extend', icon: 'cont', title: 'Lanjutkan garis dari ujung / titik mandiri (LJ)' }, { cmd: 'typecoord', icon: 'key', title: 'Ketik koordinat titik (K)' }, { tool: 'mid', title: 'Titik tengah — klik titik A lalu B, titik baru dibuat di tengahnya (MID)' }, { digopts: true }, { cmd: 'draw-line', icon: 'ruler2', title: 'Garis dengan panjang & azimuth (LL)' }, { tool: 'rect', title: 'Persegi panjang ala AutoCAD — 2 sudut / dari tengah, ukuran & rotasi di panel (REC)' }, { tool: 'circle', title: 'Lingkaran — pusat & jari-jari / 2P / 3P (CIRCLE)' }, { tool: 'arc', title: 'Busur — 3 titik / pusat-awal-akhir (ARC)' }, { tool: 'ngon', title: 'Poligon beraturan n sisi (NGON)' }, { tool: 'ellipse', title: 'Elips (EL)' }] },
-  { name: 'Titik & string', items: [{ tool: 'vmove', title: 'Pindah titik (MV)' }, { tool: 'vins', title: 'Sisip titik (IV)' }, { tool: 'vdup', title: 'Duplikat vertex / tambah titik dari ujung (DUP)' }, { tool: 'vdel', title: 'Hapus titik — pilih bila bertumpuk (DV)' }, { tool: 'sdel', title: 'Hapus segmen (DS)' }, { tool: 'brk', title: 'Break: di titik / antar vertex / segmen / string (BR)' }, { tool: 'join', title: 'Join: string sama / antar string (J)' }, { tool: 'renum', title: 'Ganti nomor string (SN)' }] },
+  { name: 'Titik & string', items: [{ tool: 'vmove', title: 'Pindah titik / objek (MV) — seret vertex = pindah titik, seret garis = pindah objek, Shift+seret vertex = pindah objek dari vertex itu' }, { tool: 'vins', title: 'Sisip titik (IV) — tahan & seret untuk langsung memindah titik baru' }, { tool: 'vdup', title: 'Duplikat vertex / tambah titik dari ujung (DUP)' }, { tool: 'vdel', title: 'Hapus titik — pilih bila bertumpuk (DV)' }, { tool: 'sdel', title: 'Hapus segmen (DS)' }, { tool: 'brk', title: 'Break: di titik / antar vertex / segmen / string (BR)' }, { tool: 'join', title: 'Join: string sama / antar string (J)' }, { tool: 'renum', title: 'Ganti nomor string (SN)' }] },
   { name: 'Modifikasi', items: [{ cmd: 'move2', icon: 'move2', title: 'Pindah 2 titik (M)' }, { cmd: 'rotate', icon: 'rotate', title: 'Putar (RO)' }, { cmd: 'scale', icon: 'scale', title: 'Skala (SC)' }, { cmd: 'mirror', icon: 'mirror', title: 'Cermin (MI)' }, { cmd: 'offset', icon: 'offset', title: 'Offset ala Surpac (O)' }] },
   { name: 'Boundary & klip', items: [{ cmd: 'bnd', icon: 'boundary', title: 'Buat boundary otomatis dari titik terluar / DTM (BND)' }, { cmd: 'clip-sel', icon: 'clipb', title: 'Klip data dengan string batas terpilih (CLIPB)' }, { tool: 'clip', title: 'Klip manual — digitize batas (CLIP)' }] },
   { name: 'Tampil / sembunyi', items: [{ cmd: 'hide', icon: 'hide', title: 'Sembunyikan objek terpilih' }, { cmd: 'isolate', icon: 'isolate', title: 'Tampilkan hanya objek terpilih' }, { cmd: 'unhide', icon: 'unhide', title: 'Tampilkan semua objek tersembunyi' }, { cmd: 'strvis', icon: 'strvis', title: 'Tampil / sembunyi per nomor string (HS)' }] },
@@ -1317,20 +1317,20 @@ async function osnapDialog() {
   if (!v) return;
   Object.assign(S.settings.snap, v); syncSnapBtns();
 }
+// Esc ala AutoCAD: Esc pertama membatalkan operasi yang sedang berjalan (tetap di alat itu), Esc berikutnya kembali
+// ke alat Pilih (alat bawaan); di alat Pilih Esc mengosongkan seleksi.
 function escAction() {
   if (T.cancelCandidate()) { cmdLog('*Batal*'); return; }
   if (T.cancelStackPick()) { cmdLog('*Batal*'); return; }
   if (T.cancelLasso()) { cmdLog('*Batal seleksi area*'); return; }
   if (S.tool === 'pick') { T.finishPick(false); cmdLog('*Batal*'); return; }
   if (S.tool === 'ppoint') { T.cancelPPick(); cmdLog('*Batal*'); return; }
-  if (T.SH.isShapeTool(S.tool)) { if (T.SH.shapeCount()) T.SH.resetShape(); else setTool('select'); cmdLog('*Batal*'); return; }
-  if (S.tool === 'mid') { if (!T.midBack()) setTool('select'); cmdLog('*Batal*'); return; }
+  if (S.tool === 'select') { if (T.hasTemp()) T.cancelOp(); else if (S.sel.length) { S.sel = []; emit('selection'); } cmdLog('*Batal*'); return; }
+  if (S.tool === 'mid') { if (!T.midBack()) { setTool('select'); cmdLog('*Batal* — kembali ke Pilih'); } else cmdLog('*Batal*'); return; }
   const dig = ['line', 'point', 'poly', 'clip'].includes(S.tool);
   if (dig && T.getCont()) { T.finishDigitize(true); cmdLog('*Selesai — titik yang sudah ditambahkan disimpan*'); return; }
-  if (dig) T.finishDigitize(false);
-  else if (S.tool !== 'select') { T.resetTemp(); if (S.tool === 'measure') renderRight(); else setTool('select'); }
-  else { S.sel = []; emit('selection'); }
-  cmdLog('*Batal*');
+  if (T.hasTemp()) { if (dig) T.finishDigitize(false); else T.cancelOp(); if (S.tool === 'measure') renderRight(); cmdLog('*Batal*  (Esc lagi = kembali ke Pilih)'); return; }
+  setTool('select'); cmdLog('*Batal* — kembali ke Pilih');
 }
 
 function onKey(e) {
