@@ -550,3 +550,17 @@ input[type=range], input[type=checkbox] { accent-color: var(--accent); }
 .xsv { display: flex; flex-direction: column; gap: 6px; }
 .xsv .xscv { width: 100%; height: min(62vh, 620px); border-radius: 8px; cursor: crosshair; }
 .xsv .xsinfo { min-height: 20px; font-size: 12px; }
+
+/* pemilih objek / vertex bertumpuk */
+.candpick { position: absolute; z-index: 40; min-width: 260px; max-width: 420px; background: var(--panel, #111827); border: 1px solid var(--border, #334155); border-radius: 10px; box-shadow: 0 10px 30px rgba(0,0,0,.45); padding: 4px; font-size: 12px; }
+.candpick .ch { padding: 4px 8px 6px; font-weight: 600; color: var(--muted, #94a3b8); }
+.candpick button { display: flex; gap: 8px; width: 100%; text-align: left; align-items: flex-start; background: transparent; border: 0; color: var(--text, #e2e8f0); padding: 6px 8px; border-radius: 7px; cursor: pointer; }
+.candpick button:hover { background: color-mix(in srgb, #f59e0b 18%, transparent); }
+.candpick button b { min-width: 16px; color: #f59e0b; }
+.candpick button span { display: flex; flex-direction: column; gap: 2px; }
+.candpick button small { color: var(--muted, #94a3b8); }
+.cadprog { position: fixed; right: 16px; bottom: 44px; z-index: 90; width: 340px; background: var(--panel, #111827); border: 1px solid var(--border, #334155); border-radius: 10px; padding: 8px 10px; font-size: 12px; box-shadow: 0 8px 24px rgba(0,0,0,.4); }
+.cadprog .bar { height: 6px; background: rgba(148,163,184,.25); border-radius: 4px; margin-top: 6px; overflow: hidden; }
+.cadprog .bar i { display: block; height: 100%; background: var(--accent, #22d3ee); width: 2%; transition: width .2s; }
+.plotprev { background: #e2e8f0; padding: 10px; border-radius: 8px; max-height: 70vh; overflow: auto; }
+.plotprev svg { box-shadow: 0 4px 18px rgba(0,0,0,.35); background: #fff; }

@@ -19,6 +19,8 @@ contextBridge.exposeInMainWorld('mg', {
   cadRead: (p, opts) => ipcRenderer.invoke('cad:read', p, opts),
   pathForFile: (f) => { try { return webUtils.getPathForFile(f); } catch { return null; } },
   odaFind: (custom) => ipcRenderer.invoke('cad:oda-find', custom),
+  cadCancel: () => ipcRenderer.invoke('cad:cancel'),
+  onCadProgress: (fn) => ipcRenderer.on('cad:progress', (_e, d) => fn(d)),
   cadWriteDwg: (dxfText, outPath, opts) => ipcRenderer.invoke('cad:write-dwg', dxfText, outPath, opts),
   pickDir: (opts) => ipcRenderer.invoke('file:pickDir', opts),
   htmlToPdf: (html, outPath, opts) => ipcRenderer.invoke('pdf:fromHtml', html, outPath, opts),

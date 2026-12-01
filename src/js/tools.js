@@ -53,6 +53,7 @@ export const TOOL_INFO = {
   clip: 'Klip manual: gambar polygon batas, Enter / klik kanan untuk selesai'
 };
 const DIG = new Set(['point', 'line', 'poly', 'clip', 'measure', 'section']);
+let hoverPin = null;  // vertex yang dipilih dari daftar bertumpuk (alat pindah titik)
 let midA = null;   // alat titik tengah: { p:[x,y,z], ref } titik A terpilih
 export const getMidA = () => midA;
 let cont = null;   // lanjutkan garis dari vertex / titik mandiri (alat duplikat vertex)
@@ -69,6 +70,7 @@ export function setTool(t) {
   if (S.tool === 'ppoint' && ppick && t !== 'ppoint') { const r = ppick; ppick = null; r.resolve(null); }
   if ((S.tool === 'line' || S.tool === 'point' || S.tool === 'poly') && tmp.length) finishDigitize(true);
   const wasShape = SH.isShapeTool(S.tool);
+  if (cand) cancelCandidate(); hoverPin = null;
   S.tool = t; tmp = []; joinFirst = null; box = null; lasso = null; cont = null; stackPick = null; hoverV = null; midA = null; if (t !== 'identify') idInfo = null;
   if (SH.isShapeTool(t)) SH.beginShape(t); else if (wasShape) SH.endShape();
   emit('tool', t); V.render();
@@ -384,6 +386,107 @@ export async function midPick(s) {
 }
 export function midBack() { if (!midA) return false; midA = null; emit('mid'); V.render(); return true; }
 
+// ---------------- pemilih objek / vertex bertumpuk (dipakai bersama semua alat) ----------------
+// Bila beberapa objek berbeda berada dalam toleransi klik dengan jarak hampir sama, jangan langsung ambil yang
+// pertama: tampilkan daftar kandidat (layer, string, jenis, vertex, deskripsi, koordinat) — arahkan = sorot di peta,
+// klik = pilih, Esc / klik di luar = batal.
+let cand = null;   // { list, hover, resolve, el }
+export const getCandPick = () => cand;
+function segCandidates(sx, sy, r = 8, filter) {
+  const out = [];
+  visibleItems((ly, it) => {
+    if (it.type !== 'line' || (filter && !filter(it))) return;
+    const P = proj(it), n = P.length; let best = null;
+    for (let i = 0; i < n - 1 + (it.closed ? 1 : 0); i++) {
+      const q = distPointSeg(sx, sy, P[i], P[(i + 1) % n]);
+      if (q.d <= r && (!best || q.d < best.d)) { const A = it.pts[i], B = it.pts[(i + 1) % n], t = q.t; best = { d: q.d, layer: ly, item: it, seg: i, t, p: [A[0] + t * (B[0] - A[0]), A[1] + t * (B[1] - A[1]), (+A[2] || 0) + t * ((+B[2] || 0) - (+A[2] || 0)), ''] }; }
+    }
+    if (best) out.push(best);
+  });
+  return out.sort((a, b) => a.d - b.d);
+}
+function vtxCandidates(sx, sy, r = 10, filter) {
+  const out = [];
+  visibleItems((ly, it) => {
+    if (filter && !filter(it)) return;
+    const P = proj(it); let best = null;
+    for (let i = 0; i < P.length; i++) { const d = Math.hypot(P[i][0] - sx, P[i][1] - sy); if (d <= r && (!best || d < best.d)) best = { d, layer: ly, item: it, idx: i, p: it.pts[i] }; }
+    if (best) out.push(best);
+  });
+  return out.sort((a, b) => a.d - b.d);
+}
+const ambiguous = (list, tol = 2.5) => list.length > 1 && list[1].d - list[0].d <= tol;
+function candLabel(c) {
+  const it = c.item, kind = it.type === 'points' ? 'titik mandiri' : it.closed ? 'polygon' : 'garis';
+  const vi = c.idx !== undefined ? c.idx : c.seg;
+  const p = c.idx !== undefined ? c.p : it.pts[c.seg];
+  const desc = (c.idx !== undefined ? c.p[3] : it.pts.find(q => q[3])?.[3]) || '';
+  return { main: `${c.layer.name} • string ${it.sn} • ${kind}${c.layer.locked ? ' 🔒' : ''}`, sub: `${c.idx !== undefined ? 'vertex' : 'segmen'} ${vi + 1}/${it.pts.length}${desc ? ' • ' + desc : ''} • X ${fmt(p[0], 3)} Y ${fmt(p[1], 3)} Z ${fmt(p[2], 3)}` };
+}
+export function chooseCandidate(list, sx, sy, title = 'Objek bertumpuk — pilih') {
+  return new Promise(resolve => {
+    if (cand) { cand.el.remove(); cand.resolve(null); }
+    const el = document.createElement('div'); el.className = 'candpick';
+    el.innerHTML = `<div class="ch">${title} (${list.length})</div>` + list.slice(0, 14).map((c, i) => { const l = candLabel(c); return `<button data-i="${i}"><b>${i + 1}</b><span>${l.main}<small>${l.sub}</small></span></button>`; }).join('');
+    const host = V.ov.parentElement; host.appendChild(el);
+    const W = host.clientWidth, H = host.clientHeight;
+    el.style.left = Math.min(sx + 14, W - el.offsetWidth - 6) + 'px'; el.style.top = Math.max(4, Math.min(sy + 10, H - el.offsetHeight - 6)) + 'px';
+    const done = (v) => { if (!cand || cand.el !== el) return; cand = null; el.remove(); document.removeEventListener('keydown', onKey, true); document.removeEventListener('pointerdown', onOut, true); V.render(); resolve(v); };
+    const onKey = (e) => { if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); done(null); } else if (/^[1-9]$/.test(e.key) && list[+e.key - 1]) { e.preventDefault(); e.stopPropagation(); done(list[+e.key - 1]); } };
+    const onOut = (e) => { if (!el.contains(e.target)) { e.stopPropagation(); e.preventDefault(); done(null); } };
+    cand = { list, hover: 0, resolve, el };
+    el.querySelectorAll('button').forEach(b => {
+      b.onmouseenter = () => { cand.hover = +b.dataset.i; V.render(); };
+      b.onclick = (e) => { e.stopPropagation(); done(list[+b.dataset.i]); };
+    });
+    setTimeout(() => { document.addEventListener('keydown', onKey, true); document.addEventListener('pointerdown', onOut, true); }, 0);
+    V.render();
+  });
+}
+export function cancelCandidate() { if (!cand) return false; const c = cand; cand = null; c.el.remove(); c.resolve(null); V.render(); return true; }
+// segmen / vertex dengan pemilih bila ambigu
+async function pickSeg(sx, sy, r = 8, filter) { const l = segCandidates(sx, sy, r, filter); if (!l.length) return null; return ambiguous(l) ? chooseCandidate(l, sx, sy, 'Garis bertumpuk — pilih') : l[0]; }
+async function pickVtx(sx, sy, r = 10, filter) {
+  const l = vtxCandidates(sx, sy, r, filter); if (!l.length) return null;
+  // vertex pada posisi sama (beda objek) juga ambigu
+  return ambiguous(l, 1.5) ? chooseCandidate(l, sx, sy, 'Vertex bertumpuk — pilih') : l[0];
+}
+async function pickAny(sx, sy, r = 8, filter) {
+  const segs = segCandidates(sx, sy, r, filter);
+  const pts = vtxCandidates(sx, sy, r, it => it.type === 'points' || it.pts.length === 1).filter(c => !filter || filter(c.item));
+  const all = [...segs, ...pts].sort((a, b) => a.d - b.d);
+  if (!all.length) return null;
+  return ambiguous(all) ? chooseCandidate(all, sx, sy) : all[0];
+}
+
+function brkExplode(hit, mode) {
+  if (!hit) { toast('Klik pada garis', 'warn'); return; }
+  if (lockedHit(hit)) return;
+  checkpoint();
+  if (mode === 'segment') { const r = E.explodeToPoints(hit.layer, hit.item); setSel([]); emit('changed'); toast(`Segmen string ${hit.item.sn} dipecah menjadi ${r.n} titik mandiri`, 'ok'); }
+  else { const r = E.explodeString(hit.layer, hit.item.sn); setSel([]); emit('changed'); toast(`String ${hit.item.sn}: ${r.segs} segmen dipecah menjadi ${r.n} titik mandiri`, 'ok'); }
+}
+function brkEdge(s) {
+  if (!s) { toast('Klik pada garis di antara 2 vertex', 'warn'); return; }
+  if (lockedHit(s)) return;
+  checkpoint();
+  const r = E.breakEdge(s.layer, s.item, s.seg);
+  setSel(r.lines.map(item => ({ layer: s.layer, item }))); emit('changed');
+  toast(r.lines.length ? `Garis diputus di antara vertex ${s.seg + 1}–${s.seg + 2}${r.points ? `, ${r.points} titik menjadi titik mandiri` : ''}` : `Garis 2 vertex dipecah menjadi ${r.points} titik mandiri`, 'ok');
+}
+async function brkPoint(v, sx, sy) {
+  if (v && v.item.type === 'line') {
+    if (lockedHit(v)) return;
+    checkpoint(); const r = E.breakAtVertex(v.layer, v.item, v.idx);
+    if (!r) { toast('Tidak bisa break di ujung string terbuka — pakai opsi "Antar 2 vertex" untuk memisahkan titik ujung', 'warn'); return; }
+    setSel(r.map(item => ({ layer: v.layer, item }))); emit('changed'); toast('String dipecah di vertex', 'ok'); return;
+  }
+  const s = await pickSeg(sx, sy, 8);
+  if (!s) { toast('Klik pada vertex atau segmen garis', 'warn'); return; }
+  if (lockedHit(s)) return;
+  checkpoint(); const r = E.breakAtPoint(s.layer, s.item, s.seg, s.p);
+  setSel(r.map(item => ({ layer: s.layer, item }))); emit('changed'); toast('String dipecah', 'ok');
+}
 // layer terkunci: alat edit menolak dengan pesan jelas (penjaga pusat di state.js tetap jadi pengaman terakhir)
 function lockedHit(h) {
   if (h && h.layer && h.layer.locked) { toast(`Layer "${h.layer.name}" terkunci — objek tidak bisa diubah (buka kunci di panel layer)`, 'warn'); return true; }
@@ -412,9 +515,17 @@ function onDown(e, sx, sy) {
     return;
   }
   if (t === 'vmove') {
-    const v = findVertex(sx, sy, 10);
+    if (hoverPin && Math.hypot(V.project(hoverPin.p)[0] - sx, V.project(hoverPin.p)[1] - sy) < 12 && hoverPin.item.pts[hoverPin.idx] === hoverPin.p) {
+      const v = hoverPin; hoverPin = null; if (lockedHit(v)) return;
+      drag = { kind: 'vertex', layer: v.layer, item: v.item, idx: v.idx, moved: false, x0: sx, y0: sy }; return;
+    }
+    hoverPin = null;
+    const l = vtxCandidates(sx, sy, 10);
+    if (!l.length) return;
+    if (ambiguous(l, 1.5)) { chooseCandidate(l, sx, sy, 'Vertex bertumpuk — pilih yang dipindah (lalu seret)').then(v => { if (!v || lockedHit(v)) return; hoverPin = v; toast(`Dipilih: string ${v.item.sn} vertex ${v.idx + 1} — seret dari titik itu untuk memindah`, 'info'); }); return; }
+    const v = l[0];
     if (lockedHit(v)) return;
-    if (v) drag = { kind: 'vertex', layer: v.layer, item: v.item, idx: v.idx, moved: false, x0: sx, y0: sy };
+    drag = { kind: 'vertex', layer: v.layer, item: v.item, idx: v.idx, moved: false, x0: sx, y0: sy };
     return;
   }
   if (t === 'pan') { drag = { kind: 'pan', x: sx, y: sy }; return; }
@@ -432,10 +543,12 @@ function onDown(e, sx, sy) {
   if (t === 'identify') { idInfo = identifyAt(sx, sy); emit('identify', idInfo); V.render(); return; }
   if (t === 'mid') { const s = midSnapAt(sx, sy); if (!s) { toast('Klik tepat pada vertex / titik' + (S.settings.snap.line ? ' atau garis' : '') + ' yang sudah ada', 'warn'); return; } midPick(s); return; }
   if (t === 'vins') {
-    const s = findSegment(sx, sy, 8);
-    if (!s) { toast('Klik tepat pada segmen garis', 'warn'); return; }
-    if (lockedHit(s)) return;
-    checkpoint(); E.insertVertex(s.item, s.seg, s.p); setSel([s]); emit('changed'); return;
+    pickSeg(sx, sy, 8).then(s => {
+      if (!s) { toast('Klik tepat pada segmen garis', 'warn'); return; }
+      if (lockedHit(s)) return;
+      checkpoint(); E.insertVertex(s.item, s.seg, s.p); setSel([s]); emit('changed');
+    });
+    return;
   }
   if (t === 'vdup') {
     const v = findVertex(sx, sy, 10);
@@ -475,56 +588,30 @@ function onDown(e, sx, sy) {
     checkpoint(); E.deleteVertex(v.layer, v.item, v.idx); emit('changed'); return;
   }
   if (t === 'sdel') {
-    const s = findSegment(sx, sy, 8);
-    if (!s) { toast('Klik tepat pada segmen', 'warn'); return; }
-    if (lockedHit(s)) return;
-    checkpoint(); const r = E.deleteSegment(s.layer, s.item, s.seg); setSel(r.map(item => ({ layer: s.layer, item }))); emit('changed'); return;
+    pickSeg(sx, sy, 8).then(s => {
+      if (!s) { toast('Klik tepat pada segmen', 'warn'); return; }
+      if (lockedHit(s)) return;
+      checkpoint(); const r = E.deleteSegment(s.layer, s.item, s.seg); setSel(r.map(item => ({ layer: s.layer, item }))); emit('changed');
+    });
+    return;
   }
   if (t === 'brk') {
     const mode = S.settings.brkMode || 'point';
     if (mode === 'segment' || mode === 'string') {
-      const hit = findAnyItem(sx, sy, 9, it => it.type === 'line');
-      if (!hit) { toast('Klik pada garis', 'warn'); return; }
-      if (lockedHit(hit)) return;
-      checkpoint();
-      if (mode === 'segment') {
-        const r = E.explodeToPoints(hit.layer, hit.item);
-        setSel([]); emit('changed'); toast(`Segmen string ${hit.item.sn} dipecah menjadi ${r.n} titik mandiri`, 'ok');
-      } else {
-        const r = E.explodeString(hit.layer, hit.item.sn);
-        setSel([]); emit('changed'); toast(`String ${hit.item.sn}: ${r.segs} segmen dipecah menjadi ${r.n} titik mandiri`, 'ok');
-      }
-      return;
+      pickSeg(sx, sy, 9).then(hit => brkExplode(hit, mode)); return;
     }
     if (mode === 'edge') {
-      const s = findSegment(sx, sy, 9);
-      if (!s) { toast('Klik pada garis di antara 2 vertex', 'warn'); return; }
-      if (lockedHit(s)) return;
-      checkpoint();
-      const r = E.breakEdge(s.layer, s.item, s.seg);
-      setSel(r.lines.map(item => ({ layer: s.layer, item }))); emit('changed');
-      toast(r.lines.length ? `Garis diputus di antara vertex ${s.seg + 1}–${s.seg + 2}${r.points ? `, ${r.points} titik menjadi titik mandiri` : ''}` : `Garis 2 vertex dipecah menjadi ${r.points} titik mandiri`, 'ok');
-      return;
+      pickSeg(sx, sy, 9).then(s => brkEdge(s)); return;
     }
-    const v = findVertex(sx, sy, 9);
-    if (v && v.item.type === 'line') {
-      if (lockedHit(v)) return;
-      checkpoint(); const r = E.breakAtVertex(v.layer, v.item, v.idx);
-      if (!r) { toast('Tidak bisa break di ujung string terbuka — pakai opsi "Antar 2 vertex" untuk memisahkan titik ujung', 'warn'); return; }
-      setSel(r.map(item => ({ layer: v.layer, item }))); emit('changed'); toast('String dipecah di vertex', 'ok'); return;
-    }
-    const s = findSegment(sx, sy, 8);
-    if (!s) { toast('Klik pada vertex atau segmen garis', 'warn'); return; }
-    if (lockedHit(s)) return;
-    checkpoint(); const r = E.breakAtPoint(s.layer, s.item, s.seg, s.p);
-    setSel(r.map(item => ({ layer: s.layer, item }))); emit('changed'); toast('String dipecah', 'ok'); return;
+    pickVtx(sx, sy, 9, it => it.type === 'line').then(v => brkPoint(v, sx, sy)); return;
   }
   if (t === 'join') { joinClick(sx, sy); return; }
   if (t === 'renum') {
-    const hit = findAnyItem(sx, sy, 9);
+    pickAny(sx, sy, 9).then(hit => {
     if (!hit) return;
     if (lockedHit(hit)) return;
-    setSel([hit]); emit('selection'); emit('renumber-request', hit); return;
+    setSel([hit]); emit('selection'); emit('renumber-request', hit); });
+    return;
   }
   if (DIG.has(t)) {
     const s = snapAt(sx, sy);
@@ -619,9 +706,9 @@ function expandSel(list) {
   list.forEach(f => f.layer.items.forEach(it => { if (it.sn === f.item.sn && !it.hidden && !seen.has(it.id)) { seen.add(it.id); out.push({ layer: f.layer, item: it }); } }));
   return out;
 }
-function clickSelect(x, y, add) {
+async function clickSelect(x, y, add) {
   const mode = S.selMode || 'segment';
-  const hit = findAnyItem(x, y);
+  const hit = await pickAny(x, y, 8);
   if (hit) {
     if (mode !== 'string' && hit.item.type === 'points' && hit.idx !== undefined) hit.item = isolatePoints(hit.layer, hit.item, [hit.idx]);
     const list = expandSel([hit]);
@@ -986,6 +1073,7 @@ function drawOverlay(ctx, v) {
     ctx.restore();
   }
   if (stackPick) { ctx.save(); drawStackPick(ctx, v); ctx.restore(); }
+  if (cand && cand.list[cand.hover]) { const c = cand.list[cand.hover]; ctx.save(); drawItemPath(ctx, v, c.item, '#f59e0b'); const q = v.project(c.idx !== undefined ? c.p : c.p); ctx.strokeStyle = '#f59e0b'; ctx.lineWidth = 2.5; ctx.beginPath(); ctx.arc(q[0], q[1], 9, 0, Math.PI * 2); ctx.stroke(); ctx.restore(); }
   if (SH.isShapeTool(S.tool)) { ctx.save(); drawShapePreview(ctx, v, accent); ctx.restore(); }
   if (tmp.length && DIG.has(S.tool)) {
     const col = S.tool === 'section' ? '#f43f5e' : S.tool === 'clip' ? '#f59e0b' : accent;

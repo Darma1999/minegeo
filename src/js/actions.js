@@ -11,6 +11,7 @@ import * as IO from './io.js';
 import * as CAD from './cad.js';
 import * as CV from './convert.js';
 import * as XS from './xsec.js';
+import * as PL from './plot.js';
 import { buildTIN, contours, smoothLine, simplifyLine, clipPolyline, lineLength, TinIndex, volumeExact, tinStats, polyArea, polyLength, bboxOf } from './geom.js';
 import { form, message, toast, esc, fmt } from './ui.js';
 
@@ -204,6 +205,7 @@ export async function importDWG(given) {
     const r = await api.cadRead(f.path, { odaPath });
     if (r.ok && r.db) { await importCadDb(r.db, f.name, 'DWG'); continue; }
     if (r.ok && r.dxfText) { toast(`${f.name} dibaca lewat ODA File Converter`, 'info'); await importCadDb(CAD.dxfToDb(r.dxfText), f.name, 'DWG (via ODA)'); continue; }
+    if (r.cancelled) { toast(`${f.name}: ${r.error}`, 'warn'); continue; }
     const go = await message('DWG tidak dapat dibaca', `<p><b>${esc(f.name)}</b> tidak dapat dibaca oleh pembaca DWG bawaan (LibreDWG).</p><p class="muted">${esc(r.error || '')}</p>
       <p>Cadangan: <b>ODA File Converter</b> (gratis dari opendesign.com) — ${r.oda && /tidak ditemukan/.test(r.oda) ? 'belum terpasang / tidak ditemukan.' : esc(r.oda || '')}</p>
       <p class="muted">Setelah dipasang, MineGeo otomatis menemukannya di Program Files\\ODA. Bila dipasang di lokasi lain, pilih file ODAFileConverter.exe. Alternatif lain: simpan sebagai DXF di AutoCAD lalu impor DXF.</p>`,
@@ -1405,6 +1407,87 @@ export async function volume(stockpile = false) {
     }
   } catch (e) { toast(e.message, 'error'); }
 }
+// ================= PLOT PETA KE PDF =================
+const PLOT_TPL_KEY = 'mg-plot-templates';
+export function plotTemplates() { try { return JSON.parse(localStorage.getItem(PLOT_TPL_KEY) || '{}'); } catch { return {}; } }
+function plotData(o) {
+  const dashOf = (line) => ({ dash: '2 1.2', dot: '0.4 1', dashdot: '2 1 0.4 1' })[line] || '';
+  const layers = S.project.layers.filter(l => l.visible).map(l => ({ name: l.name, color: l.color, items: l.items.filter(i => !i.hidden).map(i => { let st = null; try { st = effStyle(l, i); } catch { } if (st && st.visible === false) return null; return { type: i.type, closed: i.closed, pts: i.pts, color: st?.color || l.color, width: st?.width || 1, dash: dashOf(st?.line) }; }).filter(Boolean) }));
+  const legend = [];
+  if (S.settings.colorMode === 'style' && S.project.styles.length) {
+    const used = new Set(); for (const l of layers) for (const it of l.items) used.add(it.color + '|' + (it.dash || '') + '|' + it.type);
+    for (const st of S.project.styles) { if (st.visible === false) continue; const key = st.color; if ([...used].some(u => u.startsWith(key))) legend.push({ color: st.color, label: st.name || `String ${st.from}${st.to !== st.from ? '–' + st.to : ''}`, dash: dashOf(st.line) }); }
+  } else for (const l of layers) if (l.items.length) legend.push({ color: l.color, label: l.name, kind: l.items.every(i => i.type === 'points') ? 'point' : 'line' });
+  const crs = S.project.crs?.zone ? `WGS 84 / UTM zona ${S.project.crs.zone}${S.project.crs.south ? 'S' : 'N'} (EPSG:${(S.project.crs.south ? 32700 : 32600) + S.project.crs.zone})` : 'Koordinat proyek (m)';
+  return { layers, legend, crs, dtms: S.project.dtms.filter(d => d.visible).map(d => ({ name: d.name, pts: d.pts, tris: d.tris, color: '#94a3b8' })) };
+}
+export async function plotMap(ctx = {}) {
+  let o = { ...PL.PLOT_DEFAULTS, title: S.project.name || 'Peta Situasi', ...(S.settings.plot || {}) };
+  const ext = extent(true);
+  if (!ext) { toast('Tidak ada data yang tampil untuk diplot', 'warn'); return null; }
+  let center = ctx.center ? ctx.center.slice(0, 2) : [(ext[0] + ext[2]) / 2, (ext[1] + ext[3]) / 2];
+  const settings = async () => {
+    const tpls = plotTemplates();
+    const v = ctx.preset || await form('Plot peta ke PDF', [
+      { key: 'tpl', label: 'Template tata letak', type: 'select', value: '', options: [{ value: '', label: '— pengaturan saat ini —' }, ...Object.keys(tpls).map(k => ({ value: 'T:' + k, label: 'Template: ' + k })), { value: 'qpt', label: 'Impor template QGIS (.qpt)… (sebagian: ukuran kertas, judul, label, skala)' }] },
+      { key: 'paper', label: 'Kertas', type: 'select', value: o.paper, options: Object.keys(PL.PAPERS).map(k => ({ value: k, label: `${k} (${PL.PAPERS[k][0]} × ${PL.PAPERS[k][1]} mm)` })) },
+      { key: 'orient', label: 'Orientasi', type: 'select', value: o.orient, options: [{ value: 'landscape', label: 'Lanskap' }, { value: 'portrait', label: 'Potret' }] },
+      { key: 'scale', label: 'Skala 1 :', type: 'number', value: o.scale },
+      { key: 'where', label: 'Pusat peta', type: 'select', value: ctx.center ? 'view' : 'ext', options: [{ value: 'view', label: 'Tengah tampilan saat ini' }, { value: 'ext', label: 'Tengah seluruh data yang tampil' }] },
+      { key: 'fit', label: 'Hitung skala agar semua data muat', type: 'checkbox', value: false },
+      { key: 'margin', label: 'Margin (mm)', type: 'number', value: o.margin },
+      { key: 'panel', label: 'Panel judul & legenda', type: 'select', value: o.panel, options: [{ value: 'right', label: 'Di kanan' }, { value: 'bottom', label: 'Di bawah' }, { value: 'none', label: 'Tanpa panel (peta penuh)' }] },
+      { key: 'title', label: 'Judul', value: o.title }, { key: 'subtitle', label: 'Sub judul', value: o.subtitle },
+      { key: 'company', label: 'Perusahaan / instansi', value: o.company }, { key: 'author', label: 'Dibuat oleh', value: o.author },
+      { key: 'note', label: 'Catatan / anotasi (baris baru = baris baru)', type: 'textarea', value: o.note },
+      { key: 'gridIv', label: 'Interval grid koordinat (m, 0 = otomatis)', type: 'number', value: o.gridIv, step: 'any' },
+      { key: 'gridLines', label: 'Grid berupa garis (mati = tanda silang)', type: 'checkbox', value: o.gridLines },
+      { key: 'gridLabels', label: 'Label koordinat grid di tepi bingkai', type: 'checkbox', value: o.gridLabels },
+      { key: 'legend', label: 'Legenda otomatis (layer / style yang tampil)', type: 'checkbox', value: o.legend },
+      { key: 'legendManual', label: 'Legenda manual (per baris: #rrggbb; keterangan)', type: 'textarea', value: o.legendManual },
+      { key: 'scaleBar', label: 'Skala batang', type: 'checkbox', value: o.scaleBar }, { key: 'north', label: 'Panah utara', type: 'checkbox', value: o.north },
+      { key: 'coordInfo', label: 'Informasi koordinat / sistem proyeksi', type: 'checkbox', value: o.coordInfo },
+      { key: 'dtmWire', label: 'Tampilkan jaring DTM tipis', type: 'checkbox', value: o.dtmWire },
+      { key: 'lineScale', label: 'Faktor tebal garis', type: 'number', value: o.lineScale, step: 'any' }, { key: 'fontScale', label: 'Faktor ukuran teks', type: 'number', value: o.fontScale, step: 'any' }
+    ], { okText: 'Pratinjau', wide: true });
+    if (!v) return false;
+    if (v.tpl && v.tpl.startsWith('T:')) { o = { ...o, ...tpls[v.tpl.slice(2)] }; S.settings.plot = { ...o }; return 'again'; }
+    if (v.tpl === 'qpt') {
+      const f = await openText([{ name: 'Template tata letak QGIS', extensions: ['qpt', 'xml'] }], false, 'Impor template QGIS');
+      if (f && f[0]) { const q = PL.parseQPT(f[0].text); o = { ...o, ...q }; S.settings.plot = { ...o }; toast(`Template QGIS dibaca (sebagian): ${Object.keys(q).join(', ') || 'tidak ada elemen yang dikenali'}`, Object.keys(q).length ? 'ok' : 'warn'); }
+      return 'again';
+    }
+    const { tpl, where, fit, ...rest } = v;
+    o = { ...o, ...rest, scale: v.scale > 0 ? Math.round(v.scale) : o.scale, margin: v.margin >= 0 ? v.margin : 10 };
+    center = where === 'view' && ctx.center ? ctx.center.slice(0, 2) : [(ext[0] + ext[2]) / 2, (ext[1] + ext[3]) / 2];
+    if (fit) { const g = PL.pageGeom({ ...o, scale: 1000 }, center); const need = Math.max((ext[2] - ext[0]) / (g.map.w / 1000), (ext[3] - ext[1]) / (g.map.h / 1000)) * 1.05; o.scale = [100, 200, 250, 500, 1000, 1250, 2000, 2500, 5000, 10000, 20000, 25000, 50000, 100000].find(s => s >= need) || Math.ceil(need / 1000) * 1000; center = [(ext[0] + ext[2]) / 2, (ext[1] + ext[3]) / 2]; }
+    S.settings.plot = { ...o };
+    return true;
+  };
+  for (;;) { const r = await settings(); if (r === false) return null; if (r === true) break; }
+  const build = () => { const d = plotData(o); return PL.plotSVG(d.layers, o, center, { legend: d.legend, crs: d.crs, dtms: d.dtms, date: new Date().toLocaleDateString('id-ID', { day: '2-digit', month: 'long', year: 'numeric' }) }); };
+  let res = build();
+  if (ctx.out) { const p = await savePlotPDF(res.svg, o, ctx.out); return { ...res, path: p, o }; }
+  for (;;) {
+    const body = document.createElement('div'); body.className = 'plotprev'; body.innerHTML = res.svg;
+    const svgEl = body.querySelector('svg'); svgEl.removeAttribute('width'); svgEl.removeAttribute('height'); svgEl.style.width = '100%'; svgEl.style.height = 'auto';
+    const act = await message(`Pratinjau plot — ${o.paper} ${o.orient === 'landscape' ? 'lanskap' : 'potret'}, skala 1:${o.scale.toLocaleString('id-ID')}`, '', { body, xwide: true, buttons: [{ label: 'Pengaturan…', value: 'set' }, { label: 'Simpan sebagai template…', value: 'tpl' }, { label: 'Ekspor PDF', primary: true, value: 'pdf' }, { label: 'Tutup', value: null }] });
+    if (act === 'set') { for (;;) { const r = await settings(); if (r === false) break; if (r === true) { res = build(); break; } } continue; }
+    if (act === 'tpl') { const v = await form('Simpan template tata letak', [{ key: 'n', label: 'Nama template', value: o.title }]); if (v && v.n) { const t = plotTemplates(); const { title: _t, ...keep } = o; t[v.n] = { ...keep, title: o.title }; localStorage.setItem(PLOT_TPL_KEY, JSON.stringify(t)); toast(`Template "${v.n}" disimpan — bisa dipakai ulang di proyek lain`, 'ok'); } continue; }
+    if (act === 'pdf') { await savePlotPDF(res.svg, o); continue; }
+    return res;
+  }
+}
+async function savePlotPDF(svg, o, outPath = null) {
+  if (!api?.htmlToPdf) { toast('Ekspor PDF hanya di aplikasi desktop', 'warn'); return null; }
+  const p = outPath || await api.saveFile({ defaultPath: safeName(o.title || 'peta') + '.pdf', filters: [{ name: 'PDF', extensions: ['pdf'] }], pickOnly: true, title: 'Simpan plot PDF' });
+  if (!p) return null;
+  const r = await api.htmlToPdf(PL.plotHTML(svg, o), p, { cssPage: true, margins: { top: 0, bottom: 0, left: 0, right: 0 } });
+  if (!r.ok) { toast('Gagal membuat PDF: ' + r.error, 'error'); return null; }
+  toast(`Plot PDF ${o.paper} skala 1:${o.scale.toLocaleString('id-ID')} disimpan: ${String(p).split(/[\\/]/).pop()}`, 'ok');
+  return p;
+}
+
 // ================= PENAMPANG BANYAK DARI GARIS =================
 // state untuk sinkronisasi dengan peta (dibaca overlay di app.js)
 export const xsState = { lines: [], cursor: null, pins: [] };

@@ -1,6 +1,6 @@
 # Laporan uji akurasi MineGeo
 
-Tanggal: 2026-12-01 • 226/226 uji lulus
+Tanggal: 2026-12-01 • 234/234 uji lulus
 
 Setiap uji membandingkan hasil MineGeo dengan nilai teoretis yang diketahui pasti (rumus geometri, bidang analitik, nilai referensi UTM). Koordinat uji memakai angka UTM besar (E 538.000, N 9.935.000) untuk memastikan tidak ada kehilangan presisi.
 
@@ -325,3 +325,16 @@ Setiap uji membandingkan hasil MineGeo dengan nilai teoretis yang diketahui past
 | Plot ke layer: skala horizontal | 1000 m | 1000 m | 0.0e+0 | 1e-9 | ✅ lulus |
 | Plot ke layer: skala vertikal (VE 2×) | 1940 m | 1940 m | 0.0e+0 | 1e-9 | ✅ lulus |
 | Plot: bingkai, grid (label CH/RL), profil, judul | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+
+## 20. Plot peta PDF: skala, grid, skala batang
+
+| Uji | Nilai seharusnya | Hasil MineGeo | Deviasi | Toleransi | Status |
+|---|---|---|---|---|---|
+| Skala: 1 m dunia = 1 mm kertas pada 1:1000 | 1 mm/m | 1 mm/m | 0.0e+0 | 1e-12 | ✅ lulus |
+| 100 m dunia = 100 mm di kertas (1:1000) | 100 mm | 100 mm | 0.0e+0 | 1e-9 | ✅ lulus |
+| Pusat peta di tengah bingkai (X) | 170.5 mm | 170.5 mm | 0.0e+0 | 1e-9 | ✅ lulus |
+| Utara ke atas (Y kertas mengecil saat Northing bertambah) | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| SVG: grid label koordinat pada kelipatan interval & posisi tepat | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| SVG: legenda, skala, panah utara, objek tergambar | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| Skala batang: panjang mm = meter × skala | 50 mm | 50 mm | 0.0e+0 | 1e-9 | ✅ lulus |
+| Template QGIS (.qpt) dibaca sebagian: A3 lanskap, judul, sub judul, skala | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |

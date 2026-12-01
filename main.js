@@ -3,6 +3,7 @@ const { app, BrowserWindow, ipcMain, dialog, shell, net } = require('electron');
 const { spawn } = require('child_process');
 const os = require('os');
 const path = require('path');
+const { Worker } = require('worker_threads');
 const fs = require('fs');
 
 let win = null;
@@ -183,6 +184,8 @@ function odaToDxf(file, exe) {
       clearTimeout(tm);
       const out = path.join(outDir, 'gambar.dxf');
       if (!fs.existsSync(out)) return done({ ok: false, error: 'ODA File Converter tidak menghasilkan DXF' });
+      const sz = fs.statSync(out).size;
+      if (sz > 450 * 1048576) { done({ ok: false, error: `DXF hasil ODA terlalu besar (${(sz / 1048576).toFixed(0)} MB) untuk dibaca sekaligus — bagi gambar per layer / area di CAD lalu impor bertahap` }); return; }
       done({ ok: true, text: fs.readFileSync(out, 'latin1') });
     });
   });
@@ -231,25 +234,34 @@ ipcMain.handle('file:pickDir', async (_e, opts = {}) => {
   return r.canceled || !r.filePaths[0] ? null : r.filePaths[0];
 });
 
+const cadWorkers = new Set();
+ipcMain.handle('cad:cancel', async () => { const n = cadWorkers.size; for (const w of cadWorkers) { try { w._cancel = true; w.terminate(); } catch { } } return n; });
 ipcMain.handle('cad:read', async (_e, p, opts = {}) => {
   const ext = path.extname(p).toLowerCase();
   let err = null;
+  const send = (stage, pct) => { try { _e.sender.send('cad:progress', { stage, pct, file: path.basename(p) }); } catch { } };
   if (!opts.forceOda) {
-    try {
-      const { m, lib } = await getLibre();
-      const buf = fs.readFileSync(p);
-      const input = ext === '.dxf' ? buf.toString('latin1') : buf.buffer.slice(buf.byteOffset, buf.byteOffset + buf.byteLength);
-      const d = lib.dwg_read_data(input, ext === '.dxf' ? m.Dwg_File_Type.DXF : m.Dwg_File_Type.DWG);
-      if (!d) throw new Error('LibreDWG tidak dapat membaca file ini');
-      let db; try { db = lib.convert(d); } finally { try { lib.dwg_free(d); } catch { } }
-      const s = slimDb(db);
-      if (!s.entities.length && ext === '.dwg') throw new Error('Tidak ada objek terbaca');
-      return { ok: true, via: 'libredwg', db: s };
-    } catch (e) { err = String(e && e.message || e); }
+    // baca di worker thread: proses utama & jendela tetap responsif, memori worker bisa lebih besar, ada progres
+    const r = await new Promise((resolve) => {
+      let w;
+      try { w = new Worker(path.join(__dirname, 'cadworker.js'), { workerData: { file: p, base: libreBase(), ext }, resourceLimits: { maxOldGenerationSizeMb: 8192 } }); }
+      catch (e) { resolve({ ok: false, error: String(e) }); return; }
+      cadWorkers.add(w);
+      const lim = Math.max(1, +opts.timeoutMin || 20) * 60000;
+      const tm = setTimeout(() => { resolve({ ok: false, error: `Membaca file melebihi ${Math.round(lim / 60000)} menit — dihentikan. Coba ODA File Converter atau bagi gambar.` }); w.terminate(); }, lim);
+      w.on('exit', () => { clearTimeout(tm); cadWorkers.delete(w); });
+      w.on('message', (m) => { if (m.type === 'progress') send(m.stage, m.pct); else if (m.type === 'done') { resolve({ ok: true, db: m.db }); w.terminate(); } else if (m.type === 'error') { resolve({ ok: false, error: m.error }); w.terminate(); } });
+      w.on('error', (e) => resolve({ ok: false, error: /memory|heap/i.test(String(e)) ? 'Memori tidak cukup untuk membaca file ini (' + String(e) + ')' : String(e) }));
+      w.on('exit', (c) => { if (c !== 0) resolve(w._cancel ? { ok: false, cancelled: true, error: 'Pembacaan DWG dibatalkan' } : { ok: false, error: 'Pembaca DWG berhenti (kode ' + c + ') — kemungkinan memori habis' }); });
+    });
+    if (r.ok) { send('Selesai', 100); return { ok: true, via: 'libredwg', db: r.db }; }
+    send('Selesai', 100);
+    if (r.cancelled) return { ok: false, cancelled: true, error: r.error };
+    err = r.error;
   }
   if (ext === '.dwg') {
     const exe = findOda(opts.odaPath);
-    if (exe) { const r = await odaToDxf(p, exe); if (r.ok) return { ok: true, via: 'oda', dxfText: r.text, note: err }; return { ok: false, error: err, oda: r.error }; }
+    if (exe) { send('Mengonversi lewat ODA File Converter…', 30); const r = await odaToDxf(p, exe); if (r.ok) return { ok: true, via: 'oda', dxfText: r.text, note: err }; return { ok: false, error: err, oda: r.error }; }
     return { ok: false, error: err, oda: 'ODA File Converter tidak ditemukan' };
   }
   return { ok: false, error: err };

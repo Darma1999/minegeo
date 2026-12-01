@@ -20,6 +20,7 @@ import * as SHP from '../src/js/shapes.js';
 import * as CAD from '../src/js/cad.js';
 import * as CV from '../src/js/convert.js';
 import * as XS from '../src/js/xsec.js';
+import * as PL from '../src/js/plot.js';
 import { readFileSync as rfs } from 'fs';
 
 const R = [];
@@ -706,6 +707,25 @@ sec('19. Penampang banyak dari garis');
   check('Plot ke layer: skala horizontal', 1000 + s0.prof[0].segs[0][0][0], p0[0][0], 1e-9, 'm');
   check('Plot ke layer: skala vertikal (VE 2×)', 2000 - (s0.zmax - s0.prof[0].segs[0][0][1]) * 2, p0[0][1], 1e-9, 'm');
   checkTrue('Plot: bingkai, grid (label CH/RL), profil, judul', items.some(i => i.sn === 9000 && i.closed) && items.some(i => /^CH /.test(i.pts[0][3])) && items.some(i => /^RL /.test(i.pts[0][3])) && items.some(i => i.sn === 9200));
+}
+
+sec('20. Plot peta PDF: skala, grid, skala batang');
+{
+  const o = { ...PL.PLOT_DEFAULTS, paper: 'A3', orient: 'landscape', margin: 10, scale: 1000, panel: 'right', gridIv: 50 };
+  const g = PL.pageGeom(o, [500000, 9100000]);
+  check('Skala: 1 m dunia = 1 mm kertas pada 1:1000', 1, g.k, 1e-12, 'mm/m');
+  const a = g.toP(500000, 9100000), b = g.toP(500100, 9100000);
+  check('100 m dunia = 100 mm di kertas (1:1000)', 100, b[0] - a[0], 1e-9, 'mm');
+  check('Pusat peta di tengah bingkai (X)', g.map.x + g.map.w / 2, a[0], 1e-9, 'mm');
+  const N = g.toP(500000, 9100050);
+  checkTrue('Utara ke atas (Y kertas mengecil saat Northing bertambah)', N[1] < a[1] && Math.abs(a[1] - N[1] - 50) < 1e-9);
+  const layers = [{ name: 'L', color: '#ff0000', items: [{ type: 'line', closed: false, pts: [[499950, 9100000, 0], [500050, 9100000, 0]] }] }];
+  const r = PL.plotSVG(layers, o, [500000, 9100000], { legend: [{ color: '#ff0000', label: 'L' }], crs: 'UTM 51S' });
+  checkTrue('SVG: grid label koordinat pada kelipatan interval & posisi tepat', r.labels.length > 0 && r.labels.every(l => Math.abs(l.v / 50 - Math.round(l.v / 50)) < 1e-9) && r.labels.filter(l => l.axis === 'E').every(l => Math.abs(l.mm - g.toP(l.v, 0)[0]) < 1e-9));
+  checkTrue('SVG: legenda, skala, panah utara, objek tergambar', /Legenda/.test(r.svg) && /Skala 1 : 1\.000/.test(r.svg) && />U</.test(r.svg) && r.nDrawn === 1);
+  check('Skala batang: panjang mm = meter × skala', r.scaleBar.meters * g.k, r.scaleBar.mm, 1e-9, 'mm');
+  const q = PL.parseQPT('<Layout><PageCollection><LayoutItem type="65638" size="420,297,mm"/></PageCollection><LayoutItem type="65641" labelText="Peta Tambang Blok A"/><LayoutItem type="65641" labelText="PT Contoh"/><LayoutItem type="65639" scale="2500"/></Layout>');
+  checkTrue('Template QGIS (.qpt) dibaca sebagian: A3 lanskap, judul, sub judul, skala', q.paper === 'A3' && q.orient === 'landscape' && q.title === 'Peta Tambang Blok A' && q.subtitle === 'PT Contoh' && q.scale === 2500);
 }
 
 // ===================================================================

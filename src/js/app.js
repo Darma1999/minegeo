@@ -112,7 +112,7 @@ const MENUS = [
     { label: 'Layer baru', cmd: 'layer-new' }, { label: 'Duplikat layer aktif', cmd: 'layer-dup', key: 'Ctrl+Shift+D' }, { label: 'Kunci / buka kunci layer aktif', cmd: 'layer-lock' }, { label: 'Label vertex layer aktif…', cmd: 'vlabel' }, { label: 'Simpan layer aktif', cmd: 'lsave', key: 'Ctrl+S' },
     { label: 'Simpan layer aktif sebagai… (file baru; file asli tetap)', cmd: 'lsaveas', key: 'Ctrl+Shift+S' }, { label: 'Simpan semua layer yang berubah', cmd: 'lsaveall' },
     { h: 'Lainnya' },
-    { label: 'Simpan gambar tampilan (PNG)', cmd: 'png' }, { label: 'Pengaturan…', cmd: 'settings' }, '-', { label: 'Keluar', cmd: 'quit' }] },
+    { label: 'Simpan gambar tampilan (PNG)', cmd: 'png' }, { label: 'Plot peta ke PDF (skala, grid, legenda)…', cmd: 'plot', key: 'Ctrl+P' }, { label: 'Pengaturan…', cmd: 'settings' }, '-', { label: 'Keluar', cmd: 'quit' }] },
   { label: 'Data', items: [
     { h: 'Impor' },
     { label: 'String Surpac (.str)…', cmd: 'imp-str' }, { label: 'DTM Surpac (.dtm + .str)…', cmd: 'imp-dtm' }, { label: 'AutoCAD DXF (.dxf)…', cmd: 'imp-dxf' }, { label: 'AutoCAD DWG (.dwg)…', cmd: 'imp-dwg' }, { label: 'Shapefile (.shp)…', cmd: 'imp-shp' },
@@ -344,6 +344,7 @@ async function run(cmd) {
     case 'pnl-layers': return togglePanel('layers'); case 'pnl-dtm': return togglePanel('dtm'); case 'pnl-img': return togglePanel('img'); case 'pnl-props': return togglePanel('props'); case 'panels': return panelDialog(); case 'pin-left': return togglePin('left'); case 'pin-right': return togglePin('right'); case 'crs': return A.crsDialog();
     case 'layer-new': return A.newLayer();
     case 'recent': return A.recentDialog();
+    case 'plot': return A.plotMap({ center: V.toWorld(V.C) });
     case 'topts': return A.convertToPoints();
     case 'ptedit': { const s = selected(); const vs = s && vtxSel.itemId === s.item.id && selItems().length === 1 ? [...vtxSel.set] : []; return A.editPointsProps(vs.length ? [{ layer: s.layer, item: s.item, idxs: vs.sort((a, b) => a - b) }] : null); }
     case 'styles': return A.styleEditor();
@@ -1137,10 +1138,11 @@ const CMDS = [
   [['PANEL', 'PNL'], 'panels', 'Atur tata letak panel (tampil / sembunyi)'],
   [['LA', 'LAYER'], 'layer-new', 'Layer baru'],
   [['RECENT', 'TERAKHIR'], 'recent', 'Buka proyek terakhir'],
+  [['PLOT', 'PDFPLOT', 'CETAK'], 'plot', 'Plot peta ke PDF (kertas, skala, grid koordinat, legenda, skala batang, panah utara)'],
   [['TOPTS', 'CONVPTS', 'TOPOINTS'], 'topts', 'Konversi objek terpilih menjadi titik (banyak sekaligus)'],
   [['PTEDIT', 'EDITPT', 'PROPS'], 'ptedit', 'Edit X/Y/Z/deskripsi banyak titik sekaligus'],
   [['LDUP', 'DUPLAYER', 'LAYDUP'], 'layer-dup', 'Duplikat layer aktif (salinan terpisah)'],
-  [['XSEC', 'XS', 'SECTIONS', 'PENAMPANG'], 'xsec', 'Penampang dari garis terpilih (urutan pilihan, gaya, sinkron peta, plot ke layer)'],
+  [['XSEC', 'SECTIONS', 'PENAMPANG', 'MULTISEC'], 'xsec', 'Penampang dari garis terpilih (urutan pilihan, gaya, sinkron peta, plot ke layer)'],
   [['VLABEL', 'LABELV', 'PTLABEL'], 'vlabel', 'Label vertex layer aktif (nomor titik / deskripsi / Z)'],
   [['LOCK', 'LAYLCK', 'UNLOCK', 'LAYULK'], 'layer-lock', 'Kunci / buka kunci layer aktif'],
   [['CUT', 'CUTCLIP'], 'cut', 'Potong objek terpilih (pindah ke layer lain dengan Tempel)'],
@@ -1216,7 +1218,7 @@ function parsePoint(t) {
 const SHORTCUTS = [
   // file & edit
   ['Ctrl+N', 'new'], ['Ctrl+O', 'open'], ['Ctrl+I', 'imp-str'], ['Ctrl+S', 'lsave'], ['Ctrl+Shift+S', 'lsaveas'], ['Ctrl+Alt+S', 'save'],
-  ['Ctrl+Z', 'undo'], ['Ctrl+Y', 'redo'], ['Ctrl+Shift+Z', 'redo'], ['Ctrl+C', 'copy'], ['Ctrl+X', 'cut'], ['Ctrl+Shift+O', 'recent'], ['Ctrl+Shift+D', 'layer-dup'], ['Ctrl+Shift+I', 'selinv'], ['Ctrl+V', 'paste'], ['Ctrl+Shift+V', 'paste2'],
+  ['Ctrl+Z', 'undo'], ['Ctrl+Y', 'redo'], ['Ctrl+Shift+Z', 'redo'], ['Ctrl+C', 'copy'], ['Ctrl+X', 'cut'], ['Ctrl+P', 'plot'], ['Ctrl+Shift+O', 'recent'], ['Ctrl+Shift+D', 'layer-dup'], ['Ctrl+Shift+I', 'selinv'], ['Ctrl+V', 'paste'], ['Ctrl+Shift+V', 'paste2'],
   ['Ctrl+A', 'sellayer'], ['Delete', 'del'], ['Ctrl+K', 'palette'], ['Ctrl+D', 'field'],
   // tampil / sembunyi
   ['Ctrl+H', 'hide'], ['Ctrl+Shift+H', 'isolate'], ['Ctrl+G', 'unhide'], ['F4', 'strvis'], ['Ctrl+B', 'panels'], ['Alt+A', 'contour'], ['Ctrl+Shift+G', 'goto'],
@@ -1316,6 +1318,7 @@ async function osnapDialog() {
   Object.assign(S.settings.snap, v); syncSnapBtns();
 }
 function escAction() {
+  if (T.cancelCandidate()) { cmdLog('*Batal*'); return; }
   if (T.cancelStackPick()) { cmdLog('*Batal*'); return; }
   if (T.cancelLasso()) { cmdLog('*Batal seleksi area*'); return; }
   if (S.tool === 'pick') { T.finishPick(false); cmdLog('*Batal*'); return; }
@@ -1451,6 +1454,13 @@ function init() {
   $('#addSat').innerHTML = ICON.globe; $('#addSat').onclick = () => runUI('sat');
   $('#projName').ondblclick = () => A.renameProject();
   initLayout();
+  // progres membaca DWG besar (dikirim dari worker di proses utama)
+  if (api?.onCadProgress) api.onCadProgress((d) => {
+    let el = document.getElementById('cadProg');
+    if (!el) { el = document.createElement('div'); el.id = 'cadProg'; el.className = 'cadprog'; el.innerHTML = '<div class="t"></div><div class="bar"><i></i></div><button class="btn small">Batalkan</button>'; el.querySelector('button').onclick = () => { api.cadCancel(); el.remove(); toast('Pembacaan DWG dibatalkan', 'warn'); }; document.body.appendChild(el); }
+    el.querySelector('.t').textContent = `${d.file}: ${d.stage}`; el.querySelector('i').style.width = Math.max(2, Math.min(100, d.pct || 0)) + '%';
+    clearTimeout(el._t); if ((d.pct || 0) >= 100) el._t = setTimeout(() => el.remove(), 900); else el._t = setTimeout(() => el.remove(), 120000);
+  });
   T.initTools(V);
   // penampang banyak: garis penampang bernomor, posisi kursor penampang & penanda di peta
   on('xsec', () => V.render());
