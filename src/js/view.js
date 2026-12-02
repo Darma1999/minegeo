@@ -586,7 +586,7 @@ export class GView {
   readTheme() {
     const cs = getComputedStyle(document.documentElement);
     const g = (n) => cs.getPropertyValue(n).trim();
-    this.colors = { bg: g('--canvas-bg'), grid: g('--grid'), gridText: g('--grid-text'), sel: g('--sel'), text: g('--text'), accent: g('--accent'), overlay: g('--overlay'), muted: g('--muted') };
+    this.colors = { bg: g('--canvas-bg'), grid: g('--grid'), gridText: g('--grid-text'), sel: g('--sel'), text: g('--map-text') || g('--text'), accent: g('--accent'), overlay: g('--overlay'), muted: g('--map-muted') || g('--muted') };
     this.scene.background = new THREE.Color(this.colors.bg || '#0a1020');
   }
 
@@ -749,7 +749,7 @@ export class GView {
   // label vertex per layer (nomor titik / deskripsi / Z) — hanya layer yang diaktifkan labelnya. Label yang
   // akan bertumpuk dengan label lain dilewati (sel grid layar), teks diberi halo agar terbaca; data tidak diubah.
   drawVertexLabels(ly, budget) {
-    const ctx = this.ctx, o = ly.vlabels; const halo = getComputedStyle(document.documentElement).getPropertyValue('--bg').trim() || '#0b1020';
+    const ctx = this.ctx, o = ly.vlabels; const halo = getComputedStyle(document.documentElement).getPropertyValue('--map-halo').trim() || '#0b1020';
     const dz = o.zdec ?? 3; const occ = new Set();
     ctx.save(); ctx.font = '11px Consolas, Segoe UI, monospace'; ctx.textBaseline = 'middle'; ctx.lineJoin = 'round'; ctx.lineWidth = 3; ctx.strokeStyle = halo;
     let k = 0;
@@ -779,7 +779,7 @@ export class GView {
   }
   // label elevasi kontur: sejajar garis, selalu tegak terbaca, dengan halo gelap
   drawContourLabels(ly, budget) {
-    const ctx = this.ctx; const halo = getComputedStyle(document.documentElement).getPropertyValue('--bg').trim() || '#0b1020';
+    const ctx = this.ctx; const halo = getComputedStyle(document.documentElement).getPropertyValue('--map-halo').trim() || '#0b1020';
     ctx.save(); ctx.font = '600 11px Segoe UI, sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.lineJoin = 'round';
     const seen = [];
     for (const it of ly.items) {
