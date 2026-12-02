@@ -62,6 +62,21 @@ export function styleForSn(sn) {
 }
 
 const NO_LBL = Object.freeze({});
+// label No./Desk/Z efektif sebuah string: pengaturan layer, lalu pengecualian per nomor string (layer.lblStr[sn])
+export function labelsFor(layer, item) {
+  const L = (layer && layer.labels) || NO_LBL, o = layer && layer.lblStr && layer.lblStr[item.sn];
+  const pick = (k) => (o && o[k] !== undefined ? !!o[k] : !!L[k]);
+  return { sn: pick('sn'), desc: pick('desc'), z: pick('z') };
+}
+// atur label k untuk nomor string sn di layer; disimpan hanya bila berbeda dari pengaturan layer
+export function setStrLabel(layer, sn, k, on) {
+  const def = !!(layer.labels && layer.labels[k]);
+  const map = layer.lblStr || {}; const o = { ...(map[sn] || {}) };
+  if (!!on === def) delete o[k]; else o[k] = !!on;
+  if (Object.keys(o).length) map[sn] = o; else delete map[sn];
+  if (Object.keys(map).length) layer.lblStr = map; else delete layer.lblStr;
+}
+export function hasStringLabels(layer) { return !!(layer && layer.lblStr && Object.keys(layer.lblStr).length); }
 // gaya efektif untuk menggambar sebuah string
 export function effStyle(layer, item) {
   // layer kontur: warna & tebal dari parameter kontur (tidak terpengaruh style nomor string data lain)
@@ -71,7 +86,7 @@ export function effStyle(layer, item) {
   }
   const st = styleForSn(item.sn);
   const use = S.settings.colorMode === 'style' && st;
-  const L = (layer && layer.labels) || NO_LBL;   // label No./Desk/Z berlaku per layer
+  const L = labelsFor(layer, item);   // label No./Desk/Z: per layer, dapat dibatasi / dikecualikan per string
   const isPts = item.type === 'points' || item.pts.length === 1;
   let line = 'solid', marker = 'none';
   if (isPts) { line = 'none'; marker = use ? (st.pointMarker && st.pointMarker !== 'none' ? st.pointMarker : (st.marker !== 'none' ? st.marker : 'cross')) : 'square'; }

@@ -1,7 +1,7 @@
 // MineGeo - perintah: file, impor/ekspor, DTM, kontur, volume, dsb.
 import { S, emit, addLayer, addItem, addDTM, getLayer, getDTM, activeLayer, checkpoint, serialize, loadProject, resetProject, selected, selItems, setSel, undo, redo, extent, newId, setLocked, isLocked } from './state.js';
 import * as E from './edit.js';
-import { parseSSI, newStyle, autoStyles, invalidateStyles, setStyleForSn, LINE_TYPES, MARKERS, effStyle } from './styles.js';
+import { parseSSI, newStyle, autoStyles, invalidateStyles, setStyleForSn, LINE_TYPES, MARKERS, effStyle, labelsFor, setStrLabel, styleForSn } from './styles.js';
 import { dtmStyle, PALETTES, DTM_DEFAULT } from './dtmstyle.js';
 import { fC, fD, fA } from './prec.js';
 import { buildCDT, filterTris, compact, clipDTMExact } from './cdt.js';
@@ -2891,6 +2891,42 @@ export function showOnlyStrings(sns) {
   S.dirty = true; emit('visual'); emit('selection'); return n;
 }
 function findItemById(id) { for (const l of S.project.layers) for (const i of l.items) if (i.id === id) return i; return null; }
+// LABEL PER NOMOR STRING: label No./Desk/Z layer dapat dibatasi / dikecualikan per nomor string
+export async function stringLabels(layerId = null) {
+  const layer = layerId ? getLayer(layerId) : activeLayer();
+  if (!layer) { toast('Pilih layer dulu', 'warn'); return; }
+  if (layer.contour) { toast('Layer kontur memakai label kontur sendiri', 'warn'); return; }
+  const rows = new Map();
+  layer.items.forEach(i => { const r = rows.get(i.sn) || { sn: i.sn, n: 0, pts: 0, item: i }; r.n++; r.pts += i.pts.length; rows.set(i.sn, r); });
+  const list = [...rows.values()].sort((a, b) => a.sn - b.sn);
+  if (!list.length) { toast(`Layer "${layer.name}" belum berisi string`, 'warn'); return; }
+  const K = ['sn', 'desc', 'z'], KN = { sn: 'No.', desc: 'Desk', z: 'Z' };
+  const L = layer.labels || {};
+  const body = document.createElement('div');
+  body.innerHTML = `<div class="muted" style="margin-bottom:8px">Layer <b>${esc(layer.name)}</b> — pengaturan layer: ${K.filter(k => L[k]).map(k => KN[k]).join(' · ') || 'tanpa label'}. Centang label yang ditampilkan untuk tiap nomor string; string yang tidak diubah tetap mengikuti layer.</div>
+    <div class="btnrow" style="margin-bottom:8px"><input class="sl-f" placeholder="Filter nomor string, mis. 1-5, 20" style="flex:1;min-width:160px"><button class="btn" data-q="only" title="Matikan semua label pada string yang tidak lolos filter">Matikan string lain</button><button class="btn" data-q="reset" title="Semua string kembali mengikuti pengaturan layer">Ikuti layer</button></div>
+    <div class="sl-head sv-row" style="cursor:default"><b style="width:110px">String</b>${K.map(k => `<label class="sl-hk" title="Centang / hapus centang ${KN[k]} untuk semua string yang tampil"><input type="checkbox" data-hk="${k}"> ${KN[k]}</label>`).join('')}<span class="muted"></span></div>
+    <div class="sv-list">${list.map(r => { const e = labelsFor(layer, r.item); const st = styleForSn(r.sn); const col = (st && st.color) || layer.color || '#94a3b8';
+      return `<div class="sv-row sl-row" data-sn="${r.sn}"><i style="background:${col}"></i><b style="width:92px">String ${r.sn}</b>${K.map(k => `<label class="sl-k"><input type="checkbox" data-k="${k}" ${e[k] ? 'checked' : ''}> ${KN[k]}</label>`).join('')}<span class="muted">${r.n} segmen • ${r.pts.toLocaleString('id-ID')} titik</span></div>`; }).join('')}</div>`;
+  const rowsEl = () => [...body.querySelectorAll('.sl-row')];
+  const vis = () => rowsEl().filter(r => r.style.display !== 'none');
+  const inRange = (sn, q) => q.split(/[,;\s]+/).filter(Boolean).some(t => { const m = t.match(/^(\d+)\s*-\s*(\d+)$/); return m ? sn >= +m[1] && sn <= +m[2] : +t === sn; });
+  const syncHead = () => K.forEach(k => { const v = vis(); const hk = body.querySelector(`[data-hk="${k}"]`); const c = v.filter(r => r.querySelector(`[data-k="${k}"]`).checked).length; hk.checked = v.length > 0 && c === v.length; hk.indeterminate = c > 0 && c < v.length; });
+  body.querySelector('.sl-f').oninput = (e) => { const q = e.target.value.trim(); rowsEl().forEach(r => { r.style.display = !q || inRange(+r.dataset.sn, q) ? '' : 'none'; }); syncHead(); };
+  body.querySelectorAll('[data-hk]').forEach(h => h.onchange = () => { vis().forEach(r => { r.querySelector(`[data-k="${h.dataset.hk}"]`).checked = h.checked; }); syncHead(); });
+  body.querySelectorAll('[data-k]').forEach(c => c.onchange = syncHead);
+  body.querySelector('[data-q="only"]').onclick = () => { rowsEl().forEach(r => { if (r.style.display === 'none') r.querySelectorAll('[data-k]').forEach(c => { c.checked = false; }); }); syncHead(); };
+  body.querySelector('[data-q="reset"]').onclick = () => { rowsEl().forEach(r => K.forEach(k => { r.querySelector(`[data-k="${k}"]`).checked = !!L[k]; })); syncHead(); };
+  syncHead();
+  const ok = await message('Label per nomor string', '', { body, wide: true, buttons: [{ label: 'Batal', value: null }, { label: 'Terapkan', primary: true, value: true }] });
+  if (!ok) return false;
+  checkpoint();
+  rowsEl().forEach(r => K.forEach(k => setStrLabel(layer, +r.dataset.sn, k, r.querySelector(`[data-k="${k}"]`).checked)));
+  S.dirty = true; emit('changed');
+  const nOv = layer.lblStr ? Object.keys(layer.lblStr).length : 0;
+  toast(nOv ? `Label layer "${layer.name}": ${nOv} nomor string diatur khusus, sisanya mengikuti layer` : `Label layer "${layer.name}" mengikuti pengaturan layer`, 'ok');
+  return true;
+}
 export async function stringVisibility() {
   const L = S.project.layers.filter(l => l.visible);
   if (!L.length) { toast('Belum ada layer yang tampil', 'warn'); return; }

@@ -579,3 +579,9 @@ input[type=range], input[type=checkbox] { accent-color: var(--accent); }
 .lrow.drop-b { box-shadow: inset 0 2px 0 var(--accent); }
 .lrow.drop-a { box-shadow: inset 0 -2px 0 var(--accent); }
 body.rowdrag, body.rowdrag * { cursor: grabbing !important; user-select: none !important; }
+
+/* label per nomor string */
+.chip.lblc.strmode { box-shadow: inset 0 0 0 1px var(--accent); }
+.chip.lblc.strmode::after { content: '•'; margin-left: 3px; color: var(--accent); }
+.sl-k, .sl-hk { display: inline-flex; align-items: center; gap: 4px; width: 66px; font-size: 12px; cursor: pointer; }
+.sl-head { border-bottom: 1px solid var(--border); margin-bottom: 4px; padding-bottom: 6px; }

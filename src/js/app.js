@@ -7,7 +7,7 @@ import { computeSection, drawSection } from './section.js';
 import { $, $$, esc, fmt, toast, buildMenus, isModalOpen, form, commandPalette, contextMenu, message } from './ui.js';
 import { tinIndexOf } from './view.js';
 import { bboxOf } from './geom.js';
-import { styleForSn, effStyle, invalidateStyles, LINE_TYPES, MARKERS } from './styles.js';
+import { styleForSn, effStyle, invalidateStyles, LINE_TYPES, MARKERS, labelsFor, hasStringLabels, setStrLabel } from './styles.js';
 import { dtmStyle } from './dtmstyle.js';
 import { fC, fD, fA, fAz, fDeg, fCraw } from './prec.js';
 import { dist2, dist3, azimuth } from './geom.js';
@@ -193,7 +193,7 @@ const MENUS = [
     { label: 'Sembunyikan objek terpilih', cmd: 'hide' }, { label: 'Tampilkan hanya objek terpilih (isolasi)', cmd: 'isolate' }, { label: 'Tampilkan semua objek tersembunyi', cmd: 'unhide' }, { label: 'Tampil / sembunyi per nomor string…', cmd: 'strvis' },
     { h: 'Style & label' },
     { label: 'Kelola style string…', cmd: 'styles' }, { label: 'Impor style .ssi / .mgs…', cmd: 'imp-ssi' }, { label: 'Ekspor style .mgs…', cmd: 'exp-style' }, { label: 'Warna menurut style / layer', cmd: 'colormode' },
-    { label: 'Label nomor string', cmd: 'lbl-sn' }, { label: 'Label deskripsi', cmd: 'lbl-desc' }, { label: 'Label elevasi', cmd: 'lbl-z' }, { label: 'Tampilkan vertex', cmd: 'vtx' },
+    { label: 'Label nomor string', cmd: 'lbl-sn' }, { label: 'Label deskripsi', cmd: 'lbl-desc' }, { label: 'Label elevasi', cmd: 'lbl-z' }, { label: 'Label per nomor string (layer aktif)…', cmd: 'lbl-str' }, { label: 'Tampilkan vertex', cmd: 'vtx' },
     { h: 'Panel' },
     { label: 'Panel Layer (tampil / sembunyi)', cmd: 'pnl-layers' }, { label: 'Panel DTM (tampil / sembunyi)', cmd: 'pnl-dtm' }, { label: 'Panel Citra (tampil / sembunyi)', cmd: 'pnl-img' }, { label: 'Panel Properti (tampil / sembunyi)', cmd: 'pnl-props' },
     { label: 'Sematkan / sembunyi otomatis panel kiri', cmd: 'pin-left' }, { label: 'Sematkan / sembunyi otomatis panel Properti', cmd: 'pin-right' },
@@ -351,6 +351,7 @@ async function run(cmd) {
     case 'colormode': S.settings.colorMode = S.settings.colorMode === 'style' ? 'layer' : 'style'; if (S.settings.colorMode === 'style' && !S.project.styles.length) toast('Belum ada style — buka Style → Kelola style', 'warn'); emit('styles'); return;
     case 'lbl-sn': toggleLayerLabel('sn'); return;
     case 'lbl-desc': toggleLayerLabel('desc'); return;
+    case 'lbl-str': return A.stringLabels();
     case 'lbl-z': toggleLayerLabel('z'); return;
     case 'dtm-clip': return A.clipDTMDialog();
     case 'dtm-errors': return A.showDtmErrors();
@@ -465,19 +466,42 @@ function buildToolbar() {
 }
 function syncSnapBtns() { $$('.snapc').forEach(b => b.classList.toggle('on', !!S.settings.snap[b.dataset.snap])); }
 // label No. / Desk / Z berlaku per layer: layer yang dipilih di panel (Ctrl/Shift+klik) atau layer aktif
+// label No. / Desk / Z: per layer (layer aktif / layer terpilih di panel) — atau, bila ada objek terpilih,
+// hanya untuk NOMOR STRING objek tersebut (pengecualian per string, layer.lblStr[sn]; layer lain tidak tersentuh)
+const LBL_NAME = { sn: 'nomor string', desc: 'deskripsi', z: 'elevasi' };
 function labelTargets() { const ids = MS.layers.size > 1 ? MS.layers : new Set([S.activeLayerId]); return S.project.layers.filter(l => ids.has(l.id)); }
+function labelStrTargets() {   // [{layer, sn}] unik dari objek terpilih (layer kontur diabaikan)
+  const m = new Map();
+  for (const { layer, item } of selItems()) { if (!layer || layer.contour) continue; const k = layer.id + ':' + item.sn; if (!m.has(k)) m.set(k, { layer, sn: item.sn, item }); }
+  return [...m.values()];
+}
 function toggleLayerLabel(k) {
+  const st = labelStrTargets();
+  if (st.length) {
+    const on = !st.every(t => labelsFor(t.layer, t.item)[k]);
+    for (const t of st) setStrLabel(t.layer, t.sn, k, on);
+    S.dirty = true; V.needsStrings = true; V.render(); syncLabelBtns(); renderLeft(); updateTitle();
+    const sns = [...new Set(st.map(t => t.sn))].sort((a, b) => a - b);
+    cmdLog(`Label ${LBL_NAME[k]} ${on ? 'ditampilkan' : 'disembunyikan'} untuk string ${sns.join(', ')} (${[...new Set(st.map(t => '"' + t.layer.name + '"'))].join(', ')}) — string lain mengikuti pengaturan layer`);
+    return;
+  }
   const ls = labelTargets(); if (!ls.length) { toast('Belum ada layer — label berlaku per layer', 'warn'); return; }
   const on = !ls.every(l => l.labels && l.labels[k]);
   for (const l of ls) { const o = { ...(l.labels || {}), [k]: on }; if (!o.sn && !o.desc && !o.z) delete l.labels; else l.labels = o; }
   S.dirty = true; V.needsStrings = true; V.render(); syncLabelBtns(); renderLeft(); updateTitle();
-  cmdLog(`Label ${{ sn: 'nomor string', desc: 'deskripsi', z: 'elevasi' }[k]} ${on ? 'ditampilkan' : 'disembunyikan'} di layer ${ls.map(l => '"' + l.name + '"').join(', ')}`);
+  cmdLog(`Label ${LBL_NAME[k]} ${on ? 'ditampilkan' : 'disembunyikan'} di layer ${ls.map(l => '"' + l.name + '"').join(', ')}${ls.some(hasStringLabels) ? ' (pengecualian per string tetap berlaku)' : ''}`);
 }
 function syncLabelBtns() {
-  const ls = labelTargets();
-  $$('.lblc').forEach(b => { const k = b.dataset.lbl; b.classList.toggle('on', k === 'vtx' ? !!S.settings.showVertices : ls.length > 0 && ls.every(l => l.labels && l.labels[k])); if (k !== 'vtx') b.title = b.title.replace(/ — berlaku.*$/, '') + ` — berlaku untuk layer ${ls.length > 1 ? ls.length + ' layer terpilih' : ls[0] ? '"' + ls[0].name + '"' : 'aktif'}`; });
+  const st = labelStrTargets(), ls = labelTargets();
+  $$('.lblc').forEach(b => {
+    const k = b.dataset.lbl;
+    if (k === 'vtx') { b.classList.toggle('on', !!S.settings.showVertices); return; }
+    const on = st.length ? st.every(t => labelsFor(t.layer, t.item)[k]) : ls.length > 0 && ls.every(l => l.labels && l.labels[k]);
+    b.classList.toggle('on', on); b.classList.toggle('strmode', st.length > 0);
+    const sns = [...new Set(st.map(t => t.sn))];
+    b.title = b.title.replace(/ — berlaku.*$/, '') + (st.length ? ` — berlaku untuk string terpilih (${sns.length > 6 ? sns.length + ' string' : 'string ' + sns.join(', ')})` : ` — berlaku untuk layer ${ls.length > 1 ? ls.length + ' layer terpilih' : ls[0] ? '"' + ls[0].name + '"' : 'aktif'} (pilih objek dulu untuk membatasi per string)`);
+  });
 }
-
 function setTool(t) { T.setTool(t); }
 on('tool', (t) => {
   $$('.tbtn[data-tool]').forEach(b => b.classList.toggle('active', b.dataset.tool === t));
@@ -672,7 +696,7 @@ function msMenu(kind, id, e) {
     { label: `Pilih semua ${nm}`, key: 'Ctrl+A', fn: () => { msIds(kind).forEach(i => MS[kind].add(i)); renderLeft(); } },
     { label: 'Batal pilih', key: 'Esc', fn: () => { MS[kind].clear(); renderLeft(); } },
     ...(kind === 'layers' || kind === 'dtm' ? orderMenu(kind, [...MS[kind]]) : []),
-    ...(kind === 'layers' && n === 1 ? ['-', { label: 'Duplikat layer', key: 'Ctrl+Shift+D', fn: () => A.duplicateLayer(id) }, { label: S.project.layers.find(l => l.id === id)?.locked ? 'Buka kunci layer' : 'Kunci layer', fn: () => A.toggleLock(id) }, { label: 'Label vertex (nomor / deskripsi / Z)…', fn: () => A.vertexLabels(id) }, { label: S.clipCut ? 'Tempel ke layer ini (pindahkan objek Cut)' : 'Tempel ke layer ini', fn: () => { S.activeLayerId = id; A.pasteClip(false); } }, '-', { label: 'Simpan layer', key: 'Ctrl+S', fn: () => A.saveLayer(id) }, { label: 'Simpan layer sebagai… (file baru, file asli tetap)', key: 'Ctrl+Shift+S', fn: () => A.saveLayer(id, true) }] : []),
+    ...(kind === 'layers' && n === 1 ? ['-', { label: 'Duplikat layer', key: 'Ctrl+Shift+D', fn: () => A.duplicateLayer(id) }, { label: S.project.layers.find(l => l.id === id)?.locked ? 'Buka kunci layer' : 'Kunci layer', fn: () => A.toggleLock(id) }, { label: 'Label vertex (nomor / deskripsi / Z)…', fn: () => A.vertexLabels(id) }, { label: 'Label string per nomor string…', fn: () => A.stringLabels(id) }, { label: S.clipCut ? 'Tempel ke layer ini (pindahkan objek Cut)' : 'Tempel ke layer ini', fn: () => { S.activeLayerId = id; A.pasteClip(false); } }, '-', { label: 'Simpan layer', key: 'Ctrl+S', fn: () => A.saveLayer(id) }, { label: 'Simpan layer sebagai… (file baru, file asli tetap)', key: 'Ctrl+Shift+S', fn: () => A.saveLayer(id, true) }] : []),
     ...(kind === 'layers' && n > 1 ? ['-', { label: `Kunci ${n} layer`, fn: () => [...MS.layers].forEach(i => A.toggleLock(i, true)) }, { label: `Buka kunci ${n} layer`, fn: () => [...MS.layers].forEach(i => A.toggleLock(i, false)) }] : []),
     ...(kind === 'layers' ? [{ label: n > 1 ? `Ekspor ${n} layer ke format lain…` : 'Ekspor ke format lain (DWG, SHP, KML…)…', fn: () => A.exportLayersAs(null, null, [...MS.layers]) }] : []),
     ...(kind === 'dtm' && n === 1 ? ['-', { label: 'Simpan DTM', fn: () => A.saveDTM(id) }, { label: 'Simpan DTM sebagai…', fn: () => A.saveDTM(id, true) }, { label: 'Ekspor DTM ke format lain (LandXML, DWG…)…', fn: () => A.exportDTMAs(id) }] : []),
@@ -762,7 +786,7 @@ function renderLeft() {
     row.innerHTML = `<button class="ib vis" title="Tampil / sembunyi">${ly.visible ? ICON.eye : ICON.eyeoff}</button>
       <input type="color" class="sw" value="${ly.color}" title="Warna layer (mode warna layer)">
       <div class="lname" title="${esc(ly.name)}${fname ? ' — file: ' + esc(ly.file.path) : ''}${dirty ? ' — BELUM DISIMPAN' : ''} • klik = layer aktif, Ctrl/Shift+klik = pilih banyak, klik ganda = ganti nama"><span>${ly.locked ? `<b class="lkb" title="Layer terkunci">${ICON.lock}</b>` : ''}${dirty ? '<b class="dot">●</b> ' : ''}${esc(ly.name)}</span></div>
-      <div class="lmeta"><small>${ly.labels ? `<span class="ctag" title="Label string aktif di layer ini (chip No./Desk/Z di toolbar)">${[ly.labels.sn && 'No', ly.labels.desc && 'Desk', ly.labels.z && 'Z'].filter(Boolean).join('·')}</span> ` : ''}${ly.vlabels ? '<span class="ctag" title="Label vertex aktif (klik kanan → Label vertex)">label</span> ' : ''}${ly.contour ? `<span class="ctag" title="Layer kontur — klik kanan untuk ubah / perbarui">kontur ${ly.contour.iv} m</span> ` : ''}${ly.items.length} segmen • ${n.toLocaleString('id-ID')} titik${A.hiddenCount(ly) ? ` • <span class="warnc" title="Ctrl+G untuk menampilkan">${A.hiddenCount(ly)} disembunyikan</span>` : ''}${fname ? ' • ' + esc(fname) : ''}</small>
+      <div class="lmeta"><small>${ly.labels && (ly.labels.sn || ly.labels.desc || ly.labels.z) ? `<span class="ctag" title="Label string aktif di layer ini (chip No./Desk/Z di toolbar)">${[ly.labels.sn && 'No', ly.labels.desc && 'Desk', ly.labels.z && 'Z'].filter(Boolean).join('·')}</span> ` : ''}${hasStringLabels(ly) ? `<span class="ctag" title="Label diatur per nomor string: ${esc(Object.keys(ly.lblStr).sort((a, b) => a - b).join(', '))} (klik kanan → Label string per nomor string)">label str ${Object.keys(ly.lblStr).length}</span> ` : ''}${ly.vlabels ? '<span class="ctag" title="Label vertex aktif (klik kanan → Label vertex)">label</span> ' : ''}${ly.contour ? `<span class="ctag" title="Layer kontur — klik kanan untuk ubah / perbarui">kontur ${ly.contour.iv} m</span> ` : ''}${ly.items.length} segmen • ${n.toLocaleString('id-ID')} titik${A.hiddenCount(ly) ? ` • <span class="warnc" title="Ctrl+G untuk menampilkan">${A.hiddenCount(ly)} disembunyikan</span>` : ''}${fname ? ' • ' + esc(fname) : ''}</small>
       <button class="ib lk ${ly.locked ? 'on' : ''}" title="${ly.locked ? 'Terkunci — klik untuk membuka kunci' : 'Kunci layer (objek tidak bisa diubah)'}">${ly.locked ? ICON.lock : ICON.unlock}</button>
       <button class="ib sv ${dirty ? 'need' : ''}" title="${dirty ? 'Belum disimpan — klik untuk simpan' : 'Tersimpan'} (Shift+klik = simpan sebagai format lain)">${ICON.save}</button>
       <button class="ib zm" title="Zoom ke layer">${ICON.fit}</button>
@@ -1044,7 +1068,7 @@ on('visual', () => { T.invalidateProj(); V.needsRebuild = true; V.render(); rend
 on('styles', () => { S.dirty = true; invalidateStyles(); V.needsStrings = true; V.render(); renderRight(); updateTitle(); });
 on('imported', () => { T.invalidateProj(); S.dirty = true; V.ensureOrigin(); V.rebaseOrigin(); V.needsRebuild = true; renderLeft(); renderRight(); updateTitle(); V.fit(); });
 on('project', () => { T.invalidateProj(); A.reloadImages(); invalidateStyles(); V.resetOrigin(); V.needsRebuild = true; renderLeft(); renderRight(); updateTitle(); V.setView('plan'); V.fit(); refreshSection(); $('#zVal').value = S.settings.defaultZ; syncLabelBtns(); syncSnapBtns(); });
-on('selection', () => { renderRight(); V.render(); });
+on('selection', () => { renderRight(); V.render(); syncLabelBtns(); });
 // ---------- sinkron ke jendela Foto Udara ----------
 let ovOpen = false, ovTimer = null, ovSendState = false;
 function overlayPayload() {
@@ -1240,7 +1264,7 @@ const CMDS = [
   [['LJ', 'LANJUT', 'EXT', 'EXTEND'], 'dup-extend', 'Lanjutkan garis dari ujung / titik mandiri / cabang'],
   [['NS', 'STRNO', 'DIGSN'], 'digsn', 'Nomor string & deskripsi untuk digitasi berikutnya'],
   [['KEYS', 'PINTASAN'], 'keys', 'Daftar pintasan keyboard'],
-  [['LBLZ'], 'lbl-z', 'Label elevasi on/off'], [['LBLSN'], 'lbl-sn', 'Label nomor string on/off'], [['LBLD'], 'lbl-desc', 'Label deskripsi on/off'],
+  [['LBLZ'], 'lbl-z', 'Label elevasi on/off'], [['LBLSN'], 'lbl-sn', 'Label nomor string on/off'], [['LBLD'], 'lbl-desc', 'Label deskripsi on/off'], [['LBLSTR', 'LBS'], 'lbl-str', 'Label No./Desk/Z per nomor string'],
   [['LS', 'QSAVE', 'SAVE', 'LSAVE', 'SAVELAYER'], 'lsave', 'Simpan layer aktif ke filenya'],
   [['LSA', 'SAVEAS', 'LSAVEAS'], 'lsaveas', 'Simpan layer aktif sebagai (STR/DXF/DWG/SHP/CSV/GeoJSON/KML/GPX)'],
   [['SAVEALL', 'LSALL'], 'lsaveall', 'Simpan semua layer yang berubah'],
@@ -1605,6 +1629,6 @@ function init() {
     api.onOpenProject((p) => A.openProject(p));
     api.startupFile().then(p => { if (p) A.openProject(p); }).catch(() => { });
   } else window.addEventListener('beforeunload', (e) => { if (S.dirty) { e.preventDefault(); e.returnValue = ''; } });
-  window.__mg = { S, V, run, emit, A, T, IMG, layout: () => LY, togglePanel, reorder: reorderList };
+  window.__mg = { S, V, run, emit, A, T, IMG, layout: () => LY, togglePanel, reorder: reorderList, effStyle };
 }
 window.addEventListener('DOMContentLoaded', init);
