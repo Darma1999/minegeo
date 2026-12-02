@@ -361,8 +361,8 @@ function dbfBuild(fields, rows) {
     let o = hdrLen + ri * recLen; buf[o++] = 32;
     fields.forEach(f => {
       let v = r[f.name];
-      let s = f.type === 'N' ? (v !== null && v !== '' && isFinite(v) ? (+v).toFixed(f.dec || 0) : '') : f.type === 'L' ? (v === true ? 'T' : v === false ? 'F' : '?') : f.type === 'D' ? String(v ?? '').replace(/-/g, '').slice(0, 8) : String(v ?? '');
-      if (f.type === 'N') s = s.padStart(f.len).slice(-f.len);
+      let s = f.type === 'N' || f.type === 'F' ? (v !== null && v !== '' && isFinite(v) ? (+v).toFixed(f.dec || 0) : '') : f.type === 'L' ? (v === true ? 'T' : v === false ? 'F' : '?') : f.type === 'D' ? String(v ?? '').replace(/-/g, '').slice(0, 8) : String(v ?? '');
+      if (f.type === 'N' || f.type === 'F') s = s.padStart(f.len).slice(-f.len);
       buf.set(enc(s, f.len), o); o += f.len;
     });
   });
@@ -389,7 +389,7 @@ export function exportSHP(items, layerName = '', userFields = null) {
       groups.line.push({ parts: [it.pts.map(p => [p[0], p[1], +p[2] || 0])], attr: userFields ? (it.attr || {}) : { LAYER: layerName, STRING: it.sn, SEGMENT: k + 1, DESC: desc, Z: +it.pts[0][2] || 0 } });
     }
   }
-  const fields = userFields && userFields.length ? userFields.map(f => ({ name: f.name, type: f.type === 'D' ? 'D' : f.type === 'L' ? 'L' : f.type === 'N' ? 'N' : 'C', len: Math.min(254, f.type === 'L' ? 1 : f.type === 'D' ? 8 : f.len || (f.type === 'N' ? 18 : 80)), dec: f.dec || 0 })) : [{ name: 'LAYER', type: 'C', len: 40 }, { name: 'STRING', type: 'N', len: 10 }, { name: 'SEGMENT', type: 'N', len: 10 }, { name: 'DESC', type: 'C', len: 80 }, { name: 'Z', type: 'N', len: 16, dec: 3 }];
+  const fields = userFields && userFields.length ? userFields.map(f => ({ name: f.name, type: 'DLNF'.includes(f.type) ? f.type : 'C', len: Math.min(254, f.type === 'L' ? 1 : f.type === 'D' ? 8 : f.len || (f.type === 'N' ? 18 : 80)), dec: f.dec || 0 })) : [{ name: 'LAYER', type: 'C', len: 40 }, { name: 'STRING', type: 'N', len: 10 }, { name: 'SEGMENT', type: 'N', len: 10 }, { name: 'DESC', type: 'C', len: 80 }, { name: 'Z', type: 'N', len: 16, dec: 3 }];
   const out = [];
   for (const [key, type, suf] of [['line', 13, '_line'], ['poly', 15, '_poly'], ['point', 11, '_point']]) {
     const recs = groups[key]; if (!recs.length) continue;
@@ -419,7 +419,7 @@ export function parseDBF(u8, encoding = 'utf-8') {
     let o = base + 1; const row = {};
     for (const f of fields) {
       const raw = dec.decode(u8.subarray(o, o + f.len)).replace(/\0/g, '').trim(); o += f.len;
-      row[f.name] = (f.type === 'N' || f.type === 'F') ? (raw === '' || isNaN(+raw) ? null : +raw) : f.type === 'L' ? /^[YyTt]/.test(raw) : raw;
+      row[f.name] = (f.type === 'N' || f.type === 'F') ? (raw === '' || isNaN(+raw) ? null : +raw) : f.type === 'L' ? (/^[YyTt]/.test(raw) ? true : /^[NnFf]/.test(raw) ? false : null) : raw;
     }
     rows.push(row);
   }
@@ -494,7 +494,7 @@ export function shpToItems(res, o = {}) {
   // titik mandiri dikelompokkan per nomor string
   const out = [], grp = new Map();
   for (const it of items) { if (it.type !== 'points' || !groupPts) { if (it.type === 'points' && !it.attr) delete it.attr; out.push(it); continue; } let g = grp.get(it.sn); if (!g) { g = { type: 'points', sn: it.sn, closed: false, pts: [] }; grp.set(it.sn, g); out.push(g); } g.pts.push(it.pts[0]); }
-  const fields = keepAttr ? (res.fields || []).map(f => ({ name: f.name, type: f.type === 'F' ? 'N' : 'CNLD'.includes(f.type) ? f.type : 'C', len: f.len || (f.type === 'N' ? 18 : 40), dec: f.dec || 0 })) : null;
+  const fields = keepAttr ? (res.fields || []).map(f => ({ name: f.name, type: 'CNLDF'.includes(f.type) ? f.type : 'C', len: f.len || (f.type === 'N' || f.type === 'F' ? 18 : 40), dec: f.dec || 0 })) : null;   // tipe & ukuran kolom asli dipertahankan
   if (groupPts && keepAttr && nPt) out.forEach(it => { if (it.type === 'points') delete it.attr; });
   return { items: out, snMap, fields };
 }

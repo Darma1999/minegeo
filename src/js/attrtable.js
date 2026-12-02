@@ -4,13 +4,15 @@
 import { S, emit, on, selItems, setSel, checkpoint, getLayer, activeLayer } from './state.js';
 import { polyArea, polyLength } from './geom.js';
 import { compileExpr } from './actions.js';
-import { toast, esc, form, message, fmt } from './ui.js';
+import { toast, esc, form, message, fmt, floatPanel } from './ui.js';
 
 const api = typeof window !== 'undefined' ? window.mg : null;
 const RH = 24;   // tinggi baris (px)
 const T = { open: false, layerId: null, edit: false, sort: null, dir: 1, q: '', onlySel: false, rows: [], h: null, col: null };
 export const tableState = () => T;
 const TYPES = { C: 'Teks', N: 'Angka', L: 'Ya/Tidak', D: 'Tanggal' };
+const TYPE_LBL = { ...TYPES, F: 'Angka (float)' };
+const isNum = (t) => t === 'N' || t === 'F';
 
 // ---------- skema & nilai ----------
 export function fieldsOf(ly) {
@@ -23,12 +25,12 @@ export function fieldsOf(ly) {
 function ensureSchema(ly) { if (!Array.isArray(ly.fields)) ly.fields = fieldsOf(ly).map(f => ({ ...f })); return ly.fields; }
 export function coerce(f, v) {
   if (v === undefined || v === null) return null;
-  if (f.type === 'N') { if (v === '' || v === null) return null; const n = typeof v === 'number' ? v : parseFloat(String(v).replace(',', '.')); if (!Number.isFinite(n)) return null; return f.dec > 0 ? Math.round(n * 10 ** f.dec) / 10 ** f.dec : (f.dec === 0 && f.int ? Math.round(n) : n); }
+  if (isNum(f.type)) { if (v === '' || v === null) return null; const n = typeof v === 'number' ? v : parseFloat(String(v).replace(',', '.')); if (!Number.isFinite(n)) return null; return f.dec > 0 ? Math.round(n * 10 ** f.dec) / 10 ** f.dec : (f.dec === 0 && f.int ? Math.round(n) : n); }
   if (f.type === 'L') { if (typeof v === 'boolean') return v; const t = String(v).trim().toUpperCase(); return ['Y', 'YA', 'T', 'TRUE', '1', 'BENAR'].includes(t) ? true : ['N', 'TIDAK', 'F', 'FALSE', '0', 'SALAH'].includes(t) ? false : null; }
   if (f.type === 'D') { const t = String(v).trim(); const m = t.match(/^(\d{4})-?(\d{2})-?(\d{2})/); return m ? `${m[1]}-${m[2]}-${m[3]}` : (t || null); }
   const s = String(v); return f.len ? s.slice(0, f.len) : s;
 }
-const show = (f, v) => v === null || v === undefined ? '' : f.type === 'L' ? (v ? 'Ya' : 'Tidak') : f.type === 'N' && typeof v === 'number' ? (f.dec > 0 ? v.toFixed(f.dec) : String(v)) : String(v);
+const show = (f, v) => v === null || v === undefined ? '' : f.type === 'L' ? (v ? 'Ya' : 'Tidak') : isNum(f.type) && typeof v === 'number' ? (f.dec > 0 ? v.toFixed(f.dec) : String(v)) : String(v);
 // besaran geometri (dipakai kolom bawaan & kalkulator: $area, $length, ...)
 export function geomVars(it, i = 0) {
   const P = it.pts; const n = P.length;
@@ -82,25 +84,18 @@ export function render() {
   const ly = layer(); if (!ly) { closeAttrTable(); return; }
   const host = document.getElementById('views'); if (!host) return;
   if (!el) {
-    el = document.createElement('div'); el.id = 'attrPanel'; el.className = 'attrpanel'; host.appendChild(el);
+    el = document.createElement('div'); el.id = 'attrPanel'; el.className = 'attrpanel';
     el.addEventListener('click', onClick); el.addEventListener('dblclick', onDbl); el.addEventListener('change', onChange); el.addEventListener('input', onInput);
     el.addEventListener('keydown', (e) => { e.stopPropagation(); if (e.key === 'Escape' && !e.target.closest('.atcell-in')) { if (e.target.blur) e.target.blur(); } });
-    el.addEventListener('mousedown', (e) => {   // seret tepi atas = ubah tinggi
-      if (!e.target.closest('.atgrip')) return; e.preventDefault(); const y0 = e.clientY, h0 = el.getBoundingClientRect().height, hr = host.getBoundingClientRect().height;
-      const mv = (ev) => { H = Math.max(140, Math.min(hr - 40, h0 - (ev.clientY - y0))); el.style.height = H + 'px'; drawRows(); };
-      const up = () => { removeEventListener('mousemove', mv); removeEventListener('mouseup', up); try { localStorage.setItem('mg-attr-h', String(H)); } catch { } };
-      addEventListener('mousemove', mv); addEventListener('mouseup', up);
-    });
+    floatPanel(el, 'attr', { handle: '.athead', onResize: () => drawRows(), place: () => { const r = host.getBoundingClientRect(); return { x: r.left + 6, y: Math.max(r.top + 40, r.bottom - H - 6), w: r.width - 12, h: H }; } });
   }
-  el.style.height = H + 'px';
   const F = fieldsOf(ly);
   T.rows = rowsOf(ly);
   const nSel = S.sel.filter(r => r.layerId === ly.id).length;
   const cols = [{ k: '$id', l: '#', w: 54, geo: true }, { k: '$type', l: 'Tipe', w: 70, geo: true }, { k: '$sn', l: 'Str', w: 54, geo: true }, ...F.map(f => ({ k: f.name, l: f.name, f, w: Math.max(80, Math.min(220, (f.len || 12) * 7)) })), { k: '$length', l: 'Panjang (m)', w: 100, geo: true }, { k: '$area', l: 'Luas (m²)', w: 100, geo: true }];
   T.cols = cols;
   const tw = cols.reduce((a, c) => a + c.w, 0);
-  el.innerHTML = `<div class="atgrip" title="Seret untuk mengubah tinggi"></div>
-    <div class="athead">
+  el.innerHTML = `<div class="athead" title="Seret bagian kosong judul untuk memindah • ubah ukuran di sudut kanan-bawah">
       <b>Tabel atribut</b><select class="atly" title="Layer">${S.project.layers.map(l => `<option value="${l.id}" ${l.id === ly.id ? 'selected' : ''}>${esc(l.name)}</option>`).join('')}</select>
       <span class="muted atcnt">${T.rows.length}/${ly.items.length} objek • ${nSel} terpilih • ${F.length} kolom</span>
       <label class="atchk"><input type="checkbox" data-at="edit" ${T.edit ? 'checked' : ''}> ✏ Mode edit</label>
@@ -115,7 +110,7 @@ export function render() {
       <button class="btn danger" data-at="delrow" title="Hapus objek terpilih (baris)">Hapus baris</button><button class="btn" data-at="csv" title="Ekspor tabel ke CSV">CSV</button>
       <button class="ib atx" data-at="close" title="Tutup">✕</button>
     </div>
-    <div class="atgrid"><div class="atcols" style="width:${tw}px">${cols.map(c => `<div class="atc ${c.geo ? 'geo' : ''} ${T.sort === c.k ? 'sorted' : ''}" data-sort="${esc(c.k)}" style="width:${c.w}px" title="${c.f ? esc(`${c.l} — ${TYPES[c.f.type] || c.f.type}${c.f.len ? ' (' + c.f.len + (c.f.dec ? ',' + c.f.dec : '') + ')' : ''}`) : 'kolom geometri (otomatis, tidak bisa diedit)'} — klik = urutkan">${esc(c.l)}${T.sort === c.k ? (T.dir > 0 ? ' ▲' : ' ▼') : ''}</div>`).join('')}</div>
+    <div class="atgrid"><div class="atcols" style="width:${tw}px">${cols.map(c => `<div class="atc ${c.geo ? 'geo' : ''} ${T.sort === c.k ? 'sorted' : ''}" data-sort="${esc(c.k)}" style="width:${c.w}px" title="${c.f ? esc(`${c.l} — ${TYPE_LBL[c.f.type] || c.f.type}${c.f.len ? ' (' + c.f.len + (c.f.dec ? ',' + c.f.dec : '') + ')' : ''}`) : 'kolom geometri (otomatis, tidak bisa diedit)'} — klik = urutkan">${esc(c.l)}${T.sort === c.k ? (T.dir > 0 ? ' ▲' : ' ▼') : ''}</div>`).join('')}</div>
       <div class="atbody"><div class="atspace" style="height:${T.rows.length * RH}px;width:${tw}px"></div><div class="atrows"></div></div></div>
     ${!F.length ? `<div class="atempty">Layer ini belum punya tabel atribut. Klik <b>＋ Kolom</b> untuk membuat kolom (mis. NAMA teks, VOLUME angka), lalu isi dengan mengedit sel atau <b>∑ Kalkulator</b>.</div>` : ''}`;
   const body = el.querySelector('.atbody');
@@ -133,7 +128,7 @@ function drawRows() {
     h += `<div class="atr ${sel.has(r.it.id) ? 'sel' : ''}" data-row="${k}" style="top:${k * RH}px">` + T.cols.map(c => {
       let v, cls = 'atd';
       if (c.geo) { v = c.k === '$length' || c.k === '$area' ? (g[c.k] ? fmt(g[c.k], 2) : '') : g[c.k]; cls += ' geo'; }
-      else { v = show(c.f, at[c.k]); if (c.f.type === 'N') cls += ' num'; }
+      else { v = show(c.f, at[c.k]); if (isNum(c.f.type)) cls += ' num'; }
       return `<div class="${cls}" data-col="${esc(c.k)}" style="width:${c.w}px">${esc(v ?? '')}</div>`;
     }).join('') + '</div>';
   }
@@ -141,7 +136,9 @@ function drawRows() {
   void ly;
 }
 export function refresh() { if (T.open) render(); }
-on('selection', () => { if (T.open) { if (T.onlySel) render(); else { drawRows(); const c = document.querySelector('#attrPanel .atcnt'); const ly = layer(); if (c && ly) c.textContent = `${T.rows.length}/${ly.items.length} objek • ${S.sel.filter(r => r.layerId === ly.id).length} terpilih • ${fieldsOf(ly).length} kolom`; } } });
+// seleksi berubah: cukup tandai baris (DOM tidak dibangun ulang → klik / edit sel tidak terputus)
+function markSel() { const el = document.getElementById('attrPanel'); if (!el) return; const sel = new Set(S.sel.map(r => r.itemId)); el.querySelectorAll('.atr').forEach(r => { const x = T.rows[+r.dataset.row]; r.classList.toggle('sel', !!x && sel.has(x.it.id)); }); }
+on('selection', () => { if (T.open) { if (T.onlySel) render(); else { markSel(); const c = document.querySelector('#attrPanel .atcnt'); const ly = layer(); if (c && ly) c.textContent = `${T.rows.length}/${ly.items.length} objek • ${S.sel.filter(r => r.layerId === ly.id).length} terpilih • ${fieldsOf(ly).length} kolom`; } } });
 on('changed', () => { if (T.open) render(); });
 on('project', () => closeAttrTable());
 
@@ -160,7 +157,10 @@ function onClick(e) {
     else if (e.ctrlKey || e.metaKey) { ids = new Set(cur); ids.has(r.it.id) ? ids.delete(r.it.id) : ids.add(r.it.id); }
     else ids = new Set([r.it.id]);
     lastRow = k;
-    setSel(ly.items.filter(it => ids.has(it.id)).map(item => ({ layer: ly, item }))); emit('selection');
+    const cell = e.target.closest('.atd');
+    const editNow = T.edit && cell && !cell.classList.contains('geo') && !e.shiftKey && !e.ctrlKey && !e.metaKey;
+    if (!(editNow && cur.length === 1 && cur[0] === r.it.id)) { setSel(ly.items.filter(it => ids.has(it.id)).map(item => ({ layer: ly, item }))); emit('selection'); }
+    if (editNow) startEdit(cell);   // mode edit: satu klik pada sel langsung mengedit
     return;
   }
   const b = e.target.closest('[data-at]'); if (!b || b.tagName === 'INPUT' || b.tagName === 'SELECT') return;
@@ -181,14 +181,14 @@ function onClick(e) {
 function onChange(e) {
   const t = e.target;
   if (t.classList.contains('atly')) { T.layerId = +t.value; T.sort = null; return render(); }
-  if (t.dataset.at === 'edit') { T.edit = t.checked; if (T.edit) toast('Mode edit: klik ganda sel untuk mengubah • Enter simpan • Tab sel berikutnya • Esc batal', 'info'); return; }
+  if (t.dataset.at === 'edit') { T.edit = t.checked; document.getElementById('attrPanel')?.classList.toggle('editing', T.edit); if (T.edit) toast('Mode edit: klik sel untuk mengubah • Enter simpan • Tab / Shift+Tab sel berikutnya • ↑↓ baris lain • Esc batal', 'info'); return; }
   if (t.dataset.at === 'onlysel') { T.onlySel = t.checked; return render(); }
 }
 function onInput(e) { if (e.target.dataset.at === 'q') { T.q = e.target.value.trim(); clearTimeout(onInput.t); onInput.t = setTimeout(() => { const pos = e.target.selectionStart; render(); const q = document.querySelector('#attrPanel .atq'); if (q) { q.focus(); q.selectionStart = q.selectionEnd = pos; } }, 250); } }
 function onDbl(e) {
   const cell = e.target.closest('.atd'); if (!cell || cell.classList.contains('geo')) return;
   if (!T.edit) { toast('Centang “✏ Mode edit” untuk mengubah isi tabel', 'info'); return; }
-  startEdit(cell);
+  if (!cell.querySelector('.atcell-in')) startEdit(cell);
 }
 function startEdit(cell) {
   const ly = layer(); if (!ly) return;
@@ -201,18 +201,19 @@ function startEdit(cell) {
   else { inp = document.createElement('input'); inp.type = f.type === 'D' ? 'date' : 'text'; inp.value = old === null || old === undefined ? '' : String(old); if (f.type === 'N') inp.inputMode = 'decimal'; }
   inp.className = 'atcell-in'; cell.textContent = ''; cell.appendChild(inp); inp.focus(); inp.select?.();
   let done = false;
-  const commit = (save, move = 0) => {
+  const commit = (save, move = 0, down = 0) => {
     if (done) return; done = true;
     if (save) {
       const raw = inp.value; const v = raw === '' ? null : coerce(f, raw);
-      if (f.type === 'N' && raw !== '' && v === null) { toast(`"${raw}" bukan angka — kolom ${f.name} bertipe Angka`, 'warn'); }
+      if (isNum(f.type) && raw !== '' && v === null) { toast(`"${raw}" bukan angka — kolom ${f.name} bertipe Angka`, 'warn'); }
       else if (v !== old) { checkpoint(); ensureSchema(ly); if (!r.it.attr) r.it.attr = {}; r.it.attr[name] = v; S.dirty = true; emit('changed'); }
     }
     drawRows();
+    if (down) { const target = document.querySelector(`#attrPanel .atr[data-row="${k + down}"] .atd[data-col="${CSS.escape(name)}"]`); if (target) startEdit(target); return; }
     if (move) { const ci = T.cols.findIndex(c => c.k === name); let nc = null; for (let j = ci + move; j >= 0 && j < T.cols.length; j += move) if (!T.cols[j].geo) { nc = T.cols[j]; break; }
       const target = nc ? document.querySelector(`#attrPanel .atr[data-row="${k}"] .atd[data-col="${CSS.escape(nc.k)}"]`) : null; if (target) startEdit(target); }
   };
-  inp.addEventListener('keydown', (ev) => { ev.stopPropagation(); if (ev.key === 'Enter') { ev.preventDefault(); commit(true); } else if (ev.key === 'Escape') { ev.preventDefault(); commit(false); } else if (ev.key === 'Tab') { ev.preventDefault(); commit(true, ev.shiftKey ? -1 : 1); } });
+  inp.addEventListener('keydown', (ev) => { ev.stopPropagation(); if ((ev.key === 'ArrowDown' || ev.key === 'ArrowUp') && inp.tagName === 'INPUT') { ev.preventDefault(); commit(true, 0, ev.key === 'ArrowDown' ? 1 : -1); return; } if (ev.key === 'Enter') { ev.preventDefault(); commit(true, 0, 1); } else if (ev.key === 'Escape') { ev.preventDefault(); commit(false); } else if (ev.key === 'Tab') { ev.preventDefault(); commit(true, ev.shiftKey ? -1 : 1); } });
   inp.addEventListener('blur', () => commit(true));
 }
 
@@ -243,7 +244,7 @@ export async function addColumn(ly, preset = null) {
 const safe = (fn, env) => { try { const v = fn(env); return typeof v === 'number' && !Number.isFinite(v) ? null : v; } catch { return null; } };
 async function pickColumn(ly, title, ok) {
   const F = fieldsOf(ly); if (!F.length) { toast('Belum ada kolom', 'warn'); return null; }
-  const v = await form(title, [{ key: 'c', label: 'Kolom', type: 'select', value: F[0].name, options: F.map(f => ({ value: f.name, label: `${f.name} (${TYPES[f.type] || f.type})` })) }], { okText: ok });
+  const v = await form(title, [{ key: 'c', label: 'Kolom', type: 'select', value: F[0].name, options: F.map(f => ({ value: f.name, label: `${f.name} (${TYPE_LBL[f.type] || f.type})` })) }], { okText: ok });
   return v ? F.find(f => f.name === v.c) : null;
 }
 export async function deleteColumn(ly, name = null) {
@@ -264,9 +265,9 @@ export async function editColumn(ly, name = null, preset = null) {
   if (!f) return false;
   const v = preset || await form(`Ubah kolom ${f.name}`, [
     { key: 'name', label: 'Nama baru', value: f.name },
-    { key: 'type', label: 'Tipe (nilai dikonversi)', type: 'select', value: f.type, options: Object.entries(TYPES).map(([k, l]) => ({ value: k, label: l })) },
-    { key: 'len', label: 'Panjang', type: 'number', value: f.len, show: (x) => x.type === 'C' || x.type === 'N' },
-    { key: 'dec', label: 'Desimal', type: 'number', value: f.dec || 0, show: (x) => x.type === 'N' }
+    { key: 'type', label: 'Tipe (nilai dikonversi)', type: 'select', value: f.type, options: Object.entries(f.type === 'F' ? TYPE_LBL : TYPES).map(([k, l]) => ({ value: k, label: l })) },
+    { key: 'len', label: 'Panjang', type: 'number', value: f.len, show: (x) => x.type === 'C' || isNum(x.type) },
+    { key: 'dec', label: 'Desimal', type: 'number', value: f.dec || 0, show: (x) => isNum(x.type) }
   ], { okText: 'Simpan' });
   if (!v) return false;
   const nn = String(v.name || '').trim().toUpperCase();
@@ -274,7 +275,7 @@ export async function editColumn(ly, name = null, preset = null) {
   if (nn !== f.name && fieldsOf(ly).some(x => x.name === nn)) { toast(`Kolom ${nn} sudah ada`, 'warn'); return false; }
   checkpoint();
   const old = f.name; const F = ensureSchema(ly); const tgt = F.find(x => x.name === old);
-  const nf = { name: nn, type: v.type || f.type, len: +v.len || f.len, dec: (v.type || f.type) === 'N' ? (+v.dec || 0) : 0 };
+  const nf = { name: nn, type: v.type || f.type, len: +v.len || f.len, dec: isNum(v.type || f.type) ? (+v.dec || 0) : 0 };
   Object.assign(tgt, nf);
   ly.items.forEach(it => { if (!it.attr) return; const val = it.attr[old]; if (nn !== old) delete it.attr[old]; it.attr[nn] = coerce(nf, val); });
   if (T.sort === old) T.sort = nn;
@@ -289,7 +290,7 @@ export async function fieldCalc(ly, preset = null) {
   const F = fieldsOf(ly);
   const nSel = S.sel.filter(r => r.layerId === ly.id).length;
   const v = preset || await form(`Kalkulator kolom — ${ly.name}`, [
-    { key: 'tgt', label: 'Kolom hasil', type: 'select', value: F[0]?.name || '__new', options: [...F.map(f => ({ value: f.name, label: `${f.name} (${TYPES[f.type]})` })), { value: '__new', label: '＋ Kolom baru…' }] },
+    { key: 'tgt', label: 'Kolom hasil', type: 'select', value: F[0]?.name || '__new', options: [...F.map(f => ({ value: f.name, label: `${f.name} (${TYPE_LBL[f.type] || f.type})` })), { value: '__new', label: '＋ Kolom baru…' }] },
     { key: 'nn', label: 'Nama kolom baru', value: 'HASIL', show: (x) => x.tgt === '__new' },
     { key: 'nt', label: 'Tipe kolom baru', type: 'select', value: 'N', options: Object.entries(TYPES).map(([k, l]) => ({ value: k, label: l })), show: (x) => x.tgt === '__new' },
     { key: 'nd', label: 'Desimal', type: 'number', value: 3, show: (x) => x.tgt === '__new' && x.nt === 'N' },
@@ -347,7 +348,7 @@ export function columnStats(ly, name) {
   return { n, of: src.length, sel: ids.size > 0, sum, mean, min: s[0], max: s[n - 1], sd, med };
 }
 async function stats(ly) {
-  const F = fieldsOf(ly).filter(f => f.type === 'N');
+  const F = fieldsOf(ly).filter(f => isNum(f.type));
   const opts = [...F.map(f => ({ value: f.name, label: f.name })), { value: '$area', label: 'Luas ($area)' }, { value: '$length', label: 'Panjang ($length)' }, { value: '$z', label: 'Elevasi ($z)' }];
   const v = await form(`Statistik — ${ly.name}`, [{ key: 'c', label: 'Kolom angka', type: 'select', value: opts[0].value, options: opts }], { okText: 'Hitung' });
   if (!v) return;

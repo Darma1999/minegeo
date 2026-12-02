@@ -63,7 +63,8 @@ function applyImport(res, fileName, file = null) {
     const ly = addLayer(l.name, l.items); nL++;
     if (l.fields && l.fields.length) ly.fields = l.fields.map(f => ({ ...f }));
     // layer terhubung ke file asal (hanya bila format bisa ditulis balik tanpa kehilangan data)
-    ly.file = file && single && file.path ? { path: file.path, format: file.format } : null;
+    ly.file = file && single && file.path ? { path: file.path, format: file.format, ...(file.kind ? { kind: file.kind } : {}) } : null;
+    if (fileName) ly.src = String(fileName).split(/[\\/]/).pop();   // nama file sumber selalu tampil di panel layer
     markClean(ly);
     ly.items.forEach(i => nP += i.pts.length);
     S.activeLayerId = ly.id;
@@ -286,7 +287,8 @@ export async function importSHP(given) {
       const toXY = geo ? (x, y) => { const u = IO.latLonToUTM(y, x, v.zone | 0); return [u[0], u[1]]; } : null;
       const r = IO.shpToItems(res, { snField: v.snField || null, snConst: v.snConst | 0 || 1, descField: v.descField || null, zMode: v.zMode, zField: v.zField, zConst: v.zConst, toXY });
       checkpoint();
-      if (applyImport({ layers: [{ name: v.name || baseName(f.name), items: r.items, fields: r.fields }], dtms: [] }, f.name)) {
+      // layer terhubung ke file .shp asal (nama file tampil, Simpan menulis balik beserta tabel atribut) — kecuali bila koordinat dikonversi dari geografis
+      if (applyImport({ layers: [{ name: v.name || baseName(f.name), items: r.items, fields: r.fields }], dtms: [] }, f.name, !geo && f.path ? { path: f.path, format: 'shp', kind: ['poly', 'line', 'point'].reduce((a, k) => kinds[k] > kinds[a] ? k : a, 'poly') } : null)) {
         if (geo && !S.project.crs) { S.project.crs = { zone: v.zone | 0, south: !!v.south }; }
         emit('imported');
         if (r.snMap.size) emit('log', `Shapefile ${f.name}: nilai kolom ${v.snField} → nomor string: ${[...r.snMap].slice(0, 8).map(([k, n]) => `${k || '(kosong)'}=${n}`).join(', ')}${r.snMap.size > 8 ? '…' : ''}`);
@@ -635,9 +637,14 @@ export async function exportPNG(dataUrl, name) {
 
 // ================= LAYER =================
 export async function newLayer() {
-  const v = await form('Layer baru', [{ key: 'name', label: 'Nama layer', value: `Layer ${S.project.layers.length + 1}` }], { okText: 'Buat' });
+  const withF = S.project.layers.filter(l => Array.isArray(l.fields) && l.fields.length);
+  const act = activeLayer();
+  const v = await form('Layer baru', [{ key: 'name', label: 'Nama layer', value: `Layer ${S.project.layers.length + 1}` },
+    ...(withF.length ? [{ key: 'schema', label: 'Struktur tabel atribut (kolom)', type: 'select', value: act && withF.includes(act) ? String(act.id) : '', options: [{ value: '', label: '(tanpa tabel atribut)' }, ...withF.map(l => ({ value: String(l.id), label: `Ikuti "${l.name}" — ${l.fields.length} kolom` }))] }] : [])], { okText: 'Buat' });
   if (!v) return;
-  checkpoint(); const l = addLayer(v.name || 'Layer'); S.activeLayerId = l.id; emit('changed');
+  checkpoint(); const l = addLayer(v.name || 'Layer'); S.activeLayerId = l.id;
+  const src = v.schema ? getLayer(+v.schema) : null; if (src) l.fields = src.fields.map(f => ({ ...f }));
+  emit('changed');
 }
 export async function renameLayer(id) {
   const l = getLayer(id); if (!l) return;
@@ -1760,54 +1767,86 @@ async function savePlotPDF(svg, o, outPath = null) {
 // state untuk sinkronisasi dengan peta (dibaca overlay di app.js)
 export const xsState = { lines: [], cursor: null, pins: [] };
 export async function crossSections(preset = null) {
-  let lines;
+  let lines; const lineItems = new Set();
   const pre = selItems().filter(x => x.item.type === 'line' && x.item.pts.length > 1);
   if (preset?.lines) lines = preset.lines;
   else {
     const list = pre.length ? pre : await T.pickStrings({ title: 'Penampang — pilih garis (urutan klik = urutan penampang)', filter: it => it.type === 'line' && it.pts.length > 1, objects: false, hint: 'klik garis satu per satu sesuai urutan yang diinginkan' });
     if (!list || !list.length) return null;
+    list.forEach(x => lineItems.add(x.item));
     lines = list.map((x, i) => ({ name: `S${i + 1} (str ${x.item.sn})`, pts: x.item.pts.map(p => [p[0], p[1]]) }));
   }
   const dtmsAll = S.project.dtms;
   if (!dtmsAll.length && !S.project.layers.length) { toast('Butuh DTM atau string untuk penampang', 'warn'); return null; }
   let o = { ...XS.XS_DEFAULTS, ...(S.settings.xsec || {}) };
+  o.styles = { ...(o.styles || {}) }; o.colors = { ...(o.colors || {}) };
+  let picked = (preset?.picked || []).slice();   // string pilihan satu per satu dari peta [{ layer, item }]
   const pickSettings = async () => {
+    const strOpts = [{ value: 'layers', label: 'Semua string di layer yang dicentang' }, { value: 'pick', label: 'Hanya string yang dipilih di peta' }, { value: 'both', label: 'Layer dicentang + string pilihan peta' }];
     const v = preset?.settings || await form(`Penampang — ${lines.length} garis (urutan sesuai pilihan)`, [
       { key: 'p', type: 'html', html: `<p class="muted">Urutan: ${lines.map(l => esc(l.name)).join(' → ')}</p>` },
-      { key: 'dtms', label: 'Permukaan (DTM) yang diprofilkan', type: 'checklist', value: (o.dtms || dtmsAll.filter(d => d.visible).map(d => String(d.id))).filter(id => dtmsAll.some(d => String(d.id) === id)), options: dtmOptions() },
-      ...dtmsAll.slice(0, 6).map((d, i) => ({ key: 'c' + d.id, label: `Warna profil ${d.name}`, type: 'color', value: (o.colors || {})[d.id] || XS.XS_COLORS[i % 6] })),
-      { key: 'layers', label: 'String yang memotong penampang (ditandai titik)', type: 'checklist', value: (o.layers || []).filter(id => S.project.layers.some(l => String(l.id) === id)), options: S.project.layers.filter(l => l.visible).map(l => ({ value: String(l.id), label: l.name })) },
+      { key: 'h1', type: 'html', html: '<h4 class="fsec">Permukaan (DTM)</h4>' },
+      { key: 'dtms', label: 'DTM yang diprofilkan & diplot', type: 'checklist', value: (o.dtms || dtmsAll.filter(d => d.visible).map(d => String(d.id))).filter(id => dtmsAll.some(d => String(d.id) === id)), options: dtmOptions() },
+      ...dtmsAll.flatMap((d, i) => [
+        { key: 'c' + d.id, label: `Warna profil ${d.name}`, type: 'color', value: o.colors[d.id] || XS.XS_COLORS[i % 6], show: x => (x.dtms || []).includes(String(d.id)) },
+        { key: 's' + d.id, label: `Gaya garis ${d.name}`, type: 'select', value: o.styles[d.id] || o.lineStyle || 'solid', options: LINE_TYPES.filter(t => t.value !== 'none'), show: x => (x.dtms || []).includes(String(d.id)) }
+      ]),
+      { key: 'h2', type: 'html', html: '<h4 class="fsec">String yang dipotong penampang</h4>' },
+      { key: 'strMode', label: 'Sumber string', type: 'select', value: o.strMode || 'layers', options: strOpts },
+      { key: 'layers', label: 'Layer (titik potong ditandai)', type: 'checklist', value: (o.layers || []).filter(id => S.project.layers.some(l => String(l.id) === id)), options: S.project.layers.filter(l => l.visible).map(l => ({ value: String(l.id), label: l.name })), show: x => x.strMode !== 'pick' },
+      { key: 'strFilter', label: 'Nomor string (mis. 1,3,5-9; kosong = semua)', value: o.strFilter || '', show: x => x.strMode !== 'pick' },
+      { key: 'rePick', label: picked.length ? `Pilih ulang string di peta (saat ini ${picked.length})` : 'Pilih string di peta setelah OK', type: 'checkbox', value: !picked.length, show: x => x.strMode !== 'layers' },
+      { key: 'hitZ', label: 'Tulis elevasi di titik potong', type: 'checkbox', value: o.hitZ !== false },
+      { key: 'h3', type: 'html', html: '<h4 class="fsec">Rentang elevasi</h4>' },
+      { key: 'zRange', label: 'Rentang elevasi', type: 'select', value: o.zRange || 'auto', options: [{ value: 'auto', label: 'Otomatis per penampang' }, { value: 'same', label: 'Otomatis, sama untuk semua penampang' }, { value: 'manual', label: 'Tetap (atur min / maks)' }] },
+      { key: 'zMin', label: 'Elevasi minimum (m)', type: 'number', value: o.zMin, step: 'any', show: x => x.zRange === 'manual' },
+      { key: 'zMax', label: 'Elevasi maksimum (m)', type: 'number', value: o.zMax, step: 'any', show: x => x.zRange === 'manual' },
+      { key: 'zPad', label: 'Ruang tambahan atas / bawah (m)', type: 'number', value: o.zPad || 0, step: 'any', show: x => x.zRange !== 'manual' },
+      { key: 'zStep', label: 'Interval grid elevasi (m, 0 = otomatis)', type: 'number', value: o.zStep, step: 'any' },
+      { key: 'h4', type: 'html', html: '<h4 class="fsec">Skala & tata letak</h4>' },
       { key: 'vexag', label: 'Vertical exaggeration (×)', type: 'number', value: o.vexag, step: 'any' },
       { key: 'hscale', label: 'Skala horizontal plot (m peta per m penampang)', type: 'number', value: o.hscale, step: 'any' },
       { key: 'gap', label: 'Jarak antar penampang (m peta)', type: 'number', value: o.gap, step: 'any' },
       { key: 'layout', label: 'Tata letak', type: 'select', value: o.layout, options: [{ value: 'stack', label: 'Bertumpuk ke bawah' }, { value: 'row', label: 'Berjajar ke kanan' }, { value: 'grid', label: 'Grid (kolom)' }] },
       { key: 'cols', label: 'Jumlah kolom (grid)', type: 'number', value: o.cols, show: x => x.layout === 'grid' },
       { key: 'chStep', label: 'Interval grid chainage (m, 0 = otomatis)', type: 'number', value: o.chStep, step: 'any' },
-      { key: 'zStep', label: 'Interval grid elevasi (m, 0 = otomatis)', type: 'number', value: o.zStep, step: 'any' },
+      { key: 'h5', type: 'html', html: '<h4 class="fsec">Warna & label</h4>' },
       { key: 'lineWidth', label: 'Tebal garis profil (px)', type: 'number', value: o.lineWidth, step: 'any' },
-      { key: 'lineStyle', label: 'Gaya garis profil', type: 'select', value: o.lineStyle, options: [{ value: 'solid', label: 'Penuh' }, { value: 'dash', label: 'Putus-putus' }, { value: 'dot', label: 'Titik-titik' }] },
-      { key: 'textColor', label: 'Warna teks', type: 'color', value: o.textColor },
-      { key: 'textSize', label: 'Ukuran label (px)', type: 'number', value: o.textSize },
-      { key: 'frameColor', label: 'Warna bingkai', type: 'color', value: o.frameColor },
+      { key: 'frameColor', label: 'Warna bingkai penampang', type: 'color', value: o.frameColor },
       { key: 'gridColor', label: 'Warna grid', type: 'color', value: o.gridColor },
-      { key: 'showGrid', label: 'Tampilkan grid & label chainage / RL', type: 'checkbox', value: o.showGrid },
+      { key: 'textColor', label: 'Warna teks', type: 'color', value: o.textColor },
+      { key: 'hitLayerColor', label: 'Titik potong pakai warna layer', type: 'checkbox', value: !o.hitColor },
+      { key: 'hitColor', label: 'Warna titik potong', type: 'color', value: o.hitColor || '#f59e0b', show: x => !x.hitLayerColor },
+      { key: 'textSize', label: 'Ukuran label (px)', type: 'number', value: o.textSize },
+      { key: 'showGrid', label: 'Tampilkan grid & label chainage / elevasi', type: 'checkbox', value: o.showGrid },
+      { key: 'showEnds', label: 'Tampilkan koordinat X / Y dan Z di ujung penampang', type: 'checkbox', value: o.showEnds !== false },
+      { key: 'endDec', label: 'Desimal label ujung', type: 'number', value: o.endDec ?? 3, show: x => x.showEnds },
       { key: 'showHits', label: 'Tampilkan titik potong string', type: 'checkbox', value: o.showHits },
       { key: 'showLabels', label: 'Tampilkan judul tiap penampang', type: 'checkbox', value: o.showLabels }
     ], { okText: 'Buat penampang', wide: true });
     if (!v) return false;
-    const colors = { ...(o.colors || {}) }; for (const d of dtmsAll) if (v['c' + d.id]) colors[d.id] = v['c' + d.id];
-    o = { ...o, ...v, colors, vexag: v.vexag > 0 ? v.vexag : 1, hscale: v.hscale > 0 ? v.hscale : 1, gap: v.gap >= 0 ? v.gap : 20 };
-    for (const k of Object.keys(o)) if (/^c\d+$/.test(k)) delete o[k];
+    const colors = { ...o.colors }, styles = { ...o.styles };
+    for (const d of dtmsAll) { if (v['c' + d.id]) colors[d.id] = v['c' + d.id]; if (v['s' + d.id]) styles[d.id] = v['s' + d.id]; }
+    o = { ...o, ...v, colors, styles, vexag: v.vexag > 0 ? v.vexag : 1, hscale: v.hscale > 0 ? v.hscale : 1, gap: v.gap >= 0 ? v.gap : 20 };
+    if (v.hitLayerColor !== undefined) o.hitColor = v.hitLayerColor ? '' : (v.hitColor || '');
+    if (o.zRange === 'manual' && !(+o.zMax > +o.zMin)) { toast('Elevasi maksimum harus lebih besar dari minimum — rentang otomatis dipakai', 'warn'); o.zRange = 'auto'; }
+    for (const k of Object.keys(o)) if (/^[cs]\d+$/.test(k) || ['p', 'h1', 'h2', 'h3', 'h4', 'h5', 'rePick', 'hitLayerColor'].includes(k)) delete o[k];
     S.settings.xsec = { ...o };
+    if ((o.strMode === 'pick' || o.strMode === 'both') && v.rePick && !preset?.settings) {
+      const L = await T.pickStrings({ title: 'Penampang — pilih string yang dipotong', filter: it => it.type === 'line' && it.pts.length > 1 && !lineItems.has(it), objects: false, hint: 'klik string satu per satu (Shift = tambah)' });
+      if (L) picked = L.filter(x => !lineItems.has(x.item));
+    }
     return true;
   };
   if (!(await pickSettings())) return null;
   const compute = () => {
     const dsel = dtmsAll.filter(d => (o.dtms || []).includes(String(d.id)));
-    const dt = dsel.map((d, i) => ({ d, index: new TinIndex(d), color: o.colors[d.id] || XS.XS_COLORS[i % 6], width: o.lineWidth, style: o.lineStyle }));
-    const strs = [];
-    for (const l of S.project.layers) if ((o.layers || []).includes(String(l.id)) && l.visible) for (const it of l.items) if (!it.hidden && it.type === 'line') strs.push({ pts: it.pts, closed: it.closed, color: l.color, label: `${l.name}/${it.sn}` });
-    return XS.computeSections(lines, dt, strs);
+    const dt = dsel.map((d, i) => ({ d, index: new TinIndex(d), color: o.colors[d.id] || XS.XS_COLORS[i % 6], width: o.lineWidth, style: o.styles[d.id] || o.lineStyle }));
+    const strs = []; const seen = new Set(); const okSn = XS.snFilter(o.strFilter);
+    const add = (l, it) => { if (seen.has(it) || it.hidden || it.type !== 'line' || it.pts.length < 2) return; seen.add(it); strs.push({ pts: it.pts, closed: it.closed, color: l.color, label: `${l.name}/${it.sn}` }); };
+    if (o.strMode !== 'pick') for (const l of S.project.layers) if ((o.layers || []).includes(String(l.id)) && l.visible) for (const it of l.items) if (okSn(it.sn)) add(l, it);
+    if (o.strMode === 'pick' || o.strMode === 'both') for (const x of picked) if (x.layer && x.layer.items.includes(x.item)) add(x.layer, x.item);
+    return XS.computeSections(lines, dt, strs, o);
   };
   let secs = compute();
   xsState.lines = lines.map(l => l.pts); xsState.cursor = null; xsState.pins = []; emit('xsec');
@@ -1824,7 +1863,7 @@ function xsDraw(cv, secs, o, hover) {
   const hs = o.hscale, vs = hs * o.vexag;
   let x0 = Infinity, x1 = -Infinity, y0 = Infinity, y1 = -Infinity;
   lay.forEach(b => { x0 = Math.min(x0, b.x); x1 = Math.max(x1, b.x + b.w); y1 = Math.max(y1, b.y); y0 = Math.min(y0, b.y - b.h); });
-  const padL = 60, padR = 20, padT = 30, padB = 30;
+  const padL = 60, padR = 20, padT = 30, padB = o.showEnds !== false ? 30 + 2 * o.textSize : 30;
   const k = Math.min((W - padL - padR) / Math.max(x1 - x0, 1e-6), (H - padT - padB) / Math.max(y1 - y0, 1e-6));
   const SX = (x) => padL + (x - x0) * k, SY = (y) => padT + (y1 - y) * k;
   const geo = [];
@@ -1844,8 +1883,17 @@ function xsDraw(cv, secs, o, hover) {
       ctx.textAlign = 'left';
     }
     ctx.strokeStyle = o.frameColor; ctx.lineWidth = 1.2; ctx.strokeRect(X(0), Y(s.zmax), X(s.L) - X(0), Y(s.zmin) - Y(s.zmax));
-    if (o.showHits) s.hits.forEach(h => { ctx.fillStyle = h.color; ctx.beginPath(); ctx.arc(X(h.ch), Y(h.z), o.hitSize, 0, Math.PI * 2); ctx.fill(); });
-    s.prof.forEach(p => { ctx.strokeStyle = p.color; ctx.lineWidth = o.lineWidth; ctx.setLineDash(o.lineStyle === 'dash' ? [8, 5] : o.lineStyle === 'dot' ? [2, 4] : []); p.segs.forEach(sg => { ctx.beginPath(); sg.forEach((q, i) => i ? ctx.lineTo(X(q[0]), Y(q[1])) : ctx.moveTo(X(q[0]), Y(q[1]))); ctx.stroke(); }); });
+    if (o.showHits) s.hits.forEach(h => { ctx.fillStyle = o.hitColor || h.color; ctx.beginPath(); ctx.arc(X(h.ch), Y(h.z), o.hitSize, 0, Math.PI * 2); ctx.fill(); if (o.hitZ !== false) { ctx.fillStyle = o.textColor; ctx.fillText((+h.z).toFixed(2), X(h.ch) + 5, Y(h.z) - 4); } });
+    if (o.showEnds !== false && s.ends) {
+      const d = o.endDec ?? 3;
+      s.ends.forEach((e, j) => {
+        const x = X(e.ch); ctx.textAlign = j ? 'right' : 'left'; ctx.fillStyle = o.textColor;
+        ctx.fillText(`X ${(+e.x).toFixed(d)}  Y ${(+e.y).toFixed(d)}`, x, Y(s.zmin) + 2 * o.textSize + 6);
+        e.zs.forEach(z => { if (z.z == null) return; ctx.fillStyle = z.color; ctx.beginPath(); ctx.arc(x, Y(z.z), 3, 0, Math.PI * 2); ctx.fill(); ctx.fillText((+z.z).toFixed(d), x + (j ? -6 : 6), Y(z.z) - 5); });
+        ctx.textAlign = 'left';
+      });
+    }
+    s.prof.forEach(p => { const ls = p.style || o.lineStyle; ctx.strokeStyle = p.color; ctx.lineWidth = o.lineWidth; ctx.setLineDash(ls === 'dash' ? [8, 5] : ls === 'dot' ? [2, 4] : ls === 'dashdot' ? [8, 4, 2, 4] : []); p.segs.forEach(sg => { ctx.beginPath(); sg.forEach((q, i) => i ? ctx.lineTo(X(q[0]), Y(q[1])) : ctx.moveTo(X(q[0]), Y(q[1]))); ctx.stroke(); }); });
     ctx.setLineDash([]);
     if (o.showLabels) { ctx.fillStyle = o.textColor; ctx.font = `600 ${o.textSize + 1}px Segoe UI, sans-serif`; ctx.fillText(`${s.name}   L ${s.L.toFixed(2)} m   VE ${o.vexag}×`, X(0), Y(s.zmax) - 6); ctx.font = `${o.textSize}px Segoe UI, sans-serif`; }
   }
@@ -1880,7 +1928,7 @@ async function xsViewer(secs, o, lines, compute, pickSettings) {
     if (!hover) { xsState.cursor = null; emit('xsec'); return; }
     const s = secs[hover.k]; const z = hover.zs.filter(x => x.z != null);
     const diff = z.length >= 2 ? `  •  Δ ${esc(z[0].name)} − ${esc(z[1].name)} = <b>${fmt(z[0].z - z[1].z, 3)} m</b>` : '';
-    info.innerHTML = `<b>${esc(s.name)}</b>  CH ${fmt(hover.ch, 3)} m  •  X ${fmt(hover.xy[0], 3)}  Y ${fmt(hover.xy[1], 3)}  •  ${z.map(x => `<span style="color:${x.color}">${esc(x.name)} Z ${fmt(x.z, 3)}</span>`).join('  ') || 'di luar DTM'}  •  kursor RL ${fmt(hover.zc, 3)}${diff}`;
+    info.innerHTML = `<b>${esc(s.name)}</b>  CH ${fmt(hover.ch, 3)} m  •  X ${fmt(hover.xy[0], 3)}  Y ${fmt(hover.xy[1], 3)}  •  ${z.map(x => `<span style="color:${x.color}">${esc(x.name)} Z ${fmt(x.z, 3)}</span>`).join('  ') || 'di luar DTM'}  •  elevasi kursor ${fmt(hover.zc, 3)}${diff}`;
     xsState.cursor = { x: hover.xy[0], y: hover.xy[1], z: z[0]?.z ?? hover.zc, label: `${s.name} CH ${hover.ch.toFixed(2)}${z[0] ? '  Z ' + z[0].z.toFixed(3) : ''}` };
     emit('xsec');
   });
@@ -1907,7 +1955,7 @@ export async function plotSections(secs, o, preset = null) {
     { key: 'nm', label: 'Nama layer baru', value: 'Cross Section', show: x => x.l === 'new' },
     { key: 'x', label: 'Titik sisip X (kiri atas penampang pertama)', type: 'number', value: def[0], step: 'any' },
     { key: 'y', label: 'Titik sisip Y', type: 'number', value: def[1], step: 'any' },
-    { key: 'p', type: 'html', html: `<p class="muted">Skala horizontal ${o.hscale} m peta / m, vertikal ×${o.vexag}, jarak antar penampang ${o.gap} m, tata letak ${o.layout}. Nomor string: 9000 bingkai & grid (label CH / RL di deskripsi), 9001… profil per DTM, 9100 titik potong, 9200 judul. Default diletakkan di kanan data agar tidak menimpa peta.</p>` }
+    { key: 'p', type: 'html', html: `<p class="muted">Skala horizontal ${o.hscale} m peta / m, vertikal ×${o.vexag}, jarak antar penampang ${o.gap} m, tata letak ${o.layout}. Nomor string: 9000 bingkai & grid (label chainage / elevasi), 9001… profil per DTM, 9100 titik potong, 9200 judul, 9300 koordinat & Z ujung. Warna mengikuti pengaturan penampang. Default diletakkan di kanan data agar tidak menimpa peta.</p>` }
   ], { okText: 'Plot' });
   if (!v) return null;
   const items = XS.plotItems(secs, o, [v.x || 0, v.y || 0]);
@@ -2247,7 +2295,7 @@ export function help() {
   <p>Menu <b>Impor → Data lapangan TXT</b> membuka tabel ala Excel seperti script Surpac Data Studio: mapping kolom String / Northing / Easting / Elevasi / Deskripsi, klik ganda atau langsung ketik untuk edit (Enter ↓, Tab →), Fill Down, Undo/Redo, cari, sisip / duplikat / hapus / pindah baris, cut-copy-paste (juga ke Excel), sortir kolom. Sel yang bukan angka ditandai merah. Tombol <b>Periksa</b> mencari koordinat ganda, lonjakan elevasi, nilai no-data (−999) dan kolom N/E tertukar. Hasil bisa disimpan kembali ke TXT, diekspor ke STR Surpac / CSV, atau langsung diimpor menjadi layer.</p>
   <h4>Citra & GIS</h4>
   <p><b>Panel</b>: tombol pin di judul panel menyembunyikan panel secara otomatis menjadi tab di tepi layar (muncul melayang saat disentuh kursor). Layer, DTM, Citra dan Properti juga bisa disembunyikan (tombol × di judul panel, tampilkan lagi dengan <b>Ctrl+B</b> atau menu Tampilan → Panel), diciutkan (klik panah / klik ganda judul), dilebarkan (seret tepi panel; klik ganda = lebar semula) dan diatur tingginya (seret batas antar panel). Pilih banyak layer / DTM / citra dengan <b>Ctrl+klik</b> atau <b>Shift+klik</b>, lalu <b>Delete</b>, tombol Hapus di judul panel, atau klik kanan untuk tampilkan / sembunyikan / hapus sekaligus.</p>
-  <p><b>ORTHO</b> memuat GeoTIFF atau JPG/PNG dengan world file (.jgw/.pgw/.tfw). Citra tanpa georeferensi ditempatkan menutupi area data, lalu diluruskan dengan <b>GEOREF</b> (2 titik: klik di citra lalu posisi sebenarnya). Citra bisa ditampilkan datar atau di-drape ke DTM. GeoTIFF berukuran besar (puluhan ribu piksel, beberapa GB) dibaca per tile langsung dari disk: tampilan awal memakai overview, lalu bagian yang sedang dilihat dimuat tajam pada resolusi layar saat diperbesar. Untuk file sangat besar, GeoTIFF tiled dengan overview (COG) paling cepat. <b>SAT</b> mengunduh citra satelit (perlu internet dan zona UTM proyek); tile tersimpan di cache disk dan tile zoom lebih tinggi diunduh otomatis untuk area yang diperbesar. <b>OV</b> membuka jendela overlay melayang: A dan B bisa diambil dari <b>objek terpilih</b> (beberapa polygon saja) atau dari layer, operasi irisan / gabungan / A−B / B−A / XOR dengan pratinjau langsung di peta, elevasi dari string asal / drape DTM / tetap, termasuk luas 3D. <b>ATTR</b> membuka tabel atribut (mis. atribut Shapefile): edit sel, tambah / ubah / hapus kolom, kalkulator kolom ($area, $length, $z, kondisi, teks), pilih dengan ekspresi, statistik, ekspor CSV — atribut ikut tersimpan ke proyek dan ke .shp. <b>SELIN</b> (tombol ⊡) memilih objek di dalam polygon terpilih.</p>
+  <p><b>ORTHO</b> memuat GeoTIFF atau JPG/PNG dengan world file (.jgw/.pgw/.tfw). Citra tanpa georeferensi ditempatkan menutupi area data, lalu diluruskan dengan <b>GEOREF</b> (2 titik: klik di citra lalu posisi sebenarnya). Citra bisa ditampilkan datar atau di-drape ke DTM. GeoTIFF berukuran besar (puluhan ribu piksel, beberapa GB) dibaca per tile langsung dari disk: tampilan awal memakai overview, lalu bagian yang sedang dilihat dimuat tajam pada resolusi layar saat diperbesar. Untuk file sangat besar, GeoTIFF tiled dengan overview (COG) paling cepat. <b>SAT</b> mengunduh citra satelit (perlu internet dan zona UTM proyek); tile tersimpan di cache disk dan tile zoom lebih tinggi diunduh otomatis untuk area yang diperbesar. <b>OV</b> membuka jendela overlay vektor ala QGIS: pilih algoritma <b>Intersection</b> (irisan, atribut kedua layer digabung), <b>Union</b> (seluruh area dipecah di batas irisan, semua atribut), <b>Clip</b> (input dipotong batas polygon overlay, atribut input saja — berlaku untuk titik, garis dan polygon), <b>Difference</b> (bagian input di luar overlay) atau <b>Symmetrical Difference</b> (bagian yang tidak beririsan dari kedua layer). Layer input dan overlay masing-masing bisa dibatasi ke <b>objek terpilih</b>; pratinjau langsung di peta, elevasi dari string asal / drape DTM / tetap. Jendela ini (juga tabel atribut, LL dan panel lain) bisa diseret ke luar area peta dan diubah ukurannya dari sudut kanan-bawah. <b>ATTR</b> membuka tabel atribut (mis. atribut Shapefile): mode edit → klik sekali sel untuk mengisi (Enter = turun, Tab = kolom berikut), tambah / ubah / hapus kolom, kalkulator kolom ($area, $length, $z, kondisi, teks), pilih dengan ekspresi, statistik, ekspor CSV — atribut ikut tersimpan ke proyek dan ke .shp. <b>SELIN</b> (tombol ⊡) memilih objek di dalam polygon terpilih.</p>
   <h4>Volume</h4>
   <p>Volume dihitung eksak dengan perpotongan segitiga TIN (metode prisma segitiga seperti Surpac) dan dilaporkan per segmen batas.</p>
   <h4>Style</h4>
@@ -2349,7 +2397,11 @@ async function writeDwg(dxf, path, quiet = false) {
   return r.path || path;
 }
 async function writeLayer(ly, path, fmt) {
-  const res = CV.buildExport(fmt, { layers: [ly] }, await exportOpts(fmt, 'layer', ly.name));
+  const o = await exportOpts(fmt, 'layer', ly.name);
+  // Shapefile asal: jenis geometri utama tetap ditulis ke file asal; jenis lain (mis. garis baru di layer polygon) ke file _line / _poly / _point
+  if (fmt === 'shp' && ly.file?.kind && ly.file.path === path) o.shpMainKind = ly.file.kind;
+  const res = CV.buildExport(fmt, { layers: [ly] }, o);
+  if (fmt === 'shp' && res.files && res.files.some(f => /^_(line|poly|point)\./.test(f.ext))) toast(`Layer "${ly.name}" berisi beberapa jenis geometri — ${o.shpMainKind ? 'jenis asal tetap di file asal, jenis lain' : 'tiap jenis'} disimpan ke file terpisah (${[...new Set(res.files.map(f => (f.ext.match(/^_(line|poly|point)/) || [])[1]).filter(Boolean))].map(k => '_' + k).join(', ')})`, 'warn');
   return writeBuilt(res, path);
 }
 const stripExt = (n) => n.replace(/\.[^.]+$/, '');

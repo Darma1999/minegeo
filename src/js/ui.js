@@ -247,3 +247,32 @@ export function contextMenu(x, y, items) {
     document.addEventListener('mousedown', off, true); document.addEventListener('keydown', esc2, true);
   }, 0);
 }
+
+// ---------- jendela melayang (panel alat): bisa diseret ke mana saja di jendela aplikasi & di-resize ----------
+// el: elemen panel; key: nama untuk mengingat posisi & ukuran; opt.handle: selektor area seret; opt.place(): posisi awal {x,y}
+const FLOAT_Z = { z: 60 };
+export function floatPanel(el, key, opt = {}) {
+  el.classList.add('floatwin');
+  if (el.parentElement !== document.body) document.body.appendChild(el);
+  let st = null; try { st = JSON.parse(localStorage.getItem('mg-float-' + key) || 'null'); } catch { }
+  const save = () => { const r = el.getBoundingClientRect(); try { localStorage.setItem('mg-float-' + key, JSON.stringify({ x: r.left, y: r.top, w: el.style.width ? r.width : null, h: el.style.height ? r.height : null })); } catch { } };
+  const clamp = () => { const r = el.getBoundingClientRect(); let x = r.left, y = r.top; x = Math.max(-r.width + 90, Math.min(innerWidth - 90, x)); y = Math.max(0, Math.min(innerHeight - 36, y)); el.style.left = x + 'px'; el.style.top = y + 'px'; };
+  el.style.position = 'fixed'; el.style.right = 'auto'; el.style.bottom = 'auto';
+  if (st && isFinite(st.x)) { el.style.left = st.x + 'px'; el.style.top = st.y + 'px'; if (st.w) el.style.width = st.w + 'px'; if (st.h) el.style.height = st.h + 'px'; }
+  else { const p = opt.place ? opt.place(el) : { x: 80, y: 120 }; el.style.left = p.x + 'px'; el.style.top = p.y + 'px'; if (p.w) el.style.width = p.w + 'px'; if (p.h) el.style.height = p.h + 'px'; }
+  requestAnimationFrame(clamp);
+  el.addEventListener('mousedown', (e) => {
+    el.style.zIndex = String(++FLOAT_Z.z);
+    const h = e.target.closest(opt.handle || '.sphead');
+    if (!h || e.target.closest('button,input,select,textarea,label,a')) return;
+    e.preventDefault(); const r = el.getBoundingClientRect(); const ox = e.clientX - r.left, oy = e.clientY - r.top;
+    el.classList.add('dragging');
+    const mv = (ev) => { el.style.left = Math.max(-r.width + 90, Math.min(innerWidth - 90, ev.clientX - ox)) + 'px'; el.style.top = Math.max(0, Math.min(innerHeight - 36, ev.clientY - oy)) + 'px'; };
+    const up = () => { el.classList.remove('dragging'); removeEventListener('mousemove', mv); removeEventListener('mouseup', up); save(); };
+    addEventListener('mousemove', mv); addEventListener('mouseup', up);
+  });
+  // ukuran: pegangan sudut kanan-bawah (CSS resize) — simpan saat berubah
+  if (typeof ResizeObserver !== 'undefined' && !el.__ro) { let t = 0; el.__ro = new ResizeObserver(() => { clearTimeout(t); t = setTimeout(() => { if (el.isConnected && (el.style.width || el.style.height)) save(); opt.onResize?.(); }, 120); }); el.__ro.observe(el); }
+  if (!floatPanel.__win) { floatPanel.__win = true; addEventListener('resize', () => document.querySelectorAll('.floatwin').forEach(w => { const r = w.getBoundingClientRect(); w.style.left = Math.max(-r.width + 90, Math.min(innerWidth - 90, r.left)) + 'px'; w.style.top = Math.max(0, Math.min(innerHeight - 36, r.top)) + 'px'; })); }
+  return el;
+}

@@ -7,7 +7,11 @@ import { segIntersect } from './geom.js';
 export const XS_DEFAULTS = {
   vexag: 2, hscale: 1, gap: 20, layout: 'stack', cols: 2, chStep: 0, zStep: 0,
   textColor: '#e2e8f0', textSize: 11, frameColor: '#64748b', gridColor: '#334155', hitSize: 3,
-  lineWidth: 2, lineStyle: 'solid', showGrid: true, showHits: true, showLabels: true, title: 'Penampang'
+  lineWidth: 2, lineStyle: 'solid', showGrid: true, showHits: true, showLabels: true, title: 'Penampang',
+  // rentang elevasi: auto = per penampang, same = sama untuk semua penampang, manual = zMin..zMax (profil dipotong)
+  zRange: 'auto', zMin: 0, zMax: 0, zPad: 0,
+  // ujung penampang: koordinat X / Y dan Z tiap profil; titik potong diberi elevasi
+  showEnds: true, endDec: 3, hitZ: true, hitColor: '', strFilter: '', styles: {}
 };
 export const XS_COLORS = ['#10b981', '#f97316', '#3b82f6', '#e11d48', '#a855f7', '#0ea5e9'];
 
@@ -83,9 +87,37 @@ export function zAtCh(segs, ch) {
   }
   return null;
 }
-// hitung semua penampang. lines: [{ name, pts }], dtms: [{ d, index, color, width, style }], layers: [{ ly, items }]
-export function computeSections(lines, dtms, strings) {
-  return lines.map((ln, k) => {
+// potong segmen profil [[ch, z], ...] ke rentang elevasi lo..hi (titik potong diinterpolasi)
+export function clipSegsZ(segs, lo, hi) {
+  const out = [];
+  for (const sg of segs) {
+    let cur = [];
+    const inR = (z) => z >= lo - 1e-9 && z <= hi + 1e-9;
+    const cross = (a, b, zc) => { const t = (zc - a[1]) / (b[1] - a[1]); return [a[0] + t * (b[0] - a[0]), zc]; };
+    for (let i = 0; i < sg.length; i++) {
+      const p = sg[i], q = i ? sg[i - 1] : null;
+      if (q) {
+        const ins = inR(p[1]), inq = inR(q[1]);
+        if (inq && !ins) { cur.push(cross(q, p, p[1] > hi ? hi : lo)); if (cur.length > 1) out.push(cur); cur = []; continue; }
+        if (!inq && ins) cur.push(cross(q, p, q[1] > hi ? hi : lo));
+        if (!inq && !ins && (q[1] - hi) * (p[1] - hi) < 0 && (q[1] - lo) * (p[1] - lo) < 0) { out.push([cross(q, p, q[1] > hi ? hi : lo), cross(q, p, q[1] > hi ? lo : hi)]); continue; }
+      }
+      if (inR(p[1])) cur.push(p);
+    }
+    if (cur.length > 1) out.push(cur);
+  }
+  return out;
+}
+// nomor string "1,3,5-9" → fungsi uji (kosong = semua)
+export function snFilter(txt) {
+  const t = String(txt || '').trim(); if (!t) return () => true;
+  const R = t.split(/[,; ]+/).filter(Boolean).map(x => { const m = x.match(/^(\d+)\s*-\s*(\d+)$/); return m ? [+m[1], +m[2]] : [+x, +x]; }).filter(r => isFinite(r[0]));
+  return (sn) => R.some(r => sn >= r[0] && sn <= r[1]);
+}
+// hitung semua penampang. lines: [{ name, pts }], dtms: [{ d, index, color, width, style }], strings: [{ pts, closed, color, label }]
+// o (opsional): zRange auto / same / manual, zMin, zMax, zPad
+export function computeSections(lines, dtms, strings, o = {}) {
+  const secs = lines.map((ln, k) => {
     const line = ln.pts.map(p => [p[0], p[1]]);
     const L = lineLen(line);
     const prof = dtms.map(x => ({ name: x.d.name, color: x.color, width: x.width, style: x.style, segs: profileAlong(x.d, x.index, line) }));
@@ -96,8 +128,17 @@ export function computeSections(lines, dtms, strings) {
     hits.forEach(h => { if (h.z < zmin) zmin = h.z; if (h.z > zmax) zmax = h.z; });
     if (!isFinite(zmin)) { zmin = 0; zmax = 1; }
     if (zmax - zmin < 1) { zmax += 0.5; zmin -= 0.5; }
+    const pad = +o.zPad > 0 ? +o.zPad : 0; zmin -= pad; zmax += pad;
     return { k, name: ln.name, line, L, prof, hits, zmin, zmax };
   });
+  if (o.zRange === 'same' && secs.length) { const lo = Math.min(...secs.map(s => s.zmin)), hi = Math.max(...secs.map(s => s.zmax)); secs.forEach(s => { s.zmin = lo; s.zmax = hi; }); }
+  if (o.zRange === 'manual' && +o.zMax > +o.zMin) {
+    const lo = +o.zMin, hi = +o.zMax;
+    for (const s of secs) { s.zmin = lo; s.zmax = hi; s.prof.forEach(p => { p.segs = clipSegsZ(p.segs, lo, hi); }); s.hits = s.hits.filter(h => h.z >= lo - 1e-9 && h.z <= hi + 1e-9); }
+  }
+  // ujung penampang: koordinat & elevasi tiap profil di CH 0 dan CH L
+  for (const s of secs) s.ends = [0, s.L].map(ch => { const xy = pointAtCh(s.line, ch); return { ch, x: xy[0], y: xy[1], zs: s.prof.map(p => ({ name: p.name, color: p.color, z: zAtCh(p.segs, ch) })) }; });
+  return secs;
 }
 export function niceStep(raw) { const p = Math.pow(10, Math.floor(Math.log10(Math.max(raw, 1e-9)))); const m = raw / p; return (m < 1.5 ? 1 : m < 3.5 ? 2 : m < 7.5 ? 5 : 10) * p; }
 
@@ -115,24 +156,40 @@ export function layoutSections(secs, o) {
   return out;
 }
 // geometri 2D untuk ditulis ke layer: item MineGeo (koordinat peta) — bingkai, grid, profil, titik potong, label (deskripsi)
-// sn: 9000 bingkai & grid, 9001.. profil per DTM, 9100 titik potong, 9200 label
+// sn: 9000 bingkai & grid, 9001.. profil per DTM, 9100 titik potong, 9200 judul, 9300 label ujung (X / Y & Z)
+// setiap item membawa gaya sendiri (warna bingkai / grid / profil / teks sesuai pengaturan penampang)
 export function plotItems(secs, o, origin) {
   const hs = o.hscale || 1, vs = hs * (o.vexag || 1);
   const lay = layoutSections(secs, o);
   const items = []; const [ox, oy] = origin;
+  const dec = o.endDec ?? 3, fx = (v) => (+v).toFixed(dec);
+  const sty = (color, extra = {}) => ({ color, ...extra });
+  const txt = sty(o.textColor || '#e2e8f0', { lblDesc: true, marker: 'none', line: 'none' });
   for (const b of lay) {
     const s = b.s; const x0 = ox + b.x, yTop = oy + b.y;   // sudut kiri atas kotak
     const X = (ch) => x0 + ch * hs, Y = (z) => yTop - (s.zmax - z) * vs;
     const zt = s.zmax, zb = s.zmin;
-    items.push({ type: 'line', sn: 9000, closed: true, pts: [[X(0), Y(zb), zb, `${s.name}`], [X(s.L), Y(zb), zb, ''], [X(s.L), Y(zt), zt, ''], [X(0), Y(zt), zt, '']] });
+    items.push({ type: 'line', sn: 9000, closed: true, style: sty(o.frameColor || '#64748b', { lblDesc: false }), pts: [[X(0), Y(zb), zb, `${s.name}`], [X(s.L), Y(zb), zb, ''], [X(s.L), Y(zt), zt, ''], [X(0), Y(zt), zt, '']] });
     if (o.showGrid !== false) {
       const cs = o.chStep > 0 ? o.chStep : niceStep(s.L / 8), zs = o.zStep > 0 ? o.zStep : niceStep((zt - zb) / 5);
-      for (let c = cs; c < s.L - 1e-9; c += cs) items.push({ type: 'line', sn: 9000, closed: false, pts: [[X(c), Y(zb), zb, `CH ${+c.toFixed(3)}`], [X(c), Y(zt), zt, '']] });
-      for (let z = Math.ceil(zb / zs) * zs; z <= zt + 1e-9; z += zs) items.push({ type: 'line', sn: 9000, closed: false, pts: [[X(0), Y(z), z, `RL ${+z.toFixed(3)}`], [X(s.L), Y(z), z, '']] });
+      const g = sty(o.gridColor || '#334155', { lblDesc: true });
+      for (let c = cs; c < s.L - 1e-9; c += cs) items.push({ type: 'line', sn: 9000, closed: false, style: { ...g }, pts: [[X(c), Y(zb), zb, `CH ${+c.toFixed(3)}`], [X(c), Y(zt), zt, '']] });
+      // label elevasi langsung angka (tanpa awalan RL)
+      for (let z = Math.ceil(zb / zs - 1e-9) * zs; z <= zt + 1e-9; z += zs) items.push({ type: 'line', sn: 9000, closed: false, style: { ...g }, pts: [[X(0), Y(z), z, `${+z.toFixed(3)}`], [X(s.L), Y(z), z, '']] });
     }
-    s.prof.forEach((p, i) => p.segs.forEach(sg => items.push({ type: 'line', sn: 9001 + i, closed: false, pts: sg.map((q, j) => [X(q[0]), Y(q[1]), q[1], j === 0 ? p.name : '']) })));
-    if (o.showHits !== false && s.hits.length) items.push({ type: 'points', sn: 9100, closed: false, pts: s.hits.map(h => [X(h.ch), Y(h.z), h.z, h.label || '']) });
-    if (o.showLabels !== false) items.push({ type: 'points', sn: 9200, closed: false, pts: [[X(0), Y(zt) + 2 * vs / (o.vexag || 1), zt, `${s.name}  L=${s.L.toFixed(3)} m  VE ${o.vexag}×`]] });
+    s.prof.forEach((p, i) => p.segs.forEach(sg => items.push({ type: 'line', sn: 9001 + i, closed: false, style: sty(p.color, { width: p.width || o.lineWidth || 1, line: p.style || o.lineStyle || 'solid', lblDesc: true }), pts: sg.map((q, j) => [X(q[0]), Y(q[1]), q[1], j === 0 ? p.name : '']) })));
+    if (o.showHits !== false && s.hits.length) {
+      const byC = new Map(); for (const h of s.hits) { const c = o.hitColor || h.color || '#f59e0b'; if (!byC.has(c)) byC.set(c, []); byC.get(c).push(h); }
+      for (const [c, H] of byC) items.push({ type: 'points', sn: 9100, closed: false, style: sty(c, { lblDesc: true }), pts: H.map(h => [X(h.ch), Y(h.z), h.z, [h.label || '', o.hitZ !== false ? (+h.z).toFixed(2) : ''].filter(Boolean).join(' ')]) });
+    }
+    if (o.showEnds !== false && s.ends) {
+      for (const e of s.ends) {
+        const pts = [[X(e.ch), Y(zb) - 2.2 * (o.textSize || 11) * hs / 11, zb, `X ${fx(e.x)}  Y ${fx(e.y)}`]];
+        for (const z of e.zs) if (z.z != null) pts.push([X(e.ch), Y(z.z), z.z, fx(z.z)]);
+        items.push({ type: 'points', sn: 9300, closed: false, style: { ...txt }, pts });
+      }
+    }
+    if (o.showLabels !== false) items.push({ type: 'points', sn: 9200, closed: false, style: { ...txt }, pts: [[X(0), Y(zt) + 2 * vs / (o.vexag || 1), zt, `${s.name}  L=${s.L.toFixed(3)} m  VE ${o.vexag}×`]] });
   }
   return items;
 }

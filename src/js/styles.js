@@ -91,7 +91,7 @@ export function effStyle(layer, item) {
   let line = 'solid', marker = 'none';
   if (isPts) { line = 'none'; marker = use ? (st.pointMarker && st.pointMarker !== 'none' ? st.pointMarker : (st.marker !== 'none' ? st.marker : 'cross')) : 'square'; }
   else if (use) { line = st.line; marker = st.marker; }
-  return {
+  const r = {
     color: use ? st.color : layer.color,
     line, marker,
     width: use ? Math.max(1, +st.width || 1) : 1,
@@ -101,6 +101,9 @@ export function effStyle(layer, item) {
     lblZ: L.z || !!(use && st.lblZ),
     visible: !(use && st.visible === false)
   };
+  // gaya khusus per objek (mis. hasil plot penampang: warna bingkai / grid / profil / teks sendiri)
+  if (item.style && typeof item.style === 'object') for (const k of ['color', 'line', 'marker', 'width', 'msize', 'lblDesc', 'lblZ', 'lblSn']) if (item.style[k] !== undefined) r[k] = item.style[k];
+  return r;
 }
 
 export function setStyleForSn(sn, patch) {

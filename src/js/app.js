@@ -253,7 +253,7 @@ const MENUS = [
     { label: 'Citra satelit online (Esri / Google / OSM)…', cmd: 'sat' },
     { label: 'Cache citra & tile satelit (lihat / hapus)…', cmd: 'imgcache' },
     { h: 'GIS — analisis vektor' },
-    { label: 'Overlay polygon — objek terpilih / layer (OV)…', cmd: 'overlay' }, { label: 'Pilih objek di dalam polygon terpilih (SELIN)', cmd: 'selm-inpoly' },
+    { label: 'Overlay vektor (OV)…', cmd: 'overlay' }, { label: '   Intersection (irisan + atribut)', cmd: 'ov-intersection' }, { label: '   Union (gabungan + atribut)', cmd: 'ov-union' }, { label: '   Clip (potong dengan polygon)', cmd: 'ov-clip' }, { label: '   Difference (selisih)', cmd: 'ov-difference' }, { label: '   Symmetrical Difference', cmd: 'ov-symdifference' }, { label: 'Pilih objek di dalam polygon terpilih (SELIN)', cmd: 'selm-inpoly' },
     { h: 'GIS — atribut' },
     { label: 'Tabel atribut layer aktif (ATTR)', cmd: 'attr' },
     { h: 'Koordinat' },
@@ -420,7 +420,7 @@ async function run(cmd) {
     case 'join-sel': return A.joinSelected();
     case 'join-same': case 'join-any': S.settings.joinMode = cmd.slice(5); if (S.tool !== 'join') setTool('join'); return setToolOpt('join', S.settings.joinMode);
     case 'attr': return AT.openAttrTable(selItems()[0]?.layer?.id ?? S.activeLayerId);
-    case 'overlay': return OVP.openOverlayPanel(); case 'overlay-old': return A.overlayDialog(); case 'ortho': return A.loadOrtho(); case 'georef': V.setView('plan'); return A.georef2(); case 'sat': return A.loadSatellite(V); case 'imgcache': return A.imageCacheDialog();
+    case 'overlay': return OVP.openOverlayPanel(); case 'ov-intersection': case 'ov-union': case 'ov-clip': case 'ov-difference': case 'ov-symdifference': return OVP.openOverlayPanel(cmd.slice(3)); case 'overlay-old': return A.overlayDialog(); case 'ortho': return A.loadOrtho(); case 'georef': V.setView('plan'); return A.georef2(); case 'sat': return A.loadSatellite(V); case 'imgcache': return A.imageCacheDialog();
     case 'pnl-cmd': return togglePanel('cmd'); case 'cmd-col': LY.col.cmd = !LY.col.cmd; return applyLayout();
     case 'pnl-layers': return togglePanel('layers'); case 'pnl-dtm': return togglePanel('dtm'); case 'pnl-img': return togglePanel('img'); case 'pnl-props': return togglePanel('props'); case 'panels': return panelDialog(); case 'pin-left': return togglePin('left'); case 'pin-right': return togglePin('right'); case 'crs': return A.crsDialog();
     case 'layer-new': return A.newLayer();
@@ -484,7 +484,7 @@ const TOOLBAR = [
   { name: 'Tampil / sembunyi', items: [{ cmd: 'hide', icon: 'hide', title: 'Sembunyikan objek terpilih' }, { cmd: 'isolate', icon: 'isolate', title: 'Tampilkan hanya objek terpilih' }, { cmd: 'unhide', icon: 'unhide', title: 'Tampilkan semua objek tersembunyi' }, { cmd: 'strvis', icon: 'strvis', title: 'Tampil / sembunyi per nomor string (HS)' }] },
   { name: 'DTM', items: [{ cmd: 'dtm-new', icon: 'dtm', title: 'Buat DTM dari layer (DTM)' }, { cmd: 'contour', icon: 'contour', title: 'Buat kontur dari DTM / langsung dari layer (CONT, Alt+A)' }, { tool: 'tridel', title: 'Hapus segitiga DTM — klik / seret kotak (TD)' }] },
   { name: 'Analisis', items: [{ cmd: 'vol', icon: 'vol', title: 'Volume cut / fill (VOL)' }, { tool: 'identify', title: 'Identifikasi: koordinat, objek, panjang, luas, slope (ID)' }, { tool: 'measure', title: 'Ukur jarak, azimuth & kemiringan (DI)' }, { tool: 'section', title: 'Penampang (SEC)' }, { cmd: 'xsec', icon: 'xsec', title: 'Penampang dari garis terpilih — banyak penampang berurutan, gaya, sinkron peta, plot ke layer (XSEC)' }] },
-  { name: 'GIS & citra', items: [{ cmd: 'overlay', icon: 'overlay', title: 'Overlay polygon interaktif — A / B dari objek terpilih atau layer (OV)' }, { cmd: 'attr', icon: 'attr', title: 'Tabel atribut layer aktif — edit, kolom, kalkulator, pilih ekspresi (ATTR)' }, { cmd: 'photo', icon: 'camera', title: 'Foto udara: overlay desain di foto drone, jendela terpisah (FOTO)' }, { cmd: 'ortho', icon: 'image', title: 'Muat orthophoto / citra (ORTHO)' }] }
+  { name: 'GIS & citra', items: [{ cmd: 'overlay', icon: 'overlay', title: 'Overlay vektor ala QGIS — Intersection / Union / Clip / Difference / Symmetrical Difference (OV)' }, { cmd: 'attr', icon: 'attr', title: 'Tabel atribut layer aktif — edit, kolom, kalkulator, pilih ekspresi (ATTR)' }, { cmd: 'photo', icon: 'camera', title: 'Foto udara: overlay desain di foto drone, jendela terpisah (FOTO)' }, { cmd: 'ortho', icon: 'image', title: 'Muat orthophoto / citra (ORTHO)' }] }
 ];
 function buildToolbar() {
   const tb = $('#toolbar'); tb.innerHTML = '';
@@ -877,12 +877,12 @@ function renderLeft() {
     const n = ly.items.reduce((a, i) => a + i.pts.length, 0);
     const row = document.createElement('div');
     const dirty = isDirty(ly);
-    const fname = ly.file ? ly.file.path.split(/[\\/]/).pop() : null;
+    const fname = ly.file ? ly.file.path.split(/[\\/]/).pop() : (ly.src || null);
     row.className = 'lrow' + (ly.id === S.activeLayerId ? ' active' : '') + (dirty ? ' dirty' : '') + (ly.locked ? ' locked' : '');
     row.innerHTML = `<button class="ib vis" title="Tampil / sembunyi">${ly.visible ? ICON.eye : ICON.eyeoff}</button>
       <input type="color" class="sw" value="${ly.color}" title="Warna layer (mode warna layer)">
-      <div class="lname" title="${esc(ly.name)}${fname ? ' — file: ' + esc(ly.file.path) : ''}${dirty ? ' — BELUM DISIMPAN' : ''} • klik = layer aktif, Ctrl/Shift+klik = pilih banyak, klik ganda = ganti nama"><span>${ly.locked ? `<b class="lkb" title="Layer terkunci">${ICON.lock}</b>` : ''}${dirty ? '<b class="dot">●</b> ' : ''}${esc(ly.name)}</span></div>
-      <div class="lmeta"><small>${ly.labels && (ly.labels.sn || ly.labels.desc || ly.labels.z) ? `<span class="ctag" title="Label string aktif di layer ini (chip No./Desk/Z di toolbar)">${[ly.labels.sn && 'No', ly.labels.desc && 'Desk', ly.labels.z && 'Z'].filter(Boolean).join('·')}</span> ` : ''}${hasStringLabels(ly) ? `<span class="ctag" title="Label diatur per nomor string: ${esc(Object.keys(ly.lblStr).sort((a, b) => a - b).join(', '))} (klik kanan → Label string per nomor string)">label str ${Object.keys(ly.lblStr).length}</span> ` : ''}${ly.vlabels ? '<span class="ctag" title="Label vertex aktif (klik kanan → Label vertex)">label</span> ' : ''}${ly.contour ? `<span class="ctag ctstyle" data-ct="${ly.id}" title="Layer kontur — klik untuk gaya & label (real time), klik kanan untuk ubah / perbarui">kontur ${ly.contour.iv} m</span> ` : ''}${ly.items.length} segmen • ${n.toLocaleString('id-ID')} titik${A.hiddenCount(ly) ? ` • <span class="warnc" title="Ctrl+G untuk menampilkan">${A.hiddenCount(ly)} disembunyikan</span>` : ''}${fname ? ' • ' + esc(fname) : ''}</small>
+      <div class="lname" title="${esc(ly.name)}${fname ? ' — file: ' + esc(ly.file ? ly.file.path : fname + ' (impor, tidak terhubung)') : ''}${dirty ? ' — BELUM DISIMPAN' : ''} • klik = layer aktif, Ctrl/Shift+klik = pilih banyak, klik ganda = ganti nama"><span>${ly.locked ? `<b class="lkb" title="Layer terkunci">${ICON.lock}</b>` : ''}${dirty ? '<b class="dot">●</b> ' : ''}${esc(ly.name)}</span></div>
+      <div class="lmeta"><small>${ly.labels && (ly.labels.sn || ly.labels.desc || ly.labels.z) ? `<span class="ctag" title="Label string aktif di layer ini (chip No./Desk/Z di toolbar)">${[ly.labels.sn && 'No', ly.labels.desc && 'Desk', ly.labels.z && 'Z'].filter(Boolean).join('·')}</span> ` : ''}${hasStringLabels(ly) ? `<span class="ctag" title="Label diatur per nomor string: ${esc(Object.keys(ly.lblStr).sort((a, b) => a - b).join(', '))} (klik kanan → Label string per nomor string)">label str ${Object.keys(ly.lblStr).length}</span> ` : ''}${ly.vlabels ? '<span class="ctag" title="Label vertex aktif (klik kanan → Label vertex)">label</span> ' : ''}${ly.contour ? `<span class="ctag ctstyle" data-ct="${ly.id}" title="Layer kontur — klik untuk gaya & label (real time), klik kanan untuk ubah / perbarui">kontur ${ly.contour.iv} m</span> ` : ''}${ly.items.length} segmen • ${n.toLocaleString('id-ID')} titik${A.hiddenCount(ly) ? ` • <span class="warnc" title="Ctrl+G untuk menampilkan">${A.hiddenCount(ly)} disembunyikan</span>` : ''}${fname ? ` • <span class="lfile" title="File sumber">${esc(fname)}</span>` : ''}</small>
       <button class="ib lk ${ly.locked ? 'on' : ''}" title="${ly.locked ? 'Terkunci — klik untuk membuka kunci' : 'Kunci layer (objek tidak bisa diubah)'}">${ly.locked ? ICON.lock : ICON.unlock}</button>
       <button class="ib sv ${dirty ? 'need' : ''}" title="${dirty ? 'Belum disimpan — klik untuk simpan' : 'Tersimpan'} (Shift+klik = simpan sebagai format lain)">${ICON.save}</button>
       <button class="ib zm" title="Zoom ke layer">${ICON.fit}</button>
@@ -1358,7 +1358,7 @@ const CMDS = [
   [['XMLOUT', 'LANDXMLOUT'], 'exp-landxml', 'Ekspor DTM ke LandXML'],
   [['CONVERT', 'KONVERSI', 'CONV'], 'convert', 'Konversi format banyak file sekaligus'],
   [['DTMX', 'XDTM', 'DAYLIGHT', 'INTERSECT'], 'dtm-x', 'Perpotongan 2 DTM → garis & batas cut/fill'],
-  [['OV', 'OVERLAY', 'GIS'], 'overlay', 'Overlay polygon interaktif: A / B dari objek terpilih atau layer, irisan / gabungan / selisih / XOR, pratinjau langsung'],
+  [['OV', 'OVERLAY', 'GIS'], 'overlay', 'Overlay vektor ala QGIS: Intersection / Union / Clip / Difference / Symmetrical Difference, layer input & overlay (bisa hanya objek terpilih), atribut ikut'],
   [['ATTR', 'TABEL', 'ATRIBUT', 'AT'], 'attr', 'Tabel atribut layer (lihat / edit / kolom / kalkulator / pilih ekspresi / statistik)'],
   [['ORTHO', 'IMG'], 'ortho', 'Muat orthophoto / citra'],
   [['FOTO', 'PHOTO', 'FU', 'OBLIQUE'], 'photo', 'Jendela foto udara: overlay desain di foto drone sudut bebas'],
@@ -1720,7 +1720,7 @@ function init() {
   // pratinjau langsung perintah modifikasi (geser, putar, skala, cermin, pindah 2 titik, offset)
   on('preview', () => V.render());
   on('ov-preview', () => V.render());
-  on('zoom-sel', () => { const L = selItems(); if (!L.length) { toast('Belum ada objek terpilih', 'warn'); return; } const b = [Infinity, Infinity, -Infinity, -Infinity, Infinity, -Infinity]; for (const { item } of L) for (const p of item.pts) { b[0] = Math.min(b[0], p[0]); b[1] = Math.min(b[1], p[1]); b[2] = Math.max(b[2], p[0]); b[3] = Math.max(b[3], p[1]); b[4] = Math.min(b[4], +p[2] || 0); b[5] = Math.max(b[5], +p[2] || 0); } const pad = Math.max(5, (b[2] - b[0] + b[3] - b[1]) * 0.08); V.fit([b[0] - pad, b[1] - pad, b[2] + pad, b[3] + pad, b[4], b[5]]); }); on('changed', () => { if (OVP.ovState().open) OVP.render(); });
+  on('zoom-sel', () => { const L = selItems(); if (!L.length) { toast('Belum ada objek terpilih', 'warn'); return; } const b = [Infinity, Infinity, -Infinity, -Infinity, Infinity, -Infinity]; for (const { item } of L) for (const p of item.pts) { b[0] = Math.min(b[0], p[0]); b[1] = Math.min(b[1], p[1]); b[2] = Math.max(b[2], p[0]); b[3] = Math.max(b[3], p[1]); b[4] = Math.min(b[4], +p[2] || 0); b[5] = Math.max(b[5], +p[2] || 0); } const pad = Math.max(5, (b[2] - b[0] + b[3] - b[1]) * 0.08); V.fit([b[0] - pad, b[1] - pad, b[2] + pad, b[3] + pad, b[4], b[5]]); }); on('changed', () => { if (OVP.ovState().open) OVP.render(); }); let ovSelT = 0; on('selection', () => { if (!OVP.ovState().open) return; clearTimeout(ovSelT); ovSelT = setTimeout(() => OVP.onSelection(), 120); });
   V.overlays.push((ctx, v) => OVP.drawPreview(ctx, v));
   V.overlays.push((ctx, v) => {
     const P = A.preview; if (!P.items && !P.base && !P.line) return;

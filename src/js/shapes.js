@@ -2,7 +2,7 @@
 // Titik ditentukan dengan klik (snap berlaku) atau diketik di baris perintah (x,y / @dx,dy / @jarak<sudut);
 // parameter diatur di panel melayang yang tetap terbuka selama menggambar (bisa digeser, tidak menghalangi layar).
 import { S, emit, activeLayer, addItem, checkpoint, setSel } from './state.js';
-import { toast, esc } from './ui.js';
+import { floatPanel, toast, esc } from './ui.js';
 
 // ================= geometri murni (diuji di tests/accuracy.mjs) =================
 const rad = (d) => d * Math.PI / 180;
@@ -390,7 +390,6 @@ function finish(fromNumber) {
 }
 
 // ================= panel parameter melayang =================
-let panelPos = (() => { try { return JSON.parse(localStorage.getItem('mg-shape-panel') || 'null'); } catch { return null; } })();
 function field(k, label, v, attrs = '', ph = 'kursor') { return `<label class="spf"><span>${label}</span><input data-k="${k}" type="number" step="any" value="${v > 0 || v === 0 && k === 'az' ? v : ''}" placeholder="${ph}" ${attrs}></label>`; }
 function chips(k, list, cur) { return `<div class="spchips">${list.map(([v, l, t]) => `<button class="chip ${cur === v ? 'on' : ''}" data-ck="${k}" data-cv="${v}" title="${esc(t || l)}">${l}</button>`).join('')}</div>`; }
 export function renderPanel() {
@@ -399,15 +398,7 @@ export function renderPanel() {
   const host = document.getElementById('views'); if (!host) return;
   if (!el) {
     el = document.createElement('div'); el.id = 'shapePanel'; el.className = 'shapepanel';
-    host.appendChild(el);
-    if (panelPos) { el.style.left = panelPos[0] + 'px'; el.style.top = panelPos[1] + 'px'; }
-    el.addEventListener('mousedown', (e) => {
-      if (!e.target.closest('.sphead') || e.target.closest('button')) return;
-      e.preventDefault(); const r = el.getBoundingClientRect(), hr = host.getBoundingClientRect(); const ox = e.clientX - r.left, oy = e.clientY - r.top;
-      const mv = (ev) => { const x = Math.max(0, Math.min(hr.width - 60, ev.clientX - hr.left - ox)), y = Math.max(0, Math.min(hr.height - 30, ev.clientY - hr.top - oy)); el.style.left = x + 'px'; el.style.top = y + 'px'; panelPos = [x, y]; };
-      const up = () => { removeEventListener('mousemove', mv); removeEventListener('mouseup', up); try { localStorage.setItem('mg-shape-panel', JSON.stringify(panelPos)); } catch { } };
-      addEventListener('mousemove', mv); addEventListener('mouseup', up);
-    });
+    floatPanel(el, 'shape', { handle: '.sphead', place: () => { const r = host.getBoundingClientRect(); return { x: r.left + 14, y: r.top + 14 }; } });
     el.addEventListener('input', (e) => {
       const i = e.target.closest('[data-k]'); if (!i) return;
       const v = parseFloat(String(i.value).replace(',', '.'));

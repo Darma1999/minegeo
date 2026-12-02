@@ -394,16 +394,17 @@ export function buildExport(fmt, data, o = {}) {
   if (fmt === 'dwg') return { kind: 'dwg', dxf: exportDXFFull(layers, dtms, o) };
   if (fmt === 'csv') return { kind: 'text', text: IO.exportCSV(layers) };
   if (fmt === 'geojson') return { kind: 'text', text: IO.exportGeoJSON(items, name) };
-  if (fmt === 'shp') return shpOut(items, name, o.crs, layers.length === 1 && layers[0].fields && layers[0].fields.length ? layers[0].fields : null);
+  if (fmt === 'shp') return shpOut(items, name, o.crs, layers.length === 1 && layers[0].fields && layers[0].fields.length ? layers[0].fields : null, o.shpMainKind);
   if (fmt === 'kml') return { kind: 'text', text: exportKML(layers, o.crs, { ...o, name }) };
   if (fmt === 'gpx') return { kind: 'text', text: exportGPX(layers, o.crs, { name }) };
   throw new Error('Format tidak dikenal: ' + fmt);
 }
-function shpOut(items, name, crs, fields = null) {
+function shpOut(items, name, crs, fields = null, mainKind = null) {
   const g = IO.exportSHP(items, name, fields);
   if (!g.length) throw new Error('Layer kosong');
   const prj = prjUTM(crs);
   const single = g.length === 1;
-  const files = g.flatMap(x => [...x.files, ...(prj ? [{ ext: '.prj', text: prj }] : [])].map(f => ({ ...f, ext: (single ? '' : x.suffix) + f.ext })));
+  // jenis utama (geometri file asal) tanpa akhiran agar file asal tetap diperbarui
+  const files = g.flatMap(x => [...x.files, ...(prj ? [{ ext: '.prj', text: prj }] : [])].map(f => ({ ...f, ext: (single || (mainKind && x.suffix === '_' + mainKind) ? '' : x.suffix) + f.ext })));
   return { kind: 'siblings', files };
 }

@@ -1,6 +1,6 @@
 # Laporan uji akurasi MineGeo
 
-Tanggal: 2026-12-02 • 235/235 uji lulus
+Tanggal: 2026-12-02 • 250/250 uji lulus
 
 Setiap uji membandingkan hasil MineGeo dengan nilai teoretis yang diketahui pasti (rumus geometri, bidang analitik, nilai referensi UTM). Koordinat uji memakai angka UTM besar (E 538.000, N 9.935.000) untuk memastikan tidak ada kehilangan presisi.
 
@@ -48,7 +48,7 @@ Setiap uji membandingkan hasil MineGeo dengan nilai teoretis yang diketahui past
 | Penyederhanaan 5 cm: vertex berkurang, bentuk menyimpang < 5 cm | benar 208 → 64 | benar 208 → 64 | 0.0e+0 | 0 | ✅ lulus |
 | Batas polygon: kontur tertutup terpotong jadi 1 busur di dalam batas | benar 1 | benar 1 | 0.0e+0 | 0 | ✅ lulus |
 | Panjang busur setengah lingkaran r 20 m | 62.8318530718 m | 62.8224029779 m | 9.5e-3 | 0.5 | ✅ lulus |
-| Kontur 500 rb segitiga, 99 level < 4 dtk (0.52 dtk) | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| Kontur 500 rb segitiga, 99 level < 4 dtk (0.64 dtk) | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
 
 ## 4. Volume (metode eksak segitiga TIN)
 
@@ -325,7 +325,12 @@ Setiap uji membandingkan hasil MineGeo dengan nilai teoretis yang diketahui past
 | Tata letak bertumpuk: tidak ada tumpang tindih & berurutan ke bawah | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
 | Plot ke layer: skala horizontal | 1000 m | 1000 m | 0.0e+0 | 1e-9 | ✅ lulus |
 | Plot ke layer: skala vertikal (VE 2×) | 1940 m | 1940 m | 0.0e+0 | 1e-9 | ✅ lulus |
-| Plot: bingkai, grid (label CH/RL), profil, judul | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| Plot: bingkai, grid (label CH / elevasi tanpa RL), profil, judul | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| Plot: label ujung penampang — koordinat X / Y + Z profil di CH 0 & CH L | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| Plot: warna bingkai / grid / profil per objek | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| Rentang elevasi tetap: kotak 96–110, profil dipotong di batas | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| Rentang elevasi sama untuk semua penampang | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| Filter nomor string 1,3,5-9 | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
 
 ## 20. Plot peta PDF: skala, grid, skala batang
 
@@ -339,3 +344,18 @@ Setiap uji membandingkan hasil MineGeo dengan nilai teoretis yang diketahui past
 | SVG: legenda, skala, panah utara, objek tergambar | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
 | Skala batang: panjang mm = meter × skala | 50 mm | 50 mm | 0.0e+0 | 1e-9 | ✅ lulus |
 | Template QGIS (.qpt) dibaca sebagian: A3 lanskap, judul, sub judul, skala | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+
+## 21. Overlay vektor ala QGIS (atribut ikut)
+
+| Uji | Nilai seharusnya | Hasil MineGeo | Deviasi | Toleransi | Status |
+|---|---|---|---|---|---|
+| Intersection: luas irisan | 800 m² | 800 m² | 0.0e+0 | 0.000001 | ✅ lulus |
+| Intersection: atribut kedua layer, kolom sama → ID_2 | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| Union: luas gabungan | 2400 m² | 2400 m² | 0.0e+0 | 0.000001 | ✅ lulus |
+| Union: 3 bagian (irisan + sisa A + sisa B) dengan atribut masing-masing | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| Clip: luas polygon terpotong | 800 m² | 800 m² | 0.0e+0 | 0.000001 | ✅ lulus |
+| Clip: tanpa atribut overlay; garis dipotong x 20..60; titik di dalam saja | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| Difference: luas sisa input | 800 m² | 800 m² | 0.0e+0 | 0.000001 | ✅ lulus |
+| Difference: garis x -10..20, titik di luar overlay | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| Symmetrical Difference: luas bagian tidak beririsan | 1600 m² | 1600 m² | 0.0e+0 | 0.000001 | ✅ lulus |
+| Garis terpotong mempertahankan interpolasi Z | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |

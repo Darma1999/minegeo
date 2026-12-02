@@ -59,9 +59,22 @@ export function addLayer(name, items = []) {
   S.project.layers.push(l);
   return l;
 }
+// atribut kosong untuk objek baru di layer bertabel: semua kolom ada (kosong), kolom id / nomor string terisi otomatis
+const ID_RE = /^(id|fid|objectid|object_id|obj_id|gid|no|nomor|no_urut)$/i, SN_RE = /^(string|str|sn|strno|string_no|no_string)$/i;
+export function blankAttr(layer, item) {
+  const a = {};
+  for (const f of layer.fields) {
+    if ((f.type === 'N' || f.type === 'F') && ID_RE.test(f.name)) a[f.name] = layer.items.reduce((m, i) => Math.max(m, +(i.attr?.[f.name]) || 0), 0) + 1;
+    else if ((f.type === 'N' || f.type === 'F') && SN_RE.test(f.name)) a[f.name] = item.sn ?? null;
+    else a[f.name] = null;
+  }
+  return a;
+}
 export function addItem(layer, it) {
   const item = { id: newId(), type: it.type || 'line', sn: it.sn || 1, closed: !!it.closed, pts: it.pts.map(p => [+p[0], +p[1], +p[2] || 0, p[3] || '']) };
+  if (it.style && typeof it.style === 'object') item.style = { ...it.style };   // gaya khusus per objek
   if (it.attr && typeof it.attr === 'object') item.attr = { ...it.attr };   // atribut (tabel atribut, mis. dari Shapefile)
+  else if (Array.isArray(layer.fields) && layer.fields.length) item.attr = blankAttr(layer, item);   // objek baru mengikuti kolom layer
   layer.items.push(item);
   return item;
 }

@@ -20,6 +20,7 @@ import * as SHP from '../src/js/shapes.js';
 import * as CAD from '../src/js/cad.js';
 import * as CV from '../src/js/convert.js';
 import * as XS from '../src/js/xsec.js';
+import * as GO from '../src/js/gisoverlay.js';
 import * as PL from '../src/js/plot.js';
 import { readFileSync as rfs } from 'fs';
 
@@ -712,7 +713,15 @@ sec('19. Penampang banyak dari garis');
   // titik profil pertama: X = 1000 + ch·hs ; Y = 2000 − (zmax − z)·vs
   check('Plot ke layer: skala horizontal', 1000 + s0.prof[0].segs[0][0][0], p0[0][0], 1e-9, 'm');
   check('Plot ke layer: skala vertikal (VE 2×)', 2000 - (s0.zmax - s0.prof[0].segs[0][0][1]) * 2, p0[0][1], 1e-9, 'm');
-  checkTrue('Plot: bingkai, grid (label CH/RL), profil, judul', items.some(i => i.sn === 9000 && i.closed) && items.some(i => /^CH /.test(i.pts[0][3])) && items.some(i => /^RL /.test(i.pts[0][3])) && items.some(i => i.sn === 9200));
+  checkTrue('Plot: bingkai, grid (label CH / elevasi tanpa RL), profil, judul', items.some(i => i.sn === 9000 && i.closed) && items.some(i => /^CH /.test(i.pts[0][3])) && items.some(i => i.sn === 9000 && !i.closed && /^-?\d+(\.\d+)?$/.test(i.pts[0][3])) && !items.some(i => i.pts.some(p => /RL/.test(p[3]))) && items.some(i => i.sn === 9200));
+  const ends = items.filter(i => i.sn === 9300);
+  checkTrue('Plot: label ujung penampang — koordinat X / Y + Z profil di CH 0 & CH L', ends.length === secs.length * 2 && /^X 0\.000  Y 50\.000$/.test(ends[0].pts[0][3]) && Math.abs(+ends[0].pts[1][3] - (100 + 0.3 * 0 - 0.1 * 50)) < 1e-3);
+  checkTrue('Plot: warna bingkai / grid / profil per objek', items.find(i => i.sn === 9000 && i.closed).style.color === o.frameColor && items.find(i => i.sn === 9001).style.color === '#0f0');
+  const sm = XS.computeSections(lines, [{ d, index: idx, color: '#0f0' }], [], { zRange: 'manual', zMin: 96, zMax: 110 });
+  checkTrue('Rentang elevasi tetap: kotak 96–110, profil dipotong di batas', sm.every(s => s.zmin === 96 && s.zmax === 110) && sm.every(s => s.prof[0].segs.every(sg => sg.every(q => q[1] >= 96 - 1e-9 && q[1] <= 110 + 1e-9))));
+  const ss = XS.computeSections(lines, [{ d, index: idx, color: '#0f0' }], [], { zRange: 'same' });
+  checkTrue('Rentang elevasi sama untuk semua penampang', new Set(ss.map(s => s.zmin + '/' + s.zmax)).size === 1);
+  checkTrue('Filter nomor string 1,3,5-9', [1, 3, 5, 7, 9].every(XS.snFilter('1,3,5-9')) && ![2, 4, 10].some(XS.snFilter('1,3,5-9')));
 }
 
 sec('20. Plot peta PDF: skala, grid, skala batang');
@@ -736,6 +745,30 @@ sec('20. Plot peta PDF: skala, grid, skala batang');
 
 // ===================================================================
 // laporan
+sec('21. Overlay vektor ala QGIS (atribut ikut)');
+{
+  const sq = (x, y, w, h, z = 100) => [[x, y, z], [x + w, y, z], [x + w, y + h, z], [x, y + h, z]];
+  const A = [{ it: { type: 'line', closed: true, sn: 1, pts: sq(0, 0, 40, 40), attr: { ID: 1, NAMA: 'A1' } } }, { it: { type: 'line', closed: false, sn: 2, pts: [[-10, 10, 5], [60, 10, 5]], attr: { ID: 2, NAMA: 'L' } } }, { it: { type: 'points', sn: 3, pts: [[25, 25, 1], [100, 100, 1]], attr: { ID: 3, NAMA: 'P' } } }];
+  const B = [{ it: { type: 'line', closed: true, sn: 1, pts: sq(20, 0, 40, 40), attr: { ID: 9, KODE: 'B1' } } }];
+  const fa = [{ name: 'ID', type: 'N' }, { name: 'NAMA', type: 'C' }], fb = [{ name: 'ID', type: 'N' }, { name: 'KODE', type: 'C' }];
+  const r = (a) => GO.overlay(a, A, B, fa, fb, { zmode: 'source' });
+  const I = r('intersection');
+  check('Intersection: luas irisan', 800, I.area, 1e-6, 'm²');
+  checkTrue('Intersection: atribut kedua layer, kolom sama → ID_2', I.fields.map(f => f.name).join() === 'ID,NAMA,ID_2,KODE' && I.feats[0].attr.NAMA === 'A1' && I.feats[0].attr.ID_2 === 9 && I.feats[0].attr.KODE === 'B1');
+  const U = r('union');
+  check('Union: luas gabungan', 2400, U.area, 1e-6, 'm²');
+  checkTrue('Union: 3 bagian (irisan + sisa A + sisa B) dengan atribut masing-masing', U.feats.length === 3 && U.feats.some(f => f.attr.NAMA === 'A1' && f.attr.KODE === null) && U.feats.some(f => f.attr.NAMA === null && f.attr.KODE === 'B1'));
+  const C = r('clip');
+  check('Clip: luas polygon terpotong', 800, C.area, 1e-6, 'm²');
+  checkTrue('Clip: tanpa atribut overlay; garis dipotong x 20..60; titik di dalam saja', C.fields.map(f => f.name).join() === 'ID,NAMA' && C.feats.some(f => f.kind === 'line' && Math.abs(f.pts[0][0] - 20) < 1e-9 && Math.abs(f.pts[f.pts.length - 1][0] - 60) < 1e-9) && C.feats.some(f => f.kind === 'point' && f.pts.length === 1 && f.pts[0][0] === 25));
+  const D = r('difference');
+  check('Difference: luas sisa input', 800, D.area, 1e-6, 'm²');
+  checkTrue('Difference: garis x -10..20, titik di luar overlay', D.feats.some(f => f.kind === 'line' && Math.abs(f.pts[0][0] + 10) < 1e-9 && Math.abs(f.pts[f.pts.length - 1][0] - 20) < 1e-9) && D.feats.some(f => f.kind === 'point' && f.pts.length === 1 && f.pts[0][0] === 100));
+  const X = r('symdifference');
+  check('Symmetrical Difference: luas bagian tidak beririsan', 1600, X.area, 1e-6, 'm²');
+  checkTrue('Garis terpotong mempertahankan interpolasi Z', Math.abs(C.feats.find(f => f.kind === 'line').pts[0][2] - 5) < 1e-9);
+}
+
 const pass = R.filter(r => r.ok).length;
 const fmtN = (v) => typeof v === 'number' ? (Math.abs(v) >= 1e6 ? v.toFixed(3) : +v.toPrecision(12)).toString() : String(v);
 let md = `# Laporan uji akurasi MineGeo\n\nTanggal: ${new Date().toISOString().slice(0, 10)} • ${pass}/${R.length} uji lulus\n\n`;
