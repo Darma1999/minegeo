@@ -674,3 +674,18 @@ body.rowdrag, body.rowdrag * { cursor: grabbing !important; user-select: none !i
 .bgsw { width: 26px; height: 26px; border-radius: 7px; border: 1px solid var(--border); cursor: pointer; box-shadow: inset 0 0 0 1px rgba(127,127,127,.25); }
 .bgsw:hover { outline: 2px solid var(--accent); outline-offset: 1px; }
 .apsec { font-weight: 700; font-size: 12px; letter-spacing: .03em; color: var(--accent); margin: 6px 0 -2px; padding-top: 8px; border-top: 1px solid var(--border); }
+
+/* ---------- baris perintah: sembunyi / ciutkan ---------- */
+.cmdtools { display: flex; gap: 2px; margin-left: 2px; }
+.cmdtools .ib { width: 24px; height: 24px; display: grid; place-items: center; border: 0; background: transparent; color: var(--muted); border-radius: 6px; cursor: pointer; padding: 0; }
+.cmdtools .ib:hover { background: var(--hover); color: var(--text); }
+.cmdtools .ib svg { width: 14px; height: 14px; }
+#cmdbar.cmdcol #cmdHist { display: none; }
+#cmdbar.cmdhide { display: none; }
+#cmdbar.cmdhide.peek { display: block; position: fixed; left: 0; right: 0; bottom: 26px; z-index: 75; box-shadow: var(--shadow); border-top: 1px solid var(--accent); }
+.cmdrestore { font: 11px "Segoe UI", sans-serif; padding: 2px 9px; border-radius: 6px; border: 1px solid var(--border); background: var(--panel-2); color: var(--text); cursor: pointer; }
+.cmdrestore:hover { border-color: var(--accent); color: var(--accent); }
+.spbtns { display: flex; gap: 5px; flex-wrap: wrap; margin: 6px 0 4px; }
+.spbtns .btn { padding: 4px 9px; font-size: 12px; }
+#cmdbar { grid-row: 4; }
+#status { grid-row: 5; }

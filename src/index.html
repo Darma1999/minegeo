@@ -60,7 +60,7 @@
     </main>
     <div id="cmdbar">
       <div id="cmdHist"></div>
-      <div class="cmdline"><span id="cmdPrompt">Perintah:</span><input id="cmdIn" autocomplete="off" spellcheck="false" placeholder="ketik perintah (L, PL, PO, E, BR, J, ID, DI, Z…) atau koordinat x,y,z / @dx,dy / @jarak&lt;sudut"><div id="cmdSug"></div></div>
+      <div class="cmdline"><span id="cmdPrompt">Perintah:</span><input id="cmdIn" autocomplete="off" spellcheck="false" placeholder="ketik perintah (L, PL, PO, E, BR, J, ID, DI, Z…) atau koordinat x,y,z / @dx,dy / @jarak&lt;sudut"><div id="cmdSug"></div><span class="cmdtools"><button id="cmdCol" class="ib" type="button"></button><button id="cmdHide" class="ib" type="button" title="Sembunyikan baris perintah (tetap bisa mengetik perintah — muncul sementara)"></button></span></div>
     </div>
     <footer id="status">
       <span id="stX">X —</span><span id="stY">Y —</span><span id="stZ">Z —</span>
@@ -70,6 +70,7 @@
       <span class="spacer"></span>
       <span id="stImg" class="muted"></span>
       <span id="stCount"></span>
+      <button id="cmdRestore" class="cmdrestore hidden" type="button" title="Tampilkan lagi baris perintah">⌨ Baris perintah</button>
     </footer>
   </div>
   <div id="toast"></div>

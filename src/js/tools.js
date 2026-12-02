@@ -27,6 +27,7 @@ export const TOOL_INFO = {
   rect: 'Persegi panjang: klik sudut pertama lalu sudut berlawanan • ketik @dx,dy • opsi T=dari tengah, D=dimensi, R=rotasi, F=fillet • panel parameter bisa digeser • klik kanan / Esc = ulang / selesai',
   circle: 'Lingkaran: klik pusat lalu jari-jari (atau ketik angka) • opsi 2P, 3P, D=diameter • Esc = selesai',
   arc: 'Busur: 3 titik (awal, di busur, akhir) • opsi P=pusat-awal-akhir, A=arah • Esc = selesai',
+  ll: 'Garis panjang & arah (LL): klik titik awal, lalu gerakkan kursor — panjang, azimuth & grade tampil langsung • kolom panel mengunci panjang / azimuth • ketik 50, 50>135, >90, 5% • C tutup • Enter / klik kanan selesai • Backspace mundur',
   ngon: 'Poligon beraturan: klik pusat lalu jari-jari • opsi I=inscribed, C=circumscribed, E=dari sisi, ketik angka sisi (mis. 8) sebelum klik',
   ellipse: 'Elips: klik pusat, ujung sumbu pertama, lalu jarak sumbu kedua (atau ketik angka)',
   select: 'Pilih: klik objek • Shift/Ctrl+klik tambah/kurang • Alt+klik / Alt+seret = batalkan dari seleksi • seret kiri→kanan = di dalam kotak, kanan→kiri = tersentuh • objek terpilih: seret vertex = pindah titik, seret garis = pindah objek, Shift+seret vertex = pindah objek dari vertex itu (snap) • Esc = batal / kosongkan seleksi',
@@ -37,7 +38,7 @@ export const TOOL_INFO = {
   vmove: 'Pindah: seret vertex = pindah titik • seret garis = pindah objek (seluruh seleksi bila objek itu terpilih) • Shift+seret vertex = pindah objek dengan vertex itu sebagai titik dasar • snap aktif, Z tetap',
   vins: 'Sisip titik: klik pada segmen garis untuk menambah vertex • tahan & seret = titik baru langsung dipindah (snap)',
   vdel: 'Hapus titik: klik vertex yang akan dihapus',
-  vdup: 'Duplikat vertex: pilih opsi di panel kanan, lalu klik vertex (bisa diseret untuk langsung memindah salinannya)',
+  vdup: 'Lanjutkan garis / gandakan titik (LJ): klik vertex — opsi di panel kanan: lanjutkan dari ujung / titik mandiri / cabang, atau gandakan titik di tempat (bisa langsung diseret)',
   sdel: 'Hapus segmen: klik pada segmen (seperti GIS) — string terpecah / terbuka',
   brk: 'Break: pilih opsi di panel kanan (di titik / antar 2 vertex / segmen → titik / string → titik), lalu klik garis',
   join: 'Join: klik ujung garis / titik mandiri pertama, lalu berikutnya (berantai). Opsi string sama / antar string di panel kanan',
@@ -697,7 +698,7 @@ function onDown(e, sx, sy) {
     const v = findVertex(sx, sy, 10);
     if (!v) { toast('Klik tepat pada vertex / titik', 'warn'); return; }
     if (lockedHit(v)) return;
-    const mode = S.settings.dupMode || 'extend';
+    const mode = S.settings.dupMode === 'dup' ? 'dup' : 'extend';   // 'standalone' lama → sekarang lewat Gambar titik (PO) + snap
     if (mode === 'extend') {
       const it = v.item, n = it.pts.length;
       let kind = 'branch';
@@ -712,13 +713,12 @@ function onDown(e, sx, sy) {
     checkpoint();
     let item = v.item, idx;
     const copy = v.p.slice(0, 3); copy[3] = inheritDesc(v.p[3]);
-    if (mode === 'standalone') { item = E.addStandalone(v.layer, v.item.sn, [copy], v.item); idx = item.pts.length - 1; }
-    else if (v.item.type === 'points') { v.item.pts.splice(v.idx + 1, 0, copy); idx = v.idx + 1; }
+    if (v.item.type === 'points') { v.item.pts.splice(v.idx + 1, 0, copy); idx = v.idx + 1; }
     else { v.item.pts.splice(v.idx + 1, 0, copy); idx = v.idx + 1; }
     // langsung bisa diseret: salinan ikut kursor
     drag = { kind: 'vertex', layer: v.layer, item, idx, moved: false, x0: sx, y0: sy, dup: true };
     emit('changed');
-    toast(mode === 'standalone' ? `Vertex disalin menjadi titik mandiri string ${item.sn} (seret untuk memindah)` : `Vertex diduplikasi: 2 titik di posisi sama pada string ${item.sn} (seret untuk memindah salinannya)`, 'ok');
+    toast(`Titik digandakan: 2 titik di posisi sama pada string ${item.sn} — seret untuk memindah salinannya, atau ubah Z-nya (tepi tegak)`, 'ok');
     return;
   }
   if (t === 'vdel') {
@@ -966,7 +966,7 @@ async function onDbl(e, sx, sy) {
 function onRight(e, sx, sy) {
   if (cancelStackPick()) return;
   if (lasso && lasso.mode === 'poly') { finishPolySel(); return; }
-  if (SH.isShapeTool(S.tool)) { if (SH.shapeCount()) { SH.resetShape(); emitDig(); } else setTool('select'); return; }
+  if (SH.isShapeTool(S.tool)) { if (SH.shapeEnter() === 'exit') setTool('select'); else emitDig(); return; }
   const t = S.tool;
   if (t === 'select' || t === 'pan' || t === 'orbit' || t === 'identify') { const hit = findAnyItem(sx, sy, 9); emit('ctxmenu', { x: e.clientX, y: e.clientY, hit }); return; }
   if (t === 'line' || t === 'point' || t === 'poly') { finishDigitize(true); return; }
@@ -1358,7 +1358,7 @@ export function addPointWorld(p, hasZ = true) {
     idInfo.p = [p[0], p[1], hasZ ? p[2] : (vz ?? p[2])];
     emit('identify', idInfo); V.render(); return;
   }
-  if (SH.isShapeTool(t)) { SH.shapeClick(p.slice(0, 3)); emitDig(); return; }
+  if (SH.isShapeTool(t)) { SH.shapeClick(p.slice(0, 3), { typed: true }); emitDig(); return; }
   if (t === 'mid') { midPick({ kind: 'typed', p: [p[0], p[1], +p[2] || 0] }); return; }
   if (!DIG.has(t)) return;
   tmp.push(p.slice(0, 3));
