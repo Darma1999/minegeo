@@ -1573,6 +1573,7 @@ function setupSection() {
 
 function init() {
   let theme = 'dark'; try { theme = localStorage.getItem('mg-theme') || 'dark'; } catch { }
+  try { const va = JSON.parse(localStorage.getItem('mg-vol-author') || '{}'); if (va.author) S.settings.userName = va.author; } catch { }
   try { const eo = JSON.parse(localStorage.getItem('mg-edit-opts') || '{}'); if (eo.brkMode) S.settings.brkMode = eo.brkMode; if (eo.joinMode) S.settings.joinMode = eo.joinMode; if (eo.dupMode) S.settings.dupMode = eo.dupMode; } catch { }
   document.documentElement.dataset.theme = theme; S.settings.theme = theme;
   MENUS.forEach(m => m.items.forEach(it => { if (it === '-' || it.h) return; const c = CMDS.find(c => c[1] === it.cmd); it.key = [KEYS[it.cmd], c && c[0][0]].filter(Boolean).join('  ·  '); }));

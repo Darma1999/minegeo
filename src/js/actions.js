@@ -1921,6 +1921,7 @@ export function volumeRows(vr) {
   const has3d = t.area3dTop !== undefined;
   const rows = [
     ['Proyek', S.project.name || '-'], ['Tanggal hitung', vr.date || new Date().toLocaleString('id-ID')],
+    ...(vr.author ? [['Dibuat oleh', vr.author]] : []), ...(vr.checker ? [['Diperiksa oleh', vr.checker]] : []),
     [vr.stockpile ? 'DTM stockpile' : 'Permukaan 1 (atas / terbaru)', vr.top], [vr.stockpile ? 'Dasar' : 'Permukaan 2 (acuan)', vr.base], ['Batas (BDY)', vr.boundary],
     ['Metode', vr.stockpile ? 'Eksak — dasar = TIN dari string batas' : 'Eksak — perpotongan segitiga TIN (overlay)'], ['Satuan', 'meter, m², m³'], ['Ketelitian tampilan', `${d} desimal (hitungan internal presisi ganda, tanpa pembulatan antara)`],
     [vr.stockpile ? 'Volume stockpile' : 'Volume CUT (P1 di atas acuan)', n(t.cut) + ' m³'],
@@ -1968,12 +1969,13 @@ export function volumeHTML(vr) {
   .ks { display:flex; gap:8px; margin: 8px 0 14px; } .k { flex:1; border:1px solid #cbd5e1; border-radius:6px; padding:8px 10px; } .k .l { font-size:8.5pt; color:#64748b; text-transform:uppercase; letter-spacing:.04em; } .k .v { font-size:15pt; font-weight:600; } .k small { font-size:9pt; color:#64748b; }
   table { border-collapse: collapse; width: 100%; } td, th { padding: 4px 8px; border-bottom: 1px solid #e2e8f0; text-align:left; vertical-align: top; } th { background:#f1f5f9; font-size:9pt; } .n { text-align:right; font-variant-numeric: tabular-nums; }
   table.kv td:first-child { width: 42%; color:#334155; } h2 { font-size: 11.5pt; color:#0e7490; margin: 16px 0 6px; } .note { font-size: 8.5pt; color:#475569; margin-top: 14px; border-top:1px solid #e2e8f0; padding-top: 6px; } .sig { display:flex; justify-content:space-between; margin-top: 36px; font-size: 9.5pt; } .sig div { width: 40%; border-top: 1px solid #94a3b8; padding-top: 4px; text-align:center; }
+  .sig2 { display:flex; justify-content:space-between; margin-top: 18px; font-size: 9.5pt; } .sig2 > div { width: 40%; text-align:center; } .sig2 .nm { height: 46px; display:flex; align-items:flex-end; justify-content:center; font-weight:600; padding-bottom: 3px; } .sig2 .ln { border-top: 1px solid #94a3b8; padding-top: 4px; color:#334155; }
   </style></head><body>
-  <div class="hd"><div><h1>Laporan ${esc(vr.title)}</h1><div>${esc(S.project.name || '')}</div></div><div class="m">Dibuat dengan MineGeo<br>${esc(vr.date || new Date().toLocaleString('id-ID'))}</div></div>
+  <div class="hd"><div><h1>Laporan ${esc(vr.title)}</h1><div>${esc(S.project.name || '')}</div></div><div class="m">${vr.author ? `Dibuat oleh: <b>${esc(vr.author)}</b><br>` : ''}Dibuat dengan MineGeo<br>${esc(vr.date || new Date().toLocaleString('id-ID'))}</div></div>
   <div class="ks">${big(vr.stockpile ? 'Volume stockpile' : 'Cut', vr.tot.cut, '#b91c1c')}${big(vr.stockpile ? 'Di bawah dasar' : 'Fill', vr.tot.fill, '#1d4ed8')}${big('Bersih (cut − fill)', vr.tot.net, '#0f172a')}</div>
   <table class="kv">${rows.map(r => `<tr><td>${esc(r[0])}</td><td>${esc(r[1])}</td></tr>`).join('')}</table>${parts}
   <div class="note"><b>Metode.</b> ${esc(VOLUME_METHOD)} Luas plan = proyeksi horizontal; luas miring = luas pada bidang segitiga permukaan. Angka ditampilkan ${d} desimal; pembulatan hanya pada tahap pelaporan.</div>
-  <div class="sig"><div>Dihitung oleh</div><div>Diperiksa oleh</div></div>
+  <div class="sig2"><div><div class="nm">${esc(vr.author || '')}</div><div class="ln">Dihitung oleh</div></div><div><div class="nm">${esc(vr.checker || '')}</div><div class="ln">Diperiksa oleh</div></div></div>
   </body></html>`;
 }
 async function showVolume(vr) {
@@ -1989,10 +1991,29 @@ async function showVolume(vr) {
   const html = report(vr.title, rows, extra);
   for (;;) {
     const res = await message(vr.title, html, { wide: true, buttons: [{ label: 'CSV', value: 'csv' }, { label: 'TXT', value: 'txt' }, { label: 'PDF', value: 'pdf' }, { label: 'Tutup', primary: true, value: true }] });
+    if ((res === 'csv' || res === 'txt' || res === 'pdf') && !(await askVolumeAuthor(vr))) continue;
     if (res === 'csv') await saveText('laporan_volume.csv', [{ name: 'CSV', extensions: ['csv'] }], volumeCSV(vr));
     else if (res === 'txt') await saveText('laporan_volume.txt', [{ name: 'Teks', extensions: ['txt'] }], volumeTXT(vr));
     else if (res === 'pdf') await exportVolumePDF(vr);
     else return vr;
+  }
+}
+// nama pembuat (& pemeriksa) diketik sebelum ekspor laporan volume; diingat untuk ekspor berikutnya
+export async function askVolumeAuthor(vr) {
+  let last = {}; try { last = JSON.parse(localStorage.getItem('mg-vol-author') || '{}'); } catch { }
+  let a = vr.author || last.author || S.settings.userName || '', c = vr.checker ?? last.checker ?? '';
+  for (;;) {
+    const v = await form('Nama pembuat laporan', [
+      { key: 'a', label: 'Nama pembuat (dihitung oleh)', value: a, placeholder: 'mis. Budi Santoso' },
+      { key: 'c', label: 'Diperiksa oleh (opsional)', value: c },
+      { key: 'h', type: 'html', html: '<p class="muted small">Nama tampil di laporan (CSV, TXT, PDF) dan di kolom tanda tangan PDF. Nama diingat untuk ekspor berikutnya.</p>' }
+    ], { okText: 'Lanjut ekspor' });
+    if (!v) return false;
+    a = String(v.a || '').trim(); c = String(v.c || '').trim();
+    if (!a) { toast('Nama pembuat wajib diisi', 'warn'); continue; }
+    vr.author = a; vr.checker = c; S.settings.userName = a;
+    try { localStorage.setItem('mg-vol-author', JSON.stringify({ author: a, checker: c })); } catch { }
+    return true;
   }
 }
 export async function exportVolumePDF(vr, outPath = null) {
