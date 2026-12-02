@@ -61,6 +61,7 @@ export function addLayer(name, items = []) {
 }
 export function addItem(layer, it) {
   const item = { id: newId(), type: it.type || 'line', sn: it.sn || 1, closed: !!it.closed, pts: it.pts.map(p => [+p[0], +p[1], +p[2] || 0, p[3] || '']) };
+  if (it.attr && typeof it.attr === 'object') item.attr = { ...it.attr };   // atribut (tabel atribut, mis. dari Shapefile)
   layer.items.push(item);
   return item;
 }

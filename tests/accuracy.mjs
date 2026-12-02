@@ -484,7 +484,13 @@ sec('15. Impor CAD (DXF / DWG) & Shapefile');
   const items = [{ type: 'line', sn: 5, closed: false, pts: [[500000, 9100000, 10, 'A'], [500010, 9100005, 11, '']] }, { type: 'points', sn: 9, closed: false, pts: [[1, 2, 3, 'S1']] }];
   const dec = (b) => Uint8Array.from(Buffer.from(b, 'base64'));
   const back = IO.exportSHP(items, 'L').map(o => IO.shpToItems(IO.parseSHP(dec(o.files[0].base64), dec(o.files[2].base64)), { snField: 'STRING', descField: 'DESC', zMode: 'geom' }).items[0]);
-  checkTrue('Shapefile PolyLineZ / PointZ: tulis → baca kembali sama', JSON.stringify(back) === JSON.stringify(items));
+  const strip = (x) => { const { attr, ...r } = x; return r; };
+  checkTrue('Shapefile PolyLineZ / PointZ: tulis → baca kembali sama', JSON.stringify(back.map(strip)) === JSON.stringify(items));
+  // atribut pengguna (tabel atribut) ikut ditulis & dibaca kembali per objek
+  const fields = [{ name: 'NAMA', type: 'C', len: 20, dec: 0 }, { name: 'VOL', type: 'N', len: 12, dec: 2 }, { name: 'OK', type: 'L', len: 1, dec: 0 }];
+  const ai = [{ type: 'line', sn: 1, closed: true, pts: [[0, 0, 0, ''], [10, 0, 0, ''], [10, 10, 0, '']], attr: { NAMA: 'Blok A', VOL: 1234.5, OK: true } }, { type: 'line', sn: 2, closed: true, pts: [[20, 0, 0, ''], [30, 0, 0, ''], [30, 10, 0, '']], attr: { NAMA: 'Blok B', VOL: null, OK: false } }];
+  const gA = IO.exportSHP(ai, 'L', fields)[0]; const rb = IO.shpToItems(IO.parseSHP(dec(gA.files[0].base64), dec(gA.files[2].base64)), { zMode: 'geom' });
+  checkTrue('Shapefile: kolom atribut pengguna (teks, angka, ya/tidak) tulis → baca kembali per objek', rb.fields.map(f => f.name).join() === 'NAMA,VOL,OK' && rb.items[0].attr.NAMA === 'Blok A' && rb.items[0].attr.VOL === 1234.5 && rb.items[0].attr.OK === true && rb.items[1].attr.VOL === null && rb.items[1].attr.OK === false);
   const poly = IO.parseSHP(new Uint8Array(rfs(new URL('./data/poly.shp', import.meta.url))), new Uint8Array(rfs(new URL('./data/poly.dbf', import.meta.url))));
   checkTrue('Shapefile dari GDAL (poly.shp): 10 polygon + atribut EAS_ID', poly.features.length === 10 && poly.features[0].attr.EAS_ID === 168 && poly.features.every(f => f.kind === 'poly'));
   // DWG sungguhan lewat LibreDWG (WebAssembly)

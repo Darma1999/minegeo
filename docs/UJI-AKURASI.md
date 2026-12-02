@@ -1,6 +1,6 @@
 # Laporan uji akurasi MineGeo
 
-Tanggal: 2026-12-02 • 234/234 uji lulus
+Tanggal: 2026-12-02 • 235/235 uji lulus
 
 Setiap uji membandingkan hasil MineGeo dengan nilai teoretis yang diketahui pasti (rumus geometri, bidang analitik, nilai referensi UTM). Koordinat uji memakai angka UTM besar (E 538.000, N 9.935.000) untuk memastikan tidak ada kehilangan presisi.
 
@@ -35,7 +35,7 @@ Setiap uji membandingkan hasil MineGeo dengan nilai teoretis yang diketahui past
 
 | Uji | Nilai seharusnya | Hasil MineGeo | Deviasi | Toleransi | Status |
 |---|---|---|---|---|---|
-| Interpolasi Z pada bidang (200 titik acak, deviasi maks) | 0 m | 5.54223333893e-13 m | 5.5e-13 | 0.000001 | ✅ lulus |
+| Interpolasi Z pada bidang (200 titik acak, deviasi maks) | 0 m | 5.68434188608e-13 m | 5.7e-13 | 0.000001 | ✅ lulus |
 | Z sepanjang breakline crest (deviasi maks) | 0 m | 0 m | 0.0e+0 | 0.000001 | ✅ lulus |
 | Sisi segitiga yang memotong breakline | 0 buah | 0 buah | 0.0e+0 | 0 | ✅ lulus |
 | Persilangan breakline beda Z terdeteksi sebagai error | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
@@ -48,7 +48,7 @@ Setiap uji membandingkan hasil MineGeo dengan nilai teoretis yang diketahui past
 | Penyederhanaan 5 cm: vertex berkurang, bentuk menyimpang < 5 cm | benar 208 → 64 | benar 208 → 64 | 0.0e+0 | 0 | ✅ lulus |
 | Batas polygon: kontur tertutup terpotong jadi 1 busur di dalam batas | benar 1 | benar 1 | 0.0e+0 | 0 | ✅ lulus |
 | Panjang busur setengah lingkaran r 20 m | 62.8318530718 m | 62.8224029779 m | 9.5e-3 | 0.5 | ✅ lulus |
-| Kontur 500 rb segitiga, 99 level < 4 dtk (0.53 dtk) | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| Kontur 500 rb segitiga, 99 level < 4 dtk (0.52 dtk) | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
 
 ## 4. Volume (metode eksak segitiga TIN)
 
@@ -228,6 +228,7 @@ Setiap uji membandingkan hasil MineGeo dengan nilai teoretis yang diketahui past
 | TEXT angka → titik elevasi Z = 123,45 | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
 | INSERT dipecah: skala 2, rotasi 90° → garis (50,60)→(50,62) | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
 | Shapefile PolyLineZ / PointZ: tulis → baca kembali sama | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| Shapefile: kolom atribut pengguna (teks, angka, ya/tidak) tulis → baca kembali per objek | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
 | Shapefile dari GDAL (poly.shp): 10 polygon + atribut EAS_ID | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
 | DWG AutoCAD 2000 dibaca LibreDWG: 2 layer berisi garis + DTM dari 3DFACE | benar [["dwg : Tavolo 3",21],["dwg : Tavolo 2",6]] | benar [["dwg : Tavolo 3",21],["dwg : Tavolo 2",6]] | 0.0e+0 | 0 | ✅ lulus |
 

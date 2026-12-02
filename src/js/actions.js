@@ -61,6 +61,7 @@ function applyImport(res, fileName, file = null) {
   for (const l of res.layers) {
     if (!l.items.length) continue;
     const ly = addLayer(l.name, l.items); nL++;
+    if (l.fields && l.fields.length) ly.fields = l.fields.map(f => ({ ...f }));
     // layer terhubung ke file asal (hanya bila format bisa ditulis balik tanpa kehilangan data)
     ly.file = file && single && file.path ? { path: file.path, format: file.format } : null;
     markClean(ly);
@@ -285,7 +286,7 @@ export async function importSHP(given) {
       const toXY = geo ? (x, y) => { const u = IO.latLonToUTM(y, x, v.zone | 0); return [u[0], u[1]]; } : null;
       const r = IO.shpToItems(res, { snField: v.snField || null, snConst: v.snConst | 0 || 1, descField: v.descField || null, zMode: v.zMode, zField: v.zField, zConst: v.zConst, toXY });
       checkpoint();
-      if (applyImport({ layers: [{ name: v.name || baseName(f.name), items: r.items }], dtms: [] }, f.name)) {
+      if (applyImport({ layers: [{ name: v.name || baseName(f.name), items: r.items, fields: r.fields }], dtms: [] }, f.name)) {
         if (geo && !S.project.crs) { S.project.crs = { zone: v.zone | 0, south: !!v.south }; }
         emit('imported');
         if (r.snMap.size) emit('log', `Shapefile ${f.name}: nilai kolom ${v.snField} → nomor string: ${[...r.snMap].slice(0, 8).map(([k, n]) => `${k || '(kosong)'}=${n}`).join(', ')}${r.snMap.size > 8 ? '…' : ''}`);
@@ -535,7 +536,7 @@ export async function loadForConvert(f, o = {}) {
     const zone = o.zone || Math.floor(((res.bbox[0] + res.bbox[2]) / 2 + 180) / 6) + 1;
     const toXY = geo ? (x, y) => { const u = IO.latLonToUTM(y, x, zone); return [u[0], u[1]]; } : null;
     const r = IO.shpToItems(res, { snField: pick(/^(string|str|sn|strno|string_no)$/i), snConst: 1, descField: pick(/^(desc|description|deskripsi|name|nama|code|kode|label|text)$/i), zMode: hasZ ? 'geom' : zField ? 'field' : 'const', zField, zConst: 0, toXY });
-    return { layers: [{ name: nm, items: r.items }], dtms: [], geo };
+    return { layers: [{ name: nm, items: r.items, fields: r.fields }], dtms: [], geo };
   }
   if (['csv', 'txt', 'xyz', 'pts'].includes(ext)) {
     const t = await readTextAny(f.path);
@@ -867,7 +868,9 @@ const EXPR_FUN = {
 };
 // parser ekspresi kecil (tanpa eval — aman & sesuai CSP): angka, "teks", variabel, fungsi(...), + - * / % ^,
 // perbandingan < > <= >= == !=, && || !, kondisi a ? b : c, kurung
-export function compileExpr(src) {
+export function compileExpr(src, opt = {}) {
+  const VARS = opt.vars || EXPR_VARS, FUN = opt.fn ? { ...EXPR_FUN, ...opt.fn } : EXPR_FUN;
+  const FLD = new Map((opt.fields || []).map(f => [String(f).toUpperCase(), f]));
   const t = String(src ?? '').trim(); if (!t) return null;
   const tok = []; let i = 0;
   while (i < t.length) {
@@ -875,7 +878,8 @@ export function compileExpr(src) {
     if (/\s/.test(c)) { i++; continue; }
     if (/[0-9.]/.test(c)) { const m = t.slice(i).match(/^(\d+\.?\d*|\.\d+)(e[-+]?\d+)?/i); if (!m) throw new Error(`angka tidak valid di "${t.slice(i, i + 8)}"`); tok.push({ k: 'n', v: parseFloat(m[0]) }); i += m[0].length; if (/[A-Za-z_]/.test(t[i] || '')) throw new Error('akses ".nama" / angka bernama tidak diizinkan'); continue; }
     if (c === '"' || c === "'") { let j = i + 1, out = ''; while (j < t.length && t[j] !== c) { if (t[j] === '\\' && j + 1 < t.length) { out += t[j + 1]; j += 2; } else out += t[j++]; } if (j >= t.length) throw new Error('teks belum ditutup tanda kutip'); tok.push({ k: 's', v: out }); i = j + 1; continue; }
-    if (/[A-Za-z_]/.test(c)) { const m = t.slice(i).match(/^[A-Za-z_]\w*/)[0]; tok.push({ k: 'id', v: m }); i += m.length; continue; }
+    if (c === '[' && FLD.size) { const j = t.indexOf(']', i); if (j < 0) throw new Error('nama kolom [..] belum ditutup'); const nm = t.slice(i + 1, j).trim(); if (!FLD.has(nm.toUpperCase())) throw new Error(`kolom "${nm}" tidak ada`); tok.push({ k: 'f', v: FLD.get(nm.toUpperCase()) }); i = j + 1; continue; }
+    if (/[A-Za-z_$]/.test(c)) { const m = t.slice(i).match(/^[A-Za-z_$][\w$]*/)[0]; tok.push({ k: 'id', v: m }); i += m.length; continue; }
     const op = ['===', '!==', '==', '!=', '<=', '>=', '&&', '||'].find(o => t.startsWith(o, i)) || ('+-*/%^<>!?:(),'.includes(c) ? c : null);
     if (!op) throw new Error(c === '.' ? 'akses ".nama" tidak diizinkan — pakai fungsi upper(d), replace(d,"a","b"), dll.' : c === '=' ? 'gunakan == untuk perbandingan (tanda = tunggal tidak diizinkan)' : `karakter "${c}" tidak diizinkan`);
     tok.push({ k: 'op', v: op === '===' ? '==' : op === '!==' ? '!=' : op }); i += op.length;
@@ -896,18 +900,21 @@ export function compileExpr(src) {
   const primary = () => {
     const k = peek(); if (!k) throw new Error('ekspresi belum lengkap');
     if (k.k === 'n' || k.k === 's') { p++; const v = k.v; return () => v; }
+    if (k.k === 'f') { p++; const nm = k.v; return (e) => (e.__f ? e.__f[nm] : undefined); }
     if (k.k === 'op' && k.v === '(') { p++; const e = expr(0); need(')'); return e; }
     if (k.k === 'op' && (k.v === '-' || k.v === '+' || k.v === '!')) { p++; const e = unary(); return k.v === '-' ? (x) => -e(x) : k.v === '!' ? (x) => !e(x) : (x) => +e(x); }
     if (k.k === 'id') {
       p++; const name = k.v;
       if (isOp('(')) {
-        const fn = Object.hasOwn(EXPR_FUN, name) ? EXPR_FUN[name] : null; if (typeof fn !== 'function') throw new Error(`fungsi "${name}" tidak dikenal`);
+        const fn = Object.hasOwn(FUN, name) ? FUN[name] : null; if (typeof fn !== 'function') throw new Error(`fungsi "${name}" tidak dikenal`);
         p++; const args = []; if (!isOp(')')) { args.push(expr(0)); while (isOp(',')) { p++; args.push(expr(0)); } } need(')');
         return (e) => fn(...args.map(a => a(e)));
       }
-      if (EXPR_VARS.includes(name)) return (e) => e[name];
+      if (VARS.includes(name)) return (e) => e[name];
+      if (FLD.has(name.toUpperCase())) { const nm = FLD.get(name.toUpperCase()); return (e) => (e.__f ? e.__f[nm] : undefined); }
       if (name === 'true' || name === 'false') { const v = name === 'true'; return () => v; }
-      if (Object.hasOwn(EXPR_FUN, name) && typeof EXPR_FUN[name] === 'number') { const v = EXPR_FUN[name]; return () => v; }
+      if (name === 'null' || name === 'NULL') return () => null;
+      if (Object.hasOwn(FUN, name) && typeof FUN[name] === 'number') { const v = FUN[name]; return () => v; }
       throw new Error(`nama "${name}" tidak dikenal`);
     }
     throw new Error(`"${k.v}" tidak terduga`);
@@ -1198,7 +1205,7 @@ export async function clipDialog(polyPts) {
   }
   const bndIds = polyPts ? [] : selItems().map(x => x.item.id);
   const v = await form('Klip data dengan batas', [
-    { key: 'mode', label: 'Bagian yang DISIMPAN', type: 'select', value: 'inside', options: [{ value: 'inside', label: 'Di dalam batas (hapus yang di luar)' }, { value: 'outside', label: 'Di luar batas (hapus yang di dalam)' }] },
+    { key: 'mode', label: 'Bagian yang diklip (dihapus)', type: 'select', value: 'outside', options: [{ value: 'outside', label: 'Bagian DALAM batas dihapus — data di luar tetap (bawaan)' }, { value: 'inside', label: 'Bagian LUAR batas dihapus — data di dalam tetap' }] },
     { key: 'layers', label: 'Layer yang diklip (layer tersembunyi / terkunci tidak tersedia)', type: 'checklist', value: activeLayer().visible && !activeLayer().locked ? [String(activeLayer().id)] : [], options: S.project.layers.filter(l => l.visible && !l.locked).map(l => ({ value: String(l.id), label: l.name })) },
     { key: 'dtms', label: 'DTM yang diklip (segitiga)', type: 'checklist', value: [], options: dtmOptions() },
     ...(polyPts ? [] : [{ key: 'keepB', label: 'Jangan klip string batas itu sendiri', type: 'checkbox', value: true }])
@@ -1282,7 +1289,7 @@ export async function clipDTMDialog() {
   if (!S.project.dtms.length) { toast('Belum ada DTM', 'warn'); return; }
   const v = await form('Potong DTM dengan polygon batas', [
     { key: 'd', label: 'DTM', type: 'select', options: dtmOptions() },
-    { key: 'mode', label: 'Bagian yang disimpan', type: 'select', value: 'inside', options: [{ value: 'inside', label: 'Di dalam batas' }, { value: 'outside', label: 'Di luar batas' }] },
+    { key: 'mode', label: 'Bagian yang diklip (dihapus)', type: 'select', value: 'outside', options: [{ value: 'outside', label: 'Bagian DALAM batas dihapus (bawaan)' }, { value: 'inside', label: 'Bagian LUAR batas dihapus' }] },
     { key: 'out', label: 'Hasil', type: 'select', value: 'new', options: [{ value: 'new', label: 'Buat DTM baru' }, { value: 'replace', label: 'Ganti DTM asli' }] },
     { key: 'p', type: 'html', html: '<p class="muted">Setelah OK, klik polygon batas di layar (boleh lebih dari satu), lalu tekan Enter / klik kanan.</p>' }
   ], { okText: 'Pilih batas…', wide: true });
@@ -2240,7 +2247,7 @@ export function help() {
   <p>Menu <b>Impor → Data lapangan TXT</b> membuka tabel ala Excel seperti script Surpac Data Studio: mapping kolom String / Northing / Easting / Elevasi / Deskripsi, klik ganda atau langsung ketik untuk edit (Enter ↓, Tab →), Fill Down, Undo/Redo, cari, sisip / duplikat / hapus / pindah baris, cut-copy-paste (juga ke Excel), sortir kolom. Sel yang bukan angka ditandai merah. Tombol <b>Periksa</b> mencari koordinat ganda, lonjakan elevasi, nilai no-data (−999) dan kolom N/E tertukar. Hasil bisa disimpan kembali ke TXT, diekspor ke STR Surpac / CSV, atau langsung diimpor menjadi layer.</p>
   <h4>Citra & GIS</h4>
   <p><b>Panel</b>: tombol pin di judul panel menyembunyikan panel secara otomatis menjadi tab di tepi layar (muncul melayang saat disentuh kursor). Layer, DTM, Citra dan Properti juga bisa disembunyikan (tombol × di judul panel, tampilkan lagi dengan <b>Ctrl+B</b> atau menu Tampilan → Panel), diciutkan (klik panah / klik ganda judul), dilebarkan (seret tepi panel; klik ganda = lebar semula) dan diatur tingginya (seret batas antar panel). Pilih banyak layer / DTM / citra dengan <b>Ctrl+klik</b> atau <b>Shift+klik</b>, lalu <b>Delete</b>, tombol Hapus di judul panel, atau klik kanan untuk tampilkan / sembunyikan / hapus sekaligus.</p>
-  <p><b>ORTHO</b> memuat GeoTIFF atau JPG/PNG dengan world file (.jgw/.pgw/.tfw). Citra tanpa georeferensi ditempatkan menutupi area data, lalu diluruskan dengan <b>GEOREF</b> (2 titik: klik di citra lalu posisi sebenarnya). Citra bisa ditampilkan datar atau di-drape ke DTM. GeoTIFF berukuran besar (puluhan ribu piksel, beberapa GB) dibaca per tile langsung dari disk: tampilan awal memakai overview, lalu bagian yang sedang dilihat dimuat tajam pada resolusi layar saat diperbesar. Untuk file sangat besar, GeoTIFF tiled dengan overview (COG) paling cepat. <b>SAT</b> mengunduh citra satelit (perlu internet dan zona UTM proyek); tile tersimpan di cache disk dan tile zoom lebih tinggi diunduh otomatis untuk area yang diperbesar. <b>OV</b> melakukan overlay intersect / union / erase pada polygon dengan elevasi dari string asal, drape DTM, atau tetap, termasuk luas permukaan 3D.</p>
+  <p><b>ORTHO</b> memuat GeoTIFF atau JPG/PNG dengan world file (.jgw/.pgw/.tfw). Citra tanpa georeferensi ditempatkan menutupi area data, lalu diluruskan dengan <b>GEOREF</b> (2 titik: klik di citra lalu posisi sebenarnya). Citra bisa ditampilkan datar atau di-drape ke DTM. GeoTIFF berukuran besar (puluhan ribu piksel, beberapa GB) dibaca per tile langsung dari disk: tampilan awal memakai overview, lalu bagian yang sedang dilihat dimuat tajam pada resolusi layar saat diperbesar. Untuk file sangat besar, GeoTIFF tiled dengan overview (COG) paling cepat. <b>SAT</b> mengunduh citra satelit (perlu internet dan zona UTM proyek); tile tersimpan di cache disk dan tile zoom lebih tinggi diunduh otomatis untuk area yang diperbesar. <b>OV</b> membuka jendela overlay melayang: A dan B bisa diambil dari <b>objek terpilih</b> (beberapa polygon saja) atau dari layer, operasi irisan / gabungan / A−B / B−A / XOR dengan pratinjau langsung di peta, elevasi dari string asal / drape DTM / tetap, termasuk luas 3D. <b>ATTR</b> membuka tabel atribut (mis. atribut Shapefile): edit sel, tambah / ubah / hapus kolom, kalkulator kolom ($area, $length, $z, kondisi, teks), pilih dengan ekspresi, statistik, ekspor CSV — atribut ikut tersimpan ke proyek dan ke .shp. <b>SELIN</b> (tombol ⊡) memilih objek di dalam polygon terpilih.</p>
   <h4>Volume</h4>
   <p>Volume dihitung eksak dengan perpotongan segitiga TIN (metode prisma segitiga seperti Surpac) dan dilaporkan per segmen batas.</p>
   <h4>Style</h4>

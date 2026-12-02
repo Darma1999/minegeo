@@ -689,3 +689,59 @@ body.rowdrag, body.rowdrag * { cursor: grabbing !important; user-select: none !i
 .spbtns .btn { padding: 4px 9px; font-size: 12px; }
 #cmdbar { grid-row: 4; }
 #status { grid-row: 5; }
+.rpopt { display: flex; flex-direction: column; gap: 4px; margin: 8px 0; } .rpopt > span { font-size: 11px; color: var(--muted); }
+.rpopt .chips { display: flex; gap: 4px; flex-wrap: wrap; }
+.mvgrid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; margin: 6px 0; } .mvgrid label { display: flex; flex-direction: column; gap: 2px; font-size: 11px; color: var(--muted); } .mvgrid input { width: 100%; }
+.shapepanel .llrow { display: grid; grid-template-columns: 1fr auto; gap: 3px 6px; margin: 4px 10px; align-items: center; }
+.shapepanel .llrow .lllab { font-size: 11px; color: var(--muted); }
+.shapepanel .llrow .llmd .spchips { margin: 0; padding: 0; }
+.shapepanel .llrow input { grid-column: 1 / -1; width: 100%; }
+.shapepanel .llunit .spchips { margin-top: 2px; }
+.shapepanel .lllive { margin: 6px 10px 2px; padding: 5px 8px; border-radius: 6px; background: var(--panel-2); border: 1px dashed var(--border); font: 11px Consolas, monospace; color: var(--accent); }
+/* ---------- overlay interaktif ---------- */
+.ovpanel { width: 400px; max-height: calc(100% - 28px); overflow-y: auto; }
+.ovpanel .ovbody { padding: 4px 10px 8px; display: flex; flex-direction: column; gap: 6px; }
+.ovpanel .ovsrc { border: 1px solid var(--border); border-radius: 8px; padding: 6px 8px; background: var(--panel-2); }
+.ovpanel .ovA { border-left: 3px solid #3b82f6; } .ovpanel .ovB { border-left: 3px solid #f59e0b; }
+.ovpanel .ovsh { display: flex; align-items: center; gap: 6px; } .ovpanel .ovsh .chip { padding: 2px 8px; font-size: 11px; }
+.ovpanel .ovtag { font-size: 15px; width: 18px; } .ovA .ovtag { color: #3b82f6; } .ovB .ovtag { color: #f59e0b; }
+.ovpanel .ovsel { display: flex; gap: 5px; margin-top: 5px; flex-wrap: wrap; } .ovpanel .ovsel .btn { padding: 3px 8px; font-size: 12px; }
+.ovpanel .ovinfo { font-size: 11px; margin-top: 4px; }
+.ovpanel .ovlys { display: flex; flex-direction: column; gap: 2px; max-height: 110px; overflow-y: auto; margin-top: 5px; font-size: 12px; }
+.ovpanel .ovlys label { display: flex; align-items: center; gap: 5px; cursor: pointer; }
+.ovpanel .ovlys .sw { width: 10px; height: 10px; border-radius: 3px; display: inline-block; }
+.ovpanel .ovswap { display: flex; justify-content: center; } .ovpanel .ovswap .btn { padding: 2px 10px; font-size: 11px; }
+.ovpanel .ovlab { font-size: 11px; color: var(--muted); margin-top: 2px; }
+.ovpanel .ovops { margin: 0; padding: 0; } .ovpanel .ovops .chip { font-size: 12px; }
+.ovpanel .ovgrid { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; } .ovpanel .ovgrid label { display: flex; flex-direction: column; gap: 2px; font-size: 11px; color: var(--muted); } .ovpanel .ovgrid select, .ovpanel .ovgrid input { width: 100%; }
+.ovpanel .ovres { padding: 6px 8px; border-radius: 7px; border: 1px dashed #22c55e; color: var(--text); font-size: 12px; background: color-mix(in srgb, #22c55e 8%, transparent); }
+.ovpanel .ovchk { font-size: 12px; display: flex; gap: 6px; align-items: center; }
+/* ---------- tabel atribut ---------- */
+.attrpanel { position: absolute; left: 0; right: 0; bottom: 0; z-index: 30; display: flex; flex-direction: column; background: var(--panel); border-top: 2px solid var(--accent); box-shadow: 0 -8px 24px rgba(0,0,0,.25); font-size: 12px; }
+.attrpanel .atgrip { height: 5px; cursor: ns-resize; flex: none; }
+.attrpanel .athead { display: flex; align-items: center; gap: 5px; padding: 3px 8px 6px; flex-wrap: wrap; border-bottom: 1px solid var(--border); }
+.attrpanel .athead .btn { padding: 3px 8px; font-size: 12px; }
+.attrpanel .athead .btn.danger:hover { border-color: var(--danger); color: var(--danger); }
+.attrpanel .atly { max-width: 190px; padding: 3px 6px; }
+.attrpanel .atcnt { margin-right: 4px; }
+.attrpanel .atsep { width: 1px; height: 20px; background: var(--border); margin: 0 3px; }
+.attrpanel .atchk { display: flex; align-items: center; gap: 4px; white-space: nowrap; cursor: pointer; }
+.attrpanel .atq { width: 130px; padding: 3px 6px; }
+.attrpanel .atx { margin-left: auto; width: 26px; height: 26px; border: 0; background: transparent; color: var(--muted); cursor: pointer; border-radius: 6px; }
+.attrpanel .atx:hover { background: var(--hover); color: var(--text); }
+.attrpanel .atgrid { flex: 1; display: flex; flex-direction: column; min-height: 0; overflow: hidden; }
+.attrpanel .atcols { display: flex; flex: none; background: var(--panel-2); border-bottom: 1px solid var(--border); }
+.attrpanel .atc { padding: 5px 6px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; border-right: 1px solid var(--border); cursor: pointer; flex: none; }
+.attrpanel .atc.geo { color: var(--muted); font-style: italic; } .attrpanel .atc.sorted { color: var(--accent); }
+.attrpanel .atbody { flex: 1; overflow: auto; position: relative; }
+.attrpanel .atrows { position: absolute; left: 0; top: 0; }
+.attrpanel .atr { position: absolute; left: 0; display: flex; height: 24px; cursor: pointer; }
+.attrpanel .atr:nth-child(odd) { background: color-mix(in srgb, var(--panel-2) 60%, transparent); }
+.attrpanel .atr:hover { background: var(--hover); }
+.attrpanel .atr.sel { background: color-mix(in srgb, var(--accent) 22%, transparent); }
+.attrpanel .atd { flex: none; padding: 4px 6px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; border-right: 1px solid color-mix(in srgb, var(--border) 60%, transparent); user-select: text; }
+.attrpanel .atd.num { text-align: right; font-variant-numeric: tabular-nums; } .attrpanel .atd.geo { color: var(--muted); }
+.attrpanel .atcell-in { width: 100%; height: 20px; padding: 1px 4px; font-size: 12px; margin: -3px 0; }
+.attrpanel .atempty { padding: 10px 14px; color: var(--muted); }
+.atpv { font-size: 12px; padding: 6px 8px; border: 1px dashed var(--border); border-radius: 7px; } .atpv.err { color: var(--danger); }
+.athelp { font-size: 11px; color: var(--muted); margin-top: 6px; } .athelp code { color: var(--accent); }

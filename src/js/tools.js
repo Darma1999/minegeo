@@ -35,7 +35,7 @@ export const TOOL_INFO = {
   point: 'Gambar titik: klik untuk menambah • K ketik koordinat • Enter / klik kanan = selesai',
   line: 'Gambar garis: klik menambah titik • Backspace hapus titik terakhir • K ketik koordinat • C tutup • Enter / klik kanan = selesai • Esc batal',
   poly: 'Gambar polygon: klik menambah titik • Enter / klik kanan = selesai (otomatis tertutup) • Esc batal',
-  vmove: 'Pindah: seret vertex = pindah titik • seret garis = pindah objek (seluruh seleksi bila objek itu terpilih) • Shift+seret vertex = pindah objek dengan vertex itu sebagai titik dasar • snap aktif, Z tetap',
+  vmove: 'Pindah titik presisi (MV): opsi di panel kanan — seret / klik vertex lalu klik tujuan atau ketik koordinat • Z: ikut snap / tetap / dari DTM • vertex bersambung ikut pindah (topologi) • Shift+seret / seret garis = pindah objek. ',
   vins: 'Sisip titik: klik pada segmen garis untuk menambah vertex • tahan & seret = titik baru langsung dipindah (snap)',
   vdel: 'Hapus titik: klik vertex yang akan dihapus',
   vdup: 'Lanjutkan garis / gandakan titik (LJ): klik vertex — opsi di panel kanan: lanjutkan dari ujung / titik mandiri / cabang, atau gandakan titik di tempat (bisa langsung diseret)',
@@ -56,6 +56,7 @@ export const TOOL_INFO = {
 const DIG = new Set(['point', 'line', 'poly', 'clip', 'measure', 'section']);
 let odrag = null;     // pindah objek: { list, set, base, sx0, sy0, d, moved, click }
 export const getODrag = () => odrag;
+let mvPick = null;    // MV presisi: vertex yang dipilih (mode klik → klik tujuan / ketik koordinat)
 let hoverPin = null;  // vertex yang dipilih dari daftar bertumpuk (alat pindah titik)
 let midA = null;   // alat titik tengah: { p:[x,y,z], ref } titik A terpilih
 export const getMidA = () => midA;
@@ -73,7 +74,7 @@ export function setTool(t) {
   if (S.tool === 'ppoint' && ppick && t !== 'ppoint') { const r = ppick; ppick = null; r.resolve(null); }
   if ((S.tool === 'line' || S.tool === 'point' || S.tool === 'poly') && tmp.length) finishDigitize(true);
   const wasShape = SH.isShapeTool(S.tool);
-  if (cand) cancelCandidate(); hoverPin = null; odrag = null;
+  if (cand) cancelCandidate(); hoverPin = null; odrag = null; mvPick = null;
   S.tool = t; tmp = []; joinFirst = null; box = null; lasso = null; cont = null; stackPick = null; hoverV = null; midA = null; if (t !== 'identify') idInfo = null;
   if (SH.isShapeTool(t)) SH.beginShape(t); else if (wasShape) SH.endShape();
   emit('tool', t); V.render();
@@ -609,6 +610,40 @@ function selPress(sx, sy, sel) {
   return null;
 }
 
+// ---------------- MV: pindah titik presisi ----------------
+export const mvOpt = () => { const o = S.settings.mvOpts || (S.settings.mvOpts = {}); return { mode: o.mode || 'drag', z: o.z || 'snap', topo: o.topo !== false }; };
+export function setMvOpt(k, v) { const o = S.settings.mvOpts || (S.settings.mvOpts = {}); o[k] = v; if (k === 'mode') mvPick = null; try { localStorage.setItem('mg-mv-opts', JSON.stringify(o)); } catch { } emit('tool', S.tool); V.render(); }
+// vertex lain di posisi sama (ujung string yang bersambung, titik bertumpuk) — ikut dipindah bila opsi topologi aktif
+function mvCoincident(layer, item, idx) {
+  if (!mvOpt().topo) return [];
+  const P = item.pts[idx], out = [];
+  for (const ly of S.project.layers) { if (!ly.visible || ly.locked) continue; for (const it of ly.items) { if (it.hidden) continue; it.pts.forEach((q, i) => { if ((it !== item || i !== idx) && Math.abs(q[0] - P[0]) < 1e-6 && Math.abs(q[1] - P[1]) < 1e-6 && Math.abs((+q[2] || 0) - (+P[2] || 0)) < 1e-6) out.push({ layer: ly, item: it, idx: i }); }); } }
+  return out;
+}
+// koordinat baru dengan aturan Z: snap = Z titik snap (bila ada), tetap = Z asal, dtm = Z permukaan DTM tampil
+function mvSet(P, q, snapped, z0) {
+  const zr = mvOpt().z;
+  P[0] = q[0]; P[1] = q[1];
+  if (zr === 'keep') P[2] = z0 ?? P[2];
+  else if (zr === 'dtm') { const d = S.project.dtms.find(x => x.visible); const z = d ? tinIndexOf(d).zAt(q[0], q[1]) : null; P[2] = z ?? (z0 ?? P[2]); }
+  else if (snapped || q[2] !== undefined && zr === 'typed') P[2] = q[2];
+}
+export const getMvPick = () => mvPick;
+// terapkan tujuan untuk vertex terpilih (klik tujuan / koordinat diketik / kolom X,Y,Z di panel)
+export function mvApplyTo(q, useZ = true, exactZ = false) {
+  if (!mvPick) return false;
+  const { layer, item, idx } = mvPick; const P = item.pts[idx]; if (!P) { mvPick = null; return false; }
+  if (layer.locked) { lockedHit({ layer }); return false; }
+  const co = mvCoincident(layer, item, idx);
+  checkpoint();
+  const z0 = P[2];
+  if (exactZ) { P[0] = q[0]; P[1] = q[1]; P[2] = q[2]; } else mvSet(P, q, useZ, z0);
+  for (const c of co) { const Q = c.item.pts[c.idx]; Q[0] = P[0]; Q[1] = P[1]; Q[2] = P[2]; projCache.delete(c.item.id); }
+  projCache.delete(item.id);
+  mvPick = null; V.needsStrings = true; emit('changed'); emit('mvpick', null);
+  toast(`Vertex dipindah ke ${(+P[0]).toFixed(3)}, ${(+P[1]).toFixed(3)}, Z ${(+P[2]).toFixed(3)}${co.length ? ` (+${co.length} vertex bersambung ikut)` : ''}`, 'ok');
+  return true;
+}
 // layer terkunci: alat edit menolak dengan pesan jelas (penjaga pusat di state.js tetap jadi pengaman terakhir)
 function lockedHit(h) {
   if (h && h.layer && h.layer.locked) { toast(`Layer "${h.layer.name}" terkunci — objek tidak bisa diubah (buka kunci di panel layer)`, 'warn'); return true; }
@@ -644,10 +679,23 @@ function onDown(e, sx, sy) {
     box = { x0: sx, y0: sy, x1: sx, y1: sy, add, sub, pending: true };
     return;
   }
+  if (t === 'vmove' && mvOpt().mode === 'click') {
+    if (mvPick) {   // klik kedua = tujuan (snap berlaku)
+      const s = snapAt(sx, sy, { item: mvPick.item, idx: mvPick.idx });
+      const P = mvPick.item.pts[mvPick.idx];
+      const q = s.kind === 'plane' ? V.planePoint(sx, sy, P[2]) : s.p;
+      mvApplyTo(q, s.kind !== 'plane'); return;
+    }
+    const l = vtxCandidates(sx, sy, 10);
+    if (!l.length) { toast('Klik tepat pada vertex yang akan dipindah', 'warn'); return; }
+    const pickV = (v) => { if (!v || lockedHit(v)) return; mvPick = { layer: v.layer, item: v.item, idx: v.idx, p: v.item.pts[v.idx] }; emit('mvpick', mvPick); V.render(); toast(`Vertex ${v.idx + 1} string ${v.item.sn} dipilih — klik tujuan (snap), ketik koordinat x,y,z / @dx,dy,dz, atau isi X/Y/Z di panel kanan`, 'info'); };
+    if (ambiguous(l, 1.5)) chooseCandidate(l, sx, sy, 'Vertex bertumpuk — pilih yang dipindah').then(pickV); else pickV(l[0]);
+    return;
+  }
   if (t === 'vmove') {
     if (hoverPin && Math.hypot(V.project(hoverPin.p)[0] - sx, V.project(hoverPin.p)[1] - sy) < 12 && hoverPin.item.pts[hoverPin.idx] === hoverPin.p) {
       const v = hoverPin; hoverPin = null; if (lockedHit(v)) return;
-      drag = { kind: 'vertex', layer: v.layer, item: v.item, idx: v.idx, moved: false, x0: sx, y0: sy }; return;
+      drag = { kind: 'vertex', layer: v.layer, item: v.item, idx: v.idx, moved: false, x0: sx, y0: sy, mv: true, co: mvCoincident(v.layer, v.item, v.idx) }; return;
     }
     hoverPin = null;
     const l = vtxCandidates(sx, sy, 10);
@@ -660,10 +708,12 @@ function onDown(e, sx, sy) {
       startObjDrag(moveTargets(g.item, g.layer), g.p, sx, sy);
       return;
     }
-    if (ambiguous(l, 1.5)) { chooseCandidate(l, sx, sy, 'Vertex bertumpuk — pilih yang dipindah (lalu seret)').then(v => { if (!v || lockedHit(v)) return; hoverPin = v; toast(`Dipilih: string ${v.item.sn} vertex ${v.idx + 1} — seret dari titik itu untuk memindah`, 'info'); }); return; }
+    // vertex bertumpuk di posisi yang sama + topologi aktif: semuanya ikut pindah → tidak perlu memilih
+    const allSame = l.length > 1 && l.every(c => Math.abs(c.p[0] - l[0].p[0]) < 1e-6 && Math.abs(c.p[1] - l[0].p[1]) < 1e-6 && Math.abs((+c.p[2] || 0) - (+l[0].p[2] || 0)) < 1e-6);
+    if (ambiguous(l, 1.5) && !(allSame && mvOpt().topo)) { chooseCandidate(l, sx, sy, 'Vertex bertumpuk — pilih yang dipindah (lalu seret)').then(v => { if (!v || lockedHit(v)) return; hoverPin = v; toast(`Dipilih: string ${v.item.sn} vertex ${v.idx + 1} — seret dari titik itu untuk memindah`, 'info'); }); return; }
     const v = l[0];
     if (lockedHit(v)) return;
-    drag = { kind: 'vertex', layer: v.layer, item: v.item, idx: v.idx, moved: false, x0: sx, y0: sy };
+    drag = { kind: 'vertex', layer: v.layer, item: v.item, idx: v.idx, moved: false, x0: sx, y0: sy, mv: true, co: mvCoincident(v.layer, v.item, v.idx) };
     return;
   }
   if (t === 'pan') { drag = { kind: 'pan', x: sx, y: sy }; return; }
@@ -787,7 +837,8 @@ function onMove(e, sx, sy) {
     const P = drag.item.pts[drag.idx];
     const s = snapAt(sx, sy, { item: drag.item, idx: drag.idx });
     const q = s.kind === 'point' || s.kind === 'line' || s.kind === 'surface' ? s.p : V.planePoint(sx, sy, P[2]);
-    P[0] = q[0]; P[1] = q[1]; if (s.kind !== 'plane') P[2] = q[2];
+    if (drag.mv) { if (!drag.z0) drag.z0 = P[2]; mvSet(P, q, s.kind !== 'plane', drag.z0); for (const c of drag.co || []) { const Q = c.item.pts[c.idx]; Q[0] = P[0]; Q[1] = P[1]; Q[2] = P[2]; projCache.delete(c.item.id); } }
+    else { P[0] = q[0]; P[1] = q[1]; if (s.kind !== 'plane') P[2] = q[2]; }
     snapNow = s;
     projCache.delete(drag.item.id);
     // pratinjau ringan: geometri GPU semua string TIDAK dibangun ulang tiap gerakan mouse — segmen yang terdampak
@@ -878,7 +929,7 @@ function inPolyS(q, P) {
   return c;
 }
 // objek di dalam polygon seleksi (bebas / klik). window = seluruh vertex di dalam; crossing = tersentuh
-export function polyItems(P, crossing = false) {
+export function polyItems(P, crossing = false, projFn = proj, exclude = null) {
   let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
   for (const q of P) { if (q[0] < x0) x0 = q[0]; if (q[0] > x1) x1 = q[0]; if (q[1] < y0) y0 = q[1]; if (q[1] > y1) y1 = q[1]; }
   const inside = (q) => q[0] >= x0 && q[0] <= x1 && q[1] >= y0 && q[1] <= y1 && inPolyS(q, P);
@@ -886,7 +937,8 @@ export function polyItems(P, crossing = false) {
   const segX = (a, c) => { for (let i = 0, j = P.length - 1; i < P.length; j = i++) { const p = P[j], q = P[i]; const d1 = cr(p, q, a), d2 = cr(p, q, c), d3 = cr(a, c, p), d4 = cr(a, c, q); if (((d1 > 0) !== (d2 > 0)) && ((d3 > 0) !== (d4 > 0))) return true; } return false; };
   const found = [], split = []; const perObj = (S.selMode || 'segment') !== 'string';
   visibleItems((ly, it) => {
-    const Q = proj(it); if (!Q.length) return;
+    if (exclude && exclude.has(it.id)) return;
+    const Q = projFn(it); if (!Q.length) return;
     if (it.type === 'points') {
       const idx = []; Q.forEach((q, i) => { if (inside(q)) idx.push(i); });
       if (!idx.length) return;
@@ -899,6 +951,17 @@ export function polyItems(P, crossing = false) {
     if (ok) found.push({ layer: ly, item: it });
   });
   for (const x of split) found.push({ layer: x.layer, item: isolatePoints(x.layer, x.item, x.idx) });
+  return found;
+}
+// pilih objek di dalam polygon (string tertutup) yang sedang terpilih — dihitung di koordinat dunia (X,Y), bukan layar
+export function selectInsideSelected(crossing = !!S.settings.selCross) {
+  const polys = selItems().filter(x => x.item.type === 'line' && x.item.closed && x.item.pts.length >= 3);
+  if (!polys.length) { toast('Pilih dulu satu / beberapa polygon (string tertutup), lalu klik ⊡ untuk memilih objek di dalamnya', 'warn'); return null; }
+  const excl = new Set(polys.map(x => x.item.id)); const seen = new Set(); const found = [];
+  for (const pg of polys) for (const f of polyItems(pg.item.pts.map(p => [p[0], p[1]]), crossing, (it) => it.pts, excl)) if (!seen.has(f.item.id)) { seen.add(f.item.id); found.push(f); }
+  if (!found.length) { toast(`Tidak ada objek ${crossing ? 'yang tersentuh / ' : ''}di dalam ${polys.length} polygon terpilih`, 'warn'); return []; }
+  applyFound(found, false);
+  toast(`${S.sel.length} objek ${crossing ? 'di dalam / tersentuh' : 'di dalam'} ${polys.length} polygon terpilih`, 'ok');
   return found;
 }
 function finishShapeSel(pts, add, sub) {
@@ -1214,6 +1277,10 @@ function drawOverlay(ctx, v) {
     if (hoverV.n > 1) { const t = `${hoverV.n} titik bertumpuk`; ctx.font = 'bold 11px Segoe UI, sans-serif'; const w = ctx.measureText(t).width + 10; ctx.fillStyle = 'rgba(15,23,42,.92)'; ctx.fillRect(q[0] + 11, q[1] - 24, w, 17); ctx.fillStyle = '#facc15'; ctx.textBaseline = 'middle'; ctx.fillText(t, q[0] + 16, q[1] - 15.5); }
     ctx.restore();
   }
+  if (mvPick && S.tool === 'vmove') {
+    const P = mvPick.item.pts[mvPick.idx]; if (P) { const a = v.project(P); ctx.save(); ctx.strokeStyle = '#f59e0b'; ctx.lineWidth = 2; ctx.beginPath(); ctx.arc(a[0], a[1], 8, 0, Math.PI * 2); ctx.stroke();
+      if (cursorS) { const b = snapNow && snapNow.kind !== 'plane' ? v.project(snapNow.p) : cursorS; ctx.setLineDash([5, 4]); ctx.beginPath(); ctx.moveTo(a[0], a[1]); ctx.lineTo(b[0], b[1]); ctx.stroke(); } ctx.restore(); }
+  }
   if (drag && drag.kind === 'vertex' && drag.preview) {
     const it = drag.item, n = it.pts.length, i = drag.idx;
     const Q = (k) => v.project(it.pts[k]);
@@ -1342,12 +1409,12 @@ function drawOverlay(ctx, v) {
 export { findItem };
 
 // ---------------- API untuk command line ----------------
-export function lastPoint() { if (S.tool === 'mid') return midA ? midA.p : null; if (SH.isShapeTool(S.tool)) { const st = SH.shapeState(); return st.pts.length ? st.pts[st.pts.length - 1] : null; } return tmp.length ? tmp[tmp.length - 1] : null; }
+export function lastPoint() { if (S.tool === 'vmove' && mvPick) return mvPick.item.pts[mvPick.idx]; if (S.tool === 'mid') return midA ? midA.p : null; if (SH.isShapeTool(S.tool)) { const st = SH.shapeState(); return st.pts.length ? st.pts[st.pts.length - 1] : null; } return tmp.length ? tmp[tmp.length - 1] : null; }
 export function cursorWorld() {
   if (!cursorS) return null;
   return snapNow ? snapNow.p : V.planePoint(cursorS[0], cursorS[1], lastPoint() ? lastPoint()[2] : S.settings.defaultZ);
 }
-export function acceptsPoint() { return DIG.has(S.tool) || S.tool === 'identify' || S.tool === 'ppoint' || S.tool === 'mid' || SH.isShapeTool(S.tool); }
+export function acceptsPoint() { return (S.tool === 'vmove' && !!mvPick) || DIG.has(S.tool) || S.tool === 'identify' || S.tool === 'ppoint' || S.tool === 'mid' || SH.isShapeTool(S.tool); }
 export function addPointWorld(p, hasZ = true) {
   const t = S.tool;
   if (t === 'ppoint') { if (!hasZ) { const d = S.project.dtms.find(x => x.visible); if (d) { const z = tinIndexOf(d).zAt(p[0], p[1]); if (z != null) p = [p[0], p[1], z]; } } feedPPick(p.slice(0, 3)); return; }
@@ -1359,6 +1426,7 @@ export function addPointWorld(p, hasZ = true) {
     emit('identify', idInfo); V.render(); return;
   }
   if (SH.isShapeTool(t)) { SH.shapeClick(p.slice(0, 3), { typed: true }); emitDig(); return; }
+  if (t === 'vmove' && mvPick) { mvApplyTo(p.slice(0, 3), true, hasZ); return; }
   if (t === 'mid') { midPick({ kind: 'typed', p: [p[0], p[1], +p[2] || 0] }); return; }
   if (!DIG.has(t)) return;
   tmp.push(p.slice(0, 3));
@@ -1369,5 +1437,5 @@ export function addPointWorld(p, hasZ = true) {
 }
 export function digCount() { return tmp.length; }
 // ada operasi yang sedang berjalan pada alat aktif? (dipakai Esc: Esc pertama batalkan operasi, Esc berikutnya kembali ke Pilih)
-export function hasTemp() { return !!(tmp.length || joinFirst || midA || cont || drag || odrag || box || lasso || (SH.isShapeTool(S.tool) && SH.shapeCount())); }
-export function cancelOp() { const had = hasTemp(); if (drag && drag.moved) { /* seret vertex sedang berjalan: biarkan selesai saat dilepas */ } tmp = []; joinFirst = null; midA = null; cont = null; odrag = null; box = null; lasso = null; if (SH.isShapeTool(S.tool)) SH.resetShape(); emitDig(); emit('mid'); V.render(); return had; }
+export function hasTemp() { return !!(mvPick || tmp.length || joinFirst || midA || cont || drag || odrag || box || lasso || (SH.isShapeTool(S.tool) && SH.shapeCount())); }
+export function cancelOp() { const had = hasTemp(); if (drag && drag.moved) { /* seret vertex sedang berjalan: biarkan selesai saat dilepas */ } tmp = []; joinFirst = null; midA = null; cont = null; odrag = null; box = null; lasso = null; if (mvPick) { mvPick = null; emit('mvpick', null); } if (SH.isShapeTool(S.tool)) SH.resetShape(); emitDig(); emit('mid'); V.render(); return had; }

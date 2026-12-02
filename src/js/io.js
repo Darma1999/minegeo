@@ -361,7 +361,7 @@ function dbfBuild(fields, rows) {
     let o = hdrLen + ri * recLen; buf[o++] = 32;
     fields.forEach(f => {
       let v = r[f.name];
-      let s = f.type === 'N' ? (isFinite(v) ? (+v).toFixed(f.dec || 0) : '') : String(v ?? '');
+      let s = f.type === 'N' ? (v !== null && v !== '' && isFinite(v) ? (+v).toFixed(f.dec || 0) : '') : f.type === 'L' ? (v === true ? 'T' : v === false ? 'F' : '?') : f.type === 'D' ? String(v ?? '').replace(/-/g, '').slice(0, 8) : String(v ?? '');
       if (f.type === 'N') s = s.padStart(f.len).slice(-f.len);
       buf.set(enc(s, f.len), o); o += f.len;
     });
@@ -371,25 +371,25 @@ function dbfBuild(fields, rows) {
 }
 const b64 = (u8) => { let s = ''; for (let i = 0; i < u8.length; i += 0x8000) s += String.fromCharCode.apply(null, u8.subarray(i, i + 0x8000)); return btoa(s); };
 // hasil: [{suffix:'_line', files:[{ext:'.shp',base64},...]}]
-export function exportSHP(items, layerName = '') {
+export function exportSHP(items, layerName = '', userFields = null) {
   const segNo = new Map();
   const groups = { line: [], poly: [], point: [] };
   for (const it of items) {
     const k = segNo.get(it.sn) || 0; segNo.set(it.sn, k + 1);
     const desc = it.pts.find(p => p[3])?.[3] || '';
     if (it.type === 'points' || it.pts.length === 1) {
-      it.pts.forEach(p => groups.point.push({ parts: [[p]], attr: { LAYER: layerName, STRING: it.sn, SEGMENT: k + 1, DESC: p[3] || '', Z: +p[2] || 0 } }));
+      it.pts.forEach(p => groups.point.push({ parts: [[p]], attr: userFields ? (it.attr || {}) : { LAYER: layerName, STRING: it.sn, SEGMENT: k + 1, DESC: p[3] || '', Z: +p[2] || 0 } }));
     } else if (it.closed && it.pts.length > 2) {
       let ring = it.pts.map(p => [p[0], p[1], +p[2] || 0]);
       let a = 0; for (let i = 0; i < ring.length; i++) { const p = ring[i], q = ring[(i + 1) % ring.length]; a += p[0] * q[1] - q[0] * p[1]; }
       if (a > 0) ring.reverse(); // cincin luar shapefile searah jarum jam
       ring.push(ring[0]);
-      groups.poly.push({ parts: [ring], attr: { LAYER: layerName, STRING: it.sn, SEGMENT: k + 1, DESC: desc, Z: +it.pts[0][2] || 0 } });
+      groups.poly.push({ parts: [ring], attr: userFields ? (it.attr || {}) : { LAYER: layerName, STRING: it.sn, SEGMENT: k + 1, DESC: desc, Z: +it.pts[0][2] || 0 } });
     } else {
-      groups.line.push({ parts: [it.pts.map(p => [p[0], p[1], +p[2] || 0])], attr: { LAYER: layerName, STRING: it.sn, SEGMENT: k + 1, DESC: desc, Z: +it.pts[0][2] || 0 } });
+      groups.line.push({ parts: [it.pts.map(p => [p[0], p[1], +p[2] || 0])], attr: userFields ? (it.attr || {}) : { LAYER: layerName, STRING: it.sn, SEGMENT: k + 1, DESC: desc, Z: +it.pts[0][2] || 0 } });
     }
   }
-  const fields = [{ name: 'LAYER', type: 'C', len: 40 }, { name: 'STRING', type: 'N', len: 10 }, { name: 'SEGMENT', type: 'N', len: 10 }, { name: 'DESC', type: 'C', len: 80 }, { name: 'Z', type: 'N', len: 16, dec: 3 }];
+  const fields = userFields && userFields.length ? userFields.map(f => ({ name: f.name, type: f.type === 'D' ? 'D' : f.type === 'L' ? 'L' : f.type === 'N' ? 'N' : 'C', len: Math.min(254, f.type === 'L' ? 1 : f.type === 'D' ? 8 : f.len || (f.type === 'N' ? 18 : 80)), dec: f.dec || 0 })) : [{ name: 'LAYER', type: 'C', len: 40 }, { name: 'STRING', type: 'N', len: 10 }, { name: 'SEGMENT', type: 'N', len: 10 }, { name: 'DESC', type: 'C', len: 80 }, { name: 'Z', type: 'N', len: 16, dec: 3 }];
   const out = [];
   for (const [key, type, suf] of [['line', 13, '_line'], ['poly', 15, '_poly'], ['point', 11, '_point']]) {
     const recs = groups[key]; if (!recs.length) continue;
@@ -464,6 +464,10 @@ export function prjUtmZone(prj) { const m = /UTM[_ ]zone[_ ](\d{1,2})\s*([NS])?/
 // o: { snField|null, snConst, descField|null, zMode:'geom'|'field'|'const', zField, zConst, toXY:(x,y)=>[x,y] }
 export function shpToItems(res, o = {}) {
   const items = []; const snMap = new Map(); let nextSn = 1;
+  // atribut ikut disimpan per objek (tabel atribut). Titik bertabel tetap 1 objek per fitur (≤ 20.000 titik).
+  const nPt = res.features.filter(f => f.kind === 'point').length;
+  const keepAttr = (res.fields || []).length > 0 && o.keepAttr !== false;
+  const groupPts = !keepAttr || nPt > 20000;
   const snOf = (a) => {
     if (!o.snField) return o.snConst || 1;
     const v = a[o.snField];
@@ -476,20 +480,23 @@ export function shpToItems(res, o = {}) {
     const desc = o.descField ? String(a[o.descField] ?? '').slice(0, 120) : '';
     const zf = o.zMode === 'field' ? +a[o.zField] : o.zMode === 'const' ? +o.zConst : null;
     const P = (p) => { const xy = o.toXY ? o.toXY(p[0], p[1]) : [p[0], p[1]]; const z = zf !== null && Number.isFinite(zf) ? zf : (Number.isFinite(p[2]) && Math.abs(p[2]) < 1e30 ? p[2] : 0); return [xy[0], xy[1], z, '']; };
-    if (f.kind === 'point') { for (const part of f.parts) for (const p of part) { const q = P(p); q[3] = desc; items.push({ type: 'points', sn, closed: false, pts: [q] }); } continue; }
+    const attr = keepAttr ? { ...a } : null;
+    if (f.kind === 'point') { for (const part of f.parts) for (const p of part) { const q = P(p); q[3] = desc; items.push({ type: 'points', sn, closed: false, pts: [q], attr }); } continue; }
     for (const part of f.parts) {
       let pts = part.map(P);
       let closed = false;
       if (f.kind === 'poly' && pts.length > 2) { const A = pts[0], B = pts[pts.length - 1]; if (Math.abs(A[0] - B[0]) < 1e-9 && Math.abs(A[1] - B[1]) < 1e-9) pts.pop(); closed = pts.length > 2; }
       if (pts.length < 2) continue;
       if (desc) pts[0][3] = desc;
-      items.push({ type: 'line', sn, closed, pts });
+      items.push({ type: 'line', sn, closed, pts, ...(attr ? { attr } : {}) });
     }
   }
   // titik mandiri dikelompokkan per nomor string
   const out = [], grp = new Map();
-  for (const it of items) { if (it.type !== 'points') { out.push(it); continue; } let g = grp.get(it.sn); if (!g) { g = { type: 'points', sn: it.sn, closed: false, pts: [] }; grp.set(it.sn, g); out.push(g); } g.pts.push(it.pts[0]); }
-  return { items: out, snMap };
+  for (const it of items) { if (it.type !== 'points' || !groupPts) { if (it.type === 'points' && !it.attr) delete it.attr; out.push(it); continue; } let g = grp.get(it.sn); if (!g) { g = { type: 'points', sn: it.sn, closed: false, pts: [] }; grp.set(it.sn, g); out.push(g); } g.pts.push(it.pts[0]); }
+  const fields = keepAttr ? (res.fields || []).map(f => ({ name: f.name, type: f.type === 'F' ? 'N' : 'CNLD'.includes(f.type) ? f.type : 'C', len: f.len || (f.type === 'N' ? 18 : 40), dec: f.dec || 0 })) : null;
+  if (groupPts && keepAttr && nPt) out.forEach(it => { if (it.type === 'points') delete it.attr; });
+  return { items: out, snMap, fields };
 }
 
 // ================= GeoJSON (koordinat proyeksi apa adanya) =================

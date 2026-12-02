@@ -394,13 +394,13 @@ export function buildExport(fmt, data, o = {}) {
   if (fmt === 'dwg') return { kind: 'dwg', dxf: exportDXFFull(layers, dtms, o) };
   if (fmt === 'csv') return { kind: 'text', text: IO.exportCSV(layers) };
   if (fmt === 'geojson') return { kind: 'text', text: IO.exportGeoJSON(items, name) };
-  if (fmt === 'shp') return shpOut(items, name, o.crs);
+  if (fmt === 'shp') return shpOut(items, name, o.crs, layers.length === 1 && layers[0].fields && layers[0].fields.length ? layers[0].fields : null);
   if (fmt === 'kml') return { kind: 'text', text: exportKML(layers, o.crs, { ...o, name }) };
   if (fmt === 'gpx') return { kind: 'text', text: exportGPX(layers, o.crs, { name }) };
   throw new Error('Format tidak dikenal: ' + fmt);
 }
-function shpOut(items, name, crs) {
-  const g = IO.exportSHP(items, name);
+function shpOut(items, name, crs, fields = null) {
+  const g = IO.exportSHP(items, name, fields);
   if (!g.length) throw new Error('Layer kosong');
   const prj = prjUTM(crs);
   const single = g.length === 1;

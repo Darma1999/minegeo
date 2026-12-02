@@ -130,10 +130,11 @@ const DEF = {
   arc: { mode: '3p', R: 0, n: 72, ccw: true },
   ngon: { mode: 'I', sides: 6, R: 0 },
   ellipse: { A: 0, B: 0, n: 72 },
-  ll: { L: 0, az: null, vm: 'grade', vv: 0, step: 0 },   // L 0 / az null = ikuti kursor
+  ll: { Lmode: 'dyn', L: 0, azMode: 'dyn', az: null, zMode: 'fix', vm: 'grade', vv: 0, step: 0 },   // dyn = ikuti kursor, fix = nilai tetap
   common: { z: 'pick' }   // pick = Z titik pertama (snap / DTM), const = Z tetap (dari kolom Z)
 };
 let OPTS = (() => { try { const o = JSON.parse(localStorage.getItem(OPT_KEY) || 'null') || {}; const r = {}; for (const k of Object.keys(DEF)) r[k] = { ...DEF[k], ...(o[k] || {}) }; return r; } catch { return JSON.parse(JSON.stringify(DEF)); } })();
+{ const o = OPTS.ll; if (o.vm === 'snap') { o.zMode = 'dyn'; o.vm = 'grade'; } if (!o.Lmode) o.Lmode = o.L > 0 ? 'fix' : 'dyn'; if (!o.azMode) o.azMode = o.az !== null && o.az !== undefined && o.az !== '' ? 'fix' : 'dyn'; }
 const saveOpts = () => { try { localStorage.setItem(OPT_KEY, JSON.stringify(OPTS)); } catch { } };
 export const shapeOpts = (t) => OPTS[t];
 export function setShapeOpt(t, k, v) { OPTS[t][k] = v; saveOpts(); renderPanel(); emit('shape-preview'); }
@@ -147,7 +148,17 @@ export function beginShape(tool) { st.tool = tool; st.pts = []; st.cursor = null
 export function endShape() { st.tool = null; st.pts = []; st.cursor = null; renderPanel(); }
 export function resetShape() { st.pts = []; renderPanel(); hooks.render(); }
 export const shapeCount = () => st.pts.length;
-export function setCursor(p) { st.cursor = p; }
+export function setCursor(p) { st.cursor = p; if (st.tool === 'll') llLive(); }
+// nilai panjang / azimuth / grade saat ini ditampilkan langsung di panel (kolom dinamis, tidak sedang diketik)
+function llLive() {
+  const el = document.getElementById('shapePanel'); if (!el || !st.pts.length || !st.cursor) return;
+  const c = llNext(st.pts[st.pts.length - 1], st.cursor); if (!c) return; const o = OPTS.ll;
+  const put = (k, v) => { const i = el.querySelector(`[data-k="${k}"]`); if (i && document.activeElement !== i) i.value = v; };
+  if (o.Lmode !== 'fix') put('L', c.L.toFixed(3));
+  if (o.azMode !== 'fix') put('az', azDMS(c.az).replace(/[°'"]/g, ' ').trim());
+  if (o.zMode !== 'fix') put('vv', (o.vm === 'dz' ? c.dz : o.vm === 'angle' ? Math.atan2(c.dz, c.L) * 180 / Math.PI : c.grade).toFixed(o.vm === 'grade' ? 2 : 3));
+  const lv = el.querySelector('.lllive'); if (lv) lv.textContent = `L ${c.L.toFixed(3)} m • Az ${azDMS(c.az)} • ${c.grade.toFixed(2)}% • ΔZ ${c.dz.toFixed(3)} m`;
+}
 export function undoShapePoint() { if (st.pts.length) { st.pts.pop(); renderPanel(); hooks.render(); return true; } return false; }
 
 // langkah yang dibutuhkan per alat
@@ -230,15 +241,18 @@ export function parseAz(t) {   // "30.5", "30 15 20", "30°15'20\"", "N30E" tida
 }
 export function azDMS(a) { a = ((a % 360) + 360) % 360; let d = Math.floor(a), m = Math.floor((a - d) * 60), s = Math.round(((a - d) * 60 - m) * 60); if (s === 60) { s = 0; m++; } if (m === 60) { m = 0; d++; } return `${d % 360}°${String(m).padStart(2, '0')}'${String(s).padStart(2, '0')}"`; }
 // o: { L, az, vm, vv, step }; p = titik kursor / klik (arah & panjang bila tidak dikunci; Z bila vm = 'snap')
+export const llFixL = (o) => o.Lmode === 'fix' && +o.L > 0;
+export const llFixAz = (o) => o.azMode === 'fix' && o.az !== null && o.az !== undefined && o.az !== '' && isFinite(+o.az);
 export function llNext(last, p, o = OPTS.ll, typed = false) {
   if (!last || !p) return null;
-  let az = (!typed && o.az !== null && o.az !== undefined && o.az !== '') ? +o.az : azOf(last, p);
-  if (!typed && (o.az === null || o.az === undefined || o.az === '') && o.step > 0) az = Math.round(az / o.step) * o.step % 360;
-  const L = (!typed && o.L > 0) ? +o.L : Math.hypot(p[0] - last[0], p[1] - last[1]);
+  let az = (!typed && llFixAz(o)) ? +o.az : azOf(last, p);
+  if (!typed && !llFixAz(o) && o.step > 0) az = Math.round(az / o.step) * o.step % 360;
+  const L = (!typed && llFixL(o)) ? +o.L : Math.hypot(p[0] - last[0], p[1] - last[1]);
   if (!(L > 1e-9)) return null;
   const v = +o.vv || 0; const z0 = +last[2] || 0;
   let dz = 0;
-  if (o.vm === 'grade') dz = L * v / 100; else if (o.vm === 'dz') dz = v; else if (o.vm === 'angle') dz = L * Math.tan(v * Math.PI / 180); else if (o.vm === 'snap') dz = (+p[2] || 0) - z0;
+  if (o.zMode === 'dyn' || o.vm === 'snap') dz = (+p[2] || 0) - z0;   // dinamis: Z dari titik kursor / snap / DTM
+  else if (o.vm === 'grade') dz = L * v / 100; else if (o.vm === 'dz') dz = v; else if (o.vm === 'angle') dz = L * Math.tan(v * Math.PI / 180);
   const [ux, uy] = dirAz(az);
   return { p: [last[0] + ux * L, last[1] + uy * L, z0 + dz], L, az, dz, grade: dz / L * 100 };
 }
@@ -275,9 +289,9 @@ export function shapeNumber(v) {
   const o = OPTS[t], n = st.pts.length;
   if (t === 'll') {   // panjang diketik: arah dari azimuth terkunci / kursor
     if (!n) return false; const last = st.pts[n - 1];
-    let dirP = st.cursor; if (o.az === null || o.az === undefined || o.az === '') { if (!dirP || Math.hypot(dirP[0] - last[0], dirP[1] - last[1]) < 1e-9) { toast('Arahkan kursor untuk menentukan arah, atau kunci azimuth', 'warn'); return true; } }
-    else dirP = [last[0] + 1, last[1] + 1, last[2]];
-    const c = llNext(last, dirP, { ...o, L: v }); if (!c) return true;
+    let dirP = st.cursor; if (!llFixAz(o)) { if (!dirP || Math.hypot(dirP[0] - last[0], dirP[1] - last[1]) < 1e-9) { toast('Arahkan kursor untuk menentukan arah, atau tetapkan azimuth', 'warn'); return true; } }
+    else dirP = dirP || [last[0] + 1, last[1] + 1, last[2]];
+    const c = llNext(last, dirP, { ...o, Lmode: 'fix', L: v }); if (!c) return true;
     st.pts.push(c.p); renderPanel(); hooks.render(); return true;
   }
   if (t === 'circle' && (o.mode === 'cr' || o.mode === 'cd') && n === 1) { const c = st.pts[0]; const r = o.mode === 'cd' ? v / 2 : v; st.pts.push([c[0] + r, c[1], c[2]]); return finish(true); }
@@ -297,13 +311,14 @@ export function shapeOption(word) {
     if ((m = /^([\d.]+)\s*([<>])\s*(-?[\d.]+(?:\s+[\d.]+){0,2})$/.exec(w)) && st.pts.length) {   // panjang>azimuth / panjang<sudut AutoCAD
       const L = +m[1]; let az = parseAz(m[3]); if (m[2] === '<') az = (90 - az + 360) % 360;
       const last = st.pts[st.pts.length - 1]; const [ux, uy] = dirAz(az);
-      const c = llNext(last, [last[0] + ux, last[1] + uy, last[2]], { ...o, L, az }); if (c) { st.pts.push(c.p); renderPanel(); hooks.render(); }
+      const c = llNext(last, [last[0] + ux, last[1] + uy, last[2]], { ...o, Lmode: 'fix', L, azMode: 'fix', az }); if (c) { st.pts.push(c.p); renderPanel(); hooks.render(); }
       return true;
     }
-    if ((m = /^([<>])\s*(-?[\d.]+(?:\s+[\d.]+){0,2})$/.exec(w))) { let az = parseAz(m[2]); if (m[1] === '<') az = (90 - az + 360) % 360; o.az = az; saveOpts(); renderPanel(); hooks.render(); toast(`Arah dikunci: azimuth ${azDMS(az)} — ketik panjang atau klik`, 'info'); return true; }
-    if (w === 'B' || w === 'BEBAS' || w === 'FREE') { o.az = null; o.L = 0; saveOpts(); renderPanel(); hooks.render(); toast('Panjang & arah mengikuti kursor', 'info'); return true; }
-    if ((m = /^(?:G|GRADE)\s*=?\s*(-?[\d.]+)%?$/.exec(w)) || (m = /^(-?[\d.]+)%$/.exec(w))) { o.vm = 'grade'; o.vv = +m[1]; saveOpts(); renderPanel(); hooks.render(); toast(`Grade ${m[1]}%`, 'info'); return true; }
-    if ((m = /^DZ\s*=?\s*(-?[\d.]+)$/.exec(w))) { o.vm = 'dz'; o.vv = +m[1]; saveOpts(); renderPanel(); hooks.render(); toast(`ΔZ ${m[1]} m per segmen`, 'info'); return true; }
+    if ((m = /^([<>])\s*(-?[\d.]+(?:\s+[\d.]+){0,2})$/.exec(w))) { let az = parseAz(m[2]); if (m[1] === '<') az = (90 - az + 360) % 360; o.azMode = 'fix'; o.az = az; saveOpts(); renderPanel(); hooks.render(); toast(`Azimuth tetap ${azDMS(az)} — ketik panjang atau klik`, 'info'); return true; }
+    if (w === 'B' || w === 'BEBAS' || w === 'FREE' || w === 'D' || w === 'DINAMIS') { o.azMode = 'dyn'; o.Lmode = 'dyn'; o.zMode = 'dyn'; saveOpts(); renderPanel(); hooks.render(); toast('Panjang, azimuth & elevasi dinamis (ikuti kursor / snap)', 'info'); return true; }
+    if ((m = /^(?:L|P)\s*=?\s*([\d.]+)$/.exec(w))) { o.Lmode = 'fix'; o.L = +m[1]; saveOpts(); renderPanel(); hooks.render(); toast(`Panjang datar tetap ${m[1]} m`, 'info'); return true; }
+    if ((m = /^(?:G|GRADE)\s*=?\s*(-?[\d.]+)%?$/.exec(w)) || (m = /^(-?[\d.]+)%$/.exec(w))) { o.zMode = 'fix'; o.vm = 'grade'; o.vv = +m[1]; saveOpts(); renderPanel(); hooks.render(); toast(`Grade ${m[1]}%`, 'info'); return true; }
+    if ((m = /^DZ\s*=?\s*(-?[\d.]+)$/.exec(w))) { o.zMode = 'fix'; o.vm = 'dz'; o.vv = +m[1]; saveOpts(); renderPanel(); hooks.render(); toast(`ΔZ ${m[1]} m per segmen`, 'info'); return true; }
     return false;
   }
   const set = (k, v, msg) => { o[k] = v; saveOpts(); st.pts = []; renderPanel(); hooks.render(); toast(msg, 'info'); return true; };
@@ -397,16 +412,30 @@ export function renderPanel() {
       const i = e.target.closest('[data-k]'); if (!i) return;
       const v = parseFloat(String(i.value).replace(',', '.'));
       const k = i.dataset.k;
-      if (st.tool === 'll' && k === 'az') { OPTS.ll.az = parseAz(i.value); saveOpts(); hooks.render(); const pr = el.querySelector('.spprompt'); if (pr) pr.textContent = shapePrompt(); const lk = el.querySelector('.splock-az'); if (lk) lk.classList.toggle('on', OPTS.ll.az !== null); return; }
+      if (st.tool === 'll' && (k === 'az' || k === 'L' || k === 'vv')) {   // mengetik di kolom = nilai TETAP
+        const o = OPTS.ll;
+        if (k === 'az') { o.az = parseAz(i.value); o.azMode = o.az === null ? 'dyn' : 'fix'; }
+        if (k === 'L') { o.L = isFinite(v) && v > 0 ? v : 0; o.Lmode = o.L > 0 ? 'fix' : 'dyn'; }
+        if (k === 'vv') { o.vv = isFinite(v) ? v : 0; o.zMode = 'fix'; }
+        saveOpts(); hooks.render();
+        for (const [mk, md] of [['Lmode', o.Lmode], ['azMode', o.azMode], ['zMode', o.zMode]]) el.querySelectorAll(`[data-ck="${mk}"]`).forEach(b => b.classList.toggle('on', b.dataset.cv === md));
+        return;
+      }
       OPTS[st.tool][k] = isFinite(v) ? (k === 'sides' ? Math.max(3, Math.round(v)) : k === 'n' ? Math.max(8, Math.round(v)) : v) : (DEF[st.tool][k] ?? 0); saveOpts(); hooks.render();
       const pr = el.querySelector('.spprompt'); if (pr) pr.textContent = shapePrompt();
     });
     el.addEventListener('change', (e) => { const s = e.target.closest('[data-sk]'); if (s) { OPTS[st.tool][s.dataset.sk] = s.type === 'checkbox' ? s.checked : s.value; if (s.dataset.sk === 'z') { OPTS.common.z = s.value; } saveOpts(); renderPanel(); hooks.render(); } });
     el.addEventListener('click', (e) => {
       const c = e.target.closest('[data-ck]');
+      if (c && st.tool === 'll' && c.dataset.cv === 'fix' && ['Lmode', 'azMode', 'zMode'].includes(c.dataset.ck)) {   // Tetap: ambil nilai saat ini dari kursor
+        const o = OPTS.ll; const cur = st.pts.length && st.cursor ? llNext(st.pts[st.pts.length - 1], st.cursor, { ...o, Lmode: 'dyn', azMode: 'dyn', zMode: 'dyn' }) : null;
+        if (c.dataset.ck === 'Lmode' && !(o.L > 0)) o.L = cur ? +cur.L.toFixed(3) : 10;
+        if (c.dataset.ck === 'azMode' && (o.az === null || o.az === undefined)) o.az = cur ? +cur.az.toFixed(6) : 0;
+        if (c.dataset.ck === 'zMode' && cur && o.zMode !== 'fix') o.vv = +(o.vm === 'dz' ? cur.dz : o.vm === 'angle' ? Math.atan2(cur.dz, cur.L) * 180 / Math.PI : cur.grade).toFixed(3);
+      }
       if (c) { const k = c.dataset.ck, v = c.dataset.cv; const o = k === 'zmode' ? OPTS.common : OPTS[st.tool]; o[k === 'zmode' ? 'z' : k] = k === 'ccw' ? v === '1' : (k === 'sides' || k === 'step' ? +v : v); saveOpts(); st.pts = k === 'ccw' || k === 'zmode' || st.tool === 'll' ? st.pts : []; renderPanel(); hooks.render(); return; }
       if (e.target.closest('.spx')) emit('shape-exit');
-      const a = e.target.closest('[data-lla]'); if (a) { const x = a.dataset.lla; if (x === 'done') finishLL(false); if (x === 'close') finishLL(true); if (x === 'free') { OPTS.ll.L = 0; OPTS.ll.az = null; saveOpts(); renderPanel(); hooks.render(); } if (x === 'undo') undoShapePoint(); return; }
+      const a = e.target.closest('[data-lla]'); if (a) { const x = a.dataset.lla; if (x === 'done') finishLL(false); if (x === 'close') finishLL(true); if (x === 'free') { Object.assign(OPTS.ll, { Lmode: 'dyn', azMode: 'dyn', zMode: 'dyn' }); saveOpts(); renderPanel(); hooks.render(); } if (x === 'undo') undoShapePoint(); return; }
       if (e.target.closest('.spundo')) undoShapePoint();
     });
     el.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); e.target.blur?.(); document.getElementById('views')?.querySelector('canvas.ov')?.focus(); } e.stopPropagation(); });
@@ -414,12 +443,16 @@ export function renderPanel() {
   const t = st.tool, o = OPTS[t];
   let body = '';
   if (t === 'll') {
-    body = `<div class="spgrid">${field('L', 'Panjang (m)', o.L)}<label class="spf"><span>Azimuth <b class="splock-az ${o.az !== null && o.az !== undefined ? 'on' : ''}" title="Terkunci bila diisi">🔒</b></span><input data-k="az" type="text" value="${o.az !== null && o.az !== undefined ? +(+o.az).toFixed(6) : ''}" placeholder="kursor" title="Derajat desimal atau D M S (mis. 30 15 20)"></label></div>` +
-      `<p class="sphint" style="margin:2px 10px 4px">Elevasi titik berikutnya</p>` + chips('vm', [['grade', 'Grade %', 'Kemiringan dalam persen'], ['dz', 'ΔZ m', 'Beda tinggi tiap segmen'], ['angle', 'Sudut °', 'Sudut vertikal'], ['snap', 'Ikuti snap', 'Z dari titik yang diklik / di-snap / DTM']], o.vm) +
-      (o.vm !== 'snap' ? `<div class="spgrid">${field('vv', o.vm === 'grade' ? 'Grade (%)' : o.vm === 'dz' ? 'ΔZ per segmen (m)' : 'Sudut vertikal (°)', o.vv, '', '0')}</div>` : '') +
-      `<p class="sphint" style="margin:4px 10px 2px">Arah kursor dibulatkan ke</p>` + chips('step', [['0', 'Bebas'], ['5', '5°'], ['15', '15°'], ['45', '45°'], ['90', '90°']], String(o.step || 0)) +
-      `<div class="spbtns"><button class="btn" data-lla="undo" title="Hapus titik terakhir (Backspace / U)">↶ Mundur</button><button class="btn" data-lla="free" title="Kosongkan panjang & azimuth (ikuti kursor)">Bebas</button><button class="btn" data-lla="close" title="Tutup garis (C)">Tutup</button><button class="btn primary" data-lla="done" title="Selesai (Enter / klik kanan)">Selesai</button></div>` +
-      `<p class="sphint">Klik titik awal (snap). Gerakkan kursor: garis mengikuti, kolom yang diisi mengunci panjang / azimuth. Ketik di baris perintah: <b>50</b> = 50 m ke arah kursor, <b>50&gt;135</b> = 50 m azimuth 135°, <b>&gt;90</b> = kunci arah, <b>5%</b> = grade, <b>C</b> tutup, Enter selesai.</p>`;
+    const md = (k, cur, tipD, tipF) => `<span class="llmd">${chips(k, [['dyn', 'Dinamis', tipD], ['fix', 'Tetap', tipF]], cur)}</span>`;
+    const azv = o.azMode === 'fix' && o.az !== null && o.az !== undefined ? azDMS(+o.az).replace(/[°'"]/g, ' ').trim() : '';
+    body = `<div class="llrow"><span class="lllab">Panjang datar (m)</span>${md('Lmode', o.Lmode, 'Ikuti jarak kursor', 'Panjang tetap — klik hanya menentukan arah')}<input data-k="L" type="text" inputmode="decimal" value="${o.Lmode === 'fix' && o.L > 0 ? o.L : ''}" placeholder="kursor"></div>
+      <div class="llrow"><span class="lllab">Azimuth (° atau D M S)</span>${md('azMode', o.azMode, 'Ikuti arah kursor', 'Azimuth tetap — klik hanya menentukan panjang')}<input data-k="az" type="text" value="${azv}" placeholder="kursor"></div>
+      <div class="llrow"><span class="lllab">Elevasi</span>${md('zMode', o.zMode, 'Z dari kursor / snap / DTM (grade mengikuti)', 'Grade / ΔZ / sudut tetap')}<input data-k="vv" type="text" inputmode="decimal" value="${o.zMode === 'fix' ? (o.vv ?? 0) : ''}" placeholder="0"></div>
+      <div class="llunit">${chips('vm', [['grade', 'Grade %', 'Kemiringan dalam persen'], ['dz', 'ΔZ m', 'Beda tinggi tiap segmen'], ['angle', 'Sudut °', 'Sudut vertikal (derajat)']], o.vm === 'snap' ? 'grade' : o.vm)}</div>
+      <div class="lllive">${st.pts.length ? 'gerakkan kursor…' : 'klik titik awal'}</div>
+      <p class="sphint" style="margin:4px 10px 2px">Arah dinamis dibulatkan ke</p>` + chips('step', [['0', 'Bebas'], ['5', '5°'], ['15', '15°'], ['45', '45°'], ['90', '90°']], String(o.step || 0)) +
+      `<div class="spbtns"><button class="btn" data-lla="undo" title="Hapus titik terakhir (Backspace / U)">↶ Mundur</button><button class="btn" data-lla="free" title="Semua dinamis (ikuti kursor)">Semua dinamis</button><button class="btn" data-lla="close" title="Tutup garis (C)">Tutup</button><button class="btn primary" data-lla="done" title="Selesai (Enter / klik kanan)">Selesai</button></div>` +
+      `<p class="sphint">Dinamis = nilai mengikuti kursor dan tampil langsung di kolom. Ketik di kolom = otomatis <b>Tetap</b>. Baris perintah: <b>50</b> (panjang ke arah kursor), <b>50&gt;135</b>, <b>&gt;90</b> azimuth tetap, <b>L=25</b> panjang tetap, <b>5%</b> grade tetap, <b>D</b> semua dinamis, <b>C</b> tutup, Enter selesai.</p>`;
   }
   if (t === 'rect') body = chips('mode', [['corner', 'Dari sudut', 'Klik sudut pertama lalu sudut berlawanan (S)'], ['center', 'Dari tengah', 'Klik titik tengah lalu sudut (T)']], o.mode) +
     `<div class="spgrid">${field('W', 'Lebar (m)', o.W)}${field('H', 'Tinggi (m)', o.H)}${field('az', 'Azimuth sisi lebar (°)', o.az)}${field('fillet', 'Radius sudut (m)', o.fillet, '', '0 = tajam')}</div><p class="sphint">Kosongkan lebar / tinggi untuk mengikuti kursor. Isi keduanya → klik sudut pertama lalu klik kuadran arahnya.</p>`;
