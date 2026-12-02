@@ -13,6 +13,8 @@ import { fC, fD, fA, fAz, fDeg, fCraw } from './prec.js';
 import { dist2, dist3, azimuth } from './geom.js';
 import { isDirty, dirtyLayers, FORMATS } from './layerfile.js';
 import * as IMG from './imagery.js';
+import * as LE from './layoutedit.js';
+import * as LT from './layout.js';
 
 const api = window.mg || null;
 
@@ -112,7 +114,7 @@ const MENUS = [
     { label: 'Layer baru', cmd: 'layer-new' }, { label: 'Duplikat layer aktif', cmd: 'layer-dup', key: 'Ctrl+Shift+D' }, { label: 'Kunci / buka kunci layer aktif', cmd: 'layer-lock' }, { label: 'Label vertex layer aktif…', cmd: 'vlabel' }, { label: 'Simpan layer aktif', cmd: 'lsave', key: 'Ctrl+S' },
     { label: 'Simpan layer aktif sebagai… (file baru; file asli tetap)', cmd: 'lsaveas', key: 'Ctrl+Shift+S' }, { label: 'Simpan semua layer yang berubah', cmd: 'lsaveall' },
     { h: 'Lainnya' },
-    { label: 'Simpan gambar tampilan (PNG)', cmd: 'png' }, { label: 'Plot peta ke PDF (skala, grid, legenda)…', cmd: 'plot', key: 'Ctrl+P' }, { label: 'Pengaturan…', cmd: 'settings' }, '-', { label: 'Keluar', cmd: 'quit' }] },
+    { label: 'Simpan gambar tampilan (PNG)', cmd: 'png' }, { label: 'Tata letak peta (layout, seperti QGIS)…', cmd: 'layout', key: 'Ctrl+Shift+P' }, { label: 'Plot cepat ke PDF (skala, grid, legenda)…', cmd: 'plot', key: 'Ctrl+P' }, { label: 'Pengaturan…', cmd: 'settings' }, '-', { label: 'Keluar', cmd: 'quit' }] },
   { label: 'Data', items: [
     { h: 'Impor' },
     { label: 'String Surpac (.str)…', cmd: 'imp-str' }, { label: 'DTM Surpac (.dtm + .str)…', cmd: 'imp-dtm' }, { label: 'AutoCAD DXF (.dxf)…', cmd: 'imp-dxf' }, { label: 'AutoCAD DWG (.dwg)…', cmd: 'imp-dwg' }, { label: 'Shapefile (.shp)…', cmd: 'imp-shp' },
@@ -170,7 +172,7 @@ const MENUS = [
     { h: 'File Surpac' },
     { label: 'Simpan DTM (.dtm + .str)', cmd: 'dtm-save' }, { label: 'Simpan DTM sebagai…', cmd: 'dtm-saveas' }, { label: 'Buka DTM Surpac…', cmd: 'imp-dtm' },
     { h: 'Turunan' },
-    { label: 'Buat kontur…', cmd: 'contour' }, { label: 'Ubah / perbarui kontur (layer aktif)…', cmd: 'contour-edit' }, { label: 'Boundary dari tepi DTM…', cmd: 'bnd' }, { label: 'Perpotongan 2 DTM → garis & batas cut/fill…', cmd: 'dtm-x' }, { label: 'Info DTM', cmd: 'dtm-info' }] },
+    { label: 'Buat kontur…', cmd: 'contour' }, { label: 'Ubah / perbarui kontur (layer aktif)…', cmd: 'contour-edit' }, { label: 'Gaya & label kontur — real time (layer aktif)…', cmd: 'contour-style' }, { label: 'Boundary dari tepi DTM…', cmd: 'bnd' }, { label: 'Perpotongan 2 DTM → garis & batas cut/fill…', cmd: 'dtm-x' }, { label: 'Info DTM', cmd: 'dtm-info' }] },
   { label: 'Analisis', items: [
     { h: 'Volume' },
     { label: 'Volume cut / fill (eksak)…', cmd: 'vol' }, { label: 'Volume stockpile (eksak)…', cmd: 'vol-sp' },
@@ -347,6 +349,7 @@ async function run(cmd) {
     case 'layer-new': return A.newLayer();
     case 'recent': return A.recentDialog();
     case 'plot': return A.plotMap({ center: V.toWorld(V.C) });
+    case 'layout': return LE.openLayoutManager();
     case 'topts': return A.convertToPoints();
     case 'ptedit': { const s = selected(); const vs = s && vtxSel.itemId === s.item.id && selItems().length === 1 ? [...vtxSel.set] : []; return A.editPointsProps(vs.length ? [{ layer: s.layer, item: s.item, idxs: vs.sort((a, b) => a - b) }] : null); }
     case 'styles': return A.styleEditor();
@@ -359,6 +362,7 @@ async function run(cmd) {
     case 'dtm-errors': return A.showDtmErrors();
     case 'dtm-errclear': S.dtmErrors = []; emit('dtm-errors'); return;
     case 'dtm-new': return A.createDTM(); case 'contour': return A.makeContours();
+    case 'contour-style': return A.contourStyle();
     case 'contour-edit': { const ly = S.project.layers.find(l => l.id === S.activeLayerId); if (!ly || !ly.contour) { toast('Layer aktif bukan layer kontur. Klik layer kontur di panel Layer dulu.', 'warn'); return; } return A.makeContours(ly.id); } case 'dtm-info': return A.dtmInfo();
     case 'xsec': return A.crossSections();
     case 'vol': return A.volume(false); case 'vol-sp': return A.volume(true);
@@ -702,7 +706,7 @@ function msMenu(kind, id, e) {
     ...(kind === 'layers' && n > 1 ? ['-', { label: `Kunci ${n} layer`, fn: () => [...MS.layers].forEach(i => A.toggleLock(i, true)) }, { label: `Buka kunci ${n} layer`, fn: () => [...MS.layers].forEach(i => A.toggleLock(i, false)) }] : []),
     ...(kind === 'layers' ? [{ label: n > 1 ? `Ekspor ${n} layer ke format lain…` : 'Ekspor ke format lain (DWG, SHP, KML…)…', fn: () => A.exportLayersAs(null, null, [...MS.layers]) }] : []),
     ...(kind === 'dtm' && n === 1 ? ['-', { label: 'Simpan DTM', fn: () => A.saveDTM(id) }, { label: 'Simpan DTM sebagai…', fn: () => A.saveDTM(id, true) }, { label: 'Ekspor DTM ke format lain (LandXML, DWG…)…', fn: () => A.exportDTMAs(id) }] : []),
-    ...(kind === 'layers' && n === 1 && S.project.layers.find(l => l.id === id)?.contour ? ['-', { label: 'Ubah parameter kontur…', fn: () => A.makeContours(id) }, { label: 'Perbarui kontur dari permukaan sumber', fn: () => A.updateContourLayer(id) }] : []),
+    ...(kind === 'layers' && n === 1 && S.project.layers.find(l => l.id === id)?.contour ? ['-', { label: 'Gaya & label kontur (real time)…', fn: () => A.contourStyle(id) }, { label: `${S.project.layers.find(l => l.id === id).contour.lblMajor === false ? 'Tampilkan' : 'Sembunyikan'} label kontur mayor`, fn: () => A.toggleContourLabels(id, 'major') }, { label: `${S.project.layers.find(l => l.id === id).contour.lblMinor ? 'Sembunyikan' : 'Tampilkan'} label kontur minor`, fn: () => A.toggleContourLabels(id, 'minor') }, { label: 'Ubah parameter kontur…', fn: () => A.makeContours(id) }, { label: 'Perbarui kontur dari permukaan sumber', fn: () => A.updateContourLayer(id) }] : []),
     '-',
     { label: `Hapus ${n > 1 ? n + ' ' + nm + ' terpilih' : nm + ' ini'}`, key: 'Delete', danger: true, fn: () => msDelete(kind) }
   ]);
@@ -778,6 +782,7 @@ function msRow(row, kind, id, onPlain) {
 function renderLeft() {
   msPrune();
   const L = $('#layerList');
+  if (!L.__ct) { L.__ct = true; L.addEventListener('click', (e) => { const c = e.target.closest('.ctstyle'); if (c) { e.stopPropagation(); A.contourStyle(+c.dataset.ct); } }, true); }
   L.innerHTML = S.project.layers.length ? '' : '<div class="empty">Belum ada layer.<br>Impor data atau klik + untuk membuat layer.</div>';
   for (const ly of S.project.layers) {
     const n = ly.items.reduce((a, i) => a + i.pts.length, 0);
@@ -788,7 +793,7 @@ function renderLeft() {
     row.innerHTML = `<button class="ib vis" title="Tampil / sembunyi">${ly.visible ? ICON.eye : ICON.eyeoff}</button>
       <input type="color" class="sw" value="${ly.color}" title="Warna layer (mode warna layer)">
       <div class="lname" title="${esc(ly.name)}${fname ? ' — file: ' + esc(ly.file.path) : ''}${dirty ? ' — BELUM DISIMPAN' : ''} • klik = layer aktif, Ctrl/Shift+klik = pilih banyak, klik ganda = ganti nama"><span>${ly.locked ? `<b class="lkb" title="Layer terkunci">${ICON.lock}</b>` : ''}${dirty ? '<b class="dot">●</b> ' : ''}${esc(ly.name)}</span></div>
-      <div class="lmeta"><small>${ly.labels && (ly.labels.sn || ly.labels.desc || ly.labels.z) ? `<span class="ctag" title="Label string aktif di layer ini (chip No./Desk/Z di toolbar)">${[ly.labels.sn && 'No', ly.labels.desc && 'Desk', ly.labels.z && 'Z'].filter(Boolean).join('·')}</span> ` : ''}${hasStringLabels(ly) ? `<span class="ctag" title="Label diatur per nomor string: ${esc(Object.keys(ly.lblStr).sort((a, b) => a - b).join(', '))} (klik kanan → Label string per nomor string)">label str ${Object.keys(ly.lblStr).length}</span> ` : ''}${ly.vlabels ? '<span class="ctag" title="Label vertex aktif (klik kanan → Label vertex)">label</span> ' : ''}${ly.contour ? `<span class="ctag" title="Layer kontur — klik kanan untuk ubah / perbarui">kontur ${ly.contour.iv} m</span> ` : ''}${ly.items.length} segmen • ${n.toLocaleString('id-ID')} titik${A.hiddenCount(ly) ? ` • <span class="warnc" title="Ctrl+G untuk menampilkan">${A.hiddenCount(ly)} disembunyikan</span>` : ''}${fname ? ' • ' + esc(fname) : ''}</small>
+      <div class="lmeta"><small>${ly.labels && (ly.labels.sn || ly.labels.desc || ly.labels.z) ? `<span class="ctag" title="Label string aktif di layer ini (chip No./Desk/Z di toolbar)">${[ly.labels.sn && 'No', ly.labels.desc && 'Desk', ly.labels.z && 'Z'].filter(Boolean).join('·')}</span> ` : ''}${hasStringLabels(ly) ? `<span class="ctag" title="Label diatur per nomor string: ${esc(Object.keys(ly.lblStr).sort((a, b) => a - b).join(', '))} (klik kanan → Label string per nomor string)">label str ${Object.keys(ly.lblStr).length}</span> ` : ''}${ly.vlabels ? '<span class="ctag" title="Label vertex aktif (klik kanan → Label vertex)">label</span> ' : ''}${ly.contour ? `<span class="ctag ctstyle" data-ct="${ly.id}" title="Layer kontur — klik untuk gaya & label (real time), klik kanan untuk ubah / perbarui">kontur ${ly.contour.iv} m</span> ` : ''}${ly.items.length} segmen • ${n.toLocaleString('id-ID')} titik${A.hiddenCount(ly) ? ` • <span class="warnc" title="Ctrl+G untuk menampilkan">${A.hiddenCount(ly)} disembunyikan</span>` : ''}${fname ? ' • ' + esc(fname) : ''}</small>
       <button class="ib lk ${ly.locked ? 'on' : ''}" title="${ly.locked ? 'Terkunci — klik untuk membuka kunci' : 'Kunci layer (objek tidak bisa diubah)'}">${ly.locked ? ICON.lock : ICON.unlock}</button>
       <button class="ib sv ${dirty ? 'need' : ''}" title="${dirty ? 'Belum disimpan — klik untuk simpan' : 'Tersimpan'} (Shift+klik = simpan sebagai format lain)">${ICON.save}</button>
       <button class="ib zm" title="Zoom ke layer">${ICON.fit}</button>
@@ -1226,6 +1231,7 @@ const CMDS = [
   [['DTMERR', 'CHECKDTM'], 'dtm-errors', 'Daftar error breakline'],
   [['CONT', 'CONTOUR', 'KONTUR', 'CTR'], 'contour', 'Buat kontur dari DTM / layer'],
   [['CONTE', 'EDITCONT'], 'contour-edit', 'Ubah / perbarui kontur layer aktif'],
+  [['CONTS', 'CTSTYLE', 'GAYAKONTUR'], 'contour-style', 'Gaya & label kontur real time (penghalusan, tebal, label mayor/minor)'],
   [['TD', 'TRIDEL', 'DELTRI'], 'tool-tridel', 'Hapus segitiga DTM (klik / kotak)'],
   [['LONGTRI', 'TRILONG'], 'dtm-longtri', 'Hapus segitiga panjang / tipis di tepi DTM'],
   [['DTMSAVE', 'SDTM', 'SAVEDTM'], 'dtm-save', 'Simpan DTM ke Surpac (.dtm + .str)'],
@@ -1258,6 +1264,7 @@ const CMDS = [
   [['PANEL', 'PNL'], 'panels', 'Atur tata letak panel (tampil / sembunyi)'],
   [['LA', 'LAYER'], 'layer-new', 'Layer baru'],
   [['RECENT', 'TERAKHIR'], 'recent', 'Buka proyek terakhir'],
+  [['LAYOUT', 'TATALETAK', 'LY'], 'layout', 'Tata letak peta seperti QGIS: muka peta, label dinamis, legenda, skala, panah utara, tabel, bentuk, templat, ekspor PDF/PNG/SVG'],
   [['PLOT', 'PDFPLOT', 'CETAK'], 'plot', 'Plot peta ke PDF (kertas, skala, grid koordinat, legenda, skala batang, panah utara)'],
   [['TOPTS', 'CONVPTS', 'TOPOINTS'], 'topts', 'Konversi objek terpilih menjadi titik (banyak sekaligus)'],
   [['PTEDIT', 'EDITPT', 'PROPS'], 'ptedit', 'Edit X/Y/Z/deskripsi banyak titik sekaligus'],
@@ -1339,7 +1346,7 @@ function parsePoint(t) {
 const SHORTCUTS = [
   // file & edit
   ['Ctrl+N', 'new'], ['Ctrl+O', 'open'], ['Ctrl+I', 'imp-str'], ['Ctrl+S', 'lsave'], ['Ctrl+Shift+S', 'lsaveas'], ['Ctrl+Alt+S', 'save'],
-  ['Ctrl+Z', 'undo'], ['Ctrl+Y', 'redo'], ['Ctrl+Shift+Z', 'redo'], ['Ctrl+C', 'copy'], ['Ctrl+X', 'cut'], ['Ctrl+P', 'plot'], ['Ctrl+Shift+O', 'recent'], ['Ctrl+Shift+D', 'layer-dup'], ['Ctrl+Shift+I', 'selinv'], ['Ctrl+V', 'paste'], ['Ctrl+Shift+V', 'paste2'],
+  ['Ctrl+Z', 'undo'], ['Ctrl+Y', 'redo'], ['Ctrl+Shift+Z', 'redo'], ['Ctrl+C', 'copy'], ['Ctrl+X', 'cut'], ['Ctrl+P', 'plot'], ['Ctrl+Shift+P', 'layout'], ['Ctrl+Shift+O', 'recent'], ['Ctrl+Shift+D', 'layer-dup'], ['Ctrl+Shift+I', 'selinv'], ['Ctrl+V', 'paste'], ['Ctrl+Shift+V', 'paste2'],
   ['Ctrl+A', 'sellayer'], ['Delete', 'del'], ['Ctrl+K', 'palette'], ['Ctrl+D', 'field'],
   // tampil / sembunyi
   ['Ctrl+H', 'hide'], ['Ctrl+Shift+H', 'isolate'], ['Ctrl+G', 'unhide'], ['F4', 'strvis'], ['Ctrl+B', 'panels'], ['Alt+A', 'contour'], ['Ctrl+Shift+G', 'goto'],
@@ -1648,6 +1655,7 @@ function init() {
     api.onOpenProject((p) => A.openProject(p));
     api.startupFile().then(p => { if (p) A.openProject(p); }).catch(() => { });
   } else window.addEventListener('beforeunload', (e) => { if (S.dirty) { e.preventDefault(); e.returnValue = ''; } });
-  window.__mg = { S, V, run, emit, A, T, IMG, layout: () => LY, togglePanel, reorder: reorderList, effStyle };
+  LE.setViewCenterFn(() => V.toWorld(V.C));
+  window.__mg = { S, V, run, emit, A, T, IMG, LE, LT, layout: () => LY, togglePanel, reorder: reorderList, effStyle };
 }
 window.addEventListener('DOMContentLoaded', init);

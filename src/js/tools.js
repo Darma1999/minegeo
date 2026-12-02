@@ -339,9 +339,26 @@ export function findAnyItem(sx, sy, r = 8, filter) {
   return best;
 }
 // snap: titik > garis > permukaan > bidang digitize
+// snap ke titik yang sedang didigitasi (belum jadi objek): mis. kembali ke titik awal / titik sebelumnya
+const TEMP_SNAP_TOOLS = new Set(['line', 'poly', 'clip', 'measure', 'section']);
+function tempSnap(sx, sy, tol) {
+  if (!tmp.length || !TEMP_SNAP_TOOLS.has(S.tool)) return null;
+  let best = -1, bd = tol;
+  for (let i = 0; i < tmp.length - 1; i++) {   // titik terakhir = awal garis karet, tidak perlu di-snap
+    const q = V.project(tmp[i]); if (!q) continue;
+    const d = Math.hypot(q[0] - sx, q[1] - sy); if (d < bd) { bd = d; best = i; }
+  }
+  return best < 0 ? null : { kind: 'point', p: tmp[best].slice(0, 3), temp: best, d: bd };
+}
 export function snapAt(sx, sy, exclude) {
   const sn = S.settings.snap;
-  if (sn.point) { const v = findVertex(sx, sy, 10, exclude); if (v) return { kind: 'point', p: v.p.slice(0, 3), ref: v }; }
+  if (sn.point) {
+    const t = tempSnap(sx, sy, 10);
+    const v = findVertex(sx, sy, 10, exclude);
+    if (t && v) { const q = V.project(v.p); if (q && Math.hypot(q[0] - sx, q[1] - sy) < t.d) return { kind: 'point', p: v.p.slice(0, 3), ref: v }; return t; }
+    if (t) return t;
+    if (v) return { kind: 'point', p: v.p.slice(0, 3), ref: v };
+  }
   if (sn.line) { const s = findSegment(sx, sy, 7, exclude); if (s) return { kind: 'line', p: s.p.slice(0, 3), ref: s }; }
   if (sn.surface || S.settings.zMode === 'dtm') { const w = V.surfaceAt(sx, sy); if (w) return { kind: 'surface', p: w }; }
   return { kind: 'plane', p: V.planePoint(sx, sy, S.settings.defaultZ) };

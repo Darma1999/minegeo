@@ -148,14 +148,14 @@ export function serialize() {
   const st = S.settings;
   return JSON.stringify({
     app: 'MineGeo', format: 2, name: S.project.name, nextId: S.project.nextId,
-    layers: S.project.layers, dtms: S.project.dtms, styles: S.project.styles, images: S.images, crs: S.project.crs, oblique: S.project.oblique || null,
+    layers: S.project.layers, dtms: S.project.dtms, styles: S.project.styles, images: S.images, crs: S.project.crs, oblique: S.project.oblique || null, layouts: S.project.layouts || [],
     settings: { zExag: st.zExag, defaultZ: st.defaultZ, colorMode: st.colorMode, snap: st.snap, pointSize: st.pointSize, prec: st.prec, stringsOnTop: st.stringsOnTop, brkMode: st.brkMode, joinMode: st.joinMode, dupMode: st.dupMode }
   });
 }
 export function loadProject(json) {
   const o = JSON.parse(json);
   if (o.app !== 'MineGeo') throw new Error('Bukan file proyek MineGeo');
-  S.project = { name: o.name || 'Proyek', layers: o.layers || [], dtms: o.dtms || [], styles: o.styles || [], nextId: o.nextId || 1, crs: o.crs || null, oblique: o.oblique || null };
+  S.project = { name: o.name || 'Proyek', layers: o.layers || [], dtms: o.dtms || [], styles: o.styles || [], nextId: o.nextId || 1, crs: o.crs || null, oblique: o.oblique || null, layouts: Array.isArray(o.layouts) ? o.layouts : [] };
   S.images = o.images || [];
   let maxId = 0;
   for (const l of S.project.layers) { maxId = Math.max(maxId, l.id); for (const i of l.items) maxId = Math.max(maxId, i.id); }
@@ -174,7 +174,7 @@ export function loadProject(json) {
   clearHistory(); refreshLockSnaps();
 }
 export function resetProject() {
-  S.project = { name: 'Proyek Baru', layers: [], dtms: [], styles: [], nextId: 1, crs: null };
+  S.project = { name: 'Proyek Baru', layers: [], dtms: [], styles: [], nextId: 1, crs: null, layouts: [] };
   S.images = [];
   S.path = null; S.dirty = false; S.sel = []; S.section = null; S.activeLayerId = null;
   clearHistory(); lockSnaps.clear();

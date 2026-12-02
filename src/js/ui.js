@@ -113,11 +113,16 @@ export function form(title, fields, opts = {}) {
       inp = document.createElement('input');
       inp.type = f.type || 'text';
       if (f.type === 'checkbox') inp.checked = !!f.value; else inp.value = f.value ?? '';
-      if (f.step) inp.step = f.step; if (f.min !== undefined) inp.min = f.min;
+      if (f.step) inp.step = f.step; if (f.min !== undefined) inp.min = f.min; if (f.max !== undefined) inp.max = f.max;
       if (f.placeholder) inp.placeholder = f.placeholder;
     }
     inputs[f.key] = inp;
     if (f.type === 'checkbox') { row.appendChild(inp); row.append(' ' + f.label); }
+    else if (f.type === 'range') {   // penggeser dengan nilai yang terlihat (pratinjau langsung)
+      const s = document.createElement('span'); s.textContent = f.label; const o = document.createElement('b'); o.className = 'rngv';
+      const fmtv = () => { o.textContent = f.fmt ? f.fmt(+inp.value) : inp.value; }; fmtv(); inp.addEventListener('input', fmtv);
+      const w = document.createElement('div'); w.className = 'rngrow'; w.append(inp, o); row.append(s, w);
+    }
     else { const s = document.createElement('span'); s.textContent = f.label; row.appendChild(s); row.appendChild(inp); }
     if (f.hint) { const h = document.createElement('small'); h.textContent = f.hint; row.appendChild(h); }
     body.appendChild(row);
@@ -127,7 +132,7 @@ export function form(title, fields, opts = {}) {
     for (const f of fields) {
       const i = inputs[f.key]; if (!i) continue;
       if (f.type === 'checkbox') v[f.key] = i.checked;
-      else if (f.type === 'number') v[f.key] = parseFloat(String(i.value).replace(',', '.'));
+      else if (f.type === 'number' || f.type === 'range') v[f.key] = parseFloat(String(i.value).replace(',', '.'));
       else if (f.type === 'checklist') v[f.key] = $$('input:checked', i).map(c => c.value);
       else v[f.key] = i.value;
     }

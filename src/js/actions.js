@@ -1321,14 +1321,67 @@ export async function dtmInfo(id) {
 // ================= KONTUR =================
 // Layer kontur menyimpan parameternya (ly.contour) → bisa diubah ulang & diperbarui otomatis saat DTM berubah.
 const CT_DEFAULT = { iv: 1, mj: 5, base: 0, zMin: null, zMax: null, smooth: 1, simp: 0.02, minLen: 0, snMode: 'mm', snMinor: 1, snMajor: 2,
-  cMinor: '#fb923c', cMajor: '#ea580c', wMajor: 2, lbl: 100, lblMinor: false, dec: 0, auto: true, bnd: null, bmode: 'inside' };
-function contourSource(p) {
-  if (p.src === 'layers') {
-    const r = buildDTMFromSource({ layerIds: p.layerIds, brk: p.brk !== false, ztol: 0.01, maxEdge: p.maxEdge || 0, bndIds: [], bndPolys: [] });
-    return { pts: r.pts, tris: r.tris, name: 'TIN dari ' + S.project.layers.filter(l => p.layerIds.includes(l.id)).map(l => l.name).join(', ') };
+  cMinor: '#fb923c', cMajor: '#ea580c', wMajor: 2, wMinor: 1, lbl: 100, lblMajor: true, lblMinor: false, dec: 0, auto: true, bnd: null, bmode: 'inside', maxEdge: -1 };
+// segitiga "tepi" yang terlalu panjang (jembatan ke titik jauh / area kosong) diabaikan agar kontur tidak keluar dari area DTM.
+// maxEdge: -1 = otomatis, 0 = tanpa batas, > 0 = meter
+export function autoMaxEdge(pts, tris) {
+  const n = tris.length / 3; if (!n) return 0;
+  const step = Math.max(1, Math.floor(n / 40000)); const L = [];
+  for (let t = 0; t < n; t += step) {
+    const a = pts[tris[3 * t]], b = pts[tris[3 * t + 1]], c = pts[tris[3 * t + 2]];
+    L.push(Math.hypot(a[0] - b[0], a[1] - b[1]), Math.hypot(b[0] - c[0], b[1] - c[1]), Math.hypot(c[0] - a[0], c[1] - a[1]));
   }
-  const d = getDTM(+p.dtmId); if (!d) throw new Error('DTM sumber kontur tidak ditemukan (sudah dihapus?)');
-  return d;
+  L.sort((x, y) => x - y);
+  const q = (f) => L[Math.min(L.length - 1, Math.floor(f * (L.length - 1)))];
+  return Math.max(q(0.5) * 10, q(0.9) * 3);
+}
+// Segitiga dibuang dari TEPI ke dalam (seperti alpha shape): hanya segitiga yang menyentuh batas luar / lubang
+// dan sisi terpanjangnya > batas. Segitiga besar di tengah data (area jarang tapi terukur) tetap dipakai.
+export function filterLongTris(pts, tris, maxEdge) {
+  if (!maxEdge) return { tris, thr: 0, removed: 0 };
+  const thr = maxEdge < 0 ? autoMaxEdge(pts, tris) : maxEdge; const t2 = thr * thr;
+  const nT = tris.length / 3, N = pts.length;
+  const long = new Uint8Array(nT);
+  let anyLong = false;
+  for (let t = 0; t < nT; t++) {
+    const a = pts[tris[3 * t]], b = pts[tris[3 * t + 1]], c = pts[tris[3 * t + 2]];
+    const m = Math.max((a[0] - b[0]) ** 2 + (a[1] - b[1]) ** 2, (b[0] - c[0]) ** 2 + (b[1] - c[1]) ** 2, (c[0] - a[0]) ** 2 + (c[1] - a[1]) ** 2);
+    if (m > t2) { long[t] = 1; anyLong = true; }
+  }
+  if (!anyLong) return { tris, thr, removed: 0 };
+  // sisi → segitiga (maks. 2)
+  const E = new Map(); const key = (i, j) => (i < j ? i * N + j : j * N + i);
+  for (let t = 0; t < nT; t++) for (let k = 0; k < 3; k++) {
+    const e = key(tris[3 * t + k], tris[3 * t + (k + 1) % 3]); const v = E.get(e);
+    if (v === undefined) E.set(e, t); else if (typeof v === 'number') E.set(e, [v, t]); else v.push(t);
+  }
+  const dead = new Uint8Array(nT); const stack = [];
+  const onBoundary = (t) => { for (let k = 0; k < 3; k++) { const v = E.get(key(tris[3 * t + k], tris[3 * t + (k + 1) % 3])); if (typeof v === 'number') return true; let alive = 0; for (const u of v) if (!dead[u]) alive++; if (alive < 2) return true; } return false; };
+  for (let t = 0; t < nT; t++) if (long[t] && onBoundary(t)) stack.push(t);
+  let removed = 0;
+  while (stack.length) {
+    const t = stack.pop(); if (dead[t]) continue;
+    dead[t] = 1; removed++;
+    for (let k = 0; k < 3; k++) {   // tetangga yang ikut menjadi tepi
+      const v = E.get(key(tris[3 * t + k], tris[3 * t + (k + 1) % 3])); if (typeof v === 'number') continue;
+      for (const u of v) if (!dead[u] && long[u]) stack.push(u);
+    }
+  }
+  if (!removed) return { tris, thr, removed: 0 };
+  const out = []; for (let t = 0; t < nT; t++) if (!dead[t]) out.push(tris[3 * t], tris[3 * t + 1], tris[3 * t + 2]);
+  return { tris: out, thr, removed };
+}
+function contourSource(p) {
+  let src;
+  if (p.src === 'layers') {
+    const r = buildDTMFromSource({ layerIds: p.layerIds, brk: p.brk !== false, ztol: 0.01, maxEdge: p.maxEdge > 0 ? p.maxEdge : 0, bndIds: [], bndPolys: [] });
+    src = { pts: r.pts, tris: r.tris, name: 'TIN dari ' + S.project.layers.filter(l => p.layerIds.includes(l.id)).map(l => l.name).join(', ') };
+  } else {
+    const d = getDTM(+p.dtmId); if (!d) throw new Error('DTM sumber kontur tidak ditemukan (sudah dihapus?)');
+    src = d;
+  }
+  const f = filterLongTris(src.pts, src.tris, p.maxEdge ?? 0);
+  return f.removed ? { pts: src.pts, tris: f.tris, name: src.name, thr: f.thr, removed: f.removed } : { pts: src.pts, tris: src.tris, name: src.name, thr: f.thr, removed: 0 };
 }
 function contourSig(p) {
   if (p.src === 'layers') return sourceSig({ layerIds: p.layerIds, brk: p.brk !== false, bndIds: [] });
@@ -1337,48 +1390,61 @@ function contourSig(p) {
   return d.srcSig ? d.srcSig + ':' + h : String(h);
 }
 const isMajorZ = (z, p) => p.mj > 0 && Math.abs((z - (p.base || 0)) / p.mj - Math.round((z - (p.base || 0)) / p.mj)) < 1e-6;
-// hasilkan item kontur dari parameter (tanpa mengubah proyek)
-export function generateContours(p) {
+// hasilkan item kontur dari parameter (tanpa mengubah proyek).
+// Tahap berat (irisan TIN + batas) disimpan di cache per layer → gaya / penghalusan / label bisa diubah real time.
+const ctCache = new Map();   // layerId -> { key, raw, srcName, thr, removed }
+const rawKey = (p) => JSON.stringify([contourSig(p), p.iv, p.base || 0, p.zMin, p.zMax, p.bnd, p.bmode, p.maxEdge ?? 0, p.src, p.dtmId, p.layerIds, p.brk]);
+function contourRaw(p, cacheId = null) {
+  const key = cacheId != null ? rawKey(p) : null;
+  if (cacheId != null) { const c = ctCache.get(cacheId); if (c && c.key === key) return c; }
   const dtm = contourSource(p);
-  if (!dtm.tris.length) throw new Error('Permukaan sumber tidak punya segitiga');
-  const raw = contours(dtm, p.iv, { base: p.base || 0, zMin: isFinite(p.zMin) ? p.zMin : undefined, zMax: isFinite(p.zMax) ? p.zMax : undefined });
+  if (!dtm.tris.length) throw new Error(dtm.removed ? 'Semua segitiga melebihi panjang sisi maksimum — perbesar nilainya / isi 0' : 'Permukaan sumber tidak punya segitiga');
+  const lines = contours(dtm, p.iv, { base: p.base || 0, zMin: isFinite(p.zMin) ? p.zMin : undefined, zMax: isFinite(p.zMax) ? p.zMax : undefined });
   const polys = p.bnd && p.bnd.length ? p.bnd : null;
-  const items = []; let nMajor = 0;
-  for (const c of raw) {
-    let parts = [{ pts: c.pts, closed: c.closed }];
-    if (polys) parts = clipPolyline(c.pts, c.closed, polys, p.bmode || 'inside');
-    for (const part of parts) {
-      let P = part.pts;
-      if (p.simp > 0) P = simplifyLine(P, part.closed, p.simp);
-      if (p.smooth > 0) P = smoothLine(P, part.closed, p.smooth);
-      if (P.length < 2) continue;
-      const len = lineLength(P, part.closed);
-      if (p.minLen > 0 && len < p.minLen) continue;
-      const major = isMajorZ(c.z, p); if (major) nMajor++;
-      const zs = c.z.toFixed(p.dec || 0);
-      // label elevasi: setiap p.lbl meter sepanjang garis (titik dengan deskripsi = elevasi)
-      const pts = P.map(q => [q[0], q[1], c.z, '']);
-      if (p.lbl > 0 && (major || p.lblMinor)) {
-        const n = Math.max(1, Math.round(len / p.lbl));
-        const step = len / n; let acc = 0, next = part.closed ? step / 2 : Math.min(step / 2, len / 2), placed = 0;
-        for (let i = 1; i < pts.length && placed < n; i++) {
-          const d = Math.hypot(pts[i][0] - pts[i - 1][0], pts[i][1] - pts[i - 1][1]);
-          while (acc + d >= next && placed < n) {
-            const t = d ? (next - acc) / d : 0;
-            const q = [pts[i - 1][0] + t * (pts[i][0] - pts[i - 1][0]), pts[i - 1][1] + t * (pts[i][1] - pts[i - 1][1]), c.z, zs];
-            pts.splice(i, 0, q); placed++; next += step;
-            acc += Math.hypot(q[0] - pts[i - 1][0], q[1] - pts[i - 1][1]); i++;
-            break;
-          }
-          acc += Math.hypot(pts[i][0] - pts[i - 1][0], pts[i][1] - pts[i - 1][1]);
-        }
-      }
-      const sn = p.snMode === 'z' ? Math.max(1, Math.min(32000, Math.round(c.z))) : major ? p.snMajor : p.snMinor;
-      items.push({ type: 'line', sn, closed: part.closed, pts, major, z: c.z });
-    }
+  const raw = [];
+  for (const c of lines) {
+    const parts = polys ? clipPolyline(c.pts, c.closed, polys, p.bmode || 'inside') : [{ pts: c.pts, closed: c.closed }];
+    for (const part of parts) raw.push({ z: c.z, pts: part.pts, closed: part.closed });
   }
-  return { items, nMajor, levels: new Set(raw.map(c => c.z)).size, srcName: dtm.name };
+  const r = { key, raw, srcName: dtm.name, thr: dtm.thr || 0, removed: dtm.removed || 0, levels: new Set(lines.map(c => c.z)).size };
+  if (cacheId != null) ctCache.set(cacheId, r);
+  return r;
 }
+function buildContourItems(R, p) {
+  const items = []; let nMajor = 0;
+  for (const part of R.raw) {
+    let P = part.pts;
+    if (p.simp > 0) P = simplifyLine(P, part.closed, p.simp);
+    if (p.smooth > 0) P = smoothLine(P, part.closed, Math.round(p.smooth));
+    if (P.length < 2) continue;
+    const len = lineLength(P, part.closed);
+    if (p.minLen > 0 && len < p.minLen) continue;
+    const major = isMajorZ(part.z, p); if (major) nMajor++;
+    const zs = part.z.toFixed(p.dec || 0);
+    // label elevasi: setiap p.lbl meter sepanjang garis (titik dengan deskripsi = elevasi)
+    const pts = P.map(q => [q[0], q[1], part.z, '']);
+    const want = major ? p.lblMajor !== false : !!p.lblMinor;
+    if (p.lbl > 0 && want) {
+      const n = Math.max(1, Math.round(len / p.lbl));
+      const step = len / n; let acc = 0, next = part.closed ? step / 2 : Math.min(step / 2, len / 2), placed = 0;
+      for (let i = 1; i < pts.length && placed < n; i++) {
+        const d = Math.hypot(pts[i][0] - pts[i - 1][0], pts[i][1] - pts[i - 1][1]);
+        while (acc + d >= next && placed < n) {
+          const t = d ? (next - acc) / d : 0;
+          const q = [pts[i - 1][0] + t * (pts[i][0] - pts[i - 1][0]), pts[i - 1][1] + t * (pts[i][1] - pts[i - 1][1]), part.z, zs];
+          pts.splice(i, 0, q); placed++; next += step;
+          acc += Math.hypot(q[0] - pts[i - 1][0], q[1] - pts[i - 1][1]); i++;
+          break;
+        }
+        acc += Math.hypot(pts[i][0] - pts[i - 1][0], pts[i][1] - pts[i - 1][1]);
+      }
+    }
+    const sn = p.snMode === 'z' ? Math.max(1, Math.min(32000, Math.round(part.z))) : major ? p.snMajor : p.snMinor;
+    items.push({ type: 'line', sn, closed: part.closed, pts, major, z: part.z });
+  }
+  return { items, nMajor, levels: R.levels, srcName: R.srcName, thr: R.thr, removed: R.removed };
+}
+export function generateContours(p, cacheId = null) { return buildContourItems(contourRaw(p, cacheId), p); }
 function fillContourLayer(ly, p, g) {
   ly.items = [];
   for (const it of g.items) { const ni = addItem(ly, it); if (it.major) ni.major = true; }
@@ -1397,14 +1463,15 @@ export async function makeContours(editLayerId) {
     { key: 'src', label: 'Sumber permukaan', type: 'select', value: p0.src === 'layers' ? 'layers' : (p0.dtmId ? 'dtm:' + p0.dtmId : srcOpts[0]?.value), options: srcOpts },
     { key: 'layers', label: 'Layer sumber', type: 'checklist', value: (p0.layerIds || [act?.id]).filter(Boolean).map(String), options: S.project.layers.filter(l => !l.contour).map(l => ({ value: String(l.id), label: `${l.name} (${l.items.reduce((a, i) => a + i.pts.length, 0).toLocaleString('id-ID')} titik)` })), show: v => v.src === 'layers' },
     { key: 'brk', label: 'String garis sebagai breakline', type: 'checkbox', value: p0.brk !== false, show: v => v.src === 'layers' },
-    { key: 'maxEdge', label: 'Panjang sisi segitiga maksimum (m), 0 = tanpa batas', type: 'number', value: p0.maxEdge || 0, step: 'any', show: v => v.src === 'layers', hint: 'Mencegah kontur melintasi area kosong di tepi data' },
+    { key: 'meMode', label: 'Batasi kontur ke area DTM (abaikan segitiga tepi yang terlalu panjang)', type: 'select', value: p0.maxEdge < 0 ? 'auto' : p0.maxEdge > 0 ? 'man' : 'none', options: [{ value: 'auto', label: 'Otomatis (disarankan) — kontur tidak keluar dari area data' }, { value: 'man', label: 'Panjang sisi maksimum ditentukan sendiri' }, { value: 'none', label: 'Tanpa batas (semua segitiga)' }] },
+    { key: 'maxEdge', label: 'Panjang sisi segitiga maksimum (m)', type: 'number', value: p0.maxEdge > 0 ? p0.maxEdge : '', step: 'any', show: v => v.meMode === 'man', hint: 'Segitiga dengan sisi lebih panjang (jembatan ke titik jauh / area kosong) tidak dibuat kontur' },
     { key: 'h1', type: 'html', html: '<h4 class="fsec">Interval</h4>' },
     { key: 'iv', label: 'Interval kontur minor (m)', type: 'number', value: p0.iv, step: 'any' },
     { key: 'mj', label: 'Kontur mayor setiap (m), 0 = tanpa mayor', type: 'number', value: p0.mj, step: 'any' },
     { key: 'zMin', label: 'Elevasi awal (kosong = otomatis)', type: 'number', value: isFinite(p0.zMin) && p0.zMin !== null ? p0.zMin : '', step: 'any' },
     { key: 'zMax', label: 'Elevasi akhir (kosong = otomatis)', type: 'number', value: isFinite(p0.zMax) && p0.zMax !== null ? p0.zMax : '', step: 'any' },
     { key: 'h2', type: 'html', html: '<h4 class="fsec">Bentuk garis</h4>' },
-    { key: 'smooth', label: 'Penghalusan', type: 'select', value: String(p0.smooth), options: [{ value: '0', label: 'Tidak (sesuai TIN)' }, { value: '1', label: 'Ringan' }, { value: '2', label: 'Halus' }, { value: '3', label: 'Sangat halus' }] },
+    { key: 'smooth', label: 'Tingkat penghalusan (0 = sesuai TIN) — bisa diubah real time lewat "Gaya & label kontur"', type: 'range', min: 0, max: 5, step: 1, value: p0.smooth, fmt: (x) => ['tidak', 'ringan', 'halus', 'sangat halus', 'ekstra', 'maksimum'][x] || x },
     { key: 'simp', label: 'Sederhanakan — toleransi (m), 0 = tidak', type: 'number', value: p0.simp, step: 'any', hint: 'Membuang vertex yang tidak perlu tanpa mengubah bentuk lebih dari toleransi' },
     { key: 'minLen', label: 'Buang kontur lebih pendek dari (m)', type: 'number', value: p0.minLen, step: 'any', hint: 'Menghilangkan lingkaran kecil / noise' },
     { key: 'useBnd', label: 'Batasi dengan polygon — pilih di layar setelah OK', type: 'checkbox', value: !!(p0.bnd && p0.bnd.length) },
@@ -1412,9 +1479,11 @@ export async function makeContours(editLayerId) {
     { key: 'h3', type: 'html', html: '<h4 class="fsec">Tampilan & string</h4>' },
     { key: 'cMinor', label: 'Warna kontur minor', type: 'color', value: p0.cMinor },
     { key: 'cMajor', label: 'Warna kontur mayor', type: 'color', value: p0.cMajor },
-    { key: 'wMajor', label: 'Tebal kontur mayor (px)', type: 'select', value: String(p0.wMajor), options: [1, 2, 3, 4].map(n => ({ value: String(n), label: n + ' px' })) },
-    { key: 'lbl', label: 'Label elevasi setiap (m) sepanjang kontur, 0 = tanpa label', type: 'number', value: p0.lbl, step: 'any' },
-    { key: 'lblMinor', label: 'Beri label juga pada kontur minor', type: 'checkbox', value: p0.lblMinor },
+    { key: 'wMinor', label: 'Tebal kontur minor', type: 'range', min: 0.5, max: 6, step: 0.5, value: p0.wMinor ?? 1, fmt: (x) => x + ' px' },
+    { key: 'wMajor', label: 'Tebal kontur mayor', type: 'range', min: 0.5, max: 8, step: 0.5, value: p0.wMajor, fmt: (x) => x + ' px' },
+    { key: 'lbl', label: 'Jarak label elevasi sepanjang kontur (m), 0 = tanpa label', type: 'number', value: p0.lbl, step: 'any' },
+    { key: 'lblMajor', label: 'Tampilkan label kontur mayor', type: 'checkbox', value: p0.lblMajor !== false },
+    { key: 'lblMinor', label: 'Tampilkan label kontur minor', type: 'checkbox', value: p0.lblMinor },
     { key: 'dec', label: 'Desimal label', type: 'select', value: String(p0.dec), options: ['0', '1', '2'].map(x => ({ value: x, label: x })) },
     { key: 'snMode', label: 'Nomor string', type: 'select', value: p0.snMode, options: [{ value: 'mm', label: 'Minor & mayor (nomor di bawah)' }, { value: 'z', label: 'Nomor string = elevasi (dibulatkan)' }] },
     { key: 'snMinor', label: 'Nomor string kontur minor', type: 'number', value: p0.snMinor, show: v => v.snMode === 'mm' },
@@ -1426,8 +1495,9 @@ export async function makeContours(editLayerId) {
   if (!(v.iv > 0)) { toast('Interval harus lebih dari 0', 'warn'); return; }
   const p = { iv: v.iv, mj: v.mj > 0 ? v.mj : 0, base: 0, zMin: isFinite(v.zMin) ? v.zMin : null, zMax: isFinite(v.zMax) ? v.zMax : null,
     smooth: +v.smooth, simp: v.simp > 0 ? v.simp : 0, minLen: v.minLen > 0 ? v.minLen : 0, snMode: v.snMode, snMinor: v.snMinor | 0 || 1, snMajor: v.snMajor | 0 || 2,
-    cMinor: v.cMinor, cMajor: v.cMajor, wMajor: +v.wMajor, lbl: v.lbl > 0 ? v.lbl : 0, lblMinor: v.lblMinor, dec: +v.dec, auto: v.auto, bmode: v.bmode, bnd: null };
-  if (v.src === 'layers') { p.src = 'layers'; p.layerIds = v.layers.map(Number); p.brk = v.brk; p.maxEdge = v.maxEdge > 0 ? v.maxEdge : 0; if (!p.layerIds.length) { toast('Pilih minimal satu layer sumber', 'warn'); return; } }
+    cMinor: v.cMinor, cMajor: v.cMajor, wMajor: +v.wMajor, wMinor: +v.wMinor || 1, lbl: v.lbl > 0 ? v.lbl : 0, lblMajor: v.lblMajor, lblMinor: v.lblMinor, dec: +v.dec, auto: v.auto, bmode: v.bmode, bnd: null,
+    maxEdge: v.meMode === 'auto' ? -1 : v.meMode === 'man' && v.maxEdge > 0 ? v.maxEdge : 0 };
+  if (v.src === 'layers') { p.src = 'layers'; p.layerIds = v.layers.map(Number); p.brk = v.brk; if (!p.layerIds.length) { toast('Pilih minimal satu layer sumber', 'warn'); return; } }
   else { p.src = 'dtm'; p.dtmId = +String(v.src).split(':')[1]; }
   if (v.useBnd) {
     if (edit && p0.bnd && p0.bnd.length) {
@@ -1443,19 +1513,70 @@ export async function makeContours(editLayerId) {
   try {
     toast('Membuat kontur…'); await new Promise(r => setTimeout(r, 30));
     const t0 = performance.now();
-    const g = generateContours(p);
+    const R = contourRaw(p, edit ? edit.id : null);
+    const g = buildContourItems(R, p);
     if (!g.items.length) { toast('Tidak ada kontur pada rentang / interval ini', 'warn'); return; }
     checkpoint();
     let ly = edit;
     const name = v.name || (edit ? edit.name : `Kontur ${g.srcName} ${v.iv} m`);
     if (!ly) ly = addLayer(name); else ly.name = name;
     fillContourLayer(ly, p, g);
+    R.key = rawKey(ly.contour); ctCache.set(ly.id, R);
     S.activeLayerId = ly.id;
     emit('changed');
     const nPts = g.items.reduce((a, i) => a + i.pts.length, 0);
-    toast(`${g.items.length.toLocaleString('id-ID')} garis kontur (${g.levels} level, ${g.nMajor} mayor) dibuat dalam ${((performance.now() - t0) / 1000).toFixed(1)} dtk`, 'ok');
+    toast(`${g.items.length.toLocaleString('id-ID')} garis kontur (${g.levels} level, ${g.nMajor} mayor) dibuat dalam ${((performance.now() - t0) / 1000).toFixed(1)} dtk${g.removed ? ` — ${g.removed.toLocaleString('id-ID')} segitiga tepi > ${fmt(g.thr, 1)} m diabaikan` : ''}`, 'ok');
     emit('log', `Kontur: ${g.items.length} garis, ${nPts.toLocaleString('id-ID')} titik, interval ${p.iv} m, mayor ${p.mj || '-'} m — layer "${ly.name}"`);
   } catch (e) { toast(e.message, 'error'); }
+}
+// GAYA & LABEL KONTUR — real time: penghalusan, tebal garis, warna, label mayor / minor (tanpa menghitung ulang TIN)
+export async function contourStyle(layerId = null) {
+  const ly = layerId ? getLayer(layerId) : activeLayer();
+  if (!ly || !ly.contour) { toast('Pilih layer kontur dulu (klik layer kontur di panel Layer)', 'warn'); return false; }
+  const p0 = { ...CT_DEFAULT, maxEdge: 0, ...ly.contour };
+  const before = { items: ly.items, contour: ly.contour, color: ly.color };
+  let R;
+  try { R = contourRaw(p0, ly.id); } catch (e) { toast(e.message, 'error'); return false; }
+  let last = null, timer = 0, applied = null;
+  const params = (v) => ({ ...p0, smooth: +v.smooth || 0, simp: v.simp > 0 ? v.simp : 0, minLen: v.minLen > 0 ? v.minLen : 0, wMinor: +v.wMinor || 1, wMajor: +v.wMajor || 2,
+    cMinor: v.cMinor, cMajor: v.cMajor, lbl: v.lbl > 0 ? v.lbl : 0, lblMajor: !!v.lblMajor, lblMinor: !!v.lblMinor, dec: +v.dec || 0 });
+  const apply = (v) => {
+    const p = params(v); const k = JSON.stringify(p); if (k === last) return; last = k;
+    const g = buildContourItems(R, p);
+    fillContourLayer(ly, p, g); applied = p;
+    emit('visual');
+    const st = document.querySelector('.modal .ct-info'); if (st) st.textContent = `${g.items.length.toLocaleString('id-ID')} garis • ${g.items.reduce((a, i) => a + i.pts.length, 0).toLocaleString('id-ID')} titik`;
+  };
+  const sm = ['tidak (sesuai TIN)', 'ringan', 'halus', 'sangat halus', 'ekstra', 'maksimum'];
+  const v = await form(`Gaya & label kontur — ${ly.name}`, [
+    { key: 'h', type: 'html', html: '<div class="muted" style="font-size:12px">Perubahan langsung terlihat di jendela peta. <b class="ct-info"></b></div>' },
+    { key: 'smooth', label: 'Tingkat penghalusan', type: 'range', min: 0, max: 5, step: 1, value: Math.round(p0.smooth || 0), fmt: (x) => sm[x] || x },
+    { key: 'simp', label: 'Sederhanakan — toleransi (m), 0 = tidak', type: 'number', value: p0.simp, step: 'any' },
+    { key: 'minLen', label: 'Buang kontur lebih pendek dari (m)', type: 'number', value: p0.minLen, step: 'any' },
+    { key: 'wMinor', label: 'Tebal kontur minor', type: 'range', min: 0.5, max: 6, step: 0.5, value: p0.wMinor ?? 1, fmt: (x) => x + ' px' },
+    { key: 'wMajor', label: 'Tebal kontur mayor', type: 'range', min: 0.5, max: 8, step: 0.5, value: p0.wMajor ?? 2, fmt: (x) => x + ' px' },
+    { key: 'cMinor', label: 'Warna kontur minor', type: 'color', value: p0.cMinor },
+    { key: 'cMajor', label: 'Warna kontur mayor', type: 'color', value: p0.cMajor },
+    { key: 'lblMajor', label: 'Tampilkan label kontur mayor', type: 'checkbox', value: p0.lblMajor !== false },
+    { key: 'lblMinor', label: 'Tampilkan label kontur minor', type: 'checkbox', value: !!p0.lblMinor },
+    { key: 'lbl', label: 'Jarak antar label sepanjang garis (m)', type: 'number', value: p0.lbl || 100, step: 'any' },
+    { key: 'dec', label: 'Desimal label', type: 'select', value: String(p0.dec || 0), options: ['0', '1', '2'].map(x => ({ value: x, label: x })) },
+  ], { okText: 'Simpan', wide: true, onChange: (vals) => { clearTimeout(timer); timer = setTimeout(() => apply(vals), R.raw.length > 4000 ? 160 : 40); } });
+  clearTimeout(timer);
+  if (!v) { ly.items = before.items; ly.contour = before.contour; ly.color = before.color; emit('changed'); return false; }
+  apply(v); const fin = { items: ly.items, contour: ly.contour, color: ly.color };
+  ly.items = before.items; ly.contour = before.contour; ly.color = before.color; checkpoint();
+  ly.items = fin.items; ly.contour = fin.contour; ly.color = fin.color;
+  emit('changed'); toast(`Gaya kontur "${ly.name}" disimpan`, 'ok');
+  return true;
+}
+export function toggleContourLabels(layerId, which) {
+  const ly = getLayer(layerId); if (!ly || !ly.contour) return;
+  const p = { ...ly.contour }; const k = which === 'major' ? 'lblMajor' : 'lblMinor';
+  p[k] = which === 'major' ? p.lblMajor === false : !p.lblMinor;
+  if (!(p.lbl > 0)) p.lbl = 100;
+  try { const g = buildContourItems(contourRaw(p, ly.id), p); checkpoint(); fillContourLayer(ly, p, g); emit('changed'); toast(`Label kontur ${which === 'major' ? 'mayor' : 'minor'} ${p[k] ? 'ditampilkan' : 'disembunyikan'}`, 'ok'); }
+  catch (e) { toast(e.message, 'error'); }
 }
 // perbarui layer kontur yang sumbernya berubah (dipanggil setelah DTM diperbarui / data diedit)
 export function refreshContours(force = false, onlyId = null) {
@@ -1465,7 +1586,7 @@ export function refreshContours(force = false, onlyId = null) {
     if (!force && !p.auto) continue;
     const sig = contourSig(p);
     if (!force && sig === p.sig) continue;
-    try { const g = generateContours(p); fillContourLayer(ly, p, g); n++; }
+    try { const g = generateContours(p, ly.id); fillContourLayer(ly, p, g); n++; }
     catch (e) { if (force) toast(`Kontur "${ly.name}": ${e.message}`, 'error'); else p.sig = sig; }
   }
   return n;
