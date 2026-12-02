@@ -1,7 +1,8 @@
 // MineGeo - TAMPILAN: kecerahan tema gelap / terang dan warna latar peta yang bisa diatur sendiri.
 // Nilai disimpan di localStorage (per komputer), tidak di proyek.
 const KEY = 'mg-appearance';
-export const APPEAR0 = () => ({ dark: { bright: 50, mapBg: '' }, light: { bright: 100, mapBg: '' } });
+const T0 = (bright) => ({ bright, mapBg: '', mapBright: 50, panel: '', panelBright: 50, accent: '' });
+export const APPEAR0 = () => ({ dark: T0(50), light: T0(100) });
 
 // palet per tema: [paling redup, bawaan / tengah, paling cerah]
 const PAL = {
@@ -28,6 +29,8 @@ const hex = (h) => { h = String(h).replace('#', ''); if (h.length === 3) h = h.s
 const toHex = (c) => '#' + c.map(v => Math.max(0, Math.min(255, Math.round(v))).toString(16).padStart(2, '0')).join('');
 const mix = (a, b, t) => { const A = hex(a), B = hex(b); return toHex(A.map((v, i) => v + (B[i] - v) * t)); };
 function at(stops, bright) { const t = Math.max(0, Math.min(100, +bright || 0)) / 100; return t <= 0.5 ? mix(stops[0], stops[1], t / 0.5) : mix(stops[1], stops[2], (t - 0.5) / 0.5); }
+// kecerahan relatif: 50 = warna apa adanya, < 50 menuju hitam, > 50 menuju putih
+export function adjust(c, b = 50) { const v = Math.max(0, Math.min(100, +b)); const base = toHex(hex(c)); if (!isFinite(v) || v === 50) return base; return v < 50 ? mix(base, '#000000', (50 - v) / 50 * 0.85) : mix(base, '#ffffff', (v - 50) / 50 * 0.85); }
 export function luminance(c) { const [r, g, b] = hex(c).map(v => { v /= 255; return v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4; }); return 0.2126 * r + 0.7152 * g + 0.0722 * b; }
 export const isValidColor = (c) => /^#([0-9a-f]{3}|[0-9a-f]{6})$/i.test(String(c || ''));
 
@@ -38,14 +41,26 @@ export function loadAppearance() {
 }
 export function saveAppearance(a) { try { localStorage.setItem(KEY, JSON.stringify(a)); } catch { } }
 
-const VARS = ['--bg', '--panel', '--panel-2', '--border', '--hover', '--canvas-bg', '--muted', '--overlay', '--grid', '--grid-text', '--map-halo', '--map-text', '--map-muted'];
+const VARS = ['--bg', '--panel', '--panel-2', '--border', '--hover', '--canvas-bg', '--muted', '--text', '--accent', '--accent-ink', '--overlay', '--grid', '--grid-text', '--map-halo', '--map-text', '--map-muted'];
 // tulis variabel CSS untuk tema aktif; latar peta sendiri → warna grid / teks grid / halo label menyesuaikan kontrasnya
 export function applyAppearance(theme, a = loadAppearance()) {
   const st = document.documentElement.style; const P = PAL[theme] || PAL.dark; const o = a[theme] || {};
   for (const v of VARS) st.removeProperty(v);
   const vals = {};
   for (const [k, stops] of Object.entries(P)) vals[k] = at(stops, o.bright ?? (theme === 'dark' ? 50 : 100));
-  if (isValidColor(o.mapBg)) vals['--canvas-bg'] = o.mapBg.length === 4 ? toHex(hex(o.mapBg)) : o.mapBg.toLowerCase();
+  // warna panel sendiri: seluruh panel, menu, dialog diturunkan dari satu warna (+ kecerahan), teks menyesuaikan kontras
+  if (isValidColor(o.panel)) {
+    const P = adjust(o.panel, o.panelBright ?? 50); const dk = luminance(P) < 0.3;
+    vals['--panel'] = P;
+    vals['--panel-2'] = mix(P, dk ? '#ffffff' : '#000000', dk ? 0.05 : 0.035);
+    vals['--bg'] = mix(P, '#000000', dk ? 0.35 : 0.07);
+    vals['--border'] = mix(P, dk ? '#ffffff' : '#000000', dk ? 0.13 : 0.14);
+    vals['--hover'] = mix(P, dk ? '#ffffff' : '#000000', dk ? 0.09 : 0.06);
+    vals['--text'] = dk ? '#e2e8f0' : '#0f172a';
+    vals['--muted'] = mix(vals['--text'], P, 0.42);
+  }
+  if (isValidColor(o.mapBg)) vals['--canvas-bg'] = adjust(o.mapBg, o.mapBright ?? 50);
+  if (isValidColor(o.accent)) { const A = toHex(hex(o.accent)); vals['--accent'] = A; vals['--accent-ink'] = luminance(A) > 0.35 ? '#0b1220' : '#ffffff'; }
   const bgL = luminance(vals['--canvas-bg']); const lightMap = bgL > 0.35;
   vals['--grid'] = lightMap ? 'rgba(15, 23, 42, 0.09)' : 'rgba(148, 163, 184, 0.12)';
   vals['--grid-text'] = lightMap ? 'rgba(30, 41, 59, 0.75)' : 'rgba(203, 213, 225, 0.70)';
@@ -57,6 +72,14 @@ export function applyAppearance(theme, a = loadAppearance()) {
   for (const [k, v] of Object.entries(vals)) st.setProperty(k, v);
   return vals;
 }
+export const PANEL_PRESETS = [
+  ['#0b1220', 'Biru malam'], ['#111827', 'Arang'], ['#1f2937', 'Abu gelap'], ['#1e293b', 'Slate'], ['#0f2a24', 'Hijau tua'], ['#1d1b33', 'Ungu tua'],
+  ['#334155', 'Abu batu'], ['#94a3b8', 'Abu sedang'], ['#cbd5e1', 'Abu muda'], ['#dde3ea', 'Abu lembut'], ['#d9e6ee', 'Biru pucat'], ['#dbe9e4', 'Hijau pucat']
+];
+export const ACCENT_PRESETS = [
+  ['#2dd4bf', 'Toska'], ['#0d9488', 'Toska tua'], ['#06b6d4', 'Sian'], ['#3b82f6', 'Biru'], ['#6366f1', 'Indigo'], ['#a855f7', 'Ungu'],
+  ['#ec4899', 'Merah muda'], ['#ef4444', 'Merah'], ['#f97316', 'Jingga'], ['#22c55e', 'Hijau']
+];
 export const PRESETS = [
   ['#000000', 'Hitam'], ['#0a1020', 'Biru malam'], ['#111827', 'Abu arang'], ['#1e293b', 'Slate'], ['#334155', 'Abu batu'],
   ['#64748b', 'Abu sedang'], ['#94a3b8', 'Abu muda'], ['#cbd5e1', 'Abu terang'], ['#e2e8f0', 'Kabut'], ['#ffffff', 'Putih'],

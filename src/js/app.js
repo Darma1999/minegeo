@@ -96,33 +96,63 @@ const ICON = {
 
 let V;
 
-// dialog Tampilan: kecerahan tema gelap / terang + warna latar peta sendiri (pratinjau langsung)
+// dialog Tampilan: kecerahan & warna panel, latar peta, warna aksen — per tema, pratinjau langsung
 async function appearanceDialog() {
   const before = TH.loadAppearance(), theme0 = S.settings.theme; const cur = structuredClone(before);
-  const sw = TH.PRESETS.map(([c, n]) => `<button type="button" class="bgsw" data-c="${c}" title="${esc(n)} ${c}" style="background:${c}"></button>`).join('');
-  const v = await form('Tampilan: kecerahan & latar peta', [
+  const sws = (list, tgt) => `<div class="bgsws" data-t="${tgt}">${list.map(([c, n]) => `<button type="button" class="bgsw" data-c="${c}" title="${esc(n)} ${c}" style="background:${c}"></button>`).join('')}</div>`;
+  const cssv = (n) => getComputedStyle(document.documentElement).getPropertyValue(n).trim();
+  const pct = (x) => x + '%'; const rel = (x) => (x === 50 ? 'asli' : (x > 50 ? '+' : '') + (x - 50) * 2 + '%');
+  const sec = (t) => ({ key: 'h_' + t, type: 'html', html: `<div class="apsec">${t}</div>` });
+  const o0 = cur[theme0];
+  const v = await form('Tampilan: panel, latar peta & warna', [
     { key: 'theme', label: 'Tema', type: 'select', value: theme0, options: [{ value: 'dark', label: 'Gelap' }, { value: 'light', label: 'Terang' }] },
-    { key: 'bd', label: 'Kecerahan tema gelap', type: 'range', min: 0, max: 100, step: 1, value: cur.dark.bright, fmt: (x) => x + '%', show: (x) => x.theme === 'dark', hint: '0 = paling gelap, 50 = bawaan, 100 = abu-abu gelap lebih terang' },
-    { key: 'bl', label: 'Kecerahan tema terang', type: 'range', min: 0, max: 100, step: 1, value: cur.light.bright, fmt: (x) => x + '%', show: (x) => x.theme === 'light', hint: '100 = putih (bawaan), turunkan agar tidak silau (abu-abu lembut)' },
-    { key: 'own', label: 'Warna latar peta sendiri (untuk tema ini)', type: 'checkbox', value: !!cur[theme0].mapBg },
-    { key: 'bg', label: 'Pilih warna latar', type: 'color', value: cur[theme0].mapBg || getComputedStyle(document.documentElement).getPropertyValue('--canvas-bg').trim() || '#0a1020', show: (x) => x.own },
-    { key: 'sw', type: 'html', html: `<div class="bgsws">${sw}</div>`, show: (x) => x.own },
-    { key: 'n', type: 'html', html: '<p class="muted small">Berlaku langsung. Warna grid & label peta menyesuaikan otomatis agar tetap terbaca. Setiap tema menyimpan kecerahan & latar petanya sendiri. <a href="#" class="bgreset">Kembalikan bawaan</a></p>' }
+    sec('Panel, menu & dialog'),
+    { key: 'bd', label: 'Kecerahan tema gelap', type: 'range', min: 0, max: 100, step: 1, value: cur.dark.bright, fmt: pct, show: (x) => x.theme === 'dark', hint: '0 = paling gelap, 50 = bawaan, 100 = abu-abu gelap lebih terang. Berlaku untuk panel & latar peta yang tidak memakai warna sendiri.' },
+    { key: 'bl', label: 'Kecerahan tema terang', type: 'range', min: 0, max: 100, step: 1, value: cur.light.bright, fmt: pct, show: (x) => x.theme === 'light', hint: '100 = putih (bawaan), turunkan agar tidak silau (abu-abu lembut). Berlaku untuk panel & latar peta yang tidak memakai warna sendiri.' },
+    { key: 'ownP', label: 'Warna panel sendiri', type: 'checkbox', value: !!o0.panel },
+    { key: 'pc', label: 'Pilih warna panel', type: 'color', value: o0.panel || cssv('--panel') || '#111a2e', show: (x) => x.ownP },
+    { key: 'pcs', type: 'html', html: sws(TH.PANEL_PRESETS, 'pc'), show: (x) => x.ownP },
+    { key: 'pb', label: 'Kecerahan warna panel', type: 'range', min: 0, max: 100, step: 1, value: o0.panelBright ?? 50, fmt: rel, show: (x) => x.ownP, hint: 'Tengah = warna apa adanya; geser kiri lebih gelap, kanan lebih terang. Teks otomatis terang / gelap.' },
+    sec('Latar peta'),
+    { key: 'own', label: 'Warna latar peta sendiri', type: 'checkbox', value: !!o0.mapBg },
+    { key: 'bg', label: 'Pilih warna latar', type: 'color', value: o0.mapBg || cssv('--canvas-bg') || '#0a1020', show: (x) => x.own },
+    { key: 'sw', type: 'html', html: sws(TH.PRESETS, 'bg'), show: (x) => x.own },
+    { key: 'mb', label: 'Kecerahan latar peta', type: 'range', min: 0, max: 100, step: 1, value: o0.mapBright ?? 50, fmt: rel, show: (x) => x.own, hint: 'Tengah = warna apa adanya. Grid, label, skala & kompas menyesuaikan kontras.' },
+    sec('Warna aksen (tombol aktif, sorotan)'),
+    { key: 'ownA', label: 'Warna aksen sendiri', type: 'checkbox', value: !!o0.accent },
+    { key: 'ac', label: 'Pilih warna aksen', type: 'color', value: o0.accent || cssv('--accent') || '#2dd4bf', show: (x) => x.ownA },
+    { key: 'acs', type: 'html', html: sws(TH.ACCENT_PRESETS, 'ac'), show: (x) => x.ownA },
+    { key: 'n', type: 'html', html: '<p class="muted small">Berlaku langsung. Tema gelap & terang masing-masing menyimpan pengaturannya sendiri. <a href="#" class="bgreset">Kembalikan bawaan tema ini</a></p>' }
   ], {
     okText: 'Simpan',
     onMount: (body, inp) => {
+      const fire = (i, ev = 'input') => i.dispatchEvent(new Event(ev, { bubbles: true }));
       body.addEventListener('click', (e) => {
-        const b = e.target.closest('.bgsw'); if (b) { inp.bg.value = b.dataset.c; inp.bg.dispatchEvent(new Event('input', { bubbles: true })); return; }
-        if (e.target.closest('.bgreset')) { e.preventDefault(); const d = TH.APPEAR0(); inp.bd.value = d.dark.bright; inp.bl.value = d.light.bright; inp.own.checked = false; [inp.bd, inp.bl].forEach(i => i.dispatchEvent(new Event('input', { bubbles: true }))); inp.own.dispatchEvent(new Event('change', { bubbles: true })); }
+        const b = e.target.closest('.bgsw'); if (b) { const i = inp[b.parentElement.dataset.t]; i.value = b.dataset.c; fire(i); return; }
+        if (e.target.closest('.bgreset')) {
+          e.preventDefault(); const t = inp.theme.value; cur[t] = TH.APPEAR0()[t]; loadT(t);
+        }
       });
-      // ganti tema di dialog → isi kotak latar sesuai tema itu
-      inp.theme.addEventListener('change', () => { const t = inp.theme.value; inp.own.checked = !!cur[t].mapBg; if (cur[t].mapBg) inp.bg.value = cur[t].mapBg; inp.own.dispatchEvent(new Event('change', { bubbles: true })); });
+      // isi semua kotak dari pengaturan tema t
+      const loadT = (t) => {
+        const o = cur[t];
+        inp.bd.value = cur.dark.bright; inp.bl.value = cur.light.bright;
+        inp.ownP.checked = !!o.panel; inp.pc.value = o.panel || TH.applyAppearance(t, { ...cur, [t]: { ...o, panel: '' } })['--panel'];
+        inp.pb.value = o.panelBright ?? 50;
+        inp.own.checked = !!o.mapBg; inp.bg.value = o.mapBg || TH.applyAppearance(t, { ...cur, [t]: { ...o, mapBg: '' } })['--canvas-bg'];
+        inp.mb.value = o.mapBright ?? 50;
+        inp.ownA.checked = !!o.accent; inp.ac.value = o.accent || (t === 'dark' ? '#2dd4bf' : '#0d9488');
+        [inp.bd, inp.bl, inp.pb, inp.mb].forEach(i => fire(i)); fire(inp.ownA, 'change');
+      };
+      inp.theme.addEventListener('change', () => loadT(inp.theme.value));
     },
     onChange: (x) => {
-      cur.dark.bright = x.bd; cur.light.bright = x.bl;
-      cur[x.theme].mapBg = x.own && TH.isValidColor(x.bg) ? x.bg : '';
-      if (!x.own && x.theme) cur[x.theme].mapBg = '';
-      TH.saveAppearance(cur); applyTheme(x.theme);
+      const t = x.theme; if (!t) return; const o = cur[t];
+      if (Number.isFinite(x.bd)) cur.dark.bright = x.bd; if (Number.isFinite(x.bl)) cur.light.bright = x.bl;
+      o.panel = x.ownP && TH.isValidColor(x.pc) ? x.pc : ''; o.panelBright = Number.isFinite(x.pb) ? x.pb : 50;
+      o.mapBg = x.own && TH.isValidColor(x.bg) ? x.bg : ''; o.mapBright = Number.isFinite(x.mb) ? x.mb : 50;
+      o.accent = x.ownA && TH.isValidColor(x.ac) ? x.ac : '';
+      TH.saveAppearance(cur); applyTheme(t);
     }
   });
   if (!v) { TH.saveAppearance(before); applyTheme(theme0); return null; }
@@ -237,7 +267,7 @@ const MENUS = [
     { label: 'Sematkan / sembunyi otomatis panel kiri', cmd: 'pin-left' }, { label: 'Sematkan / sembunyi otomatis panel Properti', cmd: 'pin-right' },
     { label: 'Atur tata letak panel…', cmd: 'panels' },
     { h: 'Layar' },
-    { label: 'Grid', cmd: 'grid' }, { label: 'Legenda DTM', cmd: 'legend' }, { label: 'Tema gelap / terang', cmd: 'theme' }, { label: 'Kecerahan & latar peta…', cmd: 'appearance' }] },
+    { label: 'Grid', cmd: 'grid' }, { label: 'Legenda DTM', cmd: 'legend' }, { label: 'Tema gelap / terang', cmd: 'theme' }, { label: 'Warna & kecerahan panel / peta…', cmd: 'appearance' }] },
   { label: 'Bantuan', items: [{ label: 'Cari perintah…', cmd: 'palette' }, { label: 'Daftar pintasan keyboard', cmd: 'keys' }, { label: 'Panduan singkat', cmd: 'help', key: 'F1' }, { label: 'Tentang MineGeo', cmd: 'about' }] }
 ];
 
@@ -1301,7 +1331,7 @@ const CMDS = [
   [['PANEL', 'PNL'], 'panels', 'Atur tata letak panel (tampil / sembunyi)'],
   [['LA', 'LAYER'], 'layer-new', 'Layer baru'],
   [['RECENT', 'TERAKHIR'], 'recent', 'Buka proyek terakhir'],
-  [['TAMPILAN', 'KECERAHAN', 'LATAR', 'BGCOLOR'], 'appearance', 'Kecerahan tema gelap / terang dan warna latar peta sendiri'],
+  [['TAMPILAN', 'KECERAHAN', 'LATAR', 'BGCOLOR', 'WARNA'], 'appearance', 'Kecerahan & warna panel, latar peta, warna aksen (per tema gelap / terang)'],
   [['LAYOUT', 'TATALETAK', 'LY'], 'layout', 'Tata letak peta seperti QGIS: muka peta, label dinamis, legenda, skala, panah utara, tabel, bentuk, templat, ekspor PDF/PNG/SVG'],
   [['PLOT', 'PDFPLOT', 'CETAK'], 'plot', 'Plot peta ke PDF (kertas, skala, grid koordinat, legenda, skala batang, panah utara)'],
   [['TOPTS', 'CONVPTS', 'TOPOINTS'], 'topts', 'Konversi objek terpilih menjadi titik (banyak sekaligus)'],
@@ -1624,7 +1654,7 @@ function init() {
   buildToolbar();
   $('#btnTheme').onclick = () => run('theme');
   $('#btnTheme').oncontextmenu = (e) => { e.preventDefault(); run('appearance'); };
-  $('#btnTheme').title = 'Tema gelap / terang (klik kanan: kecerahan & latar peta)';
+  $('#btnTheme').title = 'Tema gelap / terang (klik kanan: warna & kecerahan panel / peta)';
   $('#btnAbout').onclick = () => run('about'); $('#btnAbout').innerHTML = ICON.info;
   $('#addLayer').innerHTML = ICON.plus; $('#addLayer').onclick = () => A.newLayer();
   $('#btnFind').innerHTML = `${ICON.search}<span>Cari perintah…</span><kbd>Ctrl+K</kbd>`; $('#btnFind').onclick = () => runUI('palette');
