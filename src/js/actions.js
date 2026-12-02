@@ -847,6 +847,154 @@ export async function editPointsProps(targets = null, preset = null) {
   toast(`${P.length} titik diperbarui${chZ ? ' (Z)' : ''}${chD ? ' (deskripsi)' : ''}${chX || chY ? ' (koordinat)' : ''}`, 'ok');
   return P.length;
 }
+// =====================================================================
+// UBAH TITIK DENGAN EKSPRESI — deskripsi / X / Y / Z objek atau vertex terpilih (pratinjau langsung)
+// Variabel: x y z d (deskripsi) i (no. vertex, 1..) n (jumlah titik string) sn (no. string) jarak (kumulatif)
+//           x0 y0 z0 (titik pertama string)   Fungsi: abs round(v,des) floor ceil sqrt pow min max sin cos tan (derajat)
+//           atan2 (derajat) PI  upper lower trim replace(d,"a","b") num(teks) str(v,des) pad(v,lebar)
+// =====================================================================
+const EXPR_VARS = ['x', 'y', 'z', 'd', 'i', 'n', 'sn', 'jarak', 'x0', 'y0', 'z0', 'L'];
+const EXPR_FUN = {
+  abs: Math.abs, floor: Math.floor, ceil: Math.ceil, sqrt: Math.sqrt, pow: Math.pow, min: Math.min, max: Math.max, PI: Math.PI,
+  round: (v, d = 0) => { const k = 10 ** d; return Math.round(v * k) / k; },
+  sin: (a) => Math.sin(a * Math.PI / 180), cos: (a) => Math.cos(a * Math.PI / 180), tan: (a) => Math.tan(a * Math.PI / 180),
+  atan2: (y, x) => Math.atan2(y, x) * 180 / Math.PI,
+  upper: (t) => String(t ?? '').toUpperCase(), lower: (t) => String(t ?? '').toLowerCase(), trim: (t) => String(t ?? '').trim(),
+  replace: (t, a, b) => String(t ?? '').split(String(a)).join(String(b ?? '')),
+  num: (t) => { const v = parseFloat(String(t ?? '').replace(',', '.')); return isFinite(v) ? v : 0; },
+  str: (v, d) => d === undefined ? String(v ?? '') : (+v).toFixed(d),
+  pad: (v, w = 3) => String(Math.trunc(+v || 0)).padStart(w, '0'),
+};
+// parser ekspresi kecil (tanpa eval — aman & sesuai CSP): angka, "teks", variabel, fungsi(...), + - * / % ^,
+// perbandingan < > <= >= == !=, && || !, kondisi a ? b : c, kurung
+export function compileExpr(src) {
+  const t = String(src ?? '').trim(); if (!t) return null;
+  const tok = []; let i = 0;
+  while (i < t.length) {
+    const c = t[i];
+    if (/\s/.test(c)) { i++; continue; }
+    if (/[0-9.]/.test(c)) { const m = t.slice(i).match(/^(\d+\.?\d*|\.\d+)(e[-+]?\d+)?/i); if (!m) throw new Error(`angka tidak valid di "${t.slice(i, i + 8)}"`); tok.push({ k: 'n', v: parseFloat(m[0]) }); i += m[0].length; if (/[A-Za-z_]/.test(t[i] || '')) throw new Error('akses ".nama" / angka bernama tidak diizinkan'); continue; }
+    if (c === '"' || c === "'") { let j = i + 1, out = ''; while (j < t.length && t[j] !== c) { if (t[j] === '\\' && j + 1 < t.length) { out += t[j + 1]; j += 2; } else out += t[j++]; } if (j >= t.length) throw new Error('teks belum ditutup tanda kutip'); tok.push({ k: 's', v: out }); i = j + 1; continue; }
+    if (/[A-Za-z_]/.test(c)) { const m = t.slice(i).match(/^[A-Za-z_]\w*/)[0]; tok.push({ k: 'id', v: m }); i += m.length; continue; }
+    const op = ['===', '!==', '==', '!=', '<=', '>=', '&&', '||'].find(o => t.startsWith(o, i)) || ('+-*/%^<>!?:(),'.includes(c) ? c : null);
+    if (!op) throw new Error(c === '.' ? 'akses ".nama" tidak diizinkan — pakai fungsi upper(d), replace(d,"a","b"), dll.' : c === '=' ? 'gunakan == untuk perbandingan (tanda = tunggal tidak diizinkan)' : `karakter "${c}" tidak diizinkan`);
+    tok.push({ k: 'op', v: op === '===' ? '==' : op === '!==' ? '!=' : op }); i += op.length;
+  }
+  let p = 0;
+  const peek = () => tok[p], isOp = (v) => tok[p] && tok[p].k === 'op' && tok[p].v === v;
+  const need = (v) => { if (!isOp(v)) throw new Error(`diharapkan "${v}"${tok[p] ? ` sebelum "${tok[p].v}"` : ' di akhir'}`); p++; };
+  const BIN = { '||': 1, '&&': 2, '==': 3, '!=': 3, '<': 4, '>': 4, '<=': 4, '>=': 4, '+': 5, '-': 5, '*': 6, '/': 6, '%': 6, '^': 7 };
+  const bin = (o, A, B) => {
+    switch (o) {
+      case '||': return (e) => A(e) || B(e); case '&&': return (e) => A(e) && B(e);
+      case '==': return (e) => A(e) == B(e); case '!=': return (e) => A(e) != B(e); // eslint-disable-line eqeqeq
+      case '<': return (e) => A(e) < B(e); case '>': return (e) => A(e) > B(e); case '<=': return (e) => A(e) <= B(e); case '>=': return (e) => A(e) >= B(e);
+      case '+': return (e) => A(e) + B(e); case '-': return (e) => A(e) - B(e); case '*': return (e) => A(e) * B(e);
+      case '/': return (e) => A(e) / B(e); case '%': return (e) => A(e) % B(e); case '^': return (e) => Math.pow(A(e), B(e));
+    }
+  };
+  const primary = () => {
+    const k = peek(); if (!k) throw new Error('ekspresi belum lengkap');
+    if (k.k === 'n' || k.k === 's') { p++; const v = k.v; return () => v; }
+    if (k.k === 'op' && k.v === '(') { p++; const e = expr(0); need(')'); return e; }
+    if (k.k === 'op' && (k.v === '-' || k.v === '+' || k.v === '!')) { p++; const e = unary(); return k.v === '-' ? (x) => -e(x) : k.v === '!' ? (x) => !e(x) : (x) => +e(x); }
+    if (k.k === 'id') {
+      p++; const name = k.v;
+      if (isOp('(')) {
+        const fn = Object.hasOwn(EXPR_FUN, name) ? EXPR_FUN[name] : null; if (typeof fn !== 'function') throw new Error(`fungsi "${name}" tidak dikenal`);
+        p++; const args = []; if (!isOp(')')) { args.push(expr(0)); while (isOp(',')) { p++; args.push(expr(0)); } } need(')');
+        return (e) => fn(...args.map(a => a(e)));
+      }
+      if (EXPR_VARS.includes(name)) return (e) => e[name];
+      if (name === 'true' || name === 'false') { const v = name === 'true'; return () => v; }
+      if (Object.hasOwn(EXPR_FUN, name) && typeof EXPR_FUN[name] === 'number') { const v = EXPR_FUN[name]; return () => v; }
+      throw new Error(`nama "${name}" tidak dikenal`);
+    }
+    throw new Error(`"${k.v}" tidak terduga`);
+  };
+  const unary = () => primary();
+  const expr = (minP) => {
+    let L = unary();
+    for (;;) {
+      const k = peek();
+      if (k && k.k === 'op' && k.v === '?' && minP === 0) { p++; const A = expr(0); need(':'); const B = expr(0); const C = L; L = (e) => (C(e) ? A(e) : B(e)); continue; }
+      if (!k || k.k !== 'op' || !Object.hasOwn(BIN, k.v)) break;
+      const pr = BIN[k.v]; if (pr < minP) break;
+      p++; const R = expr(k.v === '^' ? pr : pr + 1); L = bin(k.v, L, R);
+    }
+    return L;
+  };
+  const root = expr(0);
+  if (p < tok.length) throw new Error(`"${tok[p].v}" tidak terduga`);
+  return root;
+}
+export async function editPointsExpr(targets = null, preset = null) {
+  let T0 = targets || selItems().map(x => ({ layer: x.layer, item: x.item }));
+  if (!T0.length && !preset) { const a = await ensureSel('Ubah titik (ekspresi)'); T0 = a.map(x => ({ layer: x.layer, item: x.item })); }
+  const tg = dropLocked(T0);
+  if (!tg.length) { if (!T0.length) toast('Pilih objek / titik dulu', 'warn'); return false; }
+  const nPts = tg.reduce((s, t) => s + (t.idxs ? t.idxs.length : t.item.pts.length), 0);
+  // hitung perubahan tanpa menyentuh data asli
+  const evaluate = (v) => {
+    const f = {}; for (const k of ['c', 'x', 'y', 'z', 'd']) f[k] = compileExpr(v[k]);
+    const dm = v.dm || 'keep';
+    if (dm !== 'expr') f.d = null;
+    const out = []; let changed = 0;
+    for (const t of tg) {
+      const P = t.item.pts, n = P.length; let jar = 0; const cum = [0];
+      for (let k = 1; k < n; k++) { jar += Math.hypot(P[k][0] - P[k - 1][0], P[k][1] - P[k - 1][1]); cum.push(jar); }
+      const idxs = t.idxs || P.map((_, k) => k);
+      const np = P.map(p => p.slice());
+      for (const k of idxs) {
+        const p = P[k]; if (!p) continue;
+        const env = { x: +p[0], y: +p[1], z: +p[2] || 0, d: p[3] || '', i: k + 1, n, sn: t.item.sn, jarak: cum[k], x0: +P[0][0], y0: +P[0][1], z0: +P[0][2] || 0, L: jar };
+        if (f.c && !f.c(env)) continue;
+        const q = np[k];
+        for (const [key, j] of [['x', 0], ['y', 1], ['z', 2]]) if (f[key]) { const r = +f[key](env); if (!isFinite(r)) throw new Error(`${key.toUpperCase()} menghasilkan nilai tidak valid pada string ${t.item.sn} titik ${k + 1}`); q[j] = r; }
+        let dsc = p[3] || '';
+        if (dm === 'set') dsc = String(v.dt ?? ''); else if (dm === 'pre') dsc = String(v.dt ?? '') + dsc; else if (dm === 'suf') dsc = dsc + String(v.dt ?? '');
+        else if (dm === 'rep' && v.df) dsc = dsc.split(String(v.df)).join(String(v.dt ?? '')); else if (dm === 'expr' && f.d) dsc = String(f.d(env) ?? '');
+        if (dm !== 'keep') q[3] = dsc;
+        if (q[0] !== p[0] || q[1] !== p[1] || (+q[2] || 0) !== (+p[2] || 0) || (q[3] || '') !== (p[3] || '')) changed++;
+      }
+      out.push({ t, np });
+    }
+    return { out, changed };
+  };
+  const live = (v) => {
+    try { const r = evaluate(v); setPreview(r.out.map(o => ({ type: o.t.item.type, closed: o.t.item.closed, pts: o.np })), { info: `${r.changed} dari ${nPts} titik akan berubah` }); return null; }
+    catch (e) { setPreview(null, { info: 'Ekspresi: ' + e.message }); return e.message; }
+  };
+  const help = `<div class="muted" style="font-size:12px;line-height:1.55">Kosongkan kolom yang tidak diubah. Variabel: <code>x y z d</code> (deskripsi) <code>i</code> (no. titik) <code>n</code> <code>sn</code> <code>jarak</code> (kumulatif sepanjang string) <code>x0 y0 z0</code> (titik awal string) <code>L</code> (panjang string).<br>
+    Fungsi: <code>round(v,2) abs floor ceil sqrt pow min max sin cos tan atan2</code> (derajat) <code>upper lower trim replace(d,"a","b") num(d) str(v,2) pad(i,3)</code>.<br>
+    Contoh: Z <code>z + 1.5</code> • Z gradien <code>z0 - jarak * 0.08</code> • X <code>x + 10</code> • Deskripsi <code>"TOE_" + pad(i,3)</code> • Kondisi <code>z &gt; 100 &amp;&amp; d == "CREST"</code></div>`;
+  const fields = [
+    { key: 'h', type: 'html', html: help },
+    { key: 'c', label: 'Kondisi (opsional) — hanya titik yang memenuhi', value: '', placeholder: 'mis. z > 100 && d == "TOE"' },
+    { key: 'x', label: 'X baru =', value: '', placeholder: 'mis. x + 10' },
+    { key: 'y', label: 'Y baru =', value: '', placeholder: 'mis. y - 5' },
+    { key: 'z', label: 'Z baru =', value: '', placeholder: 'mis. z + 1.5   atau   round(z, 2)' },
+    { key: 'dm', label: 'Deskripsi', type: 'select', value: 'keep', options: [{ value: 'keep', label: 'Tidak diubah' }, { value: 'set', label: 'Ganti menjadi' }, { value: 'pre', label: 'Tambah awalan' }, { value: 'suf', label: 'Tambah akhiran' }, { value: 'rep', label: 'Cari & ganti' }, { value: 'expr', label: 'Ekspresi' }] },
+    { key: 'df', label: 'Cari teks', value: '', show: (v) => v.dm === 'rep' },
+    { key: 'dt', label: 'Teks', value: '', show: (v) => ['set', 'pre', 'suf', 'rep'].includes(v.dm) },
+    { key: 'd', label: 'Deskripsi baru =', value: '', placeholder: 'mis. upper(d)  atau  "BENCH_" + str(z,0)', show: (v) => v.dm === 'expr' },
+  ];
+  let v;
+  if (preset) v = preset;
+  else {
+    v = await form(`Ubah ${nPts.toLocaleString('id-ID')} titik dengan ekspresi (${tg.length} objek)`, fields, { okText: 'Terapkan', wide: true, onChange: (vals) => { live(vals); }, onClose: () => clearPreview() });
+    clearPreview();
+  }
+  if (!v) return false;
+  let r;
+  try { r = evaluate(v); } catch (e) { toast('Ekspresi salah: ' + e.message, 'err'); return false; }
+  if (!r.changed) { toast('Tidak ada titik yang berubah', 'info'); return 0; }
+  checkpoint();
+  for (const o of r.out) o.t.item.pts.forEach((p, k) => { const q = o.np[k]; p.length = 0; p.push(...q); });
+  emit('changed'); emit('selection');
+  toast(`${r.changed} titik diubah dengan ekspresi`, 'ok');
+  return r.changed;
+}
 export function selectBySn() {
   const s = selected(); if (!s) { toast('Pilih satu segmen dulu', 'warn'); return; }
   const list = s.layer.items.filter(i => i.sn === s.item.sn).map(item => ({ layer: s.layer, item }));
@@ -2199,8 +2347,8 @@ import { openDataStudio } from './datastudio.js';
 
 // ---------- pratinjau langsung (ghost) untuk perintah modifikasi: berubah setiap angka diketik / kursor bergerak ----------
 export const preview = { items: null, base: null, line: null, info: '' };
-export function setPreview(items, extra = {}) { preview.items = items; preview.base = extra.base || null; preview.line = extra.line || null; preview.info = extra.info || ''; emit('preview'); }
-export function clearPreview() { preview.items = null; preview.base = null; preview.line = null; preview.info = ''; emit('preview'); }
+export function setPreview(items, extra = {}) { preview.items = items; preview.base = extra.base || null; preview.line = extra.line || null; preview.ref = extra.ref || null; preview.info = extra.info || ''; emit('preview'); }
+export function clearPreview() { preview.items = null; preview.base = null; preview.line = null; preview.ref = null; preview.info = ''; emit('preview'); }
 const cloneGeo = (a) => a.map(({ item }) => ({ type: item.type, closed: item.closed, pts: item.pts.map(p => p.slice()) }));
 async function basePointDialog(title, list) {
   const c = MOD.centroidOf(list.map(x => x.item || x));
@@ -2240,35 +2388,58 @@ async function pickBase(cmd, a) {
 }
 export async function rotateSel(preset = null) {
   const a = await ensureSel('Putar'); if (!a.length) return;
-  const base = preset?.base || await pickBase('ROTATE', a); if (!base) return;
+  const base = preset?.base || await pickBase(preset?.refFirst ? 'ROTATE REFERENSI' : 'ROTATE', a); if (!base) return;
   const orig = cloneGeo(a);
-  let copy = !!preset?.copy, ref = 0, last = 0, lastQ = null;
+  let copy = !!preset?.copy, ref = 0, refPt = null, last = 0, lastQ = null, lastShift = false;
+  const norm = (g) => ((g % 360) + 540) % 360 - 180;
+  const angOf = (q) => Math.atan2(q[1] - base[1], q[0] - base[0]) * R2D;
   const rot = (ang) => orig.map(o => { const g = { ...o, pts: o.pts.map(p => p.slice()) }; MOD.rotateItems([g], base, ang); return g; });
-  const show = (ang, q) => { last = ang; setPreview(rot(ang), { base, line: q ? [base, q] : null, info: `Putar ${fD(ang)}° ${ang >= 0 ? 'berlawanan' : 'searah'} jarum jam${ref ? ` (referensi ${fD(ref * 1)}°)` : ''}${copy ? ' • SALIN' : ''}  —  ketik sudut + Enter • C salin • R referensi • Shift = kelipatan 15°` }); };
+  const help = () => refPt ? `klik titik tujuan (snap) / ketik sudut arah baru • C salin • R referensi ulang` : `ketik sudut + Enter • C salin • R referensi (titik pusat + titik kedua) • Shift = kelipatan 15°`;
+  const show = (ang, q) => {
+    last = ang;
+    const info = refPt
+      ? `Referensi ${fD(norm(ref))}° → arah baru ${fD(norm(ref + ang))}°  =  putar ${fD(ang)}°${copy ? ' • SALIN' : ''}  —  ${help()}`
+      : `Putar ${fD(ang)}° ${ang >= 0 ? 'berlawanan' : 'searah'} jarum jam${copy ? ' • SALIN' : ''}  —  ${help()}`;
+    setPreview(rot(ang), { base, line: q ? [base, q] : null, ref: refPt ? [base, refPt] : null, info });
+  };
+  // R: titik pertama referensi = titik pusat, cukup klik titik kedua (mis. ujung tepi objek). P = dua titik bebas.
+  const pickRef = async () => {
+    const r2 = await T.pickPoint('ROTATE referensi — klik titik referensi kedua (arah awal, snap ke vertex objek); titik pertama = titik pusat [P = dua titik bebas]', (q) => setPreview(rot(0), { base, line: [base, q], info: `Arah referensi ${fD(norm(angOf(q)))}° — klik titik pada objek yang akan diputar` }), { onText: (t) => t.trim().toUpperCase() === 'P' ? { free: true } : undefined });
+    if (!r2) return false;
+    if (r2.free) {
+      const p1 = await T.pickPoint('ROTATE referensi — klik titik pertama arah acuan'); if (!p1) return false;
+      const p2 = await T.pickPoint('ROTATE referensi — klik titik kedua arah acuan', (q) => setPreview(rot(0), { base, line: [p1, q], info: `Arah acuan ${fD(norm(Math.atan2(q[1] - p1[1], q[0] - p1[0]) * R2D))}°` })); if (!p2) return false;
+      ref = Math.atan2(p2[1] - p1[1], p2[0] - p1[0]) * R2D; refPt = [base[0] + Math.cos(ref / R2D) * Math.hypot(p2[0] - p1[0], p2[1] - p1[1]), base[1] + Math.sin(ref / R2D) * Math.hypot(p2[0] - p1[0], p2[1] - p1[1]), base[2]];
+      return true;
+    }
+    if (Math.hypot(r2[0] - base[0], r2[1] - base[1]) < 1e-9) { toast('Titik referensi tidak boleh sama dengan titik pusat', 'warn'); return pickRef(); }
+    ref = angOf(r2); refPt = r2.slice(0, 3); return true;
+  };
+  if (preset?.refFirst && preset?.ang === undefined) { if (!(await pickRef())) { clearPreview(); return; } show(0); }
   let ang = preset?.ang;
   while (ang === undefined) {
-    const r = await T.pickPoint(`ROTATE  sudut putar — gerakkan kursor / ketik sudut (°, + = berlawanan jarum jam) [C = salin${copy ? ' ✓' : ''}, R = referensi]`, (q, e) => {
-      let g = Math.atan2(q[1] - base[1], q[0] - base[0]) * R2D - ref; if (e.shiftKey) g = Math.round(g / 15) * 15;
-      g = ((g + 540) % 360) - 180; lastQ = q; show(+g.toFixed(6), q);
-    }, { onText: (t) => { const u = t.trim().toUpperCase(); if (u === 'C') { copy = !copy; show(last); return 'keep'; } if (u === 'R') return { refMode: true }; const n = numOf(t); return n === null ? undefined : { ang: ref ? n - ref : n }; }, onEnter: () => ({ ang: last }) });
+    const r = await T.pickPoint(refPt
+      ? `ROTATE  titik tujuan — klik titik arah baru (snap) / ketik sudut arah baru (°) [C = salin${copy ? ' ✓' : ''}, R = referensi ulang]`
+      : `ROTATE  sudut putar — gerakkan kursor / ketik sudut (°, + = berlawanan jarum jam) [C = salin${copy ? ' ✓' : ''}, R = referensi]`, (q, e) => {
+      let g = angOf(q) - ref; if (e.shiftKey) g = Math.round(g / 15) * 15;
+      lastShift = !!e.shiftKey; lastQ = q; show(+norm(g).toFixed(9), q);
+    }, { onText: (t) => { const u = t.trim().toUpperCase(); if (u === 'C') { copy = !copy; show(last, lastQ); return 'keep'; } if (u === 'R') return { refMode: true }; const n = numOf(t); return n === null ? undefined : { ang: refPt ? norm(n - ref) : n }; }, onEnter: () => ({ ang: last }) });
     if (!r) { clearPreview(); return; }
-    if (r.refMode) {
-      const p1 = await T.pickPoint('ROTATE referensi — klik titik pertama arah acuan'); if (!p1) { clearPreview(); return; }
-      const p2 = await T.pickPoint('ROTATE referensi — klik titik kedua arah acuan', (q) => setPreview(rot(0), { base, line: [p1, q], info: 'Arah acuan' })); if (!p2) { clearPreview(); return; }
-      ref = Math.atan2(p2[1] - p1[1], p2[0] - p1[0]) * R2D; continue;
-    }
+    if (r.refMode) { if (!(await pickRef())) { clearPreview(); return; } show(0); continue; }
     if (r.ang !== undefined) ang = r.ang;
-    else if (lastQ && Math.hypot(r[0] - lastQ[0], r[1] - lastQ[1]) < 1e-6) ang = last; // klik = sudut yang sedang dipratinjau (termasuk snap Shift)
-    else { const g = Math.atan2(r[1] - base[1], r[0] - base[0]) * R2D - ref; ang = ((g + 540) % 360) - 180; } // koordinat diketik
+    else if (lastShift && lastQ && Math.hypot(r[0] - lastQ[0], r[1] - lastQ[1]) < 1e-6) ang = last;   // snap Shift kelipatan 15°
+    else if (Math.hypot(r[0] - base[0], r[1] - base[1]) < 1e-9) { toast('Titik tujuan sama dengan titik pusat — klik titik lain', 'warn'); continue; }
+    else ang = norm(angOf(r) - ref);   // presisi penuh dari titik yang diklik / diketik (snap vertex)
   }
   clearPreview();
   if (!isFinite(ang)) return;
   checkpoint();
   if (copy) { const made = a.map(({ layer, item }) => { const g = { ...item, pts: item.pts.map(p => p.slice()) }; MOD.rotateItems([g], base, ang); return { layer, item: addItem(layer, { ...g }) }; }); setSel(made); }
   else MOD.rotateItems(a.map(x => x.item), base, ang);
-  emit('changed'); emit('selection'); toast(`${a.length} objek ${copy ? 'disalin & ' : ''}diputar ${fD(Math.abs(ang))}° ${ang >= 0 ? 'berlawanan' : 'searah'} jarum jam`, 'ok');
+  emit('changed'); emit('selection'); toast(`${a.length} objek ${copy ? 'disalin & ' : ''}diputar ${fD(Math.abs(ang))}° ${ang >= 0 ? 'berlawanan' : 'searah'} jarum jam${refPt ? ` (referensi ${fD(norm(ref))}° → ${fD(norm(ref + ang))}°)` : ''}`, 'ok');
   return ang;
 }
+export function rotateRef() { return rotateSel({ refFirst: true }); }
 export async function scaleSel(preset = null) {
   const a = await ensureSel('Skala'); if (!a.length) return;
   const base = preset?.base || await pickBase('SCALE', a); if (!base) return;

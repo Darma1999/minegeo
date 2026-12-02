@@ -1,5 +1,5 @@
 // MineGeo - aplikasi utama (renderer)
-import { S, on, emit, selected, selItems, activeLayer, undo, redo, extent, checkpoint } from './state.js';
+import { S, on, emit, selected, selItems, activeLayer, undo, redo, extent, checkpoint, addLayer } from './state.js';
 import { GView } from './view.js';
 import * as T from './tools.js';
 import * as A from './actions.js';
@@ -154,11 +154,11 @@ const MENUS = [
     { label: 'Gabungkan objek terpilih (ujung terdekat)', cmd: 'join-sel' }, { label: 'Join string sama', cmd: 'join-same' }, { label: 'Join antar string berbeda', cmd: 'join-any' }, { label: 'Hapus segmen', cmd: 'tool-sdel' },
     { h: 'String' },
     { label: 'Ganti nomor string…', cmd: 'renum' }, { label: 'Tutup / buka string', cmd: 'close' }, { label: 'Balik arah string', cmd: 'reverse' },
-    { label: 'Ubah garis ↔ titik', cmd: 'type' }, { label: 'Konversi terpilih menjadi titik…', cmd: 'topts' }, { label: 'Set / drape elevasi…', cmd: 'setz' }] },
+    { label: 'Ubah garis ↔ titik', cmd: 'type' }, { label: 'Konversi terpilih menjadi titik…', cmd: 'topts' }, { label: 'Set / drape elevasi…', cmd: 'setz' }, { label: 'Ubah X / Y / Z / deskripsi dengan ekspresi…', cmd: 'ptexpr' }] },
   { label: 'Modifikasi', items: [
     { h: 'Objek terpilih' },
     { label: 'Pindah dengan 2 titik (dari → ke)', cmd: 'move2' }, { label: 'Salin dengan 2 titik', cmd: 'copy2' }, { label: 'Geser ΔX ΔY ΔZ…', cmd: 'movexyz' },
-    { label: 'Putar (sudut, titik pusat)…', cmd: 'rotate' }, { label: 'Skala (faktor, titik dasar)…', cmd: 'scale' }, { label: 'Cermin (garis 2 titik)…', cmd: 'mirror' },
+    { label: 'Putar (sudut, titik pusat)…', cmd: 'rotate' }, { label: 'Putar dengan referensi (titik pusat + titik kedua → titik tujuan)…', cmd: 'rotref' }, { label: 'Skala (faktor, titik dasar)…', cmd: 'scale' }, { label: 'Cermin (garis 2 titik)…', cmd: 'mirror' },
     { label: 'Offset (jarak + ΔZ / grade / sudut, ala Surpac)…', cmd: 'offset' },
     { h: 'Boundary & klip' },
     { label: 'Buat boundary otomatis (titik terluar / tepi DTM)…', cmd: 'bnd' }, { label: 'Klip dengan string batas terpilih…', cmd: 'clip-sel' }, { label: 'Klip manual (digitize batas)', cmd: 'tool-clip' }] },
@@ -333,6 +333,8 @@ async function run(cmd) {
     case 'dtm-saveas': { const id = await pickDTMId('Simpan DTM sebagai'); if (id != null) return A.saveDTM(id, true); return; }
     case 'dtm-longtri': return A.deleteLongTriangles(); case 'dtm-x': return A.intersectDTMs();
     case 'move2': return A.move2pt(false); case 'copy2': return A.move2pt(true);
+    case 'rotref': return A.rotateRef();
+    case 'ptexpr': { const s = selected(); const vs = s && vtxSel.itemId === s.item.id && selItems().length === 1 ? [...vtxSel.set] : []; return A.editPointsExpr(vs.length ? [{ layer: s.layer, item: s.item, idxs: vs.sort((a, b) => a - b) }] : null); }
     case 'rotate': return A.rotateSel(); case 'scale': return A.scaleSel(); case 'mirror': return A.mirrorSel();
     case 'draw-line': return A.drawShape('line'); case 'draw-rect': return A.drawShape('rect'); case 'draw-circle': return A.drawShape('circle'); case 'draw-ngon': return A.drawShape('ngon');
     case 'typecoord': return T.typeCoordinate();
@@ -999,7 +1001,7 @@ function renderRight() {
     html += `<h3>${sns.length === 1 ? `String ${sns[0]} terpilih <small class="muted">(${sel.length} segmen${sel.some(x => x.item.type === 'points') ? ' / kelompok titik' : ''})</small>` : `${sel.length} segmen terpilih <small class="muted">(${sns.length} nomor string)</small>`}</h3><table class="rep"><tr><td>Jumlah titik</td><td>${nPts.toLocaleString('id-ID')}</td></tr><tr><td>Nomor string</td><td>${sns.slice(0, 20).join(', ')}${sns.length > 20 ? '…' : ''}</td></tr>
       <tr><td>Layer</td><td>${esc([...new Set(sel.map(x => x.layer.name))].join(', '))}</td></tr></table>
       <div class="btnrow wrap"><button class="btn" data-a="copy">Salin</button><button class="btn" data-a="copyto">Salin ke layer</button><button class="btn" data-a="moveto">Pindah layer</button>
-      <button class="btn" data-a="movexyz">Geser XYZ</button><button class="btn" data-a="renum">No. string</button><button class="btn" data-a="setz">Set Z</button><button class="btn primary" data-a="ptedit" title="Ubah X / Y / Z / deskripsi semua titik objek terpilih sekaligus">Edit titik (${nPts})</button><button class="btn" data-a="topts">Jadikan titik…</button><button class="btn" data-a="reverse">Balik arah</button>
+      <button class="btn" data-a="movexyz">Geser XYZ</button><button class="btn" data-a="renum">No. string</button><button class="btn" data-a="setz">Set Z</button><button class="btn primary" data-a="ptedit" title="Ubah X / Y / Z / deskripsi semua titik objek terpilih sekaligus">Edit titik (${nPts})</button><button class="btn" data-a="ptexpr" title="Ubah X / Y / Z / deskripsi dengan ekspresi, mis. z + 1.5 atau &quot;TOE_&quot; + pad(i,3) (EXPR)">Ekspresi…</button><button class="btn" data-a="topts">Jadikan titik…</button><button class="btn" data-a="reverse">Balik arah</button>
       <button class="btn" data-a="clip-sel">Klip dgn batas tertutup ini</button><button class="btn danger" data-a="del">Hapus</button></div>
       ${styleBox(sel)}`;
   } else {
@@ -1063,11 +1065,24 @@ let autoTimer = null;
 on('changed', () => { clearTimeout(autoTimer); autoTimer = setTimeout(() => A.autoUpdateDTMs(), 450); });
 on('layers-saved', () => { renderLeft(); updateTitle(); });
 on('pick', () => renderRight());
-on('changed', () => { T.cancelStackPick(); S.dirty = true; T.invalidateProj(); V.needsRebuild = true; V.render(); renderLeft(); renderRight(); updateTitle(); if (S.section) refreshSection(); });
+on('changed', () => { dropAutoLayers(); T.cancelStackPick(); S.dirty = true; T.invalidateProj(); V.needsRebuild = true; V.render(); renderLeft(); renderRight(); updateTitle(); if (S.section) refreshSection(); });
 on('visual', () => { T.invalidateProj(); V.needsRebuild = true; V.render(); renderLeft(); updateTitle(); if (S.section) refreshSection(); });
 on('styles', () => { S.dirty = true; invalidateStyles(); V.needsStrings = true; V.render(); renderRight(); updateTitle(); });
-on('imported', () => { T.invalidateProj(); S.dirty = true; V.ensureOrigin(); V.rebaseOrigin(); V.needsRebuild = true; renderLeft(); renderRight(); updateTitle(); V.fit(); });
-on('project', () => { T.invalidateProj(); A.reloadImages(); invalidateStyles(); V.resetOrigin(); V.needsRebuild = true; renderLeft(); renderRight(); updateTitle(); V.setView('plan'); V.fit(); refreshSection(); $('#zVal').value = S.settings.defaultZ; syncLabelBtns(); syncSnapBtns(); });
+// proyek kosong langsung siap menggambar: satu layer kosong otomatis (hilang sendiri bila data diimpor ke layer lain)
+function ensureStartLayer() {
+  if (S.project.layers.length || S.project.dtms.length) return;
+  const l = addLayer('Layer 1'); l.auto = true; S.activeLayerId = l.id;
+}
+function dropAutoLayers() {
+  const L = S.project.layers;
+  for (const l of L.slice()) {
+    if (!l.auto) continue;
+    if (l.items.length) { delete l.auto; continue; }
+    if (L.length > 1) { L.splice(L.indexOf(l), 1); if (S.activeLayerId === l.id) S.activeLayerId = (L.find(x => !x.contour) || L[0]).id; }
+  }
+}
+on('imported', () => { dropAutoLayers(); T.invalidateProj(); S.dirty = true; V.ensureOrigin(); V.rebaseOrigin(); V.needsRebuild = true; renderLeft(); renderRight(); updateTitle(); V.fit(); });
+on('project', () => { ensureStartLayer(); T.invalidateProj(); A.reloadImages(); invalidateStyles(); V.resetOrigin(); V.needsRebuild = true; renderLeft(); renderRight(); updateTitle(); V.setView('plan'); V.fit(); refreshSection(); $('#zVal').value = S.settings.defaultZ; syncLabelBtns(); syncSnapBtns(); });
 on('selection', () => { renderRight(); V.render(); syncLabelBtns(); });
 // ---------- sinkron ke jendela Foto Udara ----------
 let ovOpen = false, ovTimer = null, ovSendState = false;
@@ -1149,6 +1164,7 @@ const CMDS = [
   [['MXYZ', 'GESER', 'DXYZ'], 'movexyz', 'Geser objek terpilih ΔX ΔY ΔZ'],
   [['C2', 'COPY2', 'SALIN2'], 'copy2', 'Salin objek terpilih dengan 2 titik'],
   [['RO', 'ROTATE', 'PUTAR'], 'rotate', 'Putar objek terpilih (sudut + titik pusat)'],
+  [['ROR', 'ROTREF', 'PUTARREF'], 'rotref', 'Putar dengan referensi: titik pusat, titik referensi kedua, lalu titik tujuan'],
   [['SC', 'SCALE', 'SKALA'], 'scale', 'Skala objek terpilih'],
   [['MI', 'MIRROR', 'CERMIN'], 'mirror', 'Cermin objek terpilih terhadap garis 2 titik'],
   [['LL', 'LINELEN', 'GARISUKUR'], 'draw-line', 'Garis dengan panjang, azimuth & grade tertentu'],
@@ -1245,6 +1261,7 @@ const CMDS = [
   [['PLOT', 'PDFPLOT', 'CETAK'], 'plot', 'Plot peta ke PDF (kertas, skala, grid koordinat, legenda, skala batang, panah utara)'],
   [['TOPTS', 'CONVPTS', 'TOPOINTS'], 'topts', 'Konversi objek terpilih menjadi titik (banyak sekaligus)'],
   [['PTEDIT', 'EDITPT', 'PROPS'], 'ptedit', 'Edit X/Y/Z/deskripsi banyak titik sekaligus'],
+  [['EXPR', 'PTEXPR', 'UBAHXYZ'], 'ptexpr', 'Ubah X/Y/Z/deskripsi titik terpilih dengan ekspresi (mis. z + 1.5)'],
   [['LDUP', 'DUPLAYER', 'LAYDUP'], 'layer-dup', 'Duplikat layer aktif (salinan terpisah)'],
   [['XSEC', 'SECTIONS', 'PENAMPANG', 'MULTISEC'], 'xsec', 'Penampang dari garis terpilih (urutan pilihan, gaya, sinkron peta, plot ke layer)'],
   [['VLABEL', 'LABELV', 'PTLABEL'], 'vlabel', 'Label vertex layer aktif (nomor titik / deskripsi / Z)'],
@@ -1592,6 +1609,7 @@ function init() {
       }
       ctx.setLineDash([]);
     }
+    if (P.ref) { const a = v.project(P.ref[0]), b = v.project(P.ref[1]); ctx.strokeStyle = '#22d3ee'; ctx.lineWidth = 2; ctx.beginPath(); ctx.moveTo(a[0], a[1]); ctx.lineTo(b[0], b[1]); ctx.stroke(); ctx.fillStyle = '#22d3ee'; ctx.beginPath(); ctx.arc(b[0], b[1], 4.5, 0, Math.PI * 2); ctx.fill(); ctx.font = 'bold 11px Segoe UI, sans-serif'; ctx.fillText('REF', b[0] + 8, b[1] - 6); }
     if (P.line) { const a = v.project(P.line[0]), b = v.project(P.line[1]); ctx.strokeStyle = '#e2e8f0'; ctx.lineWidth = 1.2; ctx.setLineDash([4, 4]); ctx.beginPath(); ctx.moveTo(a[0], a[1]); ctx.lineTo(b[0], b[1]); ctx.stroke(); ctx.setLineDash([]); }
     if (P.base) { const q = v.project(P.base); ctx.strokeStyle = '#f43f5e'; ctx.lineWidth = 2; ctx.beginPath(); ctx.arc(q[0], q[1], 6, 0, Math.PI * 2); ctx.moveTo(q[0] - 11, q[1]); ctx.lineTo(q[0] + 11, q[1]); ctx.moveTo(q[0], q[1] - 11); ctx.lineTo(q[0], q[1] + 11); ctx.stroke(); }
     if (P.info) { ctx.font = '12px Consolas, monospace'; const t = 'Pratinjau: ' + P.info; const w = ctx.measureText(t).width + 12; ctx.fillStyle = 'rgba(15,23,42,.92)'; ctx.fillRect(12, 12, w, 22); ctx.fillStyle = '#f59e0b'; ctx.fillText(t, 18, 27); }
@@ -1621,6 +1639,7 @@ function init() {
   });
   applyTheme(theme);
   setTool('select');
+  ensureStartLayer(); V.ensureOrigin(); V.fit();
   renderLeft(); renderRight(); updateTitle();
   document.addEventListener('keydown', onKey);
   setupDrop(); setupSection(); setupCmd();

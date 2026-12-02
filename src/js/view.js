@@ -170,7 +170,9 @@ export class GView {
   }
   ensureOrigin() {
     if (this.O) return;
-    const b = extent(false) || this.imagesExtent(false); if (!b) return;
+    const b = extent(false) || this.imagesExtent(false);
+    // proyek kosong: titik asal di (0,0,Z default) agar langsung siap menggambar (tanpa harus impor data)
+    if (!b) { this.O = [0, 0, Math.floor(+S.settings.defaultZ || 0)]; this.needsRebuild = true; return; }
     this.O = [Math.round((b[0] + b[2]) / 2), Math.round((b[1] + b[3]) / 2), Math.floor(b[4])];
     this.needsRebuild = true;
   }
@@ -192,7 +194,7 @@ export class GView {
   fit(b) {
     this.ensureOrigin(); this.rebaseOrigin();
     b = b || extent(true) || this.imagesExtent();
-    if (!b) { this.render(); return; }
+    if (!b) { const z = +S.settings.defaultZ || 0; b = [-100, -60, 100, 60, z, z]; }   // tampilan awal ±100 m di sekitar (0,0)
     const corners = [];
     for (const x of [b[0], b[2]]) for (const y of [b[1], b[3]]) for (const z of [b[4], b[5]]) corners.push(this.toLocal([x, y, z]));
     const cl = this.toLocal([(b[0] + b[2]) / 2, (b[1] + b[3]) / 2, (b[4] + b[5]) / 2]);
@@ -617,6 +619,7 @@ export class GView {
     ctx.clearRect(0, 0, this.W, this.H);
     if (!this.O) { this.drawEmpty(); return; }
     if (S.settings.grid) this.drawGrid();
+    if (!extent(false) && !this.imagesExtent(false)) this.drawEmpty();
     this.drawLabels();
     this.drawSelection();
     if (S.section) {
@@ -684,17 +687,18 @@ export class GView {
     }
     ctx.restore();
   }
+  // proyek masih kosong: petunjuk kecil di bawah (kanvas tetap siap dipakai menggambar)
   drawEmpty() {
     const ctx = this.ctx;
-    ctx.fillStyle = this.colors.muted || '#8a9bb8'; ctx.font = '14px Segoe UI, sans-serif'; ctx.textAlign = 'center';
-    ctx.fillText('Belum ada data — Impor file .str / .dxf / .csv atau seret file ke sini', this.W / 2, this.H / 2);
-    ctx.textAlign = 'left';
+    ctx.save(); ctx.globalAlpha = 0.75; ctx.fillStyle = this.colors.muted || '#8a9bb8'; ctx.font = '12px Segoe UI, sans-serif'; ctx.textAlign = 'center';
+    ctx.fillText('Siap menggambar — ketik L / PL / PO atau pilih alat gambar • impor data: Ctrl+I atau seret file ke sini', this.W / 2, 26);
+    ctx.restore();
   }
   // grid koordinat pada bidang Z terendah
   drawGrid() {
     if (this.el < 25) return;
-    const ctx = this.ctx; const ext = extent(true); if (!ext) return;
-    const zg = ext[4];
+    const ctx = this.ctx; const ext = extent(true);
+    const zg = ext ? ext[4] : (+S.settings.defaultZ || 0);
     const cs = [[0, 0], [this.W, 0], [this.W, this.H], [0, this.H]].map(([x, y]) => this.planePoint(x, y, zg));
     const b = bboxOf(cs);
     const step = niceStep(110 * this.upp);
