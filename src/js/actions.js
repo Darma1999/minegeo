@@ -12,7 +12,7 @@ import * as CAD from './cad.js';
 import * as CV from './convert.js';
 import * as XS from './xsec.js';
 import * as PL from './plot.js';
-import { buildTIN, contours, smoothLine, simplifyLine, clipPolyline, lineLength, TinIndex, volumeExact, tinStats, polyArea, polyLength, bboxOf } from './geom.js';
+import { buildTIN, contours, smoothLine, simplifyLine, clipPolyline, lineLength, TinIndex, volumeExact, cutFillOutputs, meshVolume, tinStats, polyArea, polyLength, bboxOf } from './geom.js';
 import { form, message, toast, esc, fmt } from './ui.js';
 
 const api = window.mg || null;
@@ -30,7 +30,7 @@ function itemByKey(key) {
   const [l, i] = key.split(':').map(Number);
   return getLayer(l)?.items.find(x => x.id === i) || null;
 }
-function dtmOptions() { return S.project.dtms.map(d => ({ value: String(d.id), label: d.name })); }
+function dtmOptions() { return S.project.dtms.filter(d => !d.solid).map(d => ({ value: String(d.id), label: d.name })); }   // solid cut/fill bukan permukaan
 function report(title, rows, extraHtml = '') {
   const html = `<table class="rep">${rows.map(r => `<tr><td>${esc(r[0])}</td><td>${esc(r[1])}</td></tr>`).join('')}</table>${extraHtml}`;
   S.report.unshift({ title, rows, time: new Date().toLocaleString('id-ID') });
@@ -1545,7 +1545,7 @@ export async function makeContours(editLayerId) {
   const edit = editLayerId ? getLayer(editLayerId) : null;
   const p0 = { ...CT_DEFAULT, ...(edit?.contour || {}) };
   if (!edit && !S.project.dtms.length && !S.project.layers.length) { toast('Buat / impor DTM atau data titik & string terlebih dulu', 'warn'); return; }
-  const dOpts = S.project.dtms.map(d => ({ value: 'dtm:' + d.id, label: 'DTM: ' + d.name }));
+  const dOpts = S.project.dtms.filter(d => !d.solid).map(d => ({ value: 'dtm:' + d.id, label: 'DTM: ' + d.name }));
   const act0 = activeLayer();
   const act = act0 && !act0.contour ? act0 : S.project.layers.find(l => !l.contour);
   const srcOpts = [...dOpts, ...(S.project.layers.length ? [{ value: 'layers', label: 'Langsung dari layer titik & string (TIN dibuat otomatis)' }] : [])];
@@ -1741,7 +1741,7 @@ function resolveBoundaries(key) {
   const [, l, sn] = key.split(':'); const ly = getLayer(+l);
   return ly.items.filter(it => it.type === 'line' && it.closed && it.sn === +sn).map((it, k) => ({ name: `${ly.name} / str ${sn} seg ${k + 1}`, pts: it.pts }));
 }
-export async function volume(stockpile = false) {
+export async function volume(stockpile = false, preset = null) {
   if (!S.project.dtms.length) { toast('Butuh minimal 1 DTM', 'warn'); return; }
   const bopts = boundaryChoices();
   const selKey = bopts.find(o => o.value === 'sel') ? 'sel' : '';
@@ -1751,7 +1751,8 @@ export async function volume(stockpile = false) {
     { key: 'bnd', label: 'Batas kaki stockpile (string tertutup)', type: 'select', value: selKey || bopts[1].value, options: bopts.slice(1) },
     { key: 'drape', label: 'Ambil elevasi batas dari DTM (drape) — disarankan', type: 'checkbox', value: true },
     { key: 'dens', label: 'Densitas / SG (ton/m³), 0 = abaikan', type: 'number', value: 0, step: 'any' },
-    { key: 'dec', label: 'Desimal hasil', type: 'number', value: S.settings.prec.vol ?? 3, min: 0, max: 6 }
+    { key: 'dec', label: 'Desimal hasil', type: 'number', value: S.settings.prec.vol ?? 3, min: 0, max: 6 },
+    ...cfOutFields()
   ] : [
     { key: 'top', label: 'Permukaan 1 (atas / terbaru, mis. topo aktual)', type: 'select', options: dtmOptions() },
     { key: 'mode', label: 'Dibandingkan dengan', type: 'select', value: S.project.dtms.length > 1 ? 'dtm' : 'elev', options: [{ value: 'dtm', label: 'DTM lain' }, { value: 'elev', label: 'Bidang elevasi datar' }] },
@@ -1759,9 +1760,10 @@ export async function volume(stockpile = false) {
     { key: 'elev', label: 'Elevasi acuan (m)', type: 'number', value: 0, step: 'any', show: v => v.mode === 'elev' },
     { key: 'bnd', label: 'Batas perhitungan', type: 'select', value: selKey, options: bopts, hint: 'Batas tertutup boleh cekung (non-convex). Setiap segmen batas dilaporkan terpisah.' },
     { key: 'dens', label: 'Densitas / SG (ton/m³), 0 = abaikan', type: 'number', value: 0, step: 'any' },
-    { key: 'dec', label: 'Desimal hasil (tampilan & laporan; hitungan internal tanpa pembulatan)', type: 'number', value: S.settings.prec.vol ?? 3, min: 0, max: 6 }
+    { key: 'dec', label: 'Desimal hasil (tampilan & laporan; hitungan internal tanpa pembulatan)', type: 'number', value: S.settings.prec.vol ?? 3, min: 0, max: 6 },
+    ...cfOutFields()
   ];
-  const v = await form(stockpile ? 'Volume stockpile (eksak)' : 'Volume cut / fill antar permukaan (eksak)', fields, { okText: 'Hitung', wide: true });
+  const v = preset || await form(stockpile ? 'Volume stockpile (eksak)' : 'Volume cut / fill antar permukaan (eksak)', fields, { okText: 'Hitung', wide: true });
   if (!v) return;
   const dec = Math.max(0, Math.min(6, Math.round(isFinite(v.dec) ? v.dec : 3)));
   S.settings.prec.vol = dec;
@@ -1775,22 +1777,27 @@ export async function volume(stockpile = false) {
     if (stockpile) {
       // dasar stockpile = TIN dari vertex batas (per segmen batas)
       const idx = new TinIndex(topD);
-      const results = [];
+      const results = []; let pieces = null;
       for (const b of bnds) {
         let bp = b.pts.map(p => [p[0], p[1], +p[2] || 0]);
         if (v.drape) bp = bp.map(p => { const z = idx.zAt(p[0], p[1]); return z == null ? p : [p[0], p[1], z]; });
         const tin = buildTIN(bp, { boundary: bp });
-        const r = volumeExact(topD, tin, [{ name: b.name, pts: bp }]);
+        const r = volumeExact(topD, tin, [{ name: b.name, pts: bp }], { collect: true });
         results.push({ name: b.name, ...r.total });
+        if (!pieces) pieces = r.pieces; else { pieces.cut.push(...r.pieces.cut); pieces.fill.push(...r.pieces.fill); }
       }
       base = 'Bidang dasar dari batas' + (v.drape ? ' (Z dari DTM)' : ' (Z string)');
       const tot = results.reduce((a, r) => { for (const k of ['cut', 'fill', 'net', 'area']) a[k] += r[k]; a.maxCut = Math.max(a.maxCut, r.maxCut); return a; }, { cut: 0, fill: 0, net: 0, area: 0, maxCut: 0 });
-      return showVolume({ title: 'Volume stockpile', stockpile: true, top: topD.name, base, boundary: bnds.map(b => b.name).join(', '), tot, parts: results, dens: v.dens, dec, ms: performance.now() - t0 });
+      const vr = { title: 'Volume stockpile', stockpile: true, top: topD.name, base, boundary: bnds.map(b => b.name).join(', '), tot, parts: results, dens: v.dens, dec, ms: performance.now() - t0, pieces };
+      cfAutoOutputs(vr, v);
+      return preset ? vr : showVolume(vr);
     } else {
       if (v.mode === 'dtm') { const bd = getDTM(+v.base); if (!bd) throw new Error('Pilih DTM acuan'); if (bd === topD) throw new Error('Permukaan 1 dan 2 tidak boleh sama'); base = bd; baseName = bd.name; }
       else { base = +v.elev; baseName = `Bidang elevasi ${fmt(base, 3)} m`; }
-      const r = volumeExact(topD, base, bnds);
-      return showVolume({ title: 'Volume cut / fill', stockpile: false, top: topD.name, base: baseName, boundary: bnds ? bnds.map(b => b.name).join(', ') : 'seluruh area tumpang tindih', tot: r.total, parts: r.parts, dens: v.dens, dec, ms: performance.now() - t0 });
+      const r = volumeExact(topD, base, bnds, { collect: true });
+      const vr = { title: 'Volume cut / fill', stockpile: false, top: topD.name, base: baseName, boundary: bnds ? bnds.map(b => b.name).join(', ') : 'seluruh area tumpang tindih', tot: r.total, parts: r.parts, dens: v.dens, dec, ms: performance.now() - t0, pieces: r.pieces };
+      cfAutoOutputs(vr, v);
+      return preset ? vr : showVolume(vr);
     }
   } catch (e) { toast(e.message, 'error'); }
 }
@@ -2145,6 +2152,49 @@ export function volumeHTML(vr) {
   <div class="sig2"><div><div class="nm">${esc(vr.author || '')}</div><div class="ln">Dihitung oleh</div></div><div><div class="nm">${esc(vr.checker || '')}</div><div class="ln">Diperiksa oleh</div></div></div>
   </body></html>`;
 }
+// ---- keluaran hasil cut / fill: polygon batas area & solid 3D ----
+function cfOutFields() {
+  return [
+    { key: 'h_out', type: 'html', html: '<h4 class="fsec">Keluaran hasil</h4>' },
+    { key: 'outPoly', label: 'Buat polygon batas area CUT & FILL (layer baru, atribut tipe & luas)', type: 'checkbox', value: !!S.settings.cfOutPoly },
+    { key: 'outSolid', label: 'Buat solid CUT & FILL 3D (atas = permukaan 1, bawah = permukaan 2)', type: 'checkbox', value: !!S.settings.cfOutSolid }
+  ];
+}
+function cfAutoOutputs(vr, v) {
+  S.settings.cfOutPoly = !!v.outPoly; S.settings.cfOutSolid = !!v.outSolid;
+  if (v.outPoly || v.outSolid) vr.made = makeCutFillOutputs(vr, { poly: !!v.outPoly, solid: !!v.outSolid });
+}
+export function makeCutFillOutputs(vr, o = { poly: true, solid: true }) {
+  if (!vr.pieces) { toast('Data potongan cut / fill tidak tersedia — hitung ulang volume', 'warn'); return null; }
+  const out = { layer: null, solids: [], rings: { cut: 0, fill: 0 }, vol: {} };
+  const R = { cut: cutFillOutputs(vr.pieces, 'cut'), fill: cutFillOutputs(vr.pieces, 'fill') };
+  checkpoint();
+  const tag = `${vr.top} vs ${vr.base}`;
+  if (o.poly && !vr.made?.layer) {
+    const ly = addLayer(`Batas cut-fill — ${tag}`); ly.color = '#f43f5e';
+    ly.fields = [{ name: 'TIPE', type: 'C', len: 8, dec: 0 }, { name: 'LUAS', type: 'F', len: 16, dec: 3 }, { name: 'LUBANG', type: 'C', len: 1, dec: 0 }];
+    for (const [k, sn, col] of [['cut', 1, '#ef4444'], ['fill', 2, '#3b82f6']]) for (const ring of R[k].rings) {
+      let a = 0; for (let i = 0; i < ring.length; i++) { const p = ring[i], q = ring[(i + 1) % ring.length]; a += (p[0] - ring[0][0]) * (q[1] - ring[0][1]) - (q[0] - ring[0][0]) * (p[1] - ring[0][1]); } a /= 2;
+      const hole = a < 0;
+      addItem(ly, { type: 'line', sn, closed: true, style: { color: col, width: hole ? 1 : 2, line: hole ? 'dash' : 'solid' }, pts: ring.map(p => [p[0], p[1], p[2], k.toUpperCase()]), attr: { TIPE: k.toUpperCase(), LUAS: Math.abs(a), LUBANG: hole ? 'Y' : 'T' } });
+      out.rings[k]++;
+    }
+    out.layer = ly;
+  }
+  if (o.solid && !(vr.made?.solids?.length)) {
+    for (const [k, col] of [['cut', '#ef4444'], ['fill', '#3b82f6']]) {
+      const so = R[k].solid; if (!so.tris.length || Math.abs(meshVolume(so.pts, so.tris)) < 1e-6) continue;
+      const d = addDTM(`Solid ${k.toUpperCase()} — ${tag}`, so.pts, so.tris);
+      d.solid = k; d.style = { ...DTM_DEFAULT, color: 'single', single: col, shade: true, flat: true, opacity: 0.8, edges: false };
+      out.vol[k] = Math.abs(meshVolume(so.pts, so.tris)); out.solids.push(d);
+    }
+  }
+  vr.made = { layer: out.layer || vr.made?.layer || null, solids: out.solids.length ? out.solids : (vr.made?.solids || []) };
+  emit('changed');
+  const msg = [out.layer ? `polygon batas: ${out.rings.cut} area CUT, ${out.rings.fill} area FILL → layer "${out.layer.name}"` : '', out.solids.length ? `solid ${out.solids.map(d => d.solid.toUpperCase()).join(' & ')} (${Object.entries(out.vol).map(([k, v]) => `${k} ${fmt(v, 3)} m³`).join(', ')})` : ''].filter(Boolean).join(' • ');
+  if (msg) toast(msg, 'ok');
+  return vr.made;
+}
 async function showVolume(vr) {
   vr.date = vr.date || new Date().toLocaleString('id-ID');
   const rows = volumeRows(vr);
@@ -2157,7 +2207,10 @@ async function showVolume(vr) {
   extra += `<p class="muted small">${esc(VOLUME_METHOD)} Waktu hitung ${(vr.ms / 1000).toFixed(2)} dtk. Bandingkan luas cut / fill dengan Surpac memakai baris <b>luas plan</b> maupun <b>luas permukaan miring</b> — keduanya dilaporkan agar jelas definisi luas mana yang dipakai.</p>`;
   const html = report(vr.title, rows, extra);
   for (;;) {
-    const res = await message(vr.title, html, { wide: true, buttons: [{ label: 'CSV', value: 'csv' }, { label: 'TXT', value: 'txt' }, { label: 'PDF', value: 'pdf' }, { label: 'Tutup', primary: true, value: true }] });
+    const outBtns = vr.pieces ? [...(!vr.made?.layer ? [{ label: 'Polygon batas cut/fill', value: 'opoly' }] : []), ...(!vr.made?.solids?.length ? [{ label: 'Solid cut/fill 3D', value: 'osolid' }] : [])] : [];
+    const res = await message(vr.title, html, { wide: true, buttons: [...outBtns, { label: 'CSV', value: 'csv' }, { label: 'TXT', value: 'txt' }, { label: 'PDF', value: 'pdf' }, { label: 'Tutup', primary: true, value: true }] });
+    if (res === 'opoly') { makeCutFillOutputs(vr, { poly: true, solid: false }); continue; }
+    if (res === 'osolid') { makeCutFillOutputs(vr, { poly: false, solid: true }); continue; }
     if ((res === 'csv' || res === 'txt' || res === 'pdf') && !(await askVolumeAuthor(vr))) continue;
     if (res === 'csv') await saveText('laporan_volume.csv', [{ name: 'CSV', extensions: ['csv'] }], volumeCSV(vr));
     else if (res === 'txt') await saveText('laporan_volume.txt', [{ name: 'Teks', extensions: ['txt'] }], volumeTXT(vr));

@@ -35,7 +35,7 @@ export function computeSection() {
   const line = sectionLine(); if (!line) return null;
   const L = lineLen(line); if (!(L > 0)) return null;
   const vch = [0]; for (let i = 1; i < line.length; i++) vch.push(vch[i - 1] + Math.hypot(line[i][0] - line[i - 1][0], line[i][1] - line[i - 1][1]));
-  const dtms = S.project.dtms.filter(d => d.visible && d.tris && d.tris.length).map((d, k) => { const idx = getIdx(d); return { name: d.name, color: DTM_COLORS[k % DTM_COLORS.length], segs: profileAlong(d, idx, line), idx }; }).filter(d => d.segs.length);
+  const dtms = S.project.dtms.filter(d => d.visible && !d.solid && d.tris && d.tris.length).map((d, k) => { const idx = getIdx(d); return { name: d.name, color: DTM_COLORS[k % DTM_COLORS.length], segs: profileAlong(d, idx, line), idx }; }).filter(d => d.segs.length);
   const hits = []; const src = S.section.src || null;
   for (const ly of S.project.layers) {
     if (!ly.visible) continue;

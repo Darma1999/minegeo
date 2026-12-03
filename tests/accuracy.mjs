@@ -794,6 +794,21 @@ sec('23. Analisa penampang (galian/timbunan, jarak & slope, luas)');
   check('Luas poligon penampang', 50, SEC.polyArea([[20, 101], [40, 101], [40, 106]]), 1e-9, 'm²');
 }
 
+sec('24. Batas polygon & solid area cut / fill');
+{
+  const mk = (f) => { const pts = [], tris = []; for (let j = 0; j <= 10; j++) for (let i = 0; i <= 10; i++) pts.push([537000 + i * 10, 49000 + j * 10, f(i * 10, j * 10)]); for (let j = 0; j < 10; j++) for (let i = 0; i < 10; i++) { const a = j * 11 + i; tris.push(a, a + 1, a + 12, a, a + 12, a + 11); } return { pts, tris }; };
+  const top = mk((x, y) => 100 + 0.1 * x + 0.02 * y), base = mk(() => 106);
+  const bnd = [{ name: 'b', pts: [[537010, 49010], [537090, 49010], [537090, 49090], [537050, 49050], [537010, 49090]] }];
+  const r = G.volumeExact(top, base, bnd, { collect: true });
+  for (const k of ['cut', 'fill']) {
+    const o = G.cutFillOutputs(r.pieces, k);
+    const A = o.rings.reduce((s, R) => { let a = 0; for (let i = 0; i < R.length; i++) { const p = R[i], q = R[(i + 1) % R.length]; a += (p[0] - R[0][0]) * (q[1] - R[0][1]) - (q[0] - R[0][0]) * (p[1] - R[0][1]); } return s + a / 2; }, 0);
+    check(`Polygon batas ${k.toUpperCase()}: luas = luas ${k} volume`, k === 'cut' ? r.total.areaCut : r.total.areaFill, A, 1e-6, 'm²');
+    check(`Solid ${k.toUpperCase()}: volume mesh = volume ${k}`, k === 'cut' ? r.total.cut : r.total.fill, Math.abs(G.meshVolume(o.solid.pts, o.solid.tris)), 1e-4, 'm³');
+    checkTrue(`Batas ${k.toUpperCase()} di garis nol cut/fill: Z permukaan 1 = permukaan 2`, o.rings.every(R => R.every(p => Math.abs(p[2] - (100 + 0.1 * (p[0] - 537000) + 0.02 * (p[1] - 49000))) < 1e-6)));
+  }
+}
+
 const pass = R.filter(r => r.ok).length;
 const fmtN = (v) => typeof v === 'number' ? (Math.abs(v) >= 1e6 ? v.toFixed(3) : +v.toPrecision(12)).toString() : String(v);
 let md = `# Laporan uji akurasi MineGeo\n\nTanggal: ${new Date().toISOString().slice(0, 10)} • ${pass}/${R.length} uji lulus\n\n`;

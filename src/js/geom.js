@@ -558,7 +558,7 @@ export function triangulatePolygon(poly) {
 }
 
 // top: dtm, base: dtm | number ; boundaries: [{name, pts}] (opsional)
-export function volumeExact(top, base, boundaries = null) {
+export function volumeExact(top, base, boundaries = null, opts = {}) {
   const bbTop = bboxOf(top.pts);
   const ox = bbTop[0], oy = bbTop[1];
   const T = triList(top, ox, oy);
@@ -574,15 +574,17 @@ export function volumeExact(top, base, boundaries = null) {
   const AK = ['cut', 'fill', 'area', 'areaCut', 'areaFill', 'area3dTop', 'area3dBase', 'areaCut3dTop', 'areaFill3dTop', 'areaCut3dBase', 'areaFill3dBase'];
   const mk = () => { const o = { maxCut: 0, maxFill: 0 }; for (const k of AK) o[k] = 0; return o; };
   const parts = bnds ? bnds.map(() => mk()) : [mk()];
+  // kumpulkan potongan area cut / fill (untuk batas polygon & solid) bila diminta
+  const col = opts.collect ? { ox, oy, cut: [], fill: [] } : null;
   const acc = (R, poly, pl, tp, bp) => {
     const a = pl[0], b = pl[1], c = pl[2];
     const ft = Math.sqrt(1 + tp[0] * tp[0] + tp[1] * tp[1]), fb = bp ? Math.sqrt(1 + bp[0] * bp[0] + bp[1] * bp[1]) : 1;
     const [A0] = areaCentroid(poly); if (A0 <= 0) return;
     R.area += A0; R.area3dTop += A0 * ft; R.area3dBase += A0 * fb;
     const pos = halfPlane(poly, a, b, c, 1);
-    if (pos.length > 2) { const [Ap, cx, cy] = areaCentroid(pos); if (Ap > 0) { R.cut += Ap * (a * cx + b * cy + c); R.areaCut += Ap; R.areaCut3dTop += Ap * ft; R.areaCut3dBase += Ap * fb; } }
+    if (pos.length > 2) { const [Ap, cx, cy] = areaCentroid(pos); if (Ap > 0) { R.cut += Ap * (a * cx + b * cy + c); R.areaCut += Ap; R.areaCut3dTop += Ap * ft; R.areaCut3dBase += Ap * fb; if (col) col.cut.push({ poly: pos, tp, bp }); } }
     const neg = halfPlane(poly, a, b, c, -1);
-    if (neg.length > 2) { const [An, cx, cy] = areaCentroid(neg); if (An > 0) { R.fill -= An * (a * cx + b * cy + c); R.areaFill += An; R.areaFill3dTop += An * ft; R.areaFill3dBase += An * fb; } }
+    if (neg.length > 2) { const [An, cx, cy] = areaCentroid(neg); if (An > 0) { R.fill -= An * (a * cx + b * cy + c); R.areaFill += An; R.areaFill3dTop += An * ft; R.areaFill3dBase += An * fb; if (col) col.fill.push({ poly: neg, tp, bp }); } }
     for (const p of poly) { const d = a * p[0] + b * p[1] + c; if (d > R.maxCut) R.maxCut = d; if (-d > R.maxFill) R.maxFill = -d; }
   };
   for (const t of T) {
@@ -606,5 +608,73 @@ export function volumeExact(top, base, boundaries = null) {
   parts.forEach(p => { for (const k of AK) total[k] += p[k]; total.maxCut = Math.max(total.maxCut, p.maxCut); total.maxFill = Math.max(total.maxFill, p.maxFill); });
   const fin = (r) => ({ ...r, net: r.cut - r.fill });
   if (!(total.area > 0)) throw new Error('Tidak ada area tumpang tindih antara permukaan / batas');
-  return { total: fin(total), parts: bnds ? parts.map((p, k) => ({ name: bnds[k].name, ...fin(p) })) : null };
+  return { total: fin(total), parts: bnds ? parts.map((p, k) => ({ name: bnds[k].name, ...fin(p) })) : null, pieces: col };
 }
+// ---------- batas polygon & solid area CUT / FILL dari potongan volumeExact (opts.collect) ----------
+// Potongan bersebelahan berbagi sisi yang sama (tanpa T-junction), sehingga batas = sisi yang hanya dimiliki satu potongan.
+// rings: cincin tertutup [[x,y,z]] (luar berlawanan jarum jam, lubang searah jarum jam; Z = permukaan 1)
+// solid: mesh tertutup { pts, tris } — atas = permukaan 1, bawah = permukaan 2, dinding tegak di batas luar
+export function cutFillOutputs(col, kind, snap = 1e-4) {
+  const L = col[kind] || [], ox = col.ox, oy = col.oy;
+  const key = (x, y) => Math.round(x / snap) + ',' + Math.round(y / snap);
+  const zOf = (pl, x, y) => pl[0] * x + pl[1] * y + pl[2];
+  const edges = new Map();   // "ka|kb" → { a, b, za, zb, ba, bb }
+  const pts = [], tris = [], top = new Map(), bot = new Map();
+  const vTop = (x, y, z) => { const k = key(x, y); let i = top.get(k); if (i === undefined) { i = pts.length; pts.push([x + ox, y + oy, z]); top.set(k, i); } return i; };
+  const vBot = (x, y, z) => { const k = key(x, y); let i = bot.get(k); if (i === undefined) { i = pts.length; pts.push([x + ox, y + oy, z]); bot.set(k, i); } return i; };
+  let area = 0;
+  for (const pc of L) {
+    let P = pc.poly; let s2 = 0; for (let i = 0; i < P.length; i++) { const p = P[i], q = P[(i + 1) % P.length]; s2 += p[0] * q[1] - q[0] * p[1]; }
+    if (Math.abs(s2) < 1e-14) continue;
+    { const bq = pc.bp || [0, 0, 0]; if (P.every(p => Math.abs(zOf(pc.tp, p[0], p[1]) - zOf(bq, p[0], p[1])) < 1e-6)) continue; }   // tebal nol (permukaan berimpit) → bukan cut / fill
+    if (s2 < 0) P = P.slice().reverse(); area += Math.abs(s2) / 2;
+    // buang titik ganda (setelah dibulatkan)
+    const Q = []; for (const p of P) { if (!Q.length || key(Q[Q.length - 1][0], Q[Q.length - 1][1]) !== key(p[0], p[1])) Q.push(p); }
+    if (Q.length > 2 && key(Q[0][0], Q[0][1]) === key(Q[Q.length - 1][0], Q[Q.length - 1][1])) Q.pop();
+    if (Q.length < 3) continue;
+    const bp = pc.bp || [0, 0, 0];
+    const it = Q.map(p => vTop(p[0], p[1], zOf(pc.tp, p[0], p[1]))), ib = Q.map(p => vBot(p[0], p[1], zOf(bp, p[0], p[1])));
+    for (let i = 1; i < Q.length - 1; i++) { tris.push(it[0], it[i], it[i + 1]); tris.push(ib[0], ib[i + 1], ib[i]); }
+    for (let i = 0; i < Q.length; i++) {
+      const a = Q[i], b = Q[(i + 1) % Q.length], ka = key(a[0], a[1]), kb = key(b[0], b[1]);
+      const rk = kb + '|' + ka;
+      if (edges.has(rk)) { edges.delete(rk); continue; }   // sisi bersama → bukan batas
+      edges.set(ka + '|' + kb, { ka, kb, a, b, ta: it[i], tb: it[(i + 1) % Q.length], ba: ib[i], bb: ib[(i + 1) % Q.length] });
+    }
+  }
+  // dinding tegak di sepanjang batas (diabaikan bila tebal nol: garis nol cut/fill)
+  for (const e of edges.values()) {
+    const ha = Math.abs(pts[e.ta][2] - pts[e.ba][2]), hb = Math.abs(pts[e.tb][2] - pts[e.bb][2]);
+    if (ha < 1e-9 && hb < 1e-9) continue;
+    if (ha > 1e-9) tris.push(e.ta, e.ba, e.bb); if (hb > 1e-9) tris.push(e.ta, e.bb, e.tb);
+  }
+  // rangkai sisi batas menjadi cincin
+  const from = new Map(); for (const e of edges.values()) { if (!from.has(e.ka)) from.set(e.ka, []); from.get(e.ka).push(e); }
+  const used = new Set(), rings = [];
+  for (const e0 of edges.values()) {
+    if (used.has(e0)) continue;
+    const R = []; let e = e0; let guard = 0;
+    while (e && !used.has(e) && guard++ < 1e7) {
+      used.add(e); R.push([e.a[0] + ox, e.a[1] + oy, pts[e.ta][2]]);
+      const nx = (from.get(e.kb) || []).filter(x => !used.has(x)); e = nx[0] || null;
+    }
+    if (R.length >= 3) rings.push(simplifyRing(R));
+  }
+  return { rings: rings.filter(r => r.length >= 3), solid: { pts, tris }, area };
+}
+// buang titik segaris (tegak lurus < 1e-7 m) pada cincin tertutup
+function simplifyRing(R) {
+  let P = R.slice(); let changed = true;
+  while (changed && P.length > 3) {
+    changed = false;
+    for (let i = 0; i < P.length && P.length > 3; i++) {
+      const a = P[(i - 1 + P.length) % P.length], b = P[i], c = P[(i + 1) % P.length];
+      const cr = (b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0]), L = Math.hypot(c[0] - a[0], c[1] - a[1]) || 1;
+      const zl = Math.abs(((b[2] - a[2]) * Math.hypot(c[0] - a[0], c[1] - a[1])) - ((c[2] - a[2]) * Math.hypot(b[0] - a[0], b[1] - a[1])));
+      if (Math.abs(cr) / L < 1e-7 && zl < 1e-6 * L) { P.splice(i, 1); i--; changed = true; }
+    }
+  }
+  return P;
+}
+// volume mesh tertutup (teorema divergensi) — untuk memeriksa solid
+export function meshVolume(pts, tris) { let v = 0; const o = pts[0] || [0, 0, 0]; const r = (p) => [p[0] - o[0], p[1] - o[1], p[2] - o[2]]; for (let i = 0; i < tris.length; i += 3) { const a = r(pts[tris[i]]), b = r(pts[tris[i + 1]]), c = r(pts[tris[i + 2]]); v += (a[0] * (b[1] * c[2] - b[2] * c[1]) - a[1] * (b[0] * c[2] - b[2] * c[0]) + a[2] * (b[0] * c[1] - b[1] * c[0])) / 6; } return v; }

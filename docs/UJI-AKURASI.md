@@ -1,6 +1,6 @@
 # Laporan uji akurasi MineGeo
 
-Tanggal: 2026-12-03 • 261/261 uji lulus
+Tanggal: 2026-12-03 • 267/267 uji lulus
 
 Setiap uji membandingkan hasil MineGeo dengan nilai teoretis yang diketahui pasti (rumus geometri, bidang analitik, nilai referensi UTM). Koordinat uji memakai angka UTM besar (E 538.000, N 9.935.000) untuk memastikan tidak ada kehilangan presisi.
 
@@ -35,7 +35,7 @@ Setiap uji membandingkan hasil MineGeo dengan nilai teoretis yang diketahui past
 
 | Uji | Nilai seharusnya | Hasil MineGeo | Deviasi | Toleransi | Status |
 |---|---|---|---|---|---|
-| Interpolasi Z pada bidang (200 titik acak, deviasi maks) | 0 m | 5.54223333893e-13 m | 5.5e-13 | 0.000001 | ✅ lulus |
+| Interpolasi Z pada bidang (200 titik acak, deviasi maks) | 0 m | 5.68434188608e-13 m | 5.7e-13 | 0.000001 | ✅ lulus |
 | Z sepanjang breakline crest (deviasi maks) | 0 m | 0 m | 0.0e+0 | 0.000001 | ✅ lulus |
 | Sisi segitiga yang memotong breakline | 0 buah | 0 buah | 0.0e+0 | 0 | ✅ lulus |
 | Persilangan breakline beda Z terdeteksi sebagai error | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
@@ -48,7 +48,7 @@ Setiap uji membandingkan hasil MineGeo dengan nilai teoretis yang diketahui past
 | Penyederhanaan 5 cm: vertex berkurang, bentuk menyimpang < 5 cm | benar 208 → 64 | benar 208 → 64 | 0.0e+0 | 0 | ✅ lulus |
 | Batas polygon: kontur tertutup terpotong jadi 1 busur di dalam batas | benar 1 | benar 1 | 0.0e+0 | 0 | ✅ lulus |
 | Panjang busur setengah lingkaran r 20 m | 62.8318530718 m | 62.8224029779 m | 9.5e-3 | 0.5 | ✅ lulus |
-| Kontur 500 rb segitiga, 99 level < 4 dtk (0.36 dtk) | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| Kontur 500 rb segitiga, 99 level < 4 dtk (0.56 dtk) | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
 
 ## 4. Volume (metode eksak segitiga TIN)
 
@@ -380,3 +380,14 @@ Setiap uji membandingkan hasil MineGeo dengan nilai teoretis yang diketahui past
 | Jarak miring | 50.2493781056 m | 50.2493781056 m | 0.0e+0 | 1e-9 | ✅ lulus |
 | Rasio 1:n | 10  | 10  | 0.0e+0 | 1e-9 | ✅ lulus |
 | Luas poligon penampang | 50 m² | 50 m² | 0.0e+0 | 1e-9 | ✅ lulus |
+
+## 24. Batas polygon & solid area cut / fill
+
+| Uji | Nilai seharusnya | Hasil MineGeo | Deviasi | Toleransi | Status |
+|---|---|---|---|---|---|
+| Polygon batas CUT: luas = luas cut volume | 2240 m² | 2240 m² | 0.0e+0 | 0.000001 | ✅ lulus |
+| Solid CUT: volume mesh = volume cut | 4949.33333333 m³ | 4949.33333333 m³ | 1.8e-12 | 0.0001 | ✅ lulus |
+| Batas CUT di garis nol cut/fill: Z permukaan 1 = permukaan 2 | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| Polygon batas FILL: luas = luas fill volume | 2560 m² | 2560 m² | 0.0e+0 | 0.000001 | ✅ lulus |
+| Solid FILL: volume mesh = volume fill | 5802.66666667 m³ | 5802.66666667 m³ | 3.5e-11 | 0.0001 | ✅ lulus |
+| Batas FILL di garis nol cut/fill: Z permukaan 1 = permukaan 2 | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
