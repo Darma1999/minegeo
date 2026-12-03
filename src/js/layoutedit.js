@@ -6,7 +6,7 @@
 // - panel Item (tampil / kunci / urutan / ganti nama) + Properti item + pengaturan halaman
 // - undo / redo, salin / tempel / gandakan, panah keyboard, klik kanan
 // - simpan ke proyek (otomatis), simpan / buka templat (.mgl, impor .qpt QGIS), ekspor PDF / PNG / SVG
-import { S, emit, on } from './state.js';
+import { S, emit, on, extent } from './state.js';
 import * as LT from './layout.js';
 import { toast, form, message, esc, holdModal, contextMenu, closeContextMenu } from './ui.js';
 
@@ -15,6 +15,8 @@ let E = null;          // keadaan editor yang terbuka
 let HOOKED = false;
 let VIEW_CENTER = null; // fungsi → [x,y] pusat tampilan peta utama (diisi app.js)
 export function setViewCenterFn(fn) { VIEW_CENTER = fn; }
+let VIEW_ANG = null;   // fungsi → { az, el, ex } sudut pandang jendela peta (diisi app.js)
+export function setViewAngleFn(fn) { VIEW_ANG = fn; }
 const POLY = new Set(['line', 'polyline', 'polygon', 'arrow']);
 const ADD_TOOLS = ['map', 'picture', 'label', 'legend', 'scalebar', 'north', 'table', 'rect', 'ellipse'];
 const DRAW_TOOLS = ['polyline', 'polygon', 'arrow'];
@@ -180,9 +182,10 @@ export async function saveTemplate(L, outPath = null) {
 // ======================================================================
 export const editorState = () => E;
 export function openEditor(L) {
-  if (E) { switchLayout(L); return E; }
-  const release = holdModal();
-  const root = document.createElement('div'); root.className = 'lyed'; root.tabIndex = -1;
+  if (E) { switchLayout(L); setWin({ min: false }); return E; }
+  // jendela tata letak TIDAK mengunci aplikasi: jendela peta tetap bisa dipakai menggambar / mengedit
+  const release = () => { };
+  const root = document.createElement('div'); root.className = 'lyed win'; root.tabIndex = -1;
   root.innerHTML = `
   <div class="ly-top">
     <div class="ly-title"><span class="ly-badge">TATA LETAK</span><select class="ly-pick" title="Ganti tata letak"></select></div>
@@ -209,6 +212,7 @@ export function openEditor(L) {
     <div class="ly-grp ly-panes">
       <button class="lb ico" data-a="pane-tools" title="Sembunyikan / tampilkan panel alat">◧</button><button class="lb ico" data-a="pane-side" title="Sembunyikan / tampilkan panel item & properti">◨</button><button class="lb ico" data-a="pane-swap" title="Pindahkan panel item & properti ke kiri / kanan">⇄</button>
     </div>
+    <div class="ly-grp ly-winbtns"><button class="lb ico" data-a="win-min" title="Kecilkan jendela tata letak (jendela peta tetap bisa dipakai)">▁</button><button class="lb ico" data-a="win-max" title="Perbesar / kembalikan ukuran jendela tata letak">⤢</button></div>
     <button class="lb ly-close" data-a="close" title="Tutup editor (tata letak tetap tersimpan di proyek)">Tutup ✕</button>
   </div>
   <div class="ly-body">
@@ -238,8 +242,8 @@ export function openEditor(L) {
     cache: new Map(), ver: 1, space: false, activeNode: -1, clip: null, raf: 0, offs: []
   };
   E.ctx = E.cv.getContext('2d');
-  if (!HOOKED) { HOOKED = true; on('layout-redraw', () => draw()); on('changed', () => { if (E) { E.ver++; draw(); } }); }
-  bindUI(); bindPanes(); fitPage(); setTool('select'); refreshAll();
+  if (!HOOKED) { HOOKED = true; on('layout-redraw', () => draw()); on('changed', () => { if (E) { E.ver++; draw(); } }); on('visual', () => { if (E) { E.ver++; draw(); } }); }
+  bindUI(); bindPanes(); bindWin(); fitPage(); setTool('select'); refreshAll();
   requestAnimationFrame(() => { fitPage(); draw(); });
   root.focus();
   return E;
@@ -264,6 +268,48 @@ function refreshAll() { refreshPick(); refreshList(); refreshProps(); draw(); }
 const toS = (u, v) => [E.ox + u * E.z, E.oy + v * E.z];
 const toP = (sx, sy) => [(sx - E.ox) / E.z, (sy - E.oy) / E.z];
 function canvasXY(e) { const r = E.cv.getBoundingClientRect(); return [e.clientX - r.left, e.clientY - r.top]; }
+// ---------- jendela tata letak: geser, ubah ukuran, perbesar, kecilkan; aktif / tidak aktif ----------
+const WIN_KEY = 'mg-ly-win';
+export function winState() {
+  let st = {}; try { st = JSON.parse(localStorage.getItem(WIN_KEY) || '{}') || {}; } catch { }
+  const W = innerWidth, H = innerHeight;
+  const d = { x: Math.round(W * 0.28), y: 70, w: Math.round(W * 0.72) - 8, h: H - 78 };
+  return { x: isFinite(st.x) ? st.x : d.x, y: isFinite(st.y) ? st.y : d.y, w: st.w > 0 ? st.w : d.w, h: st.h > 0 ? st.h : d.h, max: !!st.max, min: !!st.min };
+}
+export function setWin(ch = {}) {
+  const st = { ...winState(), ...ch };
+  st.w = Math.max(640, Math.min(innerWidth, st.w)); st.h = Math.max(360, Math.min(innerHeight, st.h));
+  st.x = Math.max(-st.w + 160, Math.min(innerWidth - 160, st.x)); st.y = Math.max(0, Math.min(innerHeight - 40, st.y));
+  try { localStorage.setItem(WIN_KEY, JSON.stringify(st)); } catch { }
+  if (!E) return st;
+  const r = E.root; r.classList.toggle('max', st.max); r.classList.toggle('min', st.min && !st.max);
+  if (st.max) { r.style.left = r.style.top = r.style.width = r.style.height = ''; }
+  else { r.style.left = st.x + 'px'; r.style.top = st.y + 'px'; r.style.width = st.w + 'px'; r.style.height = st.min ? '' : st.h + 'px'; }
+  r.querySelector('[data-a="win-max"]')?.classList.toggle('on', st.max);
+  requestAnimationFrame(() => draw());
+  return st;
+}
+function setActive(on) { if (!E) return; E.active = on; E.root.classList.toggle('inactive', !on); }
+function bindWin() {
+  const r = E.root; setWin({}); setActive(true);
+  r.querySelector('[data-a="win-max"]').addEventListener('click', () => { const st = winState(); setWin({ max: !st.max, min: false }); });
+  r.querySelector('[data-a="win-min"]').addEventListener('click', () => { const st = winState(); setWin({ min: !st.min, max: false }); });
+  // geser jendela lewat bar atas (bukan tombol / pilihan)
+  r.querySelector('.ly-top').addEventListener('mousedown', (e) => {
+    if (e.button !== 0 || e.target.closest('button,select,input,label,a,.ly-dd') || r.classList.contains('max')) return;
+    e.preventDefault(); const b = r.getBoundingClientRect(); const ox = e.clientX - b.left, oy = e.clientY - b.top; r.classList.add('dragging');
+    const mv = (ev) => { r.style.left = Math.max(-b.width + 160, Math.min(innerWidth - 160, ev.clientX - ox)) + 'px'; r.style.top = Math.max(0, Math.min(innerHeight - 40, ev.clientY - oy)) + 'px'; };
+    const up = () => { r.classList.remove('dragging'); removeEventListener('mousemove', mv); removeEventListener('mouseup', up); const q = r.getBoundingClientRect(); setWin({ x: Math.round(q.left), y: Math.round(q.top) }); };
+    addEventListener('mousemove', mv); addEventListener('mouseup', up);
+  });
+  r.querySelector('.ly-top').addEventListener('dblclick', (e) => { if (e.target.closest('button,select,input')) return; const st = winState(); setWin({ max: !st.max, min: false }); });
+  // ubah ukuran (sudut kanan-bawah) → simpan
+  if (typeof ResizeObserver !== 'undefined') { let t = 0; const ro = new ResizeObserver(() => { if (!E || r.classList.contains('max') || r.classList.contains('min')) return; clearTimeout(t); t = setTimeout(() => { const q = r.getBoundingClientRect(); const st = winState(); if (Math.abs(q.width - st.w) > 2 || Math.abs(q.height - st.h) > 2) setWin({ w: Math.round(q.width), h: Math.round(q.height) }); }, 150); }); ro.observe(r); E.offs.push(() => ro.disconnect()); }
+  // aktif bila diklik di dalam jendela tata letak; klik di jendela peta → pintasan keyboard kembali ke peta
+  const onDown = (e) => { if (!E) return; const inside = r.contains(e.target) || !!e.target.closest?.('.modal-back,.ctxmenu'); if (inside !== E.active) setActive(inside); };
+  document.addEventListener('pointerdown', onDown, true); E.offs.push(() => document.removeEventListener('pointerdown', onDown, true));
+  const onWinResize = () => setWin({}); addEventListener('resize', onWinResize); E.offs.push(() => removeEventListener('resize', onWinResize));
+}
 // panel samping: sembunyikan / tampilkan, ubah lebar, pindah kiri / kanan, tinggi daftar item — tersimpan
 const PANE_KEY = 'mg-ly-panes';
 export function paneState() { let st = {}; try { st = JSON.parse(localStorage.getItem(PANE_KEY) || '{}') || {}; } catch { } return { tools: st.tools !== false, side: st.side !== false, left: !!st.left, sideW: +st.sideW || 320, itemsH: +st.itemsH || 0 }; }
@@ -396,7 +442,7 @@ export function drawNow() {
 // isi peta di editor: raster tersimpan (cache) → geser / ubah ukuran item lain tetap cepat
 function mapRaster(g, m) {
   const L = E.L; const ov = m.overview && L.items.find(x => x.id === m.overview.mapId);
-  const key = JSON.stringify([m.center, m.scale, m.mapRot, m.w, m.h, m.layers, m.images, m.dtm, m.lineScale, m.pointScale, m.ctLabels, m.ptLabels, m.lblScale, m.grid, m.overview, m.bg, ov ? [ov.center, ov.scale, ov.w, ov.h, ov.mapRot] : 0, E.ver]);
+  const key = JSON.stringify([m.center, m.scale, m.mapRot, m.w, m.h, m.layers, m.images, m.dtm, m.view, m.az, m.el, m.zex, m.cz, m.lineScale, m.pointScale, m.ctLabels, m.ptLabels, m.lblScale, m.grid, m.overview, m.bg, ov ? [ov.center, ov.scale, ov.w, ov.h, ov.mapRot] : 0, E.ver]);
   const dpr = devicePixelRatio || 1; let k = E.z * dpr * (E.fast ? 0.5 : 1);
   k = Math.min(k, 4096 / m.w, 4096 / m.h);
   let c = E.cache.get(m.id);
@@ -571,7 +617,7 @@ function onDown(e) {
   if (E.tool === 'content') {
     const m = hitMapAt(p); if (!m) return;
     if (!E.sel.has(m.id)) { E.sel = new Set([m.id]); refreshList(); refreshProps(); }
-    pushUndo(); E.drag = { kind: 'content', m, s0: [sx, sy], c0: m.center.slice() }; E.fast = true; return;
+    pushUndo(); if (LT.is3D(m)) LT.ensureZ(m); E.drag = { kind: 'content', m, s0: [sx, sy], c0: m.center.slice(), cz0: m.cz }; E.fast = true; return;
   }
   if (E.tool === 'nodes') {
     const one = single();
@@ -629,6 +675,11 @@ function onMove(e) {
   }
   if (d.kind === 'resize') { doResize(d, p, e.shiftKey, noSnap); liveGeom(); draw(); return; }
   if (d.kind === 'rot') { let a = Math.atan2(p[1] - d.c[1], p[0] - d.c[0]) * 180 / Math.PI + 90; if (e.shiftKey) a = Math.round(a / 15) * 15; a = ((a % 360) + 540) % 360 - 180; d.it.rot = +a.toFixed(2); liveGeom(); draw(); return; }
+  if (d.kind === 'content' && LT.is3D(d.m)) {
+    const m = d.m; const a = toLocal(m, ...toP(...d.s0)), b = toLocal(m, ...p);
+    const w = LT.proj3({ ...m, center: d.c0, cz: d.cz0 }).pan(b[0] - a[0], b[1] - a[1]);
+    m.center = [d.c0[0] + w[0], d.c0[1] + w[1]]; m.cz = d.cz0 + w[2]; draw(); return;
+  }
   if (d.kind === 'content') {
     const m = d.m; const T = LT.mapTr({ ...m, center: d.c0 });
     const a = toLocal(m, ...toP(...d.s0)), b = toLocal(m, ...p);
@@ -719,6 +770,7 @@ function onWheel(e) {
     const m = hitMapAt(p);
     if (m) {
       beginEdit(); const f = Math.pow(e.shiftKey ? 1.05 : 1.25, e.deltaY > 0 ? 1 : -1);
+      if (LT.is3D(m)) { m.scale = Math.max(1, Math.round(m.scale * f)); clearTimeout(E.wheelT); E.wheelT = setTimeout(() => { endEdit(); refreshProps(); }, 400); draw(); updateStatus(); return; }
       const lp = toLocal(m, ...p); const T0 = LT.mapTr(m); const w0 = T0.from(lp[0], lp[1]);
       m.scale = Math.max(1, Math.round(m.scale * f)); const T1 = LT.mapTr(m); const w1 = T1.from(lp[0], lp[1]);
       m.center = [m.center[0] + w0[0] - w1[0], m.center[1] + w0[1] - w1[1]];
@@ -773,7 +825,7 @@ export function addItem(type, o = {}) {
 // ======================================================================
 const typing = (t) => t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.tagName === 'SELECT' || t.isContentEditable);
 function onKey(e) {
-  if (!E) return;
+  if (!E || !E.active) return;   // jendela peta sedang dipakai → pintasan milik aplikasi utama
   if (document.querySelector('.modal-back') || document.querySelector('.ctxmenu')) return;   // dialog / menu di atas editor
   const k = e.key, ctrl = e.ctrlKey || e.metaKey;
   if (typing(e.target)) { if (k === 'Escape') { e.target.blur(); e.preventDefault(); } e.stopPropagation(); return; }
@@ -1024,9 +1076,15 @@ function mapProps(m) {
       <div class="row2">${F('num', 'center.0', 'Pusat E', { ...o, step: 1 })}${F('num', 'center.1', 'Pusat N', { ...o, step: 1 })}</div>
       ${F('num', 'mapRot', 'Rotasi isi peta', { ...o, unit: '°', step: 1 })}
       <div class="row2"><button class="lb" data-act="map-fit" title="Pusat & skala menyesuaikan seluruh data">Sesuaikan ke data</button><button class="lb" data-act="map-view" title="Pusat dari tampilan jendela utama">Dari tampilan utama</button></div>
+      <label class="pr"><span class="pl">Zoom objek — cari area di peta</span><select data-act="zoomto" title="Pusat & skala peta menyesuaikan area yang dipilih">${zoomTargets().map(([a, b]) => `<option value="${esc(a)}">${esc(b)}</option>`).join('')}</select></label>
       <div class="muted" style="font-size:11px">Alat <b>Geser isi peta (C)</b>: seret untuk menggeser, roda mouse untuk skala.</div>`) +
+    grp('Tampilan 2D / 3D', `${F('select', 'view', 'Tampilan peta', { ...o, value: m.view || 'plan', options: [['plan', 'Denah 2D (plan)'], ['3d', '3D (perspektif ortografis)']] })}
+      ${LT.is3D(m) ? `<div class="row2">${F('range', 'az', 'Azimuth pandang', { ...o, min: 0, max: 360, step: 1, value: m.az ?? 35 })}${F('range', 'el', 'Elevasi pandang', { ...o, min: 0, max: 90, step: 1, value: m.el ?? 35 })}</div>
+      <div class="row2">${F('num', 'zex', 'Eksagerasi Z', { ...o, step: 0.1, min: 0.1, value: m.zex ?? 1 })}${F('num', 'cz', 'Elevasi pusat', { ...o, step: 1 })}</div>
+      <div class="row2"><button class="lb" data-act="map-ang" title="Sudut azimuth / elevasi & eksagerasi Z sama dengan jendela peta">Sudut dari jendela peta</button><button class="lb" data-act="map-iso" title="Isometrik 35° / 35°">Isometrik</button></div>
+      <div class="muted" style="font-size:11px">3D: seret dengan alat <b>Geser isi peta (C)</b> untuk menggeser, roda = skala. Grid koordinat & label kontur tidak digambar di 3D.</div>` : ''}`) +
     grp('Layer & isi', `${lyHtml}
-      <div class="row2">${F('check', 'images', 'Citra / orthophoto', o)}${F('select', 'dtm', 'DTM', { ...o, options: [['none', 'tidak'], ['wire', 'jaring tipis']] })}</div>
+      <div class="row2">${F('check', 'images', 'Citra / orthophoto', o)}${F('select', 'dtm', 'DTM', { ...o, value: m.dtm || 'none', options: [['style', 'sesuai tampilan DTM'], ['wire', 'jaring tipis'], ['none', 'tidak']] })}</div>
       <div class="row2">${F('check', 'ctLabels', 'Label kontur', o)}${F('check', 'ptLabels', 'Label titik / deskripsi', o)}</div>
       <div class="row2">${F('num', 'lineScale', 'Skala tebal garis', { ...o, step: 0.1, min: 0.1 })}${F('num', 'pointScale', 'Skala titik', { ...o, step: 0.1, min: 0.1 })}</div>${F('num', 'lblScale', 'Skala huruf label', { ...o, step: 0.1, min: 0.2, value: m.lblScale ?? 1 })}`, false) +
     grp('Grid koordinat', `<div class="row2">${F('check', 'grid.on', 'Tampilkan grid', o)}${F('num', 'grid.iv', 'Interval (0 = otomatis)', { ...o, unit: 'm', step: 1, min: 0 })}</div>
@@ -1056,6 +1114,7 @@ function bindProps() {
   const el = E.props;
   const onInput = (e, final) => {
     const t = e.target; if (t.dataset.act === 'dyn') { if (!final) return; insertDyn(t.value); t.value = ''; return; }
+    if (t.dataset.act === 'zoomto') { if (!final || !t.value) return; const it = single(); if (it && it.type === 'map') zoomTo(it, t.value); t.value = ''; return; }
     const p = t.dataset.p; if (!p) return;
     const type = t.dataset.t; let v = type === 'check' ? t.checked : type === 'num' || type === 'range' ? parseFloat(t.value) : t.value;
     if ((type === 'num' || type === 'range') && !isFinite(v)) return;
@@ -1071,6 +1130,8 @@ function bindProps() {
     const it = single(); const a = b.dataset.act;
     if (a === 'map-fit' && it) mapFit(it);
     if (a === 'map-view' && it) mapFromView(it);
+    if (a === 'map-ang' && it) mapAnglesFromView(it);
+    if (a === 'map-iso' && it) { pushUndo(); it.az = 35; it.el = 35; E.cache.delete(it.id); refreshProps(); draw(); }
     if (a === 'pic-file' && it) { const p = api?.pickFile ? await api.pickFile({ title: 'Pilih gambar / logo', filters: [{ name: 'Gambar', extensions: ['png', 'jpg', 'jpeg', 'svg', 'gif', 'webp'] }] }) : null; if (!p) return; const src = await LT.fileDataURL(p); if (!src) { toast('Gambar tidak terbaca', 'error'); return; } pushUndo(); it.src = src; if (it.name === 'Gambar' || it.name === 'Logo') it.name = p.split(/[\\/]/).pop(); refreshProps(); refreshList(); draw(); }
     if (a === 'pic-clear' && it) { pushUndo(); it.src = ''; refreshProps(); draw(); }
     if (a === 'le-up' || a === 'le-dn') { if (!it) return; pushUndo(); const ks = LT.legendAuto(E.L, it).map(x => x.key); const i = ks.indexOf(b.dataset.key), j = a === 'le-up' ? i - 1 : i + 1; if (i < 0 || j < 0 || j >= ks.length) return; [ks[i], ks[j]] = [ks[j], ks[i]]; it.order = ks; refreshProps(); draw(); }
@@ -1099,6 +1160,7 @@ export function applyItem(it, p, v, inp, final = true) {
   else if (p === 'rowH' || p === 'colW') { it[p] = String(v).split(/[,;\s]+/).map(Number).filter(x => x > 0); }
   else if (p === 'overview.mapId') { it.overview = v ? { ...(it.overview || { color: '#ef4444', width: 0.6 }), mapId: v } : null; }
   else if (p.startsWith('overview.')) { if (!it.overview) return; setP(it, p, v); }
+  else if (p === 'view') { it.view = v; if (v === '3d') { LT.ensureZ(it); if (it.az === undefined) it.az = 35; if (it.el === undefined) it.el = 35; if (!(it.zex > 0)) it.zex = 1; } E.cache.delete(it.id); if (final) refreshProps(); }
   else if (p === 'mapId') it.mapId = v || null;
   else if (p === 'style' && it.type === 'north') it.style = +v;
   else if (p.startsWith('center.')) { if (!it.center) it.center = [0, 0]; it.center[+p.slice(7)] = v; }
@@ -1123,6 +1185,42 @@ function applyPage(p, v, inp) {
 }
 function resizePage(w, h) { const L = E.L; if (E.scaleItems) scaleLayout(L, w, h); else { L.page.w = w; L.page.h = h; } }
 function mapFit(m) { pushUndo(); m.center = null; LT.ensureMapCenter(m); E.cache.delete(m.id); refreshProps(); draw(); }
+// zoom isi peta ke kotak dunia [x0,y0,x1,y1,z0,z1] (2D: pusat & skala; 3D: proyeksi 8 sudut)
+function niceRound(v) { const p = Math.pow(10, Math.max(0, Math.floor(Math.log10(v)) - 1)); return Math.ceil(v / p) * p; }
+export function mapFitBox(m, b) {
+  if (!b || !isFinite(b[0])) { toast('Tidak ada data untuk di-zoom', 'warn'); return false; }
+  pushUndo();
+  const z0 = isFinite(b[4]) ? b[4] : 0, z1 = isFinite(b[5]) ? b[5] : z0;
+  m.center = [(b[0] + b[2]) / 2, (b[1] + b[3]) / 2]; m.cz = (z0 + z1) / 2;
+  let need;
+  if (LT.is3D(m)) {
+    const T = LT.proj3({ ...m, scale: 1000 }); const cs = []; for (const x of [b[0], b[2]]) for (const y of [b[1], b[3]]) for (const z of [z0, z1]) cs.push(T.P([x, y, z]));
+    const ew = Math.max(...cs.map(q => q[0])) - Math.min(...cs.map(q => q[0])), eh = Math.max(...cs.map(q => q[1])) - Math.min(...cs.map(q => q[1]));
+    need = 1000 * Math.max(ew / m.w, eh / m.h);
+  } else {
+    const r = (m.mapRot || 0) * Math.PI / 180, c = Math.abs(Math.cos(r)), s2 = Math.abs(Math.sin(r)); const W = b[2] - b[0], H = b[3] - b[1];
+    need = Math.max((W * c + H * s2) / (m.w / 1000), (W * s2 + H * c) / (m.h / 1000));
+  }
+  m.scale = Math.max(10, niceRound(Math.max(need, 1) * 1.08));
+  E.cache.delete(m.id); refreshProps(); draw(); return true;
+}
+function bboxPts(list) { const b = [Infinity, Infinity, Infinity, -Infinity, -Infinity, -Infinity]; for (const P of list) for (const p of P) { if (p[0] < b[0]) b[0] = p[0]; if (p[1] < b[1]) b[1] = p[1]; if ((+p[2] || 0) < b[2]) b[2] = +p[2] || 0; if (p[0] > b[3]) b[3] = p[0]; if (p[1] > b[4]) b[4] = p[1]; if ((+p[2] || 0) > b[5]) b[5] = +p[2] || 0; } return isFinite(b[0]) ? [b[0], b[1], b[3], b[4], b[2], b[5]] : null; }
+export function zoomTargets() {
+  const o = [['', '— pilih area —'], ['all', 'Seluruh data'], ['active', 'Layer aktif' + (S.project.layers.find(l => l.id === S.activeLayerId) ? ` (${S.project.layers.find(l => l.id === S.activeLayerId).name})` : '')], ['sel', 'Objek terpilih di jendela peta']];
+  for (const l of S.project.layers) if (l.items.length) o.push(['ly:' + l.id, 'Layer: ' + l.name]);
+  for (const d of S.project.dtms) o.push(['dt:' + d.id, 'DTM: ' + d.name]);
+  return o;
+}
+export function zoomTo(m, what) {
+  let b = null;
+  if (what === 'all') { const e = extent(true); b = e ? [e[0], e[1], e[2], e[3], e[4], e[5]] : null; }
+  else if (what === 'active') { const l = S.project.layers.find(x => x.id === S.activeLayerId); b = l ? bboxPts(l.items.filter(i => !i.hidden).map(i => i.pts)) : null; }
+  else if (what === 'sel') { const sel = new Set((S.sel || []).map(x => x.itemId)); b = bboxPts(S.project.layers.flatMap(l => l.items.filter(i => sel.has(i.id)).map(i => i.pts))); if (!b) { toast('Belum ada objek terpilih di jendela peta', 'warn'); return false; } }
+  else if (what.startsWith('ly:')) { const l = S.project.layers.find(x => x.id === +what.slice(3)); b = l ? bboxPts(l.items.map(i => i.pts)) : null; }
+  else if (what.startsWith('dt:')) { const d = S.project.dtms.find(x => x.id === +what.slice(3)); b = d ? bboxPts([d.pts]) : null; }
+  return mapFitBox(m, b);
+}
+function mapAnglesFromView(m) { const a = VIEW_ANG ? VIEW_ANG() : null; if (!a) return; pushUndo(); m.view = '3d'; m.az = +(+a.az).toFixed(1); m.el = +(+a.el).toFixed(1); if (a.ex > 0) m.zex = a.ex; E.cache.delete(m.id); refreshProps(); draw(); }
 function mapFromView(m) { const c = VIEW_CENTER ? VIEW_CENTER() : null; if (!c) return; pushUndo(); m.center = [c[0], c[1]]; refreshProps(); draw(); }
 // selama menggeser: perbarui kotak X/Y/W/H/rotasi di panel tanpa membangun ulang
 function liveGeom() {

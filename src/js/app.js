@@ -821,7 +821,7 @@ function reorderList(kind, ids, how, targetId = null, after = false) {
   } else return false;
   if (res.map(o => o.id).join(',') === before) return false;
   checkpoint(); arr.splice(0, arr.length, ...res);
-  S.dirty = true; T.invalidateProj(); V.needsRebuild = true; V.needsStrings = true; V.render(); renderLeft(); updateTitle();
+  S.dirty = true; V.needsStrings = true; emit('visual');   // tampilan peta & tata letak ikut urutan baru
   cmdLog(`Urutan ${MS_NAME[kind]} diubah (${moving.length} dipindah ${{ top: 'ke paling atas', bottom: 'ke paling bawah', up: 'naik', down: 'turun', to: 'dengan seret' }[how]})`);
   return true;
 }
@@ -1794,6 +1794,7 @@ function init() {
     api.startupFile().then(p => { if (p) A.openProject(p); }).catch(() => { });
   } else window.addEventListener('beforeunload', (e) => { if (S.dirty) { e.preventDefault(); e.returnValue = ''; } });
   LE.setViewCenterFn(() => V.toWorld(V.C));
+  LE.setViewAngleFn(() => ({ az: V.az, el: V.el, ex: V.ex }));
   window.__mg = { S, V, run, emit, A, T, IMG, LE, LT, AT, OVP, layout: () => LY, togglePanel, reorder: reorderList, effStyle };
 }
 window.addEventListener('DOMContentLoaded', init);

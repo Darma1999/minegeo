@@ -5,6 +5,7 @@
 import { S, emit, extent } from './state.js';
 import * as IMG from './imagery.js';
 import { effStyle } from './styles.js';
+import { dtmStyle, paletteColor, slopeDeg } from './dtmstyle.js';
 import { toast, form, message, esc, holdModal } from './ui.js';
 import { PAPERS, niceIv, parseQPT } from './plot.js';
 
@@ -123,7 +124,7 @@ export function newLayout(name = 'Tata letak 1', paper = 'A3', orient = 'landsca
 const BASE = { x: 10, y: 10, w: 50, h: 30, rot: 0, hidden: false, locked: false, frame: { on: false, color: '#000000', width: 0.3 }, bg: { on: false, color: '#ffffff' }, opacity: 1 };
 export function makeItem(type, o = {}) {
   const d = {
-    map: { w: 200, h: 140, frame: { on: true, color: '#000000', width: 0.5 }, center: null, scale: 1000, mapRot: 0, layers: null, images: true, dtm: 'none', lineScale: 1, pointScale: 1, ctLabels: true, ptLabels: true,
+    map: { w: 200, h: 140, frame: { on: true, color: '#000000', width: 0.5 }, center: null, scale: 1000, mapRot: 0, layers: null, images: true, dtm: 'style', view: 'plan', az: 35, el: 35, zex: 1, lineScale: 1, pointScale: 1, ctLabels: true, ptLabels: true,
       grid: { on: true, iv: 0, style: 'lines', color: '#7c8a99', width: 0.15, labels: true, size: 2.2, dec: 0, ticks: true, frameStyle: 'none', sep: false }, overview: null },
     label: { w: 60, h: 10, text: 'Teks label', size: 10, color: '#000000', bold: false, italic: false, font: 'Segoe UI', align: 'left', valign: 'top', margin: 1, wrap: true },
     picture: { w: 30, h: 20, src: '', mode: 'fit' },
@@ -243,15 +244,92 @@ const DASHMAP = { dash: 'dash', dot: 'dot', dashdot: 'dashdot' };
 function mapLayers(m) {
   return S.project.layers.filter(l => (m.layers ? m.layers.includes(l.id) : l.visible));
 }
+// ---------- tampilan 3D (ortografis, sudut azimuth / elevasi seperti jendela peta) ----------
+export const is3D = (m) => m.view === '3d';
+export function ensureZ(m) { if (isFinite(m.cz)) return; const b = extent(true); m.cz = b ? (b[4] + b[5]) / 2 : 0; }
+export function proj3(m) {
+  ensureZ(m);
+  const k = 1000 / m.scale, D = Math.PI / 180, a = (+m.az || 0) * D, e = Math.max(-89.9, Math.min(90, +m.el || 0)) * D;
+  const f = [Math.sin(a) * Math.cos(e), Math.cos(a) * Math.cos(e), -Math.sin(e)];
+  const u = [Math.sin(a) * Math.sin(e), Math.cos(a) * Math.sin(e), Math.cos(e)];
+  const r = [f[1] * u[2] - f[2] * u[1], f[2] * u[0] - f[0] * u[2], f[0] * u[1] - f[1] * u[0]];
+  const [cx, cy] = m.center || [0, 0], cz = m.cz || 0, zx = +m.zex > 0 ? +m.zex : 1;
+  const P = (p) => { const dx = p[0] - cx, dy = p[1] - cy, dz = ((+p[2] || 0) - cz) * zx; return [m.w / 2 + (dx * r[0] + dy * r[1] + dz * r[2]) * k, m.h / 2 - (dx * u[0] + dy * u[1] + dz * u[2]) * k, dx * f[0] + dy * f[1] + dz * f[2]]; };
+  // geser layar (mm) → geser dunia
+  const pan = (du, dv) => { const a1 = -du / k, b1 = dv / k; return [r[0] * a1 + u[0] * b1, r[1] * a1 + u[1] * b1, (r[2] * a1 + u[2] * b1) / zx]; };
+  return { P, k, r, u, f, pan };
+}
+// ---------- DTM sesuai tampilan di jendela (warna tunggal / elevasi / kelas elevasi / kemiringan, bayangan, garis segitiga) ----------
+const hexRGB = (h) => { const x = String(h || '#8fa3b8').replace('#', ''); const v = x.length === 3 ? x.split('').map(c => c + c).join('') : x.padEnd(6, '0'); return [parseInt(v.slice(0, 2), 16), parseInt(v.slice(2, 4), 16), parseInt(v.slice(4, 6), 16)]; };
+function zRange(d) { let z0 = Infinity, z1 = -Infinity; for (const p of d.pts) { if (p[2] < z0) z0 = p[2]; if (p[2] > z1) z1 = p[2]; } if (!isFinite(z0)) { z0 = 0; z1 = 1; } if (z1 - z0 < 1e-6) z1 = z0 + 1; return [z0, z1]; }
+const niceStepL = (v) => { const p = Math.pow(10, Math.floor(Math.log10(v || 1))); const n = v / p; return (n <= 1 ? 1 : n <= 2 ? 2 : n <= 5 ? 5 : 10) * p; };
+export function dtmColorer(d, ds) {
+  let [z0, z1] = zRange(d);
+  if (ds.color === 'elev') return { fn: (A, B, C) => paletteColor(ds.palette, ((A[2] + B[2] + C[2]) / 3 - z0) / (z1 - z0)), z0, z1 };
+  if (ds.color === 'band') {
+    const iv = ds.interval > 0 ? ds.interval : niceStepL((z1 - z0) / 12); z0 = Math.floor(z0 / iv) * iv; let nb = Math.max(1, Math.ceil((z1 - z0) / iv - 1e-9)); if (nb > 256) nb = 256;
+    const cols = Array.from({ length: nb }, (_, k) => paletteColor(ds.palette, nb === 1 ? 0.5 : k / (nb - 1)));
+    return { fn: (A, B, C) => cols[Math.max(0, Math.min(nb - 1, Math.floor(((A[2] + B[2] + C[2]) / 3 - z0) / iv)))], bands: cols.map((c, k) => ({ c, a: z0 + k * iv, b: z0 + (k + 1) * iv })) };
+  }
+  if (ds.color === 'slope') {
+    const cls = (ds.slopeClasses && ds.slopeClasses.length ? ds.slopeClasses : [5, 10, 15, 20, 30, 45, 60]).slice().sort((a, b) => a - b); const nc = cls.length + 1;
+    const cols = Array.from({ length: nc }, (_, k) => paletteColor(ds.slopePalette || 'slope', nc === 1 ? 0 : k / (nc - 1)));
+    return { fn: (A, B, C) => { const sd = slopeDeg(A, B, C); let k = cls.findIndex(v => sd < v); if (k < 0) k = cls.length; return cols[k]; }, slope: cols.map((c, k) => ({ c, a: k ? cls[k - 1] : 0, b: cls[k] })) };
+  }
+  const c = hexRGB(ds.single); return { fn: () => c, single: c };
+}
+const LIGHT = (() => { const v = [-0.45, 0.55, 0.7]; const n = Math.hypot(...v); return v.map(x => x / n); })();
+function shadeOf(A, B, C, zx) {
+  const ux = B[0] - A[0], uy = B[1] - A[1], uz = (B[2] - A[2]) * zx, vx = C[0] - A[0], vy = C[1] - A[1], vz = (C[2] - A[2]) * zx;
+  let nx = uy * vz - uz * vy, ny = uz * vx - ux * vz, nz = ux * vy - uy * vx; const L = Math.hypot(nx, ny, nz) || 1; if (nz < 0) { nx = -nx; ny = -ny; nz = -nz; }
+  return 0.5 + 0.5 * Math.max(0, (nx * LIGHT[0] + ny * LIGHT[1] + nz * LIGHT[2]) / L);
+}
+// gambar DTM sebagai raster (sisi segitiga di-mm item) → g.image; 3D: segitiga diurutkan jauh → dekat
+function drawDTMs(g, m, toP, opt, is3) {
+  const list = S.project.dtms.filter(d => d.visible && d.tris && d.tris.length);
+  if (!list.length || m.dtm === 'none') return;
+  const pxmm = Math.max(2, Math.min(opt.svg ? 10 : (g.k || 6), 4096 / Math.max(m.w, m.h)));
+  const W = Math.max(1, Math.ceil(m.w * pxmm)), H = Math.max(1, Math.ceil(m.h * pxmm));
+  for (const d of list) {
+    const ds = m.dtm === 'wire' ? { faces: false, edges: true, edgeColor: '#94a3b8', edgeOpacity: 0.8 } : dtmStyle(d);
+    if (ds.faces === false && !ds.edges) continue;
+    const cv = document.createElement('canvas'); cv.width = W; cv.height = H; const c = cv.getContext('2d');
+    c.setTransform(pxmm, 0, 0, pxmm, 0, 0); c.lineJoin = 'round';
+    const Q = d.pts.map(p => toP(p));
+    const col = ds.faces !== false ? dtmColorer(d, ds) : null; const zx = +m.zex > 0 ? +m.zex : 1;
+    const idx = []; const nT = Math.min(d.tris.length / 3, 600000);
+    for (let t = 0; t < nT; t++) {
+      const a = Q[d.tris[3 * t]], b = Q[d.tris[3 * t + 1]], cc = Q[d.tris[3 * t + 2]];
+      if (Math.max(a[0], b[0], cc[0]) < -1 || Math.min(a[0], b[0], cc[0]) > m.w + 1 || Math.max(a[1], b[1], cc[1]) < -1 || Math.min(a[1], b[1], cc[1]) > m.h + 1) continue;
+      idx.push(t);
+    }
+    if (is3) idx.sort((x, y) => { const dx = Q[d.tris[3 * x]][2] + Q[d.tris[3 * x + 1]][2] + Q[d.tris[3 * x + 2]][2], dy = Q[d.tris[3 * y]][2] + Q[d.tris[3 * y + 1]][2] + Q[d.tris[3 * y + 2]][2]; return dy - dx; });
+    const seam = 0.7 / pxmm;
+    for (const t of idx) {
+      const ia = d.tris[3 * t], ib = d.tris[3 * t + 1], ic = d.tris[3 * t + 2]; const a = Q[ia], b = Q[ib], cc = Q[ic];
+      c.beginPath(); c.moveTo(a[0], a[1]); c.lineTo(b[0], b[1]); c.lineTo(cc[0], cc[1]); c.closePath();
+      if (col) {
+        const A = d.pts[ia], B = d.pts[ib], C = d.pts[ic]; let rgb = col.fn(A, B, C);
+        if (ds.shade) { const f = shadeOf(A, B, C, zx); rgb = [rgb[0] * f, rgb[1] * f, rgb[2] * f]; }
+        const st = `rgb(${rgb[0] | 0},${rgb[1] | 0},${rgb[2] | 0})`; c.fillStyle = st; c.fill(); c.strokeStyle = st; c.lineWidth = seam; c.stroke();
+      }
+      if (ds.edges) { c.globalAlpha = Math.max(0.05, Math.min(1, ds.edgeOpacity ?? 0.6)); c.strokeStyle = ds.edgeColor || '#1e293b'; c.lineWidth = Math.max(0.05, 0.08 * (m.lineScale || 1)); c.stroke(); c.globalAlpha = 1; }
+    }
+    g.image(cv, W, H, [1 / pxmm, 0, 0, 1 / pxmm, 0, 0], m.dtm === 'wire' ? 1 : Math.max(0.05, Math.min(1, ds.opacity ?? 1)));
+  }
+}
 // isi peta: citra, DTM (opsional), string / titik, label kontur & deskripsi, grid, overview
 export function drawMapInner(g, m, L, opt = {}) {
   ensureMapCenter(m);
-  const T = mapTr(m); const [bx0, by0, bx1, by1] = T.bb;
-  const pad = Math.max(bx1 - bx0, by1 - by0) * 0.02;
+  const is3 = is3D(m);
+  const T = mapTr(m); const [bx0, by0, bx1, by1] = is3 ? [-Infinity, -Infinity, Infinity, Infinity] : T.bb;
+  const pad = is3 ? 0 : Math.max(bx1 - bx0, by1 - by0) * 0.02;
+  const P3 = is3 ? proj3(m).P : null;
+  const toP = is3 ? P3 : (p) => T.to(p[0], p[1]);
   g.clip(0, 0, m.w, m.h);
   if (m.bg && m.bg.on) g.rect(0, 0, m.w, m.h, { fill: m.bg.color });
   // citra / orthophoto
-  if (m.images !== false) {
+  if (m.images !== false && !is3) {
     for (const img of S.images) {
       if (!img.visible) continue;
       const cv = IMG.getCanvas(img.id); if (!cv) continue;
@@ -265,22 +343,13 @@ export function drawMapInner(g, m, L, opt = {}) {
       else g.image(cv, cv.width, cv.height, mtx, img.opacity ?? 1);
     }
   }
-  // DTM (jaring tipis)
-  if (m.dtm === 'wire') {
-    for (const d of S.project.dtms) {
-      if (!d.visible) continue; const list = [];
-      for (let t = 0; t < d.tris.length && list.length < 150000; t += 3) {
-        const a = d.pts[d.tris[t]], b = d.pts[d.tris[t + 1]], c = d.pts[d.tris[t + 2]];
-        if (Math.max(a[0], b[0], c[0]) < bx0 || Math.min(a[0], b[0], c[0]) > bx1 || Math.max(a[1], b[1], c[1]) < by0 || Math.min(a[1], b[1], c[1]) > by1) continue;
-        list.push([[T.to(a[0], a[1]), T.to(b[0], b[1]), T.to(c[0], c[1])], true]);
-      }
-      g.paths(list, { stroke: '#94a3b8', width: 0.05 * (m.lineScale || 1), opacity: 0.8 });
-    }
-  }
+  // DTM: sesuai tampilan (warna / bayangan / garis segitiga seperti di jendela) atau jaring tipis
+  drawDTMs(g, m, toP, opt, is3);
   // string & titik
   const ls = (m.lineScale || 1), ps = (m.pointScale || 1);
   const labels = [];
-  for (const ly of mapLayers(m)) {
+  // urutan layer seperti panel: layer paling atas di panel digambar paling akhir (di atas)
+  for (const ly of mapLayers(m).slice().reverse()) {
     const groups = new Map();   // gabung path sewarna & setebal → SVG lebih kecil
     for (const it of ly.items) {
       if (it.hidden) continue;
@@ -290,7 +359,7 @@ export function drawMapInner(g, m, L, opt = {}) {
       let st = null; try { st = effStyle(ly, it); } catch { }
       if (st && st.visible === false) continue;
       const col = st?.color || ly.color || '#111827';
-      const P = it.pts.map(p => T.to(p[0], p[1]));
+      const P = it.pts.map(toP);
       if (it.type === 'points' || it.pts.length === 1) {
         const key = 'p|' + col; if (!groups.has(key)) groups.set(key, { kind: 'p', col, pts: [] }); groups.get(key).pts.push(...P);
       } else if (st?.line !== 'none') {
@@ -298,7 +367,7 @@ export function drawMapInner(g, m, L, opt = {}) {
         const key = `l|${col}|${w}|${dash}`; if (!groups.has(key)) groups.set(key, { kind: 'l', col, w, dash, list: [] }); groups.get(key).list.push([P, it.closed]);
       }
       // label
-      if (ly.contour) { if (m.ctLabels !== false) it.pts.forEach((p, i) => { if (p[3]) labels.push({ s: P[i], a: P[Math.max(0, i - 1)], b: P[Math.min(P.length - 1, i + 1)], t: p[3], col, ct: true }); }); }
+      if (ly.contour) { if (m.ctLabels !== false && !is3) it.pts.forEach((p, i) => { if (p[3]) labels.push({ s: P[i], a: P[Math.max(0, i - 1)], b: P[Math.min(P.length - 1, i + 1)], t: p[3], col, ct: true }); }); }
       else if (m.ptLabels !== false && st && (st.lblDesc || st.lblZ || st.lblSn)) {
         it.pts.forEach((p, i) => { const parts = []; if (st.lblSn && i === 0) parts.push(String(it.sn)); if (st.lblDesc && p[3]) parts.push(p[3]); if (st.lblZ) parts.push((+p[2] || 0).toFixed(2)); if (parts.length) labels.push({ s: P[i], t: parts.join(' '), col }); });
       }
@@ -318,13 +387,13 @@ export function drawMapInner(g, m, L, opt = {}) {
     else g.text(l.t, x + 0.8, y - 0.6, { size: lsz, color: l.col, halo: lsz * 0.3, haloColor: '#ffffff' });
   }
   // kotak overview (lokasi peta lain)
-  if (m.overview && m.overview.mapId) {
+  if (m.overview && m.overview.mapId && !is3) {
     const o = L.items.find(x => x.id === m.overview.mapId && x.type === 'map');
     if (o && o.center) { const To = mapTr(o); g.path(To.corners.map(p => T.to(p[0], p[1])), true, { stroke: m.overview.color || '#ef4444', width: m.overview.width || 0.5, fill: m.overview.fill ? m.overview.color : null, fillOpacity: 0.15 }); }
   }
   // grid koordinat (di dalam bingkai)
   const G = m.grid || {}; let gl = null;
-  if (G.on) {
+  if (G.on && !is3) {
     const iv = gridIv(m); gl = { iv, xs: [], ys: [] };
     for (let x = Math.ceil(bx0 / iv) * iv; x <= bx1 + 1e-9; x += iv) gl.xs.push(x);
     for (let y = Math.ceil(by0 / iv) * iv; y <= by1 + 1e-9; y += iv) gl.ys.push(y);
@@ -397,6 +466,18 @@ export function legendAuto(L, it) {
     for (const st of S.project.styles) if (st.visible !== false && used.has(st.color)) out.push({ key: `st${st.from}-${st.to}`, color: st.color, auto: st.name || `String ${st.from}${st.to !== st.from ? '–' + st.to : ''}`, kind: 'line', dash: DASHMAP[st.line] || null });
     for (const l of lys) if (l.contour) out.push({ key: 'ct' + l.id, color: l.contour.cMajor || l.color, auto: l.name, kind: 'line' });
   } else for (const l of lys) if (l.items.length) out.push({ key: 'ly' + l.id, color: l.color, auto: l.name, kind: l.items.every(i => i.type === 'points') ? 'point' : l.items.every(i => i.closed) ? 'poly' : 'line' });
+  // DTM sesuai warna tampilannya (tunggal / kelas elevasi / gradasi / kemiringan)
+  if (!m || m.dtm !== 'none') for (const d of S.project.dtms) {
+    if (!d.visible || !d.tris?.length) continue;
+    const ds = m && m.dtm === 'wire' ? null : dtmStyle(d);
+    const rgb = (c) => `rgb(${c[0]},${c[1]},${c[2]})`; const f2 = (v) => fN(v, Math.abs(v) < 100 ? 1 : 0);
+    if (!ds || ds.faces === false) { out.push({ key: 'dt' + d.id, color: ds ? (ds.edgeColor || '#1e293b') : '#94a3b8', auto: d.name, kind: 'line' }); continue; }
+    const C = dtmColorer(d, ds);
+    if (C.single) out.push({ key: 'dt' + d.id, color: rgb(C.single), auto: d.name, kind: 'poly' });
+    else if (C.bands) { const B = C.bands.length > 12 ? C.bands.filter((_, i) => i % Math.ceil(C.bands.length / 12) === 0) : C.bands; B.slice().reverse().forEach((b, i) => out.push({ key: `dt${d.id}b${b.a}`, color: rgb(b.c), auto: `${d.name}: ${f2(b.a)} – ${f2(b.b)} m`, kind: 'poly' })); }
+    else if (C.slope) C.slope.slice().reverse().forEach(b => out.push({ key: `dt${d.id}s${b.a}`, color: rgb(b.c), auto: `${d.name}: ${b.b === undefined ? '≥ ' + b.a : b.a + ' – ' + b.b}°`, kind: 'poly' }));
+    else for (let k = 4; k >= 0; k--) { const z = C.z0 + (C.z1 - C.z0) * k / 4; out.push({ key: `dt${d.id}e${k}`, color: rgb(paletteColor(ds.palette, k / 4)), auto: `${d.name}: ${f2(z)} m`, kind: 'poly' }); }
+  }
   if (m && m.images !== false) for (const im of S.images) if (im.visible) out.push({ key: 'im' + im.id, color: '#64748b', auto: im.name || 'Citra', kind: 'image' });
   // pengaturan per entri: it.ents[key] = { on, label }, it.order = [key...]
   const E = it.ents || {}; const ord = it.order || [];

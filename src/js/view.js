@@ -538,47 +538,49 @@ export class GView {
     if (!this.O) { this.render(); return; }
     const onTop = S.settings.stringsOnTop;
     const dpr = this.dpr || 1;
-    const lineGroups = new Map(), markGroups = new Map();
-    for (const ly of S.project.layers) {
-      if (!ly.visible) continue;
+    // urutan gambar mengikuti urutan panel layer: layer paling atas digambar terakhir (tampil di atas)
+    const lineGroups = new Map(), markGroups = new Map(); const nL = S.project.layers.length;
+    for (let li = 0; li < nL; li++) {
+      const ly = S.project.layers[li]; if (!ly.visible) continue; const rank = nL - 1 - li;
       for (const it of ly.items) {
         if (it.hidden) continue;
         const st = effStyle(ly, it); if (!st.visible) continue;
         const n = it.pts.length;
         if (it.type === 'line' && st.line !== 'none' && n > 1) {
-          const key = st.color + '|' + st.line + '|' + st.width;
+          const key = rank + '|' + st.color + '|' + st.line + '|' + st.width;
           let arr = lineGroups.get(key); if (!arr) lineGroups.set(key, arr = []);
           const m = n - 1 + (it.closed ? 1 : 0);
           for (let i = 0; i < m; i++) { const a = this.toLocal(it.pts[i]), b = this.toLocal(it.pts[(i + 1) % n]); arr.push(a[0], a[1], a[2], b[0], b[1], b[2]); }
         }
         const showV = st.marker === 'none' && S.settings.showVertices && it.type === 'line';
         if (st.marker !== 'none' || showV) {
-          const key = showV ? st.color + '|square|4' : st.color + '|' + st.marker + '|' + st.msize;
+          const key = rank + '|' + (showV ? st.color + '|square|4' : st.color + '|' + st.marker + '|' + st.msize);
           let arr = markGroups.get(key); if (!arr) markGroups.set(key, arr = []);
           for (const p of it.pts) { const a = this.toLocal(p); arr.push(a[0], a[1], a[2]); }
         }
       }
     }
+    // string tidak saling menutupi lewat kedalaman (depthWrite mati) → urutan layer yang menentukan; tetap tertutup permukaan DTM
     for (const [key, arr] of lineGroups) {
-      const [color, line, width] = key.split('|');
+      const [rk, color, line, width] = key.split('|'); const ro = 10 + 2 * +rk;
       const w = +width || 1;
       if (w <= 1 && !DASH[line]) {
         const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(arr, 3));
-        const obj = new THREE.LineSegments(g, new THREE.LineBasicMaterial({ color, depthTest: !onTop })); obj.renderOrder = 2; this.strG.add(obj);
+        const obj = new THREE.LineSegments(g, new THREE.LineBasicMaterial({ color, depthTest: !onTop, depthWrite: false, transparent: true })); obj.renderOrder = ro; this.strG.add(obj);
       } else {
         const g = new LineSegmentsGeometry(); g.setPositions(arr);
-        const mat = new LineMaterial({ color, linewidth: w * 1.15, dashed: !!DASH[line], depthTest: !onTop, worldUnits: false });
+        const mat = new LineMaterial({ color, linewidth: w * 1.15, dashed: !!DASH[line], depthTest: !onTop, depthWrite: false, transparent: true, worldUnits: false });
         mat.resolution.set(this.W, this.H);
         if (DASH[line]) { mat.userData.pat = DASH[line]; this.dashMats.push(mat); }
         this.fatMats.push(mat);
-        const obj = new LineSegments2(g, mat); if (DASH[line]) obj.computeLineDistances(); obj.renderOrder = 2; this.strG.add(obj);
+        const obj = new LineSegments2(g, mat); if (DASH[line]) obj.computeLineDistances(); obj.renderOrder = ro; this.strG.add(obj);
       }
     }
     for (const [key, arr] of markGroups) {
-      const [color, marker, size] = key.split('|');
+      const [rk, color, marker, size] = key.split('|');
       const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(arr, 3));
-      const mat = new THREE.PointsMaterial({ color, size: (+size || 5) * dpr, sizeAttenuation: false, map: markerTex(marker), transparent: true, alphaTest: 0.3, depthTest: !onTop });
-      const obj = new THREE.Points(g, mat); obj.renderOrder = 3; this.strG.add(obj);
+      const mat = new THREE.PointsMaterial({ color, size: (+size || 5) * dpr, sizeAttenuation: false, map: markerTex(marker), transparent: true, alphaTest: 0.3, depthTest: !onTop, depthWrite: false });
+      const obj = new THREE.Points(g, mat); obj.renderOrder = 11 + 2 * +rk; this.strG.add(obj);
     }
     this.render();
   }
