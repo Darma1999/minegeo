@@ -387,18 +387,26 @@ function wrapText(line, size, maxW, o) {
   if (cur.trim()) out.push(cur.trim());
   return out.length ? out : [''];
 }
-export function legendEntries(L, it) {
-  if (!it.auto) return manualEntries(it.manual);
+// entri otomatis legenda (tiap entri punya kunci tetap agar nama / tampil / urutan bisa diatur manual)
+export function legendAuto(L, it) {
   const m = mapFor(L, it); const out = [];
   const lys = m ? mapLayers(m) : S.project.layers.filter(l => l.visible);
   if (S.settings.colorMode === 'style' && S.project.styles.length) {
     const used = new Set();
     for (const l of lys) for (const i of l.items) { try { const st = effStyle(l, i); used.add(st.color); } catch { } }
-    for (const st of S.project.styles) if (st.visible !== false && used.has(st.color)) out.push({ color: st.color, label: st.name || `String ${st.from}${st.to !== st.from ? '–' + st.to : ''}`, kind: 'line', dash: DASHMAP[st.line] || null });
-    for (const l of lys) if (l.contour) out.push({ color: l.contour.cMajor || l.color, label: l.name, kind: 'line' });
-  } else for (const l of lys) if (l.items.length) out.push({ color: l.color, label: l.name, kind: l.items.every(i => i.type === 'points') ? 'point' : l.items.every(i => i.closed) ? 'poly' : 'line' });
-  if (m && m.images !== false) for (const im of S.images) if (im.visible) out.push({ color: '#64748b', label: im.name || 'Citra', kind: 'image' });
-  return out.concat(manualEntries(it.manual));
+    for (const st of S.project.styles) if (st.visible !== false && used.has(st.color)) out.push({ key: `st${st.from}-${st.to}`, color: st.color, auto: st.name || `String ${st.from}${st.to !== st.from ? '–' + st.to : ''}`, kind: 'line', dash: DASHMAP[st.line] || null });
+    for (const l of lys) if (l.contour) out.push({ key: 'ct' + l.id, color: l.contour.cMajor || l.color, auto: l.name, kind: 'line' });
+  } else for (const l of lys) if (l.items.length) out.push({ key: 'ly' + l.id, color: l.color, auto: l.name, kind: l.items.every(i => i.type === 'points') ? 'point' : l.items.every(i => i.closed) ? 'poly' : 'line' });
+  if (m && m.images !== false) for (const im of S.images) if (im.visible) out.push({ key: 'im' + im.id, color: '#64748b', auto: im.name || 'Citra', kind: 'image' });
+  // pengaturan per entri: it.ents[key] = { on, label }, it.order = [key...]
+  const E = it.ents || {}; const ord = it.order || [];
+  for (const e of out) { const o = E[e.key] || {}; e.on = o.on !== false; e.label = (o.label && String(o.label).trim()) || e.auto; }
+  const pos = (k) => { const i = ord.indexOf(k); return i < 0 ? 1e9 : i; };
+  return out.map((e, i) => [e, i]).sort((x, y) => (pos(x[0].key) - pos(y[0].key)) || (x[1] - y[1])).map(x => x[0]);
+}
+export function legendEntries(L, it) {
+  if (!it.auto) return manualEntries(it.manual);
+  return legendAuto(L, it).filter(e => e.on).map(({ color, label, kind, dash }) => ({ color, label, kind, dash })).concat(manualEntries(it.manual));
 }
 function manualEntries(txt) {
   const out = [];

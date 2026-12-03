@@ -772,3 +772,29 @@ body.rowdrag, body.rowdrag * { cursor: grabbing !important; user-select: none !i
 .ovpanel .ovsel { align-items: center; }
 .ovpanel .ovsh b + b { font-size: 12px; } .ovpanel .ovsh .muted { font-size: 11px; margin-left: auto; }
 .lmeta .lfile { color: var(--accent, #38bdf8); font-weight: 500; }
+
+/* editor tata letak: panel bisa disembunyikan / diubah lebar / dipindah sisi */
+.ly-body .ly-grip { flex: 0 0 5px; cursor: col-resize; background: transparent; position: relative; z-index: 2; margin: 0 -2px; }
+.ly-body .ly-grip:hover, .ly-body .ly-grip.on, .ly-side .ly-hgrip:hover, .ly-side .ly-hgrip.on { background: color-mix(in srgb, var(--accent) 45%, transparent); }
+.ly-side .ly-hgrip { flex: 0 0 5px; cursor: row-resize; margin: -2px 0; position: relative; z-index: 2; }
+.ly-side { flex: 0 0 auto; }
+.ly-body.notools .ly-tools { display: none; }
+.ly-body.noside .ly-side, .ly-body.noside .ly-grip { display: none; }
+.ly-body.sideleft .ly-side { order: -1; border-left: 0; border-right: 1px solid var(--border); }
+.ly-body.sideleft .ly-grip { order: -1; }
+.ly-body.sideleft .ly-tools { order: -2; }
+.ly-panes .lb.on { color: var(--accent); border-color: color-mix(in srgb, var(--accent) 55%, transparent); }
+.ly-props .legrows { display: flex; flex-direction: column; gap: 3px; max-height: 260px; overflow: auto; padding: 4px; border: 1px solid var(--border); border-radius: 6px; background: var(--panel); }
+.ly-props .legrow { display: flex; align-items: center; gap: 5px; }
+.ly-props .legrow.off input[type=text], .ly-props .legrow.off .lesym { opacity: .4; }
+.ly-props .legrow input[type=text] { flex: 1; min-width: 0; }
+.ly-props .legrow .ib { border: 1px solid var(--border); background: var(--panel-2); color: var(--muted); border-radius: 5px; cursor: pointer; font-size: 9px; padding: 2px 4px; }
+.ly-props .legrow .ib:disabled { opacity: .35; cursor: default; }
+.ly-props .lesym { display: inline-block; width: 16px; height: 10px; flex: 0 0 auto; border-radius: 2px; }
+.ly-props .lesym.ln { height: 0; border-radius: 0; }
+.ly-props .legbtns { display: flex; gap: 5px; }
+.ly-props .legbtns .btn { flex: 1; font-size: 11px; padding: 4px 6px; }
+
+.ds-win { resize: both; min-width: 560px; min-height: 320px; max-width: 99vw; max-height: 98vh; }
+.ds-head { cursor: move; }
+.ds-head button, .ds-head input, .ds-head select { cursor: pointer; }

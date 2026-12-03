@@ -15,6 +15,9 @@ let snapNow = null;       // hasil snap di posisi kursor
 let box = null;           // kotak seleksi
 let lasso = null;         // seleksi bebas / polygon: { mode:'lasso'|'poly', pts:[[sx,sy]], add, down, pending }
 export const getLasso = () => lasso;
+// seleksi polygon: titik dunia (bidang layar) ↔ layar
+const lassoW = (sx, sy) => V.toWorld(V.screenL(sx, sy));
+export const lassoPts = (l) => l ? (l.mode === 'poly' ? l.w.map(p => V.project(p).slice(0, 2)) : l.pts) : [];
 export function cancelLasso() { if (!lasso) return false; lasso = null; V.render(); return true; }
 let joinFirst = null;     // { layer, item, end, p }
 let cursorS = null;
@@ -670,8 +673,9 @@ function onDown(e, sx, sy) {
     }
     if (shape === 'poly') {
       // polygon seleksi: tiap klik menambah titik; Enter / klik kanan / klik ganda = selesai, Backspace = mundur, Esc = batal
-      if (!lasso) lasso = { mode: 'poly', pts: [[sx, sy]], add, sub };
-      else { const l = lasso.pts[lasso.pts.length - 1]; if (Math.hypot(l[0] - sx, l[1] - sy) > 2) lasso.pts.push([sx, sy]); }
+      // titik disimpan dalam koordinat dunia → tetap di tempatnya saat peta digeser / di-zoom
+      if (!lasso) lasso = { mode: 'poly', w: [lassoW(sx, sy)], add, sub };
+      else { const P = lassoPts(lasso), l = P[P.length - 1]; if (Math.hypot(l[0] - sx, l[1] - sy) > 2) lasso.w.push(lassoW(sx, sy)); }
       V.render(); return;
     }
     if (shape === 'lasso') { lasso = { mode: 'lasso', pts: [[sx, sy]], add, sub, down: true, pending: true }; return; }
@@ -968,8 +972,8 @@ function finishShapeSel(pts, add, sub) {
   if (pts.length < 3) { toast('Area seleksi butuh minimal 3 titik', 'warn'); V.render(); return; }
   applyFound(polyItems(pts, !!S.settings.selCross), add, sub);
 }
-export function finishPolySel() { if (!lasso || lasso.mode !== 'poly') return false; const l = lasso; lasso = null; finishShapeSel(l.pts, l.add, l.sub); return true; }
-export function undoPolySel() { if (!lasso || lasso.mode !== 'poly') return false; lasso.pts.pop(); if (!lasso.pts.length) lasso = null; V.render(); return true; }
+export function finishPolySel() { if (!lasso || lasso.mode !== 'poly') return false; const l = lasso; lasso = null; finishShapeSel(lassoPts(l), l.add, l.sub); return true; }
+export function undoPolySel() { if (!lasso || lasso.mode !== 'poly') return false; lasso.w.pop(); if (!lasso.w.length) lasso = null; V.render(); return true; }
 // Titik mandiri disimpan per nomor string dalam satu item 'points' (bisa ribuan titik). Pada mode pilih
 // per objek, titik yang diklik / dikotak dipisah menjadi item sendiri (nomor string & layer sama) sehingga
 // hanya titik itu yang terpilih — seperti Surpac: tiap titik mandiri adalah segmen sendiri.
@@ -1375,13 +1379,14 @@ function drawOverlay(ctx, v) {
     const it = joinFirst.item; const p = it.type === 'points' ? it.pts[joinFirst.idx] : (joinFirst.end === 'start' ? it.pts[0] : it.pts[it.pts.length - 1]);
     const s = v.project(p); ctx.strokeStyle = '#f59e0b'; ctx.lineWidth = 3; ctx.beginPath(); ctx.arc(s[0], s[1], 10, 0, Math.PI * 2); ctx.stroke();
   }
-  if (lasso && lasso.pts.length) {
-    const P = lasso.pts.slice(); if (lasso.mode === 'poly' && cursorS) P.push(cursorS);
+  const LP = lassoPts(lasso);
+  if (lasso && LP.length) {
+    const P = LP.slice(); if (lasso.mode === 'poly' && cursorS) P.push(cursorS);
     const col = lasso.sub ? '#f43f5e' : S.settings.selCross ? '#22c55e' : '#3b82f6';
     ctx.save(); ctx.strokeStyle = col; ctx.fillStyle = col; ctx.lineWidth = 1.5; if (S.settings.selCross) ctx.setLineDash([5, 4]);
     ctx.beginPath(); P.forEach((q, i) => i ? ctx.lineTo(q[0], q[1]) : ctx.moveTo(q[0], q[1])); ctx.closePath(); ctx.stroke();
     ctx.globalAlpha = 0.08; ctx.fill(); ctx.globalAlpha = 1; ctx.setLineDash([]);
-    if (lasso.mode === 'poly') lasso.pts.forEach(q => ctx.fillRect(q[0] - 3, q[1] - 3, 6, 6));
+    if (lasso.mode === 'poly') LP.forEach(q => ctx.fillRect(q[0] - 3, q[1] - 3, 6, 6));
     ctx.restore();
   }
   if (box && !box.pending) {

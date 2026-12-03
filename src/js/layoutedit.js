@@ -206,6 +206,9 @@ export function openEditor(L) {
     <div class="ly-grp ly-exp">
       <button class="lb" data-a="pdf">Ekspor PDF</button><button class="lb" data-a="png">PNG</button><button class="lb" data-a="svg">SVG</button>
     </div>
+    <div class="ly-grp ly-panes">
+      <button class="lb ico" data-a="pane-tools" title="Sembunyikan / tampilkan panel alat">◧</button><button class="lb ico" data-a="pane-side" title="Sembunyikan / tampilkan panel item & properti">◨</button><button class="lb ico" data-a="pane-swap" title="Pindahkan panel item & properti ke kiri / kanan">⇄</button>
+    </div>
     <button class="lb ly-close" data-a="close" title="Tutup editor (tata letak tetap tersimpan di proyek)">Tutup ✕</button>
   </div>
   <div class="ly-body">
@@ -215,9 +218,11 @@ export function openEditor(L) {
       <canvas class="ly-cv"></canvas>
       <input class="ly-inline" style="display:none">
     </div>
+    <div class="ly-grip" title="Seret untuk mengubah lebar panel (klik ganda = sembunyikan)"></div>
     <div class="ly-side">
       <div class="ly-sec ly-items"><div class="ly-sh">Item <span class="muted ly-cnt"></span></div><div class="ly-list"></div>
         <div class="ly-lbar"><button class="lb" data-a="raise" title="Naikkan">▲</button><button class="lb" data-a="lower" title="Turunkan">▼</button><button class="lb" data-a="dup" title="Gandakan (Ctrl+D)">Gandakan</button><button class="lb danger" data-a="del" title="Hapus (Delete)">Hapus</button></div></div>
+      <div class="ly-hgrip" title="Seret untuk mengatur tinggi daftar item"></div>
       <div class="ly-sec ly-propsec">
         <div class="ly-tabs"><button class="on" data-tab="item">Properti item</button><button data-tab="page">Tata letak</button></div>
         <div class="ly-props"></div>
@@ -234,7 +239,7 @@ export function openEditor(L) {
   };
   E.ctx = E.cv.getContext('2d');
   if (!HOOKED) { HOOKED = true; on('layout-redraw', () => draw()); on('changed', () => { if (E) { E.ver++; draw(); } }); }
-  bindUI(); fitPage(); setTool('select'); refreshAll();
+  bindUI(); bindPanes(); fitPage(); setTool('select'); refreshAll();
   requestAnimationFrame(() => { fitPage(); draw(); });
   root.focus();
   return E;
@@ -259,6 +264,35 @@ function refreshAll() { refreshPick(); refreshList(); refreshProps(); draw(); }
 const toS = (u, v) => [E.ox + u * E.z, E.oy + v * E.z];
 const toP = (sx, sy) => [(sx - E.ox) / E.z, (sy - E.oy) / E.z];
 function canvasXY(e) { const r = E.cv.getBoundingClientRect(); return [e.clientX - r.left, e.clientY - r.top]; }
+// panel samping: sembunyikan / tampilkan, ubah lebar, pindah kiri / kanan, tinggi daftar item — tersimpan
+const PANE_KEY = 'mg-ly-panes';
+export function paneState() { let st = {}; try { st = JSON.parse(localStorage.getItem(PANE_KEY) || '{}') || {}; } catch { } return { tools: st.tools !== false, side: st.side !== false, left: !!st.left, sideW: +st.sideW || 320, itemsH: +st.itemsH || 0 }; }
+export function setPanes(ch) {
+  const st = { ...paneState(), ...ch }; try { localStorage.setItem(PANE_KEY, JSON.stringify(st)); } catch { }
+  if (!E) return st;
+  const r = E.root, body = r.querySelector('.ly-body');
+  body.classList.toggle('notools', !st.tools); body.classList.toggle('noside', !st.side); body.classList.toggle('sideleft', st.left);
+  const side = r.querySelector('.ly-side'); side.style.width = Math.max(220, Math.min(760, st.sideW)) + 'px';
+  const items = r.querySelector('.ly-items'); if (st.itemsH > 0) { items.style.flex = '0 0 auto'; items.style.height = Math.max(70, st.itemsH) + 'px'; } else { items.style.flex = ''; items.style.height = ''; }
+  r.querySelector('[data-a="pane-tools"]')?.classList.toggle('on', st.tools); r.querySelector('[data-a="pane-side"]')?.classList.toggle('on', st.side);
+  requestAnimationFrame(() => draw());
+  return st;
+}
+function bindPanes() {
+  const r = E.root; setPanes({});
+  r.querySelector('[data-a="pane-tools"]').addEventListener('click', () => setPanes({ tools: !paneState().tools }));
+  r.querySelector('[data-a="pane-side"]').addEventListener('click', () => setPanes({ side: !paneState().side }));
+  r.querySelector('[data-a="pane-swap"]').addEventListener('click', () => setPanes({ left: !paneState().left, side: true }));
+  const drag = (el, fn) => el.addEventListener('mousedown', (e) => {
+    if (e.button !== 0) return; e.preventDefault(); el.classList.add('on');
+    const mv = (ev) => fn(ev); const up = () => { el.classList.remove('on'); removeEventListener('mousemove', mv); removeEventListener('mouseup', up); };
+    addEventListener('mousemove', mv); addEventListener('mouseup', up);
+  });
+  const grip = r.querySelector('.ly-grip');
+  drag(grip, (ev) => { const b = r.querySelector('.ly-body').getBoundingClientRect(); const w = paneState().left ? ev.clientX - b.left - (paneState().tools ? 44 : 0) : b.right - ev.clientX; setPanes({ sideW: Math.round(w) }); });
+  grip.addEventListener('dblclick', () => setPanes({ side: false }));
+  drag(r.querySelector('.ly-hgrip'), (ev) => { const sd = r.querySelector('.ly-side').getBoundingClientRect(); setPanes({ itemsH: Math.round(Math.max(70, Math.min(sd.height - 160, ev.clientY - sd.top))) }); });
+}
 export function fitPage() {
   if (!E) return; const r = E.cv.getBoundingClientRect(); const W = r.width || 900, H = r.height || 600;
   E.z = Math.max(0.2, Math.min((W - 60) / E.L.page.w, (H - 60) / E.L.page.h));
@@ -902,6 +936,17 @@ function F(type, p, label, o = {}) {
 const grp = (title, html, open = true) => `<details class="pg" ${open ? 'open' : ''}><summary>${esc(title)}</summary><div class="pgb">${html}</div></details>`;
 const DASHES = [['solid', 'Garis penuh'], ['dash', 'Putus-putus'], ['dot', 'Titik-titik'], ['dashdot', 'Titik-garis']];
 function mapOptions(none = true) { return (none ? [['', '— tidak ada —']] : []).concat(E.L.items.filter(i => i.type === 'map').map(m => [m.id, m.name])); }
+// daftar entri legenda: centang = tampil, ketik = ganti nama, ↑↓ = urutan
+function legendRows(it) {
+  const es = LT.legendAuto(E.L, it);
+  if (!es.length) return '<div class="muted" style="font-size:11px">Peta ini belum menampilkan layer / style apa pun.</div>';
+  const sym = (e) => e.kind === 'point' ? `<span class="lesym" style="background:${esc(e.color)};border-radius:50%;width:8px;height:8px"></span>` : e.kind === 'poly' || e.kind === 'image' ? `<span class="lesym" style="background:${esc(e.color)}55;border:1.5px solid ${esc(e.color)}"></span>` : `<span class="lesym ln" style="border-top:2.5px ${e.dash ? 'dashed' : 'solid'} ${esc(e.color)}"></span>`;
+  return `<div class="pl" style="margin-top:6px">Entri legenda — centang = tampil, ketik untuk mengganti nama</div><div class="legrows">${es.map((e, i) => `<div class="legrow ${e.on ? '' : 'off'}" data-key="${esc(e.key)}">
+    <input type="checkbox" data-p="__le:${esc(e.key)}:on" data-t="check" data-o="item" ${e.on ? 'checked' : ''} title="Tampilkan di legenda">${sym(e)}
+    <input type="text" data-p="__le:${esc(e.key)}:label" data-t="text" data-o="item" value="${esc(e.label === e.auto ? '' : e.label)}" placeholder="${esc(e.auto)}" title="Nama di legenda (kosong = ${esc(e.auto)})">
+    <button class="ib" data-act="le-up" data-key="${esc(e.key)}" title="Naikkan" ${i ? '' : 'disabled'}>▲</button><button class="ib" data-act="le-dn" data-key="${esc(e.key)}" title="Turunkan" ${i < es.length - 1 ? '' : 'disabled'}>▼</button></div>`).join('')}</div>
+    <div class="legbtns"><button class="btn" data-act="le-all">Tampilkan semua</button><button class="btn" data-act="le-reset">Reset nama & urutan</button></div>`;
+}
 function refreshProps() {
   if (!E) return; endEdit();
   const el = E.props; const openState = {}; el.querySelectorAll('details.pg').forEach(d => { openState[d.querySelector('summary').textContent] = d.open; });
@@ -945,8 +990,9 @@ function itemProps(it) {
   if (t === 'legend') h += grp('Legenda', `${F('select', 'mapId', 'Peta', { ...o, options: mapOptions() })}${F('text', 'title', 'Judul', o)}
     <div class="row2">${F('num', 'titleSize', 'Huruf judul', { ...o, unit: 'pt', step: 0.5 })}${F('num', 'size', 'Huruf isi', { ...o, unit: 'pt', step: 0.5 })}</div>
     <div class="row2">${F('num', 'columns', 'Kolom', { ...o, step: 1, min: 1 })}${F('num', 'sym', 'Lebar simbol', { ...o, unit: 'mm', step: 0.5 })}</div>
-    ${F('check', 'auto', 'Otomatis dari layer / style peta', o)}
-    ${F('area', 'manual', 'Entri tambahan (satu per baris: #warna; garis|titik|area; keterangan)', { ...o, rows: 3 })}`);
+    ${F('check', 'auto', 'Ambil entri dari layer / style peta', o)}
+    ${it.auto ? legendRows(it) : ''}
+    ${F('area', 'manual', 'Entri manual tambahan (satu per baris: #warna; garis|titik|area; keterangan)', { ...o, rows: 3 })}`);
   if (t === 'table') {
     const R = it.rows | 0, C = it.cols | 0; let cells = '<div class="tblg" style="grid-template-columns:repeat(' + C + ',1fr)">';
     for (let r = 0; r < R; r++) for (let c = 0; c < C; c++) cells += `<input type="text" data-p="cell:${r}:${c}" data-t="text" data-o="item" value="${esc(it.cells?.[r]?.[c] ?? '')}" title="baris ${r + 1}, kolom ${c + 1}">`;
@@ -1027,6 +1073,9 @@ function bindProps() {
     if (a === 'map-view' && it) mapFromView(it);
     if (a === 'pic-file' && it) { const p = api?.pickFile ? await api.pickFile({ title: 'Pilih gambar / logo', filters: [{ name: 'Gambar', extensions: ['png', 'jpg', 'jpeg', 'svg', 'gif', 'webp'] }] }) : null; if (!p) return; const src = await LT.fileDataURL(p); if (!src) { toast('Gambar tidak terbaca', 'error'); return; } pushUndo(); it.src = src; if (it.name === 'Gambar' || it.name === 'Logo') it.name = p.split(/[\\/]/).pop(); refreshProps(); refreshList(); draw(); }
     if (a === 'pic-clear' && it) { pushUndo(); it.src = ''; refreshProps(); draw(); }
+    if (a === 'le-up' || a === 'le-dn') { if (!it) return; pushUndo(); const ks = LT.legendAuto(E.L, it).map(x => x.key); const i = ks.indexOf(b.dataset.key), j = a === 'le-up' ? i - 1 : i + 1; if (i < 0 || j < 0 || j >= ks.length) return; [ks[i], ks[j]] = [ks[j], ks[i]]; it.order = ks; refreshProps(); draw(); }
+    if (a === 'le-all' && it) { pushUndo(); const en = { ...(it.ents || {}) }; for (const k of Object.keys(en)) en[k] = { ...en[k], on: true }; it.ents = en; refreshProps(); draw(); }
+    if (a === 'le-reset' && it) { pushUndo(); it.ents = {}; it.order = []; refreshProps(); draw(); }
     if (a === 'guides-clear') { pushUndo(); E.L.guideLines = { x: [], y: [] }; draw(); }
   });
   el.addEventListener('focusout', () => endEdit());
@@ -1044,6 +1093,7 @@ export function applyItem(it, p, v, inp, final = true) {
   else if (p === '__scale') { if (v) { it.scale = +v; const s = E.props.querySelector('[data-p="scale"]'); if (s) s.value = v; } }
   else if (p === '__lyAll') { it.layers = v ? null : S.project.layers.filter(l => l.visible).map(l => l.id); if (final) refreshProps(); }
   else if (p.startsWith('__ly:')) { const id = +p.slice(5); const set = new Set(it.layers || S.project.layers.filter(l => l.visible).map(l => l.id)); if (v) set.add(id); else set.delete(id); it.layers = S.project.layers.map(l => l.id).filter(x => set.has(x)); }
+  else if (p.startsWith('__le:')) { const k = p.slice(5, p.lastIndexOf(':')), f = p.slice(p.lastIndexOf(':') + 1); it.ents = { ...(it.ents || {}) }; it.ents[k] = { ...(it.ents[k] || {}), [f]: f === 'on' ? !!v : String(v) }; if (f === 'on') inp?.closest('.legrow')?.classList.toggle('off', !v); }
   else if (p.startsWith('cell:')) { const [, r, c] = p.split(':').map(Number); if (!it.cells) it.cells = []; while (it.cells.length <= r) it.cells.push([]); it.cells[r][c] = v; }
   else if (p === 'rows' || p === 'cols') { v = Math.max(1, Math.min(30, Math.round(v))); it[p] = v; if (final) refreshProps(); }
   else if (p === 'rowH' || p === 'colW') { it[p] = String(v).split(/[,;\s]+/).map(Number).filter(x => x > 0); }

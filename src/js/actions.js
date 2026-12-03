@@ -1334,6 +1334,10 @@ export async function dtmInfo(id) {
 }
 // ================= KONTUR =================
 // Layer kontur menyimpan parameternya (ly.contour) → bisa diubah ulang & diperbarui otomatis saat DTM berubah.
+const SM_NAMES = ['tidak', 'ringan', 'halus', 'sangat halus', 'ekstra', 'maksimum'];
+export const smLabel = (x) => { x = +x || 0; if (x < 0.025) return 'tidak (sesuai TIN)'; return `${x.toFixed(2)} — ${SM_NAMES[Math.min(5, Math.round(x))]}`; };
+// pratinjau kontur langsung di peta saat dialog "Buat kontur" terbuka (digambar app.js di lapisan overlay)
+export const ctPreview = { items: null, p: null, info: '' };
 const CT_DEFAULT = { iv: 1, mj: 5, base: 0, zMin: null, zMax: null, smooth: 1, simp: 0.02, minLen: 0, snMode: 'mm', snMinor: 1, snMajor: 2,
   cMinor: '#fb923c', cMajor: '#ea580c', wMajor: 2, wMinor: 1, lbl: 100, lblMajor: true, lblMinor: false, dec: 0, auto: true, bnd: null, bmode: 'inside', maxEdge: -1 };
 // segitiga "tepi" yang terlalu panjang (jembatan ke titik jauh / area kosong) diabaikan agar kontur tidak keluar dari area DTM.
@@ -1429,7 +1433,7 @@ function buildContourItems(R, p) {
   for (const part of R.raw) {
     let P = part.pts;
     if (p.simp > 0) P = simplifyLine(P, part.closed, p.simp);
-    if (p.smooth > 0) P = smoothLine(P, part.closed, Math.round(p.smooth));
+    if (p.smooth > 0) P = smoothLine(P, part.closed, +p.smooth);
     if (P.length < 2) continue;
     const len = lineLength(P, part.closed);
     if (p.minLen > 0 && len < p.minLen) continue;
@@ -1473,6 +1477,37 @@ export async function makeContours(editLayerId) {
   const act0 = activeLayer();
   const act = act0 && !act0.contour ? act0 : S.project.layers.find(l => !l.contour);
   const srcOpts = [...dOpts, ...(S.project.layers.length ? [{ value: 'layers', label: 'Langsung dari layer titik & string (TIN dibuat otomatis)' }] : [])];
+  // ---- pratinjau langsung ----
+  let pvT = 0, pvRawKey = null;
+  const pvParams = (v) => {
+    if (!(v.iv > 0)) return null;
+    const q = { ...p0, iv: v.iv, mj: v.mj > 0 ? v.mj : 0, base: 0, zMin: isFinite(v.zMin) ? v.zMin : null, zMax: isFinite(v.zMax) ? v.zMax : null, smooth: +v.smooth || 0, simp: v.simp > 0 ? v.simp : 0, minLen: v.minLen > 0 ? v.minLen : 0,
+      cMinor: v.cMinor, cMajor: v.cMajor, wMajor: +v.wMajor, wMinor: +v.wMinor || 1, lbl: 0, bnd: edit && v.useBnd ? p0.bnd : null, bmode: v.bmode,
+      maxEdge: v.meMode === 'auto' ? -1 : v.meMode === 'man' && v.maxEdge > 0 ? v.maxEdge : 0 };
+    if (v.src === 'layers') { q.src = 'layers'; q.layerIds = (v.layers || []).map(Number); q.brk = v.brk; if (!q.layerIds.length) return null; } else { q.src = 'dtm'; q.dtmId = +String(v.src).split(':')[1]; }
+    // batasi jumlah level agar pratinjau tetap ringan
+    return q;
+  };
+  const runPv = (v) => {
+    const box = document.querySelector('.modal .ct-pv');
+    if (!v.preview) { ctPreview.items = null; if (edit && edit.__pvHidden) { edit.visible = true; delete edit.__pvHidden; emit('visual'); } emit('ct-preview'); if (box) box.textContent = 'Pratinjau dimatikan.'; return; }
+    const q = pvParams(v); if (!q) { ctPreview.items = null; emit('ct-preview'); if (box) box.textContent = 'Lengkapi interval / layer sumber untuk melihat pratinjau.'; return; }
+    try {
+      const t0 = performance.now();
+      const R = contourRaw(q, '__pv'); const g = buildContourItems(R, q);
+      ctPreview.items = g.items; ctPreview.p = q;
+      ctPreview.info = `${g.items.length.toLocaleString('id-ID')} garis • ${g.levels} level • ${g.nMajor} mayor`;
+      if (edit && edit.visible !== false) { edit.visible = false; edit.__pvHidden = true; emit('visual'); }
+      emit('ct-preview');
+      if (box) box.innerHTML = `<b>Pratinjau:</b> ${esc(ctPreview.info)} <span class="muted">(${Math.round(performance.now() - t0)} ms)</span>`;
+    } catch (e) { ctPreview.items = null; emit('ct-preview'); if (box) box.textContent = 'Pratinjau: ' + e.message; }
+  };
+  const schedulePv = (v) => {
+    clearTimeout(pvT);
+    const q = v.iv > 0 ? pvParams(v) : null; const k = q ? rawKey(q) : null;
+    const heavy = k !== pvRawKey; pvRawKey = k;   // interval / sumber berubah → hitung irisan TIN ulang (lebih berat)
+    pvT = setTimeout(() => runPv(v), heavy ? 260 : 25);
+  };
   const v = await form(edit ? `Ubah kontur — ${edit.name}` : 'Buat kontur', [
     { key: 'src', label: 'Sumber permukaan', type: 'select', value: p0.src === 'layers' ? 'layers' : (p0.dtmId ? 'dtm:' + p0.dtmId : srcOpts[0]?.value), options: srcOpts },
     { key: 'layers', label: 'Layer sumber', type: 'checklist', value: (p0.layerIds || [act?.id]).filter(Boolean).map(String), options: S.project.layers.filter(l => !l.contour).map(l => ({ value: String(l.id), label: `${l.name} (${l.items.reduce((a, i) => a + i.pts.length, 0).toLocaleString('id-ID')} titik)` })), show: v => v.src === 'layers' },
@@ -1485,7 +1520,7 @@ export async function makeContours(editLayerId) {
     { key: 'zMin', label: 'Elevasi awal (kosong = otomatis)', type: 'number', value: isFinite(p0.zMin) && p0.zMin !== null ? p0.zMin : '', step: 'any' },
     { key: 'zMax', label: 'Elevasi akhir (kosong = otomatis)', type: 'number', value: isFinite(p0.zMax) && p0.zMax !== null ? p0.zMax : '', step: 'any' },
     { key: 'h2', type: 'html', html: '<h4 class="fsec">Bentuk garis</h4>' },
-    { key: 'smooth', label: 'Tingkat penghalusan (0 = sesuai TIN) — bisa diubah real time lewat "Gaya & label kontur"', type: 'range', min: 0, max: 5, step: 1, value: p0.smooth, fmt: (x) => ['tidak', 'ringan', 'halus', 'sangat halus', 'ekstra', 'maksimum'][x] || x },
+    { key: 'smooth', label: 'Tingkat penghalusan (0 = sesuai TIN)', type: 'range', min: 0, max: 5, step: 0.05, value: p0.smooth, fmt: (x) => smLabel(x) },
     { key: 'simp', label: 'Sederhanakan — toleransi (m), 0 = tidak', type: 'number', value: p0.simp, step: 'any', hint: 'Membuang vertex yang tidak perlu tanpa mengubah bentuk lebih dari toleransi' },
     { key: 'minLen', label: 'Buang kontur lebih pendek dari (m)', type: 'number', value: p0.minLen, step: 'any', hint: 'Menghilangkan lingkaran kecil / noise' },
     { key: 'useBnd', label: 'Batasi dengan polygon — pilih di layar setelah OK', type: 'checkbox', value: !!(p0.bnd && p0.bnd.length) },
@@ -1493,8 +1528,8 @@ export async function makeContours(editLayerId) {
     { key: 'h3', type: 'html', html: '<h4 class="fsec">Tampilan & string</h4>' },
     { key: 'cMinor', label: 'Warna kontur minor', type: 'color', value: p0.cMinor },
     { key: 'cMajor', label: 'Warna kontur mayor', type: 'color', value: p0.cMajor },
-    { key: 'wMinor', label: 'Tebal kontur minor', type: 'range', min: 0.5, max: 6, step: 0.5, value: p0.wMinor ?? 1, fmt: (x) => x + ' px' },
-    { key: 'wMajor', label: 'Tebal kontur mayor', type: 'range', min: 0.5, max: 8, step: 0.5, value: p0.wMajor, fmt: (x) => x + ' px' },
+    { key: 'wMinor', label: 'Tebal kontur minor', type: 'range', min: 0.5, max: 6, step: 0.1, value: p0.wMinor ?? 1, fmt: (x) => x.toFixed(1) + ' px' },
+    { key: 'wMajor', label: 'Tebal kontur mayor', type: 'range', min: 0.5, max: 8, step: 0.1, value: p0.wMajor, fmt: (x) => x.toFixed(1) + ' px' },
     { key: 'lbl', label: 'Jarak label elevasi sepanjang kontur (m), 0 = tanpa label', type: 'number', value: p0.lbl, step: 'any' },
     { key: 'lblMajor', label: 'Tampilkan label kontur mayor', type: 'checkbox', value: p0.lblMajor !== false },
     { key: 'lblMinor', label: 'Tampilkan label kontur minor', type: 'checkbox', value: p0.lblMinor },
@@ -1503,9 +1538,15 @@ export async function makeContours(editLayerId) {
     { key: 'snMinor', label: 'Nomor string kontur minor', type: 'number', value: p0.snMinor, show: v => v.snMode === 'mm' },
     { key: 'snMajor', label: 'Nomor string kontur mayor', type: 'number', value: p0.snMajor, show: v => v.snMode === 'mm' },
     { key: 'name', label: 'Nama layer hasil', value: edit ? edit.name : '' },
-    { key: 'auto', label: 'Perbarui kontur otomatis bila DTM / data sumber berubah (edit manual pada garis kontur akan tertimpa)', type: 'checkbox', value: p0.auto }
-  ], { okText: edit ? 'Perbarui kontur' : 'Buat kontur', wide: true });
+    { key: 'auto', label: 'Perbarui kontur otomatis bila DTM / data sumber berubah (edit manual pada garis kontur akan tertimpa)', type: 'checkbox', value: p0.auto },
+    { key: 'preview', label: 'Pratinjau langsung di peta (setiap perubahan terlihat seketika)', type: 'checkbox', value: S.settings.ctPreview !== false },
+    { key: 'pvinfo', type: 'html', html: '<div class="muted ct-pv" style="font-size:12px"></div>' }
+  ], { okText: edit ? 'Perbarui kontur' : 'Buat kontur', wide: true, onChange: (vals) => schedulePv(vals) });
+  // ---- akhir dialog: bersihkan pratinjau ----
+  clearTimeout(pvT); ctCache.delete('__pv'); ctPreview.items = null; ctPreview.info = '';
+  if (edit && edit.__pvHidden) { edit.visible = true; delete edit.__pvHidden; emit('visual'); } else emit('ct-preview');
   if (!v) return;
+  S.settings.ctPreview = !!v.preview;
   if (!(v.iv > 0)) { toast('Interval harus lebih dari 0', 'warn'); return; }
   const p = { iv: v.iv, mj: v.mj > 0 ? v.mj : 0, base: 0, zMin: isFinite(v.zMin) ? v.zMin : null, zMax: isFinite(v.zMax) ? v.zMax : null,
     smooth: +v.smooth, simp: v.simp > 0 ? v.simp : 0, minLen: v.minLen > 0 ? v.minLen : 0, snMode: v.snMode, snMinor: v.snMinor | 0 || 1, snMajor: v.snMajor | 0 || 2,
@@ -1561,14 +1602,13 @@ export async function contourStyle(layerId = null) {
     emit('visual');
     const st = document.querySelector('.modal .ct-info'); if (st) st.textContent = `${g.items.length.toLocaleString('id-ID')} garis • ${g.items.reduce((a, i) => a + i.pts.length, 0).toLocaleString('id-ID')} titik`;
   };
-  const sm = ['tidak (sesuai TIN)', 'ringan', 'halus', 'sangat halus', 'ekstra', 'maksimum'];
   const v = await form(`Gaya & label kontur — ${ly.name}`, [
     { key: 'h', type: 'html', html: '<div class="muted" style="font-size:12px">Perubahan langsung terlihat di jendela peta. <b class="ct-info"></b></div>' },
-    { key: 'smooth', label: 'Tingkat penghalusan', type: 'range', min: 0, max: 5, step: 1, value: Math.round(p0.smooth || 0), fmt: (x) => sm[x] || x },
+    { key: 'smooth', label: 'Tingkat penghalusan', type: 'range', min: 0, max: 5, step: 0.05, value: +p0.smooth || 0, fmt: (x) => smLabel(x) },
     { key: 'simp', label: 'Sederhanakan — toleransi (m), 0 = tidak', type: 'number', value: p0.simp, step: 'any' },
     { key: 'minLen', label: 'Buang kontur lebih pendek dari (m)', type: 'number', value: p0.minLen, step: 'any' },
-    { key: 'wMinor', label: 'Tebal kontur minor', type: 'range', min: 0.5, max: 6, step: 0.5, value: p0.wMinor ?? 1, fmt: (x) => x + ' px' },
-    { key: 'wMajor', label: 'Tebal kontur mayor', type: 'range', min: 0.5, max: 8, step: 0.5, value: p0.wMajor ?? 2, fmt: (x) => x + ' px' },
+    { key: 'wMinor', label: 'Tebal kontur minor', type: 'range', min: 0.5, max: 6, step: 0.1, value: p0.wMinor ?? 1, fmt: (x) => x.toFixed(1) + ' px' },
+    { key: 'wMajor', label: 'Tebal kontur mayor', type: 'range', min: 0.5, max: 8, step: 0.1, value: p0.wMajor ?? 2, fmt: (x) => x.toFixed(1) + ' px' },
     { key: 'cMinor', label: 'Warna kontur minor', type: 'color', value: p0.cMinor },
     { key: 'cMajor', label: 'Warna kontur mayor', type: 'color', value: p0.cMajor },
     { key: 'lblMajor', label: 'Tampilkan label kontur mayor', type: 'checkbox', value: p0.lblMajor !== false },

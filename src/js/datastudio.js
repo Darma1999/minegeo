@@ -221,6 +221,16 @@ export function openDataStudio(file, opts = {}) {
 </div>
 <div class="ds-menu"></div>`;
     document.body.appendChild(root);
+    // jendela Data Studio bisa diseret (judul) & diubah ukurannya (sudut kanan-bawah)
+    { const win = root.querySelector('.ds-win'), head = root.querySelector('.ds-head');
+      head.addEventListener('mousedown', (e) => {
+        if (e.button !== 0 || e.target.closest('button,input,select,textarea,label,a')) return;
+        e.preventDefault(); const b = win.getBoundingClientRect(); const ox = e.clientX - b.left, oy = e.clientY - b.top;
+        win.style.position = 'fixed'; win.style.width = b.width + 'px'; win.style.height = b.height + 'px'; win.style.margin = '0';
+        const mv = (ev) => { win.style.left = Math.max(-b.width + 100, Math.min(innerWidth - 100, ev.clientX - ox)) + 'px'; win.style.top = Math.max(0, Math.min(innerHeight - 40, ev.clientY - oy)) + 'px'; };
+        const up = () => { removeEventListener('mousemove', mv); removeEventListener('mouseup', up); };
+        mv(e); addEventListener('mousemove', mv); addEventListener('mouseup', up);
+      }); }
     const $ = (s) => root.querySelector(s);
     const scroll = $('.ds-scroll'), hdr = $('.ds-hdr'), canvas = $('.ds-canvas'), menu = $('.ds-menu');
     $('.ds-zj').value = st.chk.zJump; $('.ds-gap').value = st.chk.gap; $('.ds-layer').value = st.layer;

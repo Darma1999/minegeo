@@ -769,6 +769,16 @@ sec('21. Overlay vektor ala QGIS (atribut ikut)');
   checkTrue('Garis terpotong mempertahankan interpolasi Z', Math.abs(C.feats.find(f => f.kind === 'line').pts[0][2] - 5) < 1e-9);
 }
 
+sec('22. Penghalusan kontur pecahan (penggeser halus)');
+{
+  const a = [[0, 0, 5], [10, 0, 5], [10, 10, 5], [5, 12, 5], [0, 10, 5]];
+  const dmax = (A, B) => A.length === B.length ? Math.max(...A.map((p, i) => Math.hypot(p[0] - B[i][0], p[1] - B[i][1]))) : Infinity;
+  checkTrue('Penghalusan 0,999 ≈ 1 (tanpa lompatan)', dmax(G.smoothLine(a, true, 1), G.smoothLine(a, true, 0.999)) < 0.01);
+  checkTrue('Penghalusan 2,999 ≈ 3', dmax(G.smoothLine(a, true, 3), G.smoothLine(a, true, 2.999)) < 0.01);
+  checkTrue('Penghalusan 0 = garis asli; Z tetap', G.smoothLine(a, true, 0).length === a.length && G.smoothLine(a, true, 1.5).every(p => p[2] === 5));
+  checkTrue('Ujung garis terbuka tetap di tempat (penghalusan 1,7)', (() => { const s = G.smoothLine(a, false, 1.7); return s[0][0] === 0 && s[0][1] === 0 && s[s.length - 1][0] === 0 && s[s.length - 1][1] === 10; })());
+}
+
 const pass = R.filter(r => r.ok).length;
 const fmtN = (v) => typeof v === 'number' ? (Math.abs(v) >= 1e6 ? v.toFixed(3) : +v.toPrecision(12)).toString() : String(v);
 let md = `# Laporan uji akurasi MineGeo\n\nTanggal: ${new Date().toISOString().slice(0, 10)} • ${pass}/${R.length} uji lulus\n\n`;

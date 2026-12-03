@@ -1744,6 +1744,24 @@ function init() {
   });
   // penampang banyak: garis penampang bernomor, posisi kursor penampang & penanda di peta
   on('xsec', () => V.render());
+  // pratinjau kontur (dialog Buat / Ubah kontur)
+  on('ct-preview', () => V.render());
+  V.overlays.push((ctx, v) => {
+    const P = A.ctPreview; if (!P.items || !P.items.length) return;
+    const p = P.p || {}; ctx.save(); ctx.lineJoin = 'round';
+    for (const major of [false, true]) {
+      ctx.strokeStyle = major ? (p.cMajor || '#ea580c') : (p.cMinor || '#fb923c'); ctx.lineWidth = major ? (+p.wMajor || 2) : (+p.wMinor || 1);
+      ctx.beginPath();
+      for (const it of P.items) {
+        if (!!it.major !== major) continue;
+        it.pts.forEach((q, i) => { const s = v.project(q); i ? ctx.lineTo(s[0], s[1]) : ctx.moveTo(s[0], s[1]); });
+        if (it.closed) ctx.closePath();
+      }
+      ctx.stroke();
+    }
+    if (P.info) { ctx.font = '12px Consolas, monospace'; const t = 'Pratinjau kontur: ' + P.info; const w = ctx.measureText(t).width + 12; ctx.fillStyle = 'rgba(15,23,42,.9)'; ctx.fillRect(12, 12, w, 22); ctx.fillStyle = '#fb923c'; ctx.fillText(t, 18, 27); }
+    ctx.restore();
+  });
   V.overlays.push((ctx, v) => {
     const X = A.xsState; if (!X.lines.length && !X.cursor && !X.pins.length) return;
     ctx.save(); ctx.font = 'bold 12px Segoe UI, sans-serif';

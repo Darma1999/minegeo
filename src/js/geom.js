@@ -257,21 +257,24 @@ export function lineLength(pts, closed) {
   if (closed && pts.length > 2) s += Math.hypot(pts[0][0] - pts[pts.length - 1][0], pts[0][1] - pts[pts.length - 1][1]);
   return s;
 }
-// penghalusan Chaikin (Z tetap); ujung garis terbuka dipertahankan
+// penghalusan Chaikin (Z tetap); ujung garis terbuka dipertahankan.
+// iter boleh pecahan (mis. 1.4): bagian pecahan = satu iterasi dengan potongan 0.25 × pecahan → perubahan bentuk mulus saat digeser
 export function smoothLine(pts, closed, iter = 2) {
   let P = pts;
-  for (let it = 0; it < iter; it++) {
-    if (P.length < 3) break;
+  const full = Math.floor(iter + 1e-9), frac = iter - full;
+  const pass = (q) => {
     const out = []; const n = P.length, m = closed ? n : n - 1;
     if (!closed) out.push(P[0]);
     for (let i = 0; i < m; i++) {
       const a = P[i], b = P[(i + 1) % n];
-      if (closed || i > 0) out.push([0.75 * a[0] + 0.25 * b[0], 0.75 * a[1] + 0.25 * b[1], a[2]]);
-      if (closed || i < m - 1) out.push([0.25 * a[0] + 0.75 * b[0], 0.25 * a[1] + 0.75 * b[1], b[2]]);
+      if (closed || i > 0) out.push([(1 - q) * a[0] + q * b[0], (1 - q) * a[1] + q * b[1], a[2]]);
+      if (closed || i < m - 1) out.push([q * a[0] + (1 - q) * b[0], q * a[1] + (1 - q) * b[1], b[2]]);
     }
     if (!closed) out.push(P[n - 1]);
     P = out;
-  }
+  };
+  for (let it = 0; it < full; it++) { if (P.length < 3) break; pass(0.25); }
+  if (frac > 0.02 && P.length >= 3) pass(0.25 * frac);
   return P;
 }
 // penyederhanaan Douglas–Peucker (toleransi dalam meter)
