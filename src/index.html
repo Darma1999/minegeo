@@ -44,14 +44,23 @@
         <div id="sectionPanel" class="hidden">
           <div id="secSplit"></div>
           <div class="sechead">
-            <span>Penampang A–B</span>
-            <label>Pembesaran vertikal <input id="secVe" type="number" step="any" value="1" min="0.1"></label>
+            <span id="secTitle">Penampang A–B</span>
+            <button id="secPick" class="btn" title="Pakai garis / string yang ada di peta sebagai garis penampang (bisa berbelok)">Pilih garis di peta</button>
+            <span class="secsep"></span>
+            <label title="Pembesaran vertikal (VE)">VE <input id="secVe" type="number" step="any" value="1" min="0.01"></label>
+            <select id="secMode" title="Dikunci: VE & skala tetap untuk analisa. Dinamis: penampang selalu dimuat penuh ke panel"><option value="lock">Dikunci</option><option value="dyn">Dinamis</option></select>
+            <label title="Skala horizontal di layar (96 dpi); roda mouse di grafik juga mengubah skala">H 1:<input id="secHs" type="number" step="any" min="1"></label>
+            <button id="secFit" class="btn" title="Tampilkan seluruh penampang">Fit</button>
+            <span class="secsep"></span>
+            <span class="sectools"><button class="chip on" data-st="read" title="Baca Z tiap permukaan, beda tinggi & lereng di posisi mouse">Baca</button><button class="chip" data-st="dist" title="Ukur jarak datar, beda tinggi, jarak miring, slope ° / % / 1:n">Jarak & slope</button><button class="chip" data-st="area" title="Ukur luas poligon pada penampang">Luas</button><button class="chip" data-st="clear" title="Hapus semua hasil ukur">Hapus ukur</button></span>
+            <span class="secsep"></span>
             <label class="slab"><input id="secSlab" type="checkbox"> Irisan ± <input id="secSlabW" type="number" step="any" value="25" min="0.1"> m</label>
             <button id="secView" class="btn">Lihat di jendela</button>
             <button id="secPng" class="btn">Simpan PNG</button>
             <button id="secClose" class="btn">Tutup</button>
           </div>
-          <div class="secbody"><canvas id="secCanvas"></canvas></div>
+          <div class="secbody"><canvas id="secCanvas" tabindex="0"></canvas></div>
+          <div id="secInfo" class="secinfo"></div>
         </div>
       </section>
       <div class="vsplit" id="splitR" title="Seret untuk mengubah lebar panel"></div>

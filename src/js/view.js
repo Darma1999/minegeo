@@ -626,9 +626,10 @@ export class GView {
     this.drawSelection();
     if (S.section) {
       const ext = extent(true); const z = ext ? ext[4] : 0;
-      const a = this.project([...S.section.A, z]), b = this.project([...S.section.B, z]);
+      const P = (S.section.pts && S.section.pts.length >= 2 ? S.section.pts : [S.section.A, S.section.B]).map(p => this.project([p[0], p[1], z]));
+      const a = P[0], b = P[P.length - 1];
       ctx.save(); ctx.strokeStyle = '#f43f5e'; ctx.lineWidth = 2; ctx.setLineDash([8, 5]);
-      ctx.beginPath(); ctx.moveTo(a[0], a[1]); ctx.lineTo(b[0], b[1]); ctx.stroke(); ctx.setLineDash([]);
+      ctx.beginPath(); P.forEach((q, i) => i ? ctx.lineTo(q[0], q[1]) : ctx.moveTo(q[0], q[1])); ctx.stroke(); ctx.setLineDash([]);
       ctx.fillStyle = '#f43f5e'; ctx.font = 'bold 13px Segoe UI, sans-serif'; ctx.fillText('A', a[0] + 6, a[1] - 6); ctx.fillText('B', b[0] + 6, b[1] - 6);
       ctx.restore();
     }

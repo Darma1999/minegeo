@@ -764,22 +764,43 @@ export async function convertToPoints(preset = null) {
   toast(`${a.length} objek → ${n.toLocaleString('id-ID')} titik${to ? ` di layer "${to.name}"` : ' (di tempat)'}`, 'ok');
   return n;
 }
-export async function setSelZ() {
+export async function setSelZ(preset = null) {
   const a = selOrWarn(); if (!a.length) return;
-  const v = await form(`Set elevasi (${a.length} string)`, [
+  const v = preset || await form(`Set elevasi (${a.length} string)`, [
     { key: 'mode', label: 'Cara', type: 'select', options: [{ value: 'set', label: 'Ganti Z menjadi' }, { value: 'add', label: 'Tambah / kurangi Z sebesar' }, ...(S.project.dtms.length ? [{ value: 'dtm', label: 'Ambil Z dari DTM (drape)' }] : [])] },
     { key: 'z', label: 'Nilai (m)', type: 'number', value: a[0].item.pts[0]?.[2] ?? 0, step: 'any', show: v => v.mode !== 'dtm' },
-    { key: 'd', label: 'DTM', type: 'select', options: dtmOptions(), show: v => v.mode === 'dtm' }
+    { key: 'd', label: 'DTM', type: 'select', options: dtmOptions(), show: v => v.mode === 'dtm' },
+    { key: 'interp', label: 'Sisipkan titik baru (interpolate new points)', type: 'select', value: 'none', show: v => v.mode === 'dtm', options: [{ value: 'none', label: 'Tidak — hanya vertex yang ada' }, { value: 'tin', label: 'Di setiap perpotongan sisi segitiga DTM (mengikuti bentuk permukaan)' }, { value: 'step', label: 'Setiap jarak tertentu' }, { value: 'both', label: 'Perpotongan DTM + setiap jarak tertentu' }] },
+    { key: 'step', label: 'Jarak antar titik sisipan (m)', type: 'number', value: 5, step: 'any', show: v => v.mode === 'dtm' && (v.interp === 'step' || v.interp === 'both') },
+    { key: 'info', type: 'html', html: '<div class="muted" style="font-size:11px">Titik sisipan hanya untuk garis / polygon; vertex asli & deskripsinya tetap. Bagian garis di luar DTM tidak disisipi.</div>', show: v => v.mode === 'dtm' && v.interp !== 'none' }
   ]);
   if (!v) return;
   checkpoint();
-  let miss = 0; const idx = v.mode === 'dtm' ? new TinIndex(getDTM(+v.d)) : null;
-  for (const { item } of a) item.pts.forEach(p => {
-    if (idx) { const z = idx.zAt(p[0], p[1]); if (z == null) miss++; else p[2] = z; }
-    else p[2] = v.mode === 'set' ? v.z : (+p[2] || 0) + v.z;
-  });
+  let miss = 0, added = 0; const dtm = v.mode === 'dtm' ? getDTM(+v.d) : null; const idx = dtm ? new TinIndex(dtm) : null;
+  const interp = idx ? (v.interp || 'none') : 'none', step = +v.step > 0 ? +v.step : 0;
+  for (const { item } of a) {
+    if (interp !== 'none' && item.type === 'line' && item.pts.length > 1) {
+      const P = item.pts, n = P.length, m = item.closed ? n : n - 1, out = [];
+      for (let i = 0; i < m; i++) {
+        const A = P[i], B = P[(i + 1) % n]; out.push(A);
+        const L = Math.hypot(B[0] - A[0], B[1] - A[1]); if (L < 1e-9) continue;
+        const ts = new Set();
+        if (interp === 'tin' || interp === 'both') for (const sg of XS.profileAlong(dtm, idx, [[A[0], A[1]], [B[0], B[1]]])) for (const q of sg) { const t = q[0] / L; if (t > 1e-6 && t < 1 - 1e-6) ts.add(+t.toFixed(9)); }
+        if ((interp === 'step' || interp === 'both') && step > 0) for (let d = step; d < L - 1e-6; d += step) { const t = d / L; if (idx.zAt(A[0] + t * (B[0] - A[0]), A[1] + t * (B[1] - A[1])) != null) ts.add(+t.toFixed(9)); }
+        for (const t of [...ts].sort((x, y) => x - y)) { out.push([A[0] + t * (B[0] - A[0]), A[1] + t * (B[1] - A[1]), (+A[2] || 0) + t * ((+B[2] || 0) - (+A[2] || 0)), '']); added++; }
+      }
+      if (!item.closed) out.push(P[n - 1]);
+      item.pts = out;
+    }
+    item.pts.forEach(p => {
+      if (idx) { const z = idx.zAt(p[0], p[1]); if (z == null) miss++; else p[2] = z; }
+      else p[2] = v.mode === 'set' ? v.z : (+p[2] || 0) + v.z;
+    });
+  }
   if (miss) toast(`${miss} titik di luar DTM (Z tidak berubah)`, 'warn');
+  else if (idx) toast(`Drape ke DTM selesai${added ? ` — ${added.toLocaleString('id-ID')} titik baru disisipkan` : ''}`, 'ok');
   emit('changed'); emit('selection');
+  return { added, miss };
 }
 export async function moveSelToLayer(copyOnly = false) {
   const a = selOrWarn(); if (!a.length) return;
@@ -795,29 +816,80 @@ export async function moveSelToLayer(copyOnly = false) {
   S.activeLayerId = to.id;
   emit('changed'); emit('selection'); toast(`${a.length} string ${copyOnly ? 'disalin' : 'dipindah'} ke "${to.name}"`, 'ok');
 }
-// Ganti nomor string: bawaan HANYA objek terpilih (berdasarkan ID objek). Lingkup "se-nomor di layer /
-// semua layer" tetap tersedia tetapi harus dipilih eksplisit; layer tersembunyi / terkunci & objek tersembunyi tidak ikut.
-export async function renumberDialog(hit) {
-  const s = hit || selected(); if (!s) { toast('Pilih string dulu', 'warn'); return; }
-  const selA = selItems(); const targets = selA.some(x => x.item === s.item) ? selA : [s];
-  const ok = (l, it) => l.visible && !isLocked(l) && !it.hidden;
-  const cnt = (scope) => (scope === 'layer' ? [s.layer] : S.project.layers).reduce((n, l) => n + l.items.filter(i => i.sn === s.item.sn && ok(l, i)).length, 0);
-  const v = await form(`Ganti nomor string ${s.item.sn}`, [
-    { key: 'sn', label: 'Nomor string baru (1–32000)', type: 'number', value: s.item.sn },
-    { key: 'scope', label: 'Terapkan ke', type: 'select', value: 'sel', options: [
-      { value: 'sel', label: `Hanya objek terpilih (${targets.length})` },
-      { value: 'layer', label: `Seluruh string ${s.item.sn} di layer "${s.layer.name}" (${cnt('layer')} segmen)` },
-      { value: 'all', label: `Seluruh string ${s.item.sn} di semua layer terlihat (${cnt('all')} segmen)` }] }
-  ], { okText: 'Ganti' });
-  if (!v || !(v.sn >= 1)) return;
-  const sn = Math.min(32000, v.sn | 0);
-  let list;
-  if (v.scope === 'sel') list = dropLocked(targets);
-  else { const old = s.item.sn; list = []; for (const l of (v.scope === 'layer' ? [s.layer] : S.project.layers)) for (const it of l.items) if (it.sn === old && ok(l, it)) list.push({ layer: l, item: it }); }
-  if (!list.length) return;
+// ---- target string berdasarkan nomor: "1,3,5-9" (kosong = tidak ada), lingkup layer ----
+function snLayers(scope) {
+  if (scope === 'active') { const l = activeLayer(); return l ? [l] : []; }
+  if (scope === 'all') return S.project.layers.filter(l => l.visible);
+  const id = +String(scope).replace('ly:', ''); return S.project.layers.filter(l => l.id === id);
+}
+const snScopeOpts = () => [{ value: 'active', label: `Layer aktif (${activeLayer()?.name || '-'})` }, { value: 'all', label: 'Semua layer terlihat' }, ...S.project.layers.map(l => ({ value: 'ly:' + l.id, label: 'Layer: ' + l.name }))];
+export function stringsByNumber(txt, scope, kind = 'all') {
+  const t = String(txt || '').trim(); if (!t) return [];
+  const ok = XS.snFilter(t); const out = [];
+  for (const l of snLayers(scope)) for (const it of l.items) {
+    if (it.hidden || !ok(it.sn)) continue;
+    if (kind === 'line' && it.type !== 'line') continue; if (kind === 'points' && it.type !== 'points') continue;
+    out.push({ layer: l, item: it });
+  }
+  return out;
+}
+// Ganti nomor string: objek terpilih (berapa pun jumlahnya) ATAU nomor string yang diketik (mis. 3, 5-9).
+// Nomor baru: satu nomor, digeser (+/−), atau berurutan mulai dari nomor tertentu. Layer tersembunyi / terkunci tidak ikut.
+export async function renumberDialog(hit, preset = null) {
+  const selA = selItems(); const s0 = hit || (selA.length ? selA[0] : null);
+  const targetsSel = hit && !selA.some(x => x.item === hit.item) ? [hit] : selA;
+  const sns = [...new Set(targetsSel.map(x => x.item.sn))].sort((a, b) => a - b);
+  const snTxt = sns.length ? compactSn(sns) : '';
+  const count = (v) => (v.src === 'sel' ? targetsSel : stringsByNumber(v.txt, v.scope)).filter(x => x.layer.visible && !isLocked(x.layer)).length;
+  const v = preset || await form(targetsSel.length ? `Ganti nomor string (${targetsSel.length} objek terpilih)` : 'Ganti nomor string', [
+    { key: 'src', label: 'String yang diubah', type: 'select', value: targetsSel.length ? 'sel' : 'num', options: [{ value: 'sel', label: `Objek terpilih (${targetsSel.length})${snTxt ? ' — string ' + snTxt : ''}` }, { value: 'num', label: 'Ketik nomor string (satu / beberapa / rentang)' }] },
+    { key: 'txt', label: 'Nomor string lama (mis. 5 atau 1,3,7-12)', value: snTxt, show: x => x.src === 'num' },
+    { key: 'scope', label: 'Di layer', type: 'select', value: 'active', options: snScopeOpts(), show: x => x.src === 'num' },
+    { key: 'mode', label: 'Nomor baru', type: 'select', value: 'one', options: [{ value: 'one', label: 'Semua menjadi satu nomor' }, { value: 'seq', label: 'Berurutan mulai dari nomor (tiap nomor lama → nomor baru)' }, { value: 'obj', label: 'Berurutan per objek mulai dari nomor' }, { value: 'add', label: 'Geser nomor (tambah / kurangi)' }] },
+    { key: 'sn', label: 'Nomor string baru / awal (1–32000)', type: 'number', value: s0 ? s0.item.sn : 1, show: x => x.mode !== 'add' },
+    { key: 'add', label: 'Tambah / kurangi sebesar (mis. 100 atau -5)', type: 'number', value: 100, show: x => x.mode === 'add' },
+    { key: 'info', type: 'html', html: '<div class="muted rn-info" style="font-size:12px"></div>' }
+  ], { okText: 'Ganti', onChange: (x) => { const up = () => { const el = document.querySelector('.modal .rn-info'); if (el) el.textContent = `${count(x)} objek akan diubah.`; }; up(); setTimeout(up, 0); } });
+  if (!v) return 0;
+  const list = dropLocked((v.src === 'sel' ? targetsSel : stringsByNumber(v.txt, v.scope)).filter(x => x.layer.visible));
+  if (!list.length) { toast(v.src === 'sel' ? 'Pilih string dulu' : 'Tidak ada string dengan nomor tersebut', 'warn'); return 0; }
+  const clamp = (n) => Math.max(1, Math.min(32000, Math.round(n)));
+  if (v.mode !== 'add' && !(v.sn >= 1)) { toast('Nomor string harus 1–32000', 'warn'); return 0; }
   checkpoint();
-  list.forEach(x => { x.item.sn = sn; });
-  emit('changed'); emit('selection'); toast(`${list.length} segmen menjadi string ${sn}`, 'ok');
+  if (v.mode === 'one') list.forEach(x => { x.item.sn = clamp(v.sn); });
+  else if (v.mode === 'add') list.forEach(x => { x.item.sn = clamp(x.item.sn + (+v.add || 0)); });
+  else if (v.mode === 'seq') { const old = [...new Set(list.map(x => x.item.sn))].sort((a, b) => a - b); const map = new Map(old.map((o, i) => [o, clamp(v.sn + i)])); list.forEach(x => { x.item.sn = map.get(x.item.sn); }); }
+  else list.forEach((x, i) => { x.item.sn = clamp(v.sn + i); });
+  const nn = [...new Set(list.map(x => x.item.sn))].sort((a, b) => a - b);
+  emit('changed'); emit('selection'); toast(`${list.length} objek → string ${compactSn(nn)}`, 'ok');
+  return list.length;
+}
+// [1,2,3,5,7,8] → "1-3, 5, 7-8"
+export function compactSn(a) { const out = []; let i = 0; while (i < a.length) { let j = i; while (j + 1 < a.length && a[j + 1] === a[j] + 1) j++; out.push(j > i ? `${a[i]}-${a[j]}` : `${a[i]}`); i = j + 1; } return out.join(', '); }
+// Hapus string berdasarkan nomor (satu nomor, beberapa, atau rentang) di layer tertentu
+export async function deleteByNumber(preset = null) {
+  const selA = selItems(); const sns = [...new Set(selA.map(x => x.item.sn))].sort((a, b) => a - b);
+  const count = (v) => { const L = stringsByNumber(v.txt || (v.from > 0 && v.to > 0 ? `${Math.min(v.from, v.to)}-${Math.max(v.from, v.to)}` : ''), v.scope, v.kind); return { n: L.length, pts: L.reduce((s, x) => s + x.item.pts.length, 0), lk: L.filter(x => isLocked(x.layer)).length }; };
+  const v = preset || await form('Hapus string berdasarkan nomor', [
+    { key: 'how', label: 'Cara memilih nomor', type: 'select', value: 'txt', options: [{ value: 'txt', label: 'Ketik nomor (mis. 3 atau 1,4,10-20)' }, { value: 'range', label: 'Rentang dari – sampai' }] },
+    { key: 'txt', label: 'Nomor string', value: sns.length ? compactSn(sns) : '', show: x => x.how === 'txt' },
+    { key: 'from', label: 'Dari string', type: 'number', value: sns[0] || 1, show: x => x.how === 'range' },
+    { key: 'to', label: 'Sampai string', type: 'number', value: sns[sns.length - 1] || 1, show: x => x.how === 'range' },
+    { key: 'scope', label: 'Di layer', type: 'select', value: 'active', options: snScopeOpts() },
+    { key: 'kind', label: 'Jenis objek', type: 'select', value: 'all', options: [{ value: 'all', label: 'Semua (garis & titik)' }, { value: 'line', label: 'Hanya garis / polygon' }, { value: 'points', label: 'Hanya titik' }] },
+    { key: 'info', type: 'html', html: '<div class="muted dn-info" style="font-size:12px"></div>' }
+  ], { okText: 'Hapus', onChange: (x) => { const up = () => { const el = document.querySelector('.modal .dn-info'); if (!el) return; const c = count({ ...x, txt: x.how === 'txt' ? x.txt : '' }); el.textContent = `${c.n} objek (${c.pts} titik) akan dihapus${c.lk ? ` — ${c.lk} di layer terkunci tidak ikut` : ''}.`; }; up(); setTimeout(up, 0); } });
+  if (!v) return 0;
+  const txt = v.how === 'range' ? (v.from > 0 && v.to > 0 ? `${Math.min(v.from, v.to)}-${Math.max(v.from, v.to)}` : '') : v.txt;
+  const list = dropLocked(stringsByNumber(txt, v.scope, v.kind));
+  if (!list.length) { toast('Tidak ada string dengan nomor tersebut', 'warn'); return 0; }
+  checkpoint();
+  const byL = new Map(); list.forEach(x => { if (!byL.has(x.layer)) byL.set(x.layer, new Set()); byL.get(x.layer).add(x.item); });
+  for (const [l, set] of byL) { const keep = l.items.filter(it => !set.has(it)); l.items.splice(0, l.items.length, ...keep); }
+  S.sel = S.sel.filter(r => !list.some(x => x.item.id === r.itemId));
+  emit('changed'); emit('selection');
+  toast(`${list.length} objek string ${txt} dihapus`, 'ok'); emit('log', `Hapus string ${txt}: ${list.length} objek`);
+  return list.length;
 }
 // Edit properti titik secara bersamaan: semua titik pada objek terpilih, atau vertex tertentu (idxs) pada satu
 // objek. Kolom kosong = tidak diubah (nilai campuran tetap per titik). Hanya titik yang dimaksud yang berubah.

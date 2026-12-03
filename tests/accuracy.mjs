@@ -21,6 +21,7 @@ import * as CAD from '../src/js/cad.js';
 import * as CV from '../src/js/convert.js';
 import * as XS from '../src/js/xsec.js';
 import * as GO from '../src/js/gisoverlay.js';
+import * as SEC from '../src/js/section.js';
 import * as PL from '../src/js/plot.js';
 import { readFileSync as rfs } from 'fs';
 
@@ -777,6 +778,20 @@ sec('22. Penghalusan kontur pecahan (penggeser halus)');
   checkTrue('Penghalusan 2,999 ≈ 3', dmax(G.smoothLine(a, true, 3), G.smoothLine(a, true, 2.999)) < 0.01);
   checkTrue('Penghalusan 0 = garis asli; Z tetap', G.smoothLine(a, true, 0).length === a.length && G.smoothLine(a, true, 1.5).every(p => p[2] === 5));
   checkTrue('Ujung garis terbuka tetap di tempat (penghalusan 1,7)', (() => { const s = G.smoothLine(a, false, 1.7); return s[0][0] === 0 && s[0][1] === 0 && s[s.length - 1][0] === 0 && s[s.length - 1][1] === 10; })());
+}
+
+sec('23. Analisa penampang (galian/timbunan, jarak & slope, luas)');
+{
+  const A = [[[0, 100], [100, 110]]], B = [[[0, 105], [100, 105]]];   // berpotongan di CH 50
+  const cf = SEC.cutFill(A, B);
+  check('Luas galian penampang (A di atas B)', 125, cf.cut, 1e-6, 'm²');
+  check('Luas timbunan penampang (A di bawah B)', 125, cf.fill, 1e-6, 'm²');
+  const m = SEC.measDist([10, 101], [60, 106]);
+  check('Slope derajat 10 %', Math.atan(0.1) * 180 / Math.PI, m.deg, 1e-9, '°');
+  check('Slope persen', 10, m.pct, 1e-9, '%');
+  check('Jarak miring', Math.hypot(50, 5), m.sd, 1e-9, 'm');
+  check('Rasio 1:n', 10, m.ratio, 1e-9, '');
+  check('Luas poligon penampang', 50, SEC.polyArea([[20, 101], [40, 101], [40, 106]]), 1e-9, 'm²');
 }
 
 const pass = R.filter(r => r.ok).length;

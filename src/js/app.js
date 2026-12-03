@@ -3,7 +3,7 @@ import { S, on, emit, selected, selItems, activeLayer, undo, redo, extent, check
 import { GView } from './view.js';
 import * as T from './tools.js';
 import * as A from './actions.js';
-import { computeSection, drawSection } from './section.js';
+import { computeSection, drawSection, SV as SECV, infoText as secInfoText, resetView as secReset, setScaleH as secSetScaleH, zoomAt as secZoomAt, snapAt as secSnapAt, viewOf as secViewOf, secMode } from './section.js';
 import { $, $$, esc, fmt, toast, buildMenus, isModalOpen, form, commandPalette, contextMenu, message } from './ui.js';
 import * as TH from './theme.js';
 import * as OVP from './ovpanel.js';
@@ -220,7 +220,7 @@ const MENUS = [
     { h: 'Pecah, gabung & hapus segmen' },
     { label: 'Break di titik', cmd: 'brk-point' }, { label: 'Break antar 2 vertex (→ titik mandiri)', cmd: 'brk-edge' },
     { label: 'Break segmen → titik mandiri', cmd: 'brk-segment' }, { label: 'Break string → titik mandiri', cmd: 'brk-string' },
-    { label: 'Gabungkan objek terpilih (ujung terdekat)', cmd: 'join-sel' }, { label: 'Join string sama', cmd: 'join-same' }, { label: 'Join antar string berbeda', cmd: 'join-any' }, { label: 'Hapus segmen', cmd: 'tool-sdel' },
+    { label: 'Gabungkan objek terpilih (ujung terdekat)', cmd: 'join-sel' }, { label: 'Join string sama', cmd: 'join-same' }, { label: 'Join antar string berbeda', cmd: 'join-any' }, { label: 'Hapus segmen (Break → Hapus segmen)', cmd: 'brk-del' }, { label: 'Hapus string berdasarkan nomor…', cmd: 'del-sn' },
     { h: 'String' },
     { label: 'Ganti nomor string…', cmd: 'renum' }, { label: 'Tutup / buka string', cmd: 'close' }, { label: 'Balik arah string', cmd: 'reverse' },
     { label: 'Ubah garis ↔ titik', cmd: 'type' }, { label: 'Konversi terpilih menjadi titik…', cmd: 'topts' }, { label: 'Set / drape elevasi…', cmd: 'setz' }, { label: 'Ubah X / Y / Z / deskripsi dengan ekspresi…', cmd: 'ptexpr' }] },
@@ -244,7 +244,7 @@ const MENUS = [
     { h: 'Volume' },
     { label: 'Volume cut / fill (eksak)…', cmd: 'vol' }, { label: 'Volume stockpile (eksak)…', cmd: 'vol-sp' },
     { h: 'Ukur & periksa' },
-    { label: 'Identifikasi titik / objek', cmd: 'tool-identify' }, { label: 'Ukur jarak, azimuth & kemiringan', cmd: 'tool-measure' }, { label: 'Penampang (section)', cmd: 'tool-section' }, { label: 'Penampang dari garis terpilih (banyak, berurutan)…', cmd: 'xsec' },
+    { label: 'Identifikasi titik / objek', cmd: 'tool-identify' }, { label: 'Ukur jarak, azimuth & kemiringan', cmd: 'tool-measure' }, { label: 'Penampang (section)', cmd: 'tool-section' }, { label: 'Penampang dari garis / string di peta', cmd: 'section-pick' }, { label: 'Penampang dari garis terpilih (banyak, berurutan)…', cmd: 'xsec' },
     { label: 'Pergi ke koordinat…', cmd: 'goto', key: 'Ctrl+Shift+G' }] },
   { label: 'GIS & Citra', items: [
     { h: 'Foto & citra' },
@@ -277,7 +277,7 @@ const MENUS = [
   { label: 'Bantuan', items: [{ label: 'Cari perintah…', cmd: 'palette' }, { label: 'Daftar pintasan keyboard', cmd: 'keys' }, { label: 'Panduan singkat', cmd: 'help', key: 'F1' }, { label: 'Tentang MineGeo', cmd: 'about' }] }
 ];
 
-const BRK_NAMES = { point: 'Break di titik', edge: 'Break antar 2 vertex', segment: 'Break segmen → titik mandiri', string: 'Break string → titik mandiri' };
+const BRK_NAMES = { point: 'Break di titik', edge: 'Break antar 2 vertex', del: 'Hapus segmen (DS)', segment: 'Break segmen → titik mandiri', string: 'Break string → titik mandiri' };
 const DUP_NAMES = { extend: 'Duplikat vertex: tambah titik dari vertex', dup: 'Duplikat vertex di tempat (1 → 2 titik)', standalone: 'Salin vertex jadi titik mandiri' };
 const JOIN_NAMES = { same: 'Join string sama', any: 'Join antar string berbeda' };
 // daftar semua perintah untuk "Cari perintah": dari menu (dengan jalur menu) + alias baris perintah
@@ -395,7 +395,7 @@ async function run(cmd) {
     case 'selinv': return A.invertSelection(); case 'seldesc': return A.selectByDescription(); case 'selprev': return A.selectPrevious();
     case 'copyto': return A.moveSelToLayer(true); case 'moveto': return A.moveSelToLayer(false); case 'movexyz': return A.moveSel();
     case 'selsn': return A.selectBySn(); case 'sellayer': return A.selectLayerAll();
-    case 'renum': return A.renumberDialog(); case 'close': return A.toggleClosed(); case 'reverse': return A.reverseSel();
+    case 'renum': return A.renumberDialog(); case 'del-sn': return A.deleteByNumber(); case 'close': return A.toggleClosed(); case 'reverse': return A.reverseSel();
     case 'type': return A.toggleType(); case 'offset': return A.offsetSel(); case 'setz': return A.setSelZ();
     case 'clip-sel': return A.clipDialog();
     case 'del': return A.deleteBySelMode();
@@ -414,12 +414,20 @@ async function run(cmd) {
     case 'rotate': return A.rotateSel(); case 'scale': return A.scaleSel(); case 'mirror': return A.mirrorSel();
     case 'draw-line': return setTool('ll'); case 'draw-rect': return A.drawShape('rect'); case 'draw-circle': return A.drawShape('circle'); case 'draw-ngon': return A.drawShape('ngon');
     case 'typecoord': return T.typeCoordinate();
-    case 'brk-point': case 'brk-edge': case 'brk-segment': case 'brk-string': S.settings.brkMode = cmd.slice(4); if (S.tool !== 'brk') setTool('brk'); return setToolOpt('brk', S.settings.brkMode);
+    case 'brk-point': case 'brk-edge': case 'brk-del': case 'brk-segment': case 'brk-string': S.settings.brkMode = cmd.slice(4); if (S.tool !== 'brk') setTool('brk'); return setToolOpt('brk', S.settings.brkMode);
     case 'dup-extend': case 'dup-dup': S.settings.dupMode = cmd.slice(4); if (S.tool !== 'vdup') setTool('vdup'); return setToolOpt('vdup', S.settings.dupMode);
     case 'dup-standalone': S.settings.snap.point = true; syncSnapBtns(); setTool('point'); cmdLog('Salin vertex jadi titik mandiri = Gambar titik (PO) dengan snap Titik: klik vertex yang ingin disalin'); return;
     case 'join-sel': return A.joinSelected();
     case 'join-same': case 'join-any': S.settings.joinMode = cmd.slice(5); if (S.tool !== 'join') setTool('join'); return setToolOpt('join', S.settings.joinMode);
     case 'attr': return AT.openAttrTable(selItems()[0]?.layer?.id ?? S.activeLayerId);
+    case 'dig-follow': { if (!['line', 'point', 'poly'].includes(S.tool)) setTool('line'); T.toggleFollow(true); renderRight(); return; }
+    case 'section-pick': {
+      let list = S.sel.length === 1 ? selItems().filter(x => x.item.type === 'line' && x.item.pts.length > 1) : [];
+      if (!list.length) list = await T.pickStrings({ title: 'Penampang — klik garis / string yang dijadikan garis penampang', filter: it => it.type === 'line' && it.pts.length > 1, objects: false, hint: 'klik satu garis lalu Enter' });
+      if (!list || !list.length) return;
+      const it = list[0].item, P = it.pts.map(p => [p[0], p[1]]);
+      S.section = { A: P[0], B: P[P.length - 1], pts: P, name: `${list[0].layer.name}/${it.sn}`, src: it }; emit('section'); return;
+    }
     case 'overlay': return OVP.openOverlayPanel(); case 'ov-intersection': case 'ov-union': case 'ov-clip': case 'ov-difference': case 'ov-symdifference': return OVP.openOverlayPanel(cmd.slice(3)); case 'overlay-old': return A.overlayDialog(); case 'ortho': return A.loadOrtho(); case 'georef': V.setView('plan'); return A.georef2(); case 'sat': return A.loadSatellite(V); case 'imgcache': return A.imageCacheDialog();
     case 'pnl-cmd': return togglePanel('cmd'); case 'cmd-col': LY.col.cmd = !LY.col.cmd; return applyLayout();
     case 'pnl-layers': return togglePanel('layers'); case 'pnl-dtm': return togglePanel('dtm'); case 'pnl-img': return togglePanel('img'); case 'pnl-props': return togglePanel('props'); case 'panels': return panelDialog(); case 'pin-left': return togglePin('left'); case 'pin-right': return togglePin('right'); case 'crs': return A.crsDialog();
@@ -467,6 +475,8 @@ async function run(cmd) {
     case 'about': return A.about();
     default:
       if (cmd === 'tool-join' && S.tool !== 'join' && selItems().filter(x => x.item.type === 'line' ? !x.item.closed : x.item.pts.length === 1).length >= 2) return A.joinSelected();
+      if (cmd === 'tool-sdel') return run('brk-del');   // alat DS digabung ke Break
+      if (cmd === 'tool-renum' && selItems().length) return A.renumberDialog();   // ada seleksi → langsung dialog (semua objek terpilih)
       if (cmd.startsWith('tool-')) return setTool(cmd.slice(5));
   }
 }
@@ -478,7 +488,7 @@ const TOOLBAR = [
   { name: 'Gambar', items: [{ tool: 'point', title: 'Gambar titik (PO)' }, { tool: 'line', title: 'Gambar garis (L / PL)' }, { tool: 'poly', title: 'Gambar polygon (POL)' }, { tool: 'll', title: 'Garis panjang, azimuth & grade — interaktif: ikuti kursor, kunci panjang / azimuth, ketik 50>135 (LL)' }, { cmd: 'dup-extend', icon: 'cont', title: 'Lanjutkan garis dari ujung / titik mandiri / cabang (LJ, Alt+C) — satu alat dengan Gandakan titik' }, { cmd: 'typecoord', icon: 'key', title: 'Ketik koordinat titik (K)' }, { tool: 'mid', title: 'Titik tengah — klik titik A lalu B, titik baru dibuat di tengahnya (MID)' }, { digopts: true }] },
   { name: 'Bentuk', items: [{ tool: 'rect', title: 'Persegi panjang ala AutoCAD — 2 sudut / dari tengah, ukuran & rotasi di panel (REC)' }, { tool: 'circle', title: 'Lingkaran — pusat & jari-jari / 2P / 3P (CIRCLE)' }, { tool: 'arc', title: 'Busur — 3 titik / pusat-awal-akhir (ARC)' }, { tool: 'ngon', title: 'Poligon beraturan n sisi (NGON)' }, { tool: 'ellipse', title: 'Elips (EL)' }] },
   { name: 'Edit titik', items: [{ tool: 'vmove', title: 'Pindah titik presisi (MV) — seret atau klik vertex → klik / ketik tujuan, aturan Z (snap / tetap / DTM), vertex bersambung ikut pindah' }, { tool: 'vins', title: 'Sisip titik (IV) — tahan & seret untuk langsung memindah titik baru' }, { cmd: 'dup-dup', icon: 'vdup', title: 'Gandakan titik di tempat (DPT, Alt+D) — XY sama, untuk tepi tegak; bagian dari alat LJ' }, { tool: 'vdel', title: 'Hapus titik — pilih bila bertumpuk (DV)' }] },
-  { name: 'Pecah & gabung string', items: [{ tool: 'sdel', title: 'Hapus segmen (DS)' }, { tool: 'brk', title: 'Break: di titik / antar vertex / segmen / string (BR)' }, { tool: 'join', title: 'Join: string sama / antar string (J)' }, { tool: 'renum', title: 'Ganti nomor string (SN)' }] },
+  { name: 'Pecah & gabung string', items: [{ tool: 'brk', title: 'Break: di titik / antar vertex / hapus segmen / segmen → titik / string → titik (BR, DS)' }, { tool: 'join', title: 'Join: string sama / antar string (J)' }, { tool: 'renum', title: 'Ganti nomor string (SN)' }] },
   { name: 'Modifikasi', items: [{ cmd: 'move2', icon: 'move2', title: 'Pindah 2 titik (M)' }, { cmd: 'rotate', icon: 'rotate', title: 'Putar (RO)' }, { cmd: 'scale', icon: 'scale', title: 'Skala (SC)' }, { cmd: 'mirror', icon: 'mirror', title: 'Cermin (MI)' }, { cmd: 'offset', icon: 'offset', title: 'Offset ala Surpac (O)' }] },
   { name: 'Boundary & klip', items: [{ cmd: 'bnd', icon: 'boundary', title: 'Buat boundary otomatis dari titik terluar / DTM (BND)' }, { cmd: 'clip-sel', icon: 'clipb', title: 'Klip data dengan string batas terpilih (CLIPB)' }, { tool: 'clip', title: 'Klip manual — digitize batas (CLIP)' }] },
   { name: 'Tampil / sembunyi', items: [{ cmd: 'hide', icon: 'hide', title: 'Sembunyikan objek terpilih' }, { cmd: 'isolate', icon: 'isolate', title: 'Tampilkan hanya objek terpilih' }, { cmd: 'unhide', icon: 'unhide', title: 'Tampilkan semua objek tersembunyi' }, { cmd: 'strvis', icon: 'strvis', title: 'Tampil / sembunyi per nomor string (HS)' }] },
@@ -1067,7 +1077,7 @@ function renderRight() {
       <p class="muted">Snap titik / garis / permukaan berlaku. Saat menambah titik bisa juga mengetik koordinat, <b>@dx,dy</b>, atau <b>@jarak&lt;sudut</b>. Ketik <b>C</b> untuk menutup string. Ctrl+Z untuk membatalkan.</p>`;
   } else if (S.tool === 'brk' || S.tool === 'join') {
     const isB = S.tool === 'brk';
-    const opts = isB ? [['point', 'Di titik', 'Pecah string di vertex / posisi yang diklik (kedua bagian memakai titik itu)'], ['edge', 'Antar 2 vertex', 'Putus garis di antara 2 vertex yang diklik; bagian 1 titik jadi titik mandiri (garis 2 vertex → 2 titik mandiri)'], ['segment', 'Segmen → titik', 'Segmen yang diklik dipecah menjadi titik-titik mandiri'], ['string', 'String → titik', 'Semua segmen bernomor string sama dipecah menjadi titik-titik mandiri']]
+    const opts = isB ? [['point', 'Di titik', 'Pecah string di vertex / posisi yang diklik (kedua bagian memakai titik itu)'], ['edge', 'Antar 2 vertex', 'Putus garis di antara 2 vertex yang diklik; bagian 1 titik jadi titik mandiri (garis 2 vertex → 2 titik mandiri)'], ['del', 'Hapus segmen', 'Hapus segmen yang diklik; ujung yang tersisa sendiri ikut terhapus (dulu alat DS)'], ['segment', 'Segmen → titik', 'Segmen yang diklik dipecah menjadi titik-titik mandiri'], ['string', 'String → titik', 'Semua segmen bernomor string sama dipecah menjadi titik-titik mandiri']]
       : [['same', 'String sama', 'Hanya menggabungkan ujung / titik dengan nomor string yang sama (seperti join segmen Surpac)'], ['any', 'Antar string', 'Boleh menggabungkan string berbeda; hasil memakai nomor string yang diklik pertama']];
     const cur = isB ? (S.settings.brkMode || 'point') : (S.settings.joinMode || 'same');
     html += `<h3>${isB ? 'Break' : 'Join'} — opsi</h3><div class="optlist">${opts.map(([v, l, d]) => `<button class="optbtn ${cur === v ? 'on' : ''}" data-opt="${v}"><b>${l}</b><small>${d}</small></button>`).join('')}</div>
@@ -1079,12 +1089,16 @@ function renderRight() {
     const cTitle = cn ? { end: `Tambah titik di ujung akhir string ${cn.item.sn}`, start: `Tambah titik di ujung awal string ${cn.item.sn}`, point: `Titik mandiri → garis string ${cn.item.sn}`, branch: `Cabang baru string ${cn.item.sn}` }[cn.kind] : null;
     html += `<h3>${cTitle || (S.tool === 'clip' ? 'Batas klip' : 'Menggambar')}</h3><table class="rep"><tr><td>Layer</td><td>${esc(cn ? cn.layer.name : activeLayer().name)}</td></tr>${cn || S.tool === 'clip' ? '' : `<tr><td>String</td><td><b>${S.settings.digSn || 'otomatis'}</b>${S.settings.digDesc ? ' • ' + esc(S.settings.digDesc) : ''}</td></tr>`}<tr><td>${cn ? 'Titik baru' : 'Jumlah titik'}</td><td>${cn ? digInfo.n - 1 : digInfo.n}</td></tr>
       <tr><td>Panjang</td><td>${fD(digInfo.len)} m</td></tr><tr><td>Titik terakhir</td><td>${fC(digInfo.last[0])}<br>${fC(digInfo.last[1])}<br>Z ${fC(digInfo.last[2])}</td></tr></table>
-      <div class="btnrow"><button class="btn primary" id="digDone">Selesai</button>${S.tool === 'line' ? '<button class="btn" id="digClose">Tutup (C)</button>' : ''}<button class="btn" id="digUndo">Hapus titik</button><button class="btn" data-a="typecoord">Ketik koordinat (F2)</button></div>`;
+      <div class="btnrow"><button class="btn primary" id="digDone">Selesai</button>${S.tool === 'line' ? '<button class="btn" id="digClose">Tutup (C)</button>' : ''}<button class="btn" id="digUndo">Hapus titik</button><button class="btn" data-a="typecoord">Ketik koordinat (F2)</button></div>
+      ${S.tool !== 'clip' && !cn ? `<div class="digopts"><button class="btn ${T.followActive() ? 'primary' : ''}" id="digFollow" title="Ikuti garis yang ada (F): klik titik awal & akhir pada garis — vertex di antaranya disalin otomatis">${T.followActive() ? 'Ikuti garis: AKTIF (Enter = selesai)' : 'Ikuti garis (F)'}</button>
+      <label class="chk"><input type="checkbox" id="digChoose" ${S.settings.digChoose !== false ? 'checked' : ''}> Pilih objek bila titik bertumpuk</label>${S.tool === 'line' ? `<label class="chk"><input type="checkbox" id="digJoinChk" ${S.settings.digJoin ? 'checked' : ''}> Sambung ke ujung string yang di-snap</label>` : ''}</div>` : ''}`;
   } else if (['line', 'point', 'poly'].includes(S.tool)) {
     const nm = { line: 'Gambar garis', point: 'Gambar titik', poly: 'Gambar polygon' }[S.tool];
     html += `<h3>${nm}</h3><div class="form"><label class="frow"><span>Nomor string (kosong = otomatis)</span><input type="number" min="1" max="32000" id="rpSn" value="${S.settings.digSn || ''}" placeholder="otomatis"></label><label class="frow"><span>Deskripsi titik</span><input id="rpDesc" value="${esc(S.settings.digDesc || '')}" placeholder="mis. TOE, CREST, SPOT"></label></div>
       <p class="muted">Klik di layar untuk menambah titik (snap aktif), atau <b>F2</b> untuk mengetik koordinat / jarak & azimuth. <b>Enter</b> / klik kanan = selesai, <b>Backspace</b> = mundur 1 titik${S.tool === 'line' ? ', ketik <b>C</b> = tutup' : ''}.</p>
-      <div class="btnrow"><button class="btn" data-a="typecoord">Ketik koordinat (F2)</button>${S.tool !== 'point' ? '<button class="btn" data-a="dup-extend">Lanjutkan garis yang ada (Alt+C)</button>' : ''}</div>`;
+      <div class="btnrow"><button class="btn" data-a="typecoord">Ketik koordinat (F2)</button>${S.tool !== 'point' ? '<button class="btn" data-a="dup-extend">Lanjutkan garis yang ada (Alt+C)</button>' : ''}</div>
+      <div class="digopts"><button class="btn ${T.followActive() ? 'primary' : ''}" id="digFollow" title="Ikuti garis yang ada (F): klik titik awal & akhir pada garis — vertex di antaranya disalin otomatis">${T.followActive() ? 'Ikuti garis: AKTIF (Enter = selesai)' : 'Ikuti garis (F)'}</button>
+      <label class="chk"><input type="checkbox" id="digChoose" ${S.settings.digChoose !== false ? 'checked' : ''}> Pilih objek bila titik bertumpuk</label>${S.tool === 'line' ? `<label class="chk"><input type="checkbox" id="digJoinChk" ${S.settings.digJoin ? 'checked' : ''}> Sambung ke ujung string yang di-snap</label>` : ''}</div>`;
   } else if (sel.length === 1) {
     const s = sel[0];
     const rows = A.stringStatsRows(s.layer, s.item);
@@ -1154,17 +1168,30 @@ function renderRight() {
     cmdLog(`Style string diubah: ${q} = ${v}`);
   }));
   if ($('#pickOk', R)) { $('#pickOk').onclick = () => T.finishPick(true); $('#pickCancel').onclick = () => T.finishPick(false); }
+  if ($('#digFollow', R)) $('#digFollow', R).onclick = () => { T.toggleFollow(); renderRight(); };
+  if ($('#digChoose', R)) $('#digChoose', R).onchange = (e) => { S.settings.digChoose = e.target.checked; };
+  if ($('#digJoinChk', R)) $('#digJoinChk', R).onchange = (e) => { S.settings.digJoin = e.target.checked; };
   if ($('#digDone', R)) { $('#digDone').onclick = () => T.finishDigitize(true); if ($('#digClose')) $('#digClose').onclick = () => T.finishDigitize(true, true); $('#digUndo').onclick = () => T.undoLastPoint(); }
 }
 
 let sectionData = null;
+let secVW = null;
 function renderSection() {
   const p = $('#sectionPanel');
   if (!S.section) { p.classList.add('hidden'); return; }
   p.classList.remove('hidden');
   const cs = getComputedStyle(document.documentElement);
-  drawSection($('#secCanvas'), sectionData, { bg: cs.getPropertyValue('--canvas-bg').trim(), grid: cs.getPropertyValue('--grid').trim(), gridText: cs.getPropertyValue('--grid-text').trim(), text: (cs.getPropertyValue('--map-text') || cs.getPropertyValue('--text')).trim() });
+  secVW = drawSection($('#secCanvas'), sectionData, { bg: cs.getPropertyValue('--canvas-bg').trim(), grid: cs.getPropertyValue('--grid').trim(), gridText: cs.getPropertyValue('--grid-text').trim(), text: (cs.getPropertyValue('--map-text') || cs.getPropertyValue('--text')).trim() });
+  $('#secInfo').innerHTML = secInfoText(sectionData);
+  $('#secTitle').textContent = 'Penampang ' + (S.section.name || 'A–B');
+  const ve = $('#secVe'), hs = $('#secHs');
+  if (document.activeElement !== ve) ve.value = secVW ? +secVW.ve.toFixed(secVW.ve < 10 ? 2 : 1) : (S.settings.vexag || 1);
+  ve.disabled = secMode() === 'dyn'; $('#secMode').value = secMode();
+  if (secVW && document.activeElement !== hs) hs.value = Math.round(secVW.scaleH);
+  document.querySelectorAll('#sectionPanel [data-st]').forEach(b => b.classList.toggle('on', b.dataset.st === SECV.tool));
 }
+// posisi baca penampang ditandai di peta
+function secCursorWorld() { if (!S.section || !sectionData || SECV.tool !== 'read' || SECV.cur == null || SECV.cur < 0 || SECV.cur > sectionData.L) return null; return sectionData.at(SECV.cur); }
 function refreshSection() { sectionData = S.section ? computeSection() : null; renderSection(); }
 
 function updateTitle() {
@@ -1307,7 +1334,9 @@ const CMDS = [
   [['MV', 'MOVEPT', 'MOVEVERTEX'], 'tool-vmove', 'Pindah titik presisi: seret / klik tujuan / ketik koordinat, aturan Z, vertex bersambung ikut'],
   [['IV', 'INSPT', 'ADDPT', 'INSERTPOINT'], 'tool-vins', 'Sisip titik pada segmen'],
   [['DV', 'DELPT', 'DELETEPOINT'], 'tool-vdel', 'Hapus titik (vertex)'],
-  [['DS', 'DELSEG', 'DELETESEGMENT'], 'tool-sdel', 'Hapus segmen (seperti GIS)'],
+  [['FL', 'FOLLOW', 'IKUTI'], 'dig-follow', 'Digitasi ikuti garis (edge follow) — saat menggambar garis / titik / polygon'],
+  [['DS', 'DELSEG', 'DELETESEGMENT'], 'brk-del', 'Hapus segmen — opsi Break "Hapus segmen"'],
+  [['DSN', 'DELSN', 'HAPUSSTR'], 'del-sn', 'Hapus string berdasarkan nomor (satu / beberapa / rentang)'],
   [['SN', 'REN', 'RENUM', 'RENUMBER'], 'tool-renum', 'Ganti nomor string'],
   [['CLIP', 'XC', 'TRIMAREA'], 'tool-clip', 'Klip manual (digitize batas)'],
   [['CLIPB', 'KLIPB', 'CLIPSEL', 'CLIPBDY'], 'clip-sel', 'Klip data dengan string batas terpilih'],
@@ -1317,6 +1346,7 @@ const CMDS = [
   [['ID', 'LI', 'LIST', 'AA', 'AREA', 'SL', 'SLOPE', 'IDENT'], 'tool-identify', 'Identifikasi: koordinat, objek, panjang, luas, slope'],
   [['DI', 'DIST', 'MEA', 'MEASURE', 'UKUR'], 'tool-measure', 'Ukur jarak, azimuth, kemiringan'],
   [['SEC', 'SECTION', 'XS'], 'tool-section', 'Penampang A–B'],
+  [['SECP', 'SECL', 'SECTIONLINE'], 'section-pick', 'Penampang dari garis / string yang dipilih di peta (bisa berbelok)'],
   [['Z', 'ZE', 'ZOOM', 'ZOOMEXTENTS', 'RESET'], 'fit', 'Zoom ke semua data'],
   [['PAN', 'PN'], 'tool-pan', 'Geser tampilan (seret kiri)'],
   [['3DO', '3DORBIT', 'ORBIT', 'ROTATE3D'], 'tool-orbit', 'Orbit 3D'],
@@ -1493,6 +1523,7 @@ async function execCmd(raw) {
   if (!t && S.tool === 'select' && T.finishPolySel()) { cmdLog('↵ seleksi polygon'); return; }
   if (!t && S.tool === 'mid') { cmdLog('↵ selesai'); setTool('select'); return; }
   if (!t && T.SH.isShapeTool(S.tool)) { const r = T.SH.shapeEnter(); if (r === 'exit') { cmdLog('↵ selesai'); setTool('select'); } else cmdLog(r === 'done' ? '↵ garis dibuat' : '↵ ulang'); return; }
+  if (!t && T.followActive()) { T.followEnd(); cmdLog('↵ selesai ikuti garis — digitasi berlanjut'); return; }
   if (!t) {
     if (dig || S.tool === 'measure') { cmdLog('↵ selesai'); T.finishDigitize(true); return; }
     if (lastCmd) { cmdLog(`↺ ${lastCmd}`); return execCmd(lastCmd); }
@@ -1505,6 +1536,8 @@ async function execCmd(raw) {
     if (T.SH.shapeOption(up)) { cmdLog(`${up} — opsi ${T.SH.SHAPE_TOOLS[S.tool].cmd}`); setPrompt(); return; }
   }
   if (T.acceptsPoint()) {
+    if (['line', 'point', 'poly'].includes(S.tool) && (up === 'F' || up === 'FOLLOW' || up === 'IKUT' || up === 'IKUTI')) { cmdLog(`${up} — ikuti garis ${T.followActive() ? 'selesai' : 'aktif'}`); T.toggleFollow(); return; }
+    if (T.followActive() && (up === 'R' || up === 'REV')) { cmdLog('R — arah ikuti dibalik'); T.followReverse(); return; }
     if (S.tool === 'line' && (up === 'C' || up === 'CLOSE')) { cmdLog('C — tutup'); T.finishDigitize(true, true); return; }
     if ((dig || S.tool === 'measure') && (up === 'U' || up === 'UNDO')) { cmdLog('U — batal titik'); T.undoLastPoint(); return; }
     const pp = parsePoint(t);
@@ -1574,6 +1607,7 @@ function escAction() {
   if (S.tool === 'ppoint') { T.cancelPPick(); cmdLog('*Batal*'); return; }
   if (S.tool === 'select') { if (T.hasTemp()) T.cancelOp(); else if (S.sel.length) { S.sel = []; emit('selection'); } cmdLog('*Batal*'); return; }
   if (S.tool === 'mid') { if (!T.midBack()) { setTool('select'); cmdLog('*Batal* — kembali ke Pilih'); } else cmdLog('*Batal*'); return; }
+  if (T.followActive()) { T.followEnd(); cmdLog('*Ikuti garis selesai* — digitasi berlanjut'); return; }
   const dig = ['line', 'point', 'poly', 'clip'].includes(S.tool);
   if (dig && T.getCont()) { T.finishDigitize(true); cmdLog('*Selesai — titik yang sudah ditambahkan disimpan*'); return; }
   if (T.hasTemp()) { if (dig) T.finishDigitize(false); else T.cancelOp(); if (S.tool === 'measure') renderRight(); cmdLog('*Batal*  (Esc lagi = kembali ke Pilih)'); return; }
@@ -1677,9 +1711,64 @@ function setupSection() {
   const applySlab = () => { if (S.section && $('#secSlab').checked) V.setSlab(S.section.A, S.section.B, Math.max(0.1, parseFloat($('#secSlabW').value) || 25)); else V.setSlab(null); T.invalidateProj(); };
   $('#secSlab').onchange = applySlab; $('#secSlabW').onchange = applySlab;
   on('section', () => { if ($('#secSlab').checked) applySlab(); });
-  $('#secClose').onclick = () => { S.section = null; $('#secSlab').checked = false; V.setSlab(null); renderSection(); V.render(); };
+  $('#secClose').onclick = () => { S.section = null; SECV.meas = []; SECV.draft = null; SECV.cur = null; $('#secSlab').checked = false; V.setSlab(null); renderSection(); V.render(); };
   $('#secPng').onclick = () => A.exportPNG($('#secCanvas').toDataURL('image/png'), (S.project.name || 'minegeo') + '-penampang.png');
-  $('#secVe').onchange = (e) => { const v = parseFloat(e.target.value); S.settings.vexag = v > 0 ? v : 1; renderSection(); };
+  $('#secVe').onchange = (e) => { const v = parseFloat(e.target.value); S.settings.vexag = v > 0 ? v : 1; e.target.blur(); renderSection(); };
+  $('#secMode').onchange = (e) => { S.settings.secMode = e.target.value; renderSection(); };
+  $('#secHs').onchange = (e) => { const N = parseFloat(e.target.value); const cv = $('#secCanvas'); if (N > 0) { secSetScaleH(N, cv.getBoundingClientRect().width); e.target.blur(); renderSection(); } };
+  $('#secFit').onclick = () => { secReset(sectionData); renderSection(); };
+  $('#secPick').onclick = () => run('section-pick');
+  document.querySelectorAll('#sectionPanel [data-st]').forEach(b => b.onclick = () => {
+    const t = b.dataset.st; if (t === 'clear') { SECV.meas = []; SECV.draft = null; renderSection(); return; }
+    SECV.tool = t; SECV.draft = null; SECV.hover = null; if (t !== 'read') { SECV.cur = null; V.render(); } renderSection(); $('#secCanvas').focus();
+  });
+  // ---- interaksi grafik penampang ----
+  const scv = $('#secCanvas'); let spDrag = null;
+  const secXY = (e) => { const r = scv.getBoundingClientRect(); return [e.clientX - r.left, e.clientY - r.top]; };
+  scv.addEventListener('wheel', (e) => { if (!secVW || !sectionData) return; e.preventDefault(); const [x] = secXY(e);
+    if (e.shiftKey && secMode() === 'lock') { S.settings.vexag = Math.max(0.01, (S.settings.vexag || 1) * (e.deltaY < 0 ? 1.1 : 1 / 1.1)); }
+    else secZoomAt(x, e.deltaY < 0 ? 1.2 : 1 / 1.2, secVW);
+    renderSection(); }, { passive: false });
+  scv.addEventListener('mousedown', (e) => {
+    if (!secVW || !sectionData) return; scv.focus(); const [x, y] = secXY(e);
+    const pan = e.button === 1 || e.button === 2 || (e.button === 0 && SECV.tool === 'read');
+    if (pan) { e.preventDefault(); spDrag = { x, y, v: { ...SECV.view }, vw: secVW, moved: false }; return; }
+    if (e.button !== 0) return;
+    const sn = secSnapAt(sectionData, secVW, x, y, e.altKey);
+    if (SECV.tool === 'dist') {
+      if (!SECV.draft) SECV.draft = { type: 'dist', a: sn.p };
+      else { SECV.meas.push({ type: 'dist', a: SECV.draft.a, b: sn.p }); SECV.draft = null; }
+    } else if (SECV.tool === 'area') {
+      if (!SECV.draft) SECV.draft = { type: 'area', pts: [] };
+      const P = SECV.draft.pts; const first = P[0];
+      if (P.length >= 3 && first && Math.hypot(secVW.X(first[0]) - x, secVW.Y(first[1]) - y) < 8) { SECV.meas.push({ type: 'area', pts: P.slice() }); SECV.draft = null; }
+      else if (e.detail >= 2 && P.length >= 3) { SECV.meas.push({ type: 'area', pts: P.slice() }); SECV.draft = null; }
+      else P.push(sn.p);
+    }
+    renderSection();
+  });
+  scv.addEventListener('contextmenu', (e) => e.preventDefault());
+  window.addEventListener('mousemove', (e) => {
+    if (spDrag) { const [x, y] = secXY(e); const vw = spDrag.vw; const dch = (x - spDrag.x) / vw.sx, dz = (y - spDrag.y) / vw.sz;
+      if (Math.abs(x - spDrag.x) + Math.abs(y - spDrag.y) > 2) spDrag.moved = true;
+      SECV.view.ch0 = spDrag.v.ch0 - dch; SECV.view.ch1 = spDrag.v.ch1 - dch; SECV.view.zc = spDrag.v.zc + dz; renderSection(); return; }
+  });
+  window.addEventListener('mouseup', () => { spDrag = null; });
+  scv.addEventListener('mousemove', (e) => {
+    if (!secVW || !sectionData || spDrag) return; const [x, y] = secXY(e);
+    if (SECV.tool === 'read') { SECV.cur = secVW.ch(x); V.render(); } else SECV.hover = secSnapAt(sectionData, secVW, x, y, e.altKey);
+    renderSection();
+  });
+  scv.addEventListener('mouseleave', () => { if (SECV.tool === 'read') { SECV.cur = null; V.render(); } SECV.hover = null; renderSection(); });
+  scv.addEventListener('dblclick', () => { if (SECV.tool === 'read') { secReset(sectionData); renderSection(); } });
+  scv.addEventListener('keydown', (e) => {
+    e.stopPropagation();
+    if (e.key === 'Escape') { if (SECV.draft) SECV.draft = null; else SECV.tool = 'read'; renderSection(); }
+    else if (e.key === 'Enter' && SECV.draft && SECV.draft.type === 'area' && SECV.draft.pts.length >= 3) { SECV.meas.push({ type: 'area', pts: SECV.draft.pts.slice() }); SECV.draft = null; renderSection(); }
+    else if (e.key === 'Backspace') { e.preventDefault(); if (SECV.draft?.type === 'area') { SECV.draft.pts.pop(); if (!SECV.draft.pts.length) SECV.draft = null; } else if (SECV.draft) SECV.draft = null; else SECV.meas.pop(); renderSection(); }
+    else if (e.key === 'f' || e.key === 'F') { secReset(sectionData); renderSection(); }
+  });
+  V.overlays.push((ctx, v) => { const w = secCursorWorld(); if (!w) return; const ext = extent(true); const q = v.project([w[0], w[1], ext ? ext[4] : 0]); ctx.strokeStyle = '#facc15'; ctx.fillStyle = '#facc15'; ctx.lineWidth = 2; ctx.beginPath(); ctx.arc(q[0], q[1], 6, 0, 7); ctx.stroke(); ctx.beginPath(); ctx.arc(q[0], q[1], 2, 0, 7); ctx.fill(); });
   $('#secView').onclick = () => { if (!S.section) return; $('#secSlab').checked = true; applySlab(); const ext = extent(true); V.viewSection(S.section.A, S.section.B, ext ? (ext[4] + ext[5]) / 2 : 0); };
   new ResizeObserver(() => renderSection()).observe(panel);
 }
@@ -1795,6 +1884,6 @@ function init() {
   } else window.addEventListener('beforeunload', (e) => { if (S.dirty) { e.preventDefault(); e.returnValue = ''; } });
   LE.setViewCenterFn(() => V.toWorld(V.C));
   LE.setViewAngleFn(() => ({ az: V.az, el: V.el, ex: V.ex }));
-  window.__mg = { S, V, run, emit, A, T, IMG, LE, LT, AT, OVP, layout: () => LY, togglePanel, reorder: reorderList, effStyle };
+  window.__mg = { S, V, run, emit, A, T, IMG, LE, LT, AT, OVP, layout: () => LY, togglePanel, reorder: reorderList, effStyle, SEC: { SV: SECV, vw: () => secVW, data: () => sectionData, render: () => renderSection() } };
 }
 window.addEventListener('DOMContentLoaded', init);
