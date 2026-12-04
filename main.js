@@ -5,8 +5,10 @@ const os = require('os');
 const path = require('path');
 const { Worker } = require('worker_threads');
 const fs = require('fs');
+const lic = require('./lisensi');
 
 let win = null;
+let licWin = null;
 let forceClose = false;
 
 function startupFile(argv) {
@@ -61,16 +63,69 @@ if (!gotLock) {
 } else {
   app.on('second-instance', (_e, argv) => {
     const f = startupFile(argv);
+    if (!win && licWin) { if (licWin.isMinimized()) licWin.restore(); licWin.focus(); return; }
     if (win) {
       if (win.isMinimized()) win.restore();
       win.focus();
       if (f) win.webContents.send('app:open-project', f);
     }
   });
-  app.whenReady().then(createWindow);
+  app.whenReady().then(mulaiAplikasi);
 }
 
 app.on('window-all-closed', () => app.quit());
+
+// ---------- Lisensi ----------
+let pesanLisensi = '';
+function bukaJendelaLisensi(pesan) {
+  pesanLisensi = pesan || '';
+  if (licWin) { licWin.focus(); return; }
+  licWin = new BrowserWindow({
+    width: 480, height: 600, resizable: false, maximizable: false, fullscreenable: false,
+    title: 'Aktivasi MineGeo', backgroundColor: '#0b1220', autoHideMenuBar: true,
+    icon: path.join(__dirname, 'build', 'icon.png'),
+    webPreferences: { preload: path.join(__dirname, 'lisensi-preload.js'), contextIsolation: true, nodeIntegration: false, sandbox: true }
+  });
+  licWin.setMenu(null);
+  licWin.loadFile(path.join(__dirname, 'src', 'lisensi.html'));
+  licWin.on('closed', () => { licWin = null; });
+}
+
+function mulaiAplikasi() {
+  const s = lic.statusLokal();
+  if (!s.ok) { bukaJendelaLisensi(s.pesan); return; }
+  createWindow();
+  // cek ulang diam-diam (tiap 3 hari saat online); tidak pernah mengunci karena offline
+  setTimeout(async () => {
+    const alasan = await lic.cekUlang();
+    if (!alasan) return;
+    bukaJendelaLisensi(alasan);
+    if (win) { forceClose = true; win.destroy(); win = null; forceClose = false; }
+  }, 8000);
+}
+
+ipcMain.handle('lisensi:awal', async () => ({ pesan: pesanLisensi }));
+ipcMain.handle('lisensi:aktifkan', async (_e, kode) => {
+  const r = await lic.aktifkan(kode);
+  if (r.ok) {
+    setTimeout(() => {
+      if (!win) createWindow();
+      if (licWin) licWin.close();
+    }, 900);
+  }
+  return r;
+});
+ipcMain.handle('lisensi:buka', async (_e, apa) => {
+  const url = apa === 'wa'
+    ? 'https://wa.me/6281249272083?text=' + encodeURIComponent('Halo Mine Software, saya butuh bantuan lisensi MineGeo.')
+    : 'https://darma1999.github.io/website_ds/#minegeo';
+  shell.openExternal(url);
+});
+ipcMain.handle('lisensi:keluar', async () => app.quit());
+ipcMain.handle('lisensi:info', async () => {
+  const st = lic.info();
+  return st ? { key: st.key, name: st.name || '', exp: st.exp || '', free: !!st.free } : null;
+});
 
 // ---------- IPC ----------
 const senderWin = (e) => (e && BrowserWindow.fromWebContents(e.sender)) || win;
