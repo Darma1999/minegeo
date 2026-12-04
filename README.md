@@ -1,7 +1,7 @@
 <p align="center"><img src="build/icon.png" width="96" alt="MineGeo"></p>
 
 <h1 align="center">MineGeo</h1>
-<p align="center">Aplikasi desktop survey &amp; perencanaan tambang untuk Windows 10/11. Gratis, offline, tanpa lisensi.</p>
+<p align="center">Aplikasi desktop survey &amp; perencanaan tambang untuk Windows 10/11. Offline — aktivasi lisensi cukup sekali saat online.</p>
 
 ![MineGeo](docs/screenshot.png)
 
@@ -45,7 +45,12 @@
 | **Overlay ala QGIS (v6.2.5)** | `OV`: **Intersection**, **Union**, **Clip**, **Difference**, **Symmetrical Difference** per fitur dengan atribut (kolom kembar diberi akhiran `_2`). Layer input & overlay masing-masing bisa "hanya objek terpilih"; Clip / Difference juga untuk garis & titik; pratinjau langsung. |
 | **Penampang (v6.2.5)** | Koordinat X / Y dan Z tiap profil di ujung penampang, label elevasi tanpa awalan RL, warna bingkai / grid / teks / titik potong, warna & gaya garis per DTM, rentang elevasi otomatis / sama untuk semua / tetap (profil dipotong), filter nomor string atau pilih string langsung dari peta, elevasi di titik potong. |
 | **Panel & atribut (v6.2.5)** | Toolbar tidak bergeser saat memilih objek dan menyesuaikan berbagai resolusi layar. Panel melayang (LL / bentuk, overlay, tabel atribut) bisa diseret ke luar area peta dan diubah ukurannya. Tabel atribut: klik sekali sel untuk edit (Enter turun, Tab kolom berikut). Shapefile: tipe kolom asli tetap, objek baru ikut kolom (ID & STRING otomatis), layer baru bisa ikut struktur kolom, nama file sumber tampil di panel layer. |
-| **Akurasi** | `npm test` menjalankan 234 uji akurasi terhadap nilai teoretis (jarak, luas, volume, DTM, offset, putar, file Surpac, UTM, data lapangan). Hasil: [docs/UJI-AKURASI.md](docs/UJI-AKURASI.md). |
+| **Aktivasi lisensi (v6.3.0)** | Jendela aktivasi kode `XXXX-XXXX-XXXX-XXXX` saat pertama dibuka; internet hanya perlu sekali, setelah itu offline. Lisensi terikat ke perangkat dan dicek ulang diam-diam tiap 3 hari saat online. |
+| **Desain lereng & jalan (v6.3.1)** | `DSG`: offset lereng berjenjang dari garis — tinggi jenjang, sudut lereng & lebar berm bisa diatur per jenjang, sampai elevasi target, keluar / ke dalam, pratinjau langsung, hasil ke layer + DTM desain. `ROAD`: lebar jalan, grade %, kemiringan melintang, lereng samping sampai DTM (daylight). Panel melayang, bisa digeser & diubah ukuran. |
+| **Toolbar (v6.3.1)** | Semua tombol berupa ikon sesuai fungsi, dikelompokkan per fungsi. Klik area kosong / klik kanan toolbar → tampil / sembunyikan tiap kelompok (tersimpan). Kelompok "semua perintah" per menu: setiap perintah punya tombol. Toolbar tidak terpotong di berbagai resolusi. |
+| **Penampang & volume (v6.3.1)** | Penampang interaktif (VE dikunci / dinamis, skala horizontal, ukur jarak, kemiringan ° / %, luas, galian / timbunan, pilih garis di peta). Volume cut / fill menghasilkan polygon batas & solid 3D cut / fill. Garis perpotongan 2 DTM. |
+| **Edit & tata letak (v6.3.1)** | Digitasi mengikuti garis, pilih objek bertumpuk, hapus / ganti nomor string, legenda per entri, plot 3D di tata letak, urutan layer = urutan gambar, smoothing kontur real-time. |
+| **Akurasi** | `npm test` menjalankan 275 uji akurasi terhadap nilai teoretis (jarak, luas, volume, DTM, offset, putar, file Surpac, UTM, data lapangan). Hasil: [docs/UJI-AKURASI.md](docs/UJI-AKURASI.md). |
 
 ## Cara install di Windows
 
