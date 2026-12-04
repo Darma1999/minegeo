@@ -13,6 +13,7 @@ import * as E from '../src/js/edit.js';
 import * as BND from '../src/js/boundary.js';
 import * as CAM from '../src/js/camera.js';
 import { S, addLayer } from '../src/js/state.js';
+import * as DSG from '../src/js/design.js';
 import * as DS from '../src/js/datastudio.js';
 import * as IMG from '../src/js/imagery.js';
 import { layerSig } from '../src/js/layerfile.js';
@@ -807,6 +808,27 @@ sec('24. Batas polygon & solid area cut / fill');
     check(`Solid ${k.toUpperCase()}: volume mesh = volume ${k}`, k === 'cut' ? r.total.cut : r.total.fill, Math.abs(G.meshVolume(o.solid.pts, o.solid.tris)), 1e-4, 'm³');
     checkTrue(`Batas ${k.toUpperCase()} di garis nol cut/fill: Z permukaan 1 = permukaan 2`, o.rings.every(R => R.every(p => Math.abs(p[2] - (100 + 0.1 * (p[0] - 537000) + 0.02 * (p[1] - 49000))) < 1e-6)));
   }
+}
+
+sec('25. Desain lereng berjenjang & jalan (DSG / ROAD)');
+{
+  const it = { type: 'line', closed: true, sn: 1, pts: [[0, 0, 100, ''], [100, 0, 100, ''], [100, 100, 100, ''], [0, 100, 100, '']] };
+  const src = { layer: { items: [it] }, item: it };
+  const r = DSG.computeBench(src, { start: 'toe', vdir: 'up', hdir: 'out', n: 3, h: 10, a: 60, w: 6, rows: [{ h: 10, a: 60, w: 6 }, { h: 12, a: 45, w: 4 }, { h: 8, a: 70, w: 0 }] });
+  const d1 = 10 / Math.tan(60 * Math.PI / 180), d2 = 12, d3 = 8 / Math.tan(70 * Math.PI / 180);
+  const last = r.strings[r.strings.length - 1];
+  check('Jenjang 3 (per baris h/sudut/berm berbeda): offset crest akhir', -(d1 + 6 + d2 + 4 + d3), Math.min(...last.pts.map(p => p[0])), 1e-9, 'm');
+  check('Elevasi crest akhir = 100 + 10 + 12 + 8', 130, last.pts[0][2], 1e-9, 'm');
+  check('Sudut keseluruhan = atan(H / datar)', Math.atan(30 / (d1 + 6 + d2 + 4 + d3)) * 180 / Math.PI, r.overall, 1e-9, '°');
+  const t = DSG.computeBench(src, { start: 'toe', vdir: 'up', hdir: 'out', n: 6, h: 10, a: 60, w: 6, useTarget: true, target: 127, rows: [] });
+  check('Berhenti di elevasi target 127 (jenjang terakhir 7 m)', 127, t.zEnd, 1e-9, 'm');
+  const inn = DSG.computeBench(src, { start: 'crest', vdir: 'down', hdir: 'in', n: 1, h: 10, a: 45, w: 5, rows: [] });
+  check('Ke dalam: luas toe = (100 − 2·10)²', 6400, Math.abs(G.polyArea ? G.polyArea(inn.strings[1].pts) : (() => { const R = inn.strings[1].pts; let a = 0; for (let i = 0; i < R.length; i++) { const p = R[i], q = R[(i + 1) % R.length]; a += p[0] * q[1] - q[0] * p[1]; } return a / 2; })()), 1e-6, 'm²');
+  const rd = { type: 'line', closed: false, sn: 7, pts: [[0, 0, 50, ''], [30, 40, 50, ''], [90, 40, 50, '']] };
+  const R2 = DSG.computeRoad({ layer: { items: [rd] }, item: rd }, { width: 12, pos: 'center', zmode: 'grade', grade: -6, z0: 200, cross: 3, side: 'none' });
+  check('Jalan grade −6 %: Z ujung = 200 − 0,06·110', 200 - 0.06 * 110, R2.center[2][2], 1e-9, 'm');
+  check('Jalan: lebar tepi-ke-tepi = 12 m (segmen akhir)', 12, Math.hypot(R2.left[2][0] - R2.right[2][0], R2.left[2][1] - R2.right[2][1]), 1e-9, 'm');
+  check('Kemiringan melintang 3 % → tepi 0,18 m di bawah as', R2.center[1][2] - 0.18, R2.left[1][2], 1e-9, 'm');
 }
 
 const pass = R.filter(r => r.ok).length;

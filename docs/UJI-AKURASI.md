@@ -1,6 +1,6 @@
 # Laporan uji akurasi MineGeo
 
-Tanggal: 2026-12-04 • 267/267 uji lulus
+Tanggal: 2026-12-04 • 275/275 uji lulus
 
 Setiap uji membandingkan hasil MineGeo dengan nilai teoretis yang diketahui pasti (rumus geometri, bidang analitik, nilai referensi UTM). Koordinat uji memakai angka UTM besar (E 538.000, N 9.935.000) untuk memastikan tidak ada kehilangan presisi.
 
@@ -48,7 +48,7 @@ Setiap uji membandingkan hasil MineGeo dengan nilai teoretis yang diketahui past
 | Penyederhanaan 5 cm: vertex berkurang, bentuk menyimpang < 5 cm | benar 208 → 64 | benar 208 → 64 | 0.0e+0 | 0 | ✅ lulus |
 | Batas polygon: kontur tertutup terpotong jadi 1 busur di dalam batas | benar 1 | benar 1 | 0.0e+0 | 0 | ✅ lulus |
 | Panjang busur setengah lingkaran r 20 m | 62.8318530718 m | 62.8224029779 m | 9.5e-3 | 0.5 | ✅ lulus |
-| Kontur 500 rb segitiga, 99 level < 4 dtk (0.50 dtk) | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| Kontur 500 rb segitiga, 99 level < 4 dtk (0.51 dtk) | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
 
 ## 4. Volume (metode eksak segitiga TIN)
 
@@ -391,3 +391,16 @@ Setiap uji membandingkan hasil MineGeo dengan nilai teoretis yang diketahui past
 | Polygon batas FILL: luas = luas fill volume | 2560 m² | 2560 m² | 0.0e+0 | 0.000001 | ✅ lulus |
 | Solid FILL: volume mesh = volume fill | 5802.66666667 m³ | 5802.66666667 m³ | 3.5e-11 | 0.0001 | ✅ lulus |
 | Batas FILL di garis nol cut/fill: Z permukaan 1 = permukaan 2 | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+
+## 25. Desain lereng berjenjang & jalan (DSG / ROAD)
+
+| Uji | Nilai seharusnya | Hasil MineGeo | Deviasi | Toleransi | Status |
+|---|---|---|---|---|---|
+| Jenjang 3 (per baris h/sudut/berm berbeda): offset crest akhir | -30.685264566 m | -30.685264566 m | 3.6e-15 | 1e-9 | ✅ lulus |
+| Elevasi crest akhir = 100 + 10 + 12 + 8 | 130 m | 130 m | 0.0e+0 | 1e-9 | ✅ lulus |
+| Sudut keseluruhan = atan(H / datar) | 44.353037363 ° | 44.353037363 ° | 7.1e-15 | 1e-9 | ✅ lulus |
+| Berhenti di elevasi target 127 (jenjang terakhir 7 m) | 127 m | 127 m | 0.0e+0 | 1e-9 | ✅ lulus |
+| Ke dalam: luas toe = (100 − 2·10)² | 6400 m² | 6400 m² | 0.0e+0 | 0.000001 | ✅ lulus |
+| Jalan grade −6 %: Z ujung = 200 − 0,06·110 | 193.4 m | 193.4 m | 0.0e+0 | 1e-9 | ✅ lulus |
+| Jalan: lebar tepi-ke-tepi = 12 m (segmen akhir) | 12 m | 12 m | 0.0e+0 | 1e-9 | ✅ lulus |
+| Kemiringan melintang 3 % → tepi 0,18 m di bawah as | 196.82 m | 196.82 m | 0.0e+0 | 1e-9 | ✅ lulus |

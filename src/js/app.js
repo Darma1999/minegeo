@@ -7,6 +7,7 @@ import { computeSection, drawSection, SV as SECV, infoText as secInfoText, reset
 import { $, $$, esc, fmt, toast, buildMenus, isModalOpen, form, commandPalette, contextMenu, message } from './ui.js';
 import * as TH from './theme.js';
 import * as OVP from './ovpanel.js';
+import * as DSG from './design.js';
 import * as AT from './attrtable.js';
 import { tinIndexOf } from './view.js';
 import { bboxOf } from './geom.js';
@@ -97,6 +98,7 @@ const ICON = {
 };
 
 ICON.dtmx = I('<path d="M2 15l5-5 4 3 5-6 6 4"/><path d="M2 10l6 4 5-2 4 3 5-2" opacity=".55"/><circle cx="10.4" cy="12.6" r="1.6" fill="currentColor"/><circle cx="16.5" cy="13.4" r="1.6" fill="currentColor"/>');
+ICON.bench = I('<path d="M2 20h5v-4h4v-4h4V8h4V4h3"/><path d="M2 20l5-4M11 16l4-4M15 12l4-4" opacity=".45"/>'); ICON.road = I('<path d="M7 21L10 3M17 21L14 3"/><path d="M12 5v2M12 10v3M12 16v3"/>');
 ICON.ll = ICON.ruler2; ICON.overlay = I('<circle cx="9" cy="12" r="6"/><circle cx="15" cy="12" r="6"/><path d="M12 7.2a6 6 0 010 9.6" stroke-width="3" opacity=".5"/>'); ICON.attr = I('<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M3 9h18M3 14h18M9 9v11"/>'); ICON.chevUp = I('<path d="M6 15l6-6 6 6"/>'); ICON.chevDown = I('<path d="M6 9l6 6 6-6"/>');
 let V;
 
@@ -229,7 +231,7 @@ const MENUS = [
     { h: 'Objek terpilih' },
     { label: 'Pindah dengan 2 titik (dari → ke)', cmd: 'move2' }, { label: 'Salin dengan 2 titik', cmd: 'copy2' }, { label: 'Geser ΔX ΔY ΔZ…', cmd: 'movexyz' },
     { label: 'Putar (sudut, titik pusat)…', cmd: 'rotate' }, { label: 'Putar dengan referensi (titik pusat + titik kedua → titik tujuan)…', cmd: 'rotref' }, { label: 'Skala (faktor, titik dasar)…', cmd: 'scale' }, { label: 'Cermin (garis 2 titik)…', cmd: 'mirror' },
-    { label: 'Offset (jarak + ΔZ / grade / sudut, ala Surpac)…', cmd: 'offset' },
+    { label: 'Offset (jarak + ΔZ / grade / sudut, ala Surpac)…', cmd: 'offset' }, { label: 'Desain lereng berjenjang (pit / timbunan)…', cmd: 'design' }, { label: 'Desain jalan…', cmd: 'design-road' },
     { h: 'Boundary & klip' },
     { label: 'Buat boundary otomatis (titik terluar / tepi DTM)…', cmd: 'bnd' }, { label: 'Klip dengan string batas terpilih…', cmd: 'clip-sel' }, { label: 'Klip manual (digitize batas)', cmd: 'tool-clip' }] },
   { label: 'DTM', items: [
@@ -272,7 +274,8 @@ const MENUS = [
     { label: 'Panel Layer (tampil / sembunyi)', cmd: 'pnl-layers' }, { label: 'Panel DTM (tampil / sembunyi)', cmd: 'pnl-dtm' }, { label: 'Panel Citra (tampil / sembunyi)', cmd: 'pnl-img' }, { label: 'Panel Properti (tampil / sembunyi)', cmd: 'pnl-props' },
     { label: 'Panel Baris perintah (tampil / sembunyi)', cmd: 'pnl-cmd' }, { label: 'Ciutkan riwayat baris perintah', cmd: 'cmd-col' },
     { label: 'Sematkan / sembunyi otomatis panel kiri', cmd: 'pin-left' }, { label: 'Sematkan / sembunyi otomatis panel Properti', cmd: 'pin-right' },
-    { label: 'Atur tata letak panel…', cmd: 'panels' },
+    { label: 'Atur tata letak panel…', cmd: 'panels' }, { label: 'Atur toolbar — tampil / sembunyi kelompok…', cmd: 'tbcfg' },
+    { label: 'Toolbar: tampilkan semua perintah', cmd: 'tb-all' }, { label: 'Toolbar: kembalikan bawaan', cmd: 'tb-reset' },
     { h: 'Layar' },
     { label: 'Grid', cmd: 'grid' }, { label: 'Legenda DTM', cmd: 'legend' }, { label: 'Tema gelap / terang', cmd: 'theme' }, { label: 'Warna & kecerahan panel / peta…', cmd: 'appearance' }] },
   { label: 'Bantuan', items: [{ label: 'Cari perintah…', cmd: 'palette' }, { label: 'Daftar pintasan keyboard', cmd: 'keys' }, { label: 'Panduan singkat', cmd: 'help', key: 'F1' }, { label: 'Tentang MineGeo', cmd: 'about' }] }
@@ -306,7 +309,7 @@ on('ctxmenu', ({ x, y, hit }) => {
     const sns = [...new Set(sel.map(s => s.item.sn))]; const one = sel.length === 1 ? sel[0].item : null;
     items.push({ h: sel.length === 1 ? `String ${one.sn} • ${one.type === 'points' ? one.pts.length + ' titik mandiri' : one.pts.length + ' titik' + (one.closed ? ', tertutup' : '')}` : `${sel.length} objek terpilih` });
     items.push(it('Pindah (2 titik)', 'move2'), it('Salin (2 titik)', 'copy2'), it('Putar…', 'rotate'), it('Skala…', 'scale'), it('Cermin…', 'mirror'));
-    if (one && one.type === 'line') items.push(it('Offset…', 'offset'));
+    if (one && one.type === 'line') items.push(it('Offset…', 'offset'), it('Desain lereng / jalan dari garis ini…', 'design'));
     items.push('-', it('Ganti nomor string…', 'renum'), it('Tutup / buka string', 'close'), it('Balik arah', 'reverse'), it('Set / drape elevasi…', 'setz'));
     items.push('-', it('Sembunyikan objek ini', 'hide'), it('Tampilkan hanya objek ini', 'isolate'),
       { label: `Sembunyikan string ${sns.join(', ')}`, key: '', fn: () => { checkpoint(); const n = A.hideStrings(sns, true); toast(`${n} segmen string ${sns.join(', ')} disembunyikan — Ctrl+G tampilkan semua`, 'ok'); } },
@@ -421,6 +424,10 @@ async function run(cmd) {
     case 'join-sel': return A.joinSelected();
     case 'join-same': case 'join-any': S.settings.joinMode = cmd.slice(5); if (S.tool !== 'join') setTool('join'); return setToolOpt('join', S.settings.joinMode);
     case 'attr': return AT.openAttrTable(selItems()[0]?.layer?.id ?? S.activeLayerId);
+    case 'tbcfg': { const r = $('#toolbar').getBoundingClientRect(); return toolbarMenu(Math.max(10, r.right - 540), r.bottom + 4); }
+    case 'tb-all': { const v = {}; $$('#toolbar .tgroup[data-name]').forEach(g => v[g.dataset.name] = true); try { localStorage.setItem(TB_VIS_KEY, JSON.stringify(v)); } catch { } applyTbVis(); return toast('Semua kelompok toolbar ditampilkan'); }
+    case 'tb-reset': { try { localStorage.removeItem(TB_VIS_KEY); } catch { } applyTbVis(); return toast('Toolbar kembali ke bawaan'); }
+    case 'design': return DSG.openDesign('bench'); case 'design-road': return DSG.openDesign('road');
     case 'dig-follow': { if (!['line', 'point', 'poly'].includes(S.tool)) setTool('line'); T.toggleFollow(true); renderRight(); return; }
     case 'section-pick': {
       let list = S.sel.length === 1 ? selItems().filter(x => x.item.type === 'line' && x.item.pts.length > 1) : [];
@@ -491,6 +498,7 @@ const TOOLBAR = [
   { name: 'Edit titik', items: [{ tool: 'vmove', title: 'Pindah titik presisi (MV) — seret atau klik vertex → klik / ketik tujuan, aturan Z (snap / tetap / DTM), vertex bersambung ikut pindah' }, { tool: 'vins', title: 'Sisip titik (IV) — tahan & seret untuk langsung memindah titik baru' }, { cmd: 'dup-dup', icon: 'vdup', title: 'Gandakan titik di tempat (DPT, Alt+D) — XY sama, untuk tepi tegak; bagian dari alat LJ' }, { tool: 'vdel', title: 'Hapus titik — pilih bila bertumpuk (DV)' }] },
   { name: 'Pecah & gabung string', items: [{ tool: 'brk', title: 'Break: di titik / antar vertex / hapus segmen / segmen → titik / string → titik (BR, DS)' }, { tool: 'join', title: 'Join: string sama / antar string (J)' }, { tool: 'renum', title: 'Ganti nomor string (SN)' }] },
   { name: 'Modifikasi', items: [{ cmd: 'move2', icon: 'move2', title: 'Pindah 2 titik (M)' }, { cmd: 'rotate', icon: 'rotate', title: 'Putar (RO)' }, { cmd: 'scale', icon: 'scale', title: 'Skala (SC)' }, { cmd: 'mirror', icon: 'mirror', title: 'Cermin (MI)' }, { cmd: 'offset', icon: 'offset', title: 'Offset ala Surpac (O)' }] },
+  { name: 'Desain', items: [{ cmd: 'design', icon: 'bench', title: 'Desain lereng berjenjang — tinggi jenjang, sudut lereng, berm (DSG)' }, { cmd: 'design-road', icon: 'road', title: 'Desain jalan — lebar, grade, kemiringan melintang, lereng samping ke DTM (ROAD)' }] },
   { name: 'Boundary & klip', items: [{ cmd: 'bnd', icon: 'boundary', title: 'Buat boundary otomatis dari titik terluar / DTM (BND)' }, { cmd: 'clip-sel', icon: 'clipb', title: 'Klip data dengan string batas terpilih (CLIPB)' }, { tool: 'clip', title: 'Klip manual — digitize batas (CLIP)' }] },
   { name: 'Tampil / sembunyi', items: [{ cmd: 'hide', icon: 'hide', title: 'Sembunyikan objek terpilih' }, { cmd: 'isolate', icon: 'isolate', title: 'Tampilkan hanya objek terpilih' }, { cmd: 'unhide', icon: 'unhide', title: 'Tampilkan semua objek tersembunyi' }, { cmd: 'strvis', icon: 'strvis', title: 'Tampil / sembunyi per nomor string (HS)' }] },
   { name: 'DTM', items: [{ cmd: 'dtm-new', icon: 'dtm', title: 'Buat DTM dari layer (DTM)' }, { cmd: 'contour', icon: 'contour', title: 'Buat kontur dari DTM / langsung dari layer (CONT, Alt+A)' }, { tool: 'tridel', title: 'Hapus segitiga DTM — klik / seret kotak (TD)' }, { cmd: 'dtm-x', icon: 'dtmx', title: 'Garis perpotongan 2 DTM — daylight / catch line (DTMX)' }] },
@@ -560,7 +568,88 @@ function buildToolbar() {
     <input id="zVal" type="number" step="any" title="Z default digitize" value="${S.settings.defaultZ}">`;
   $('#zMode').onchange = (e) => { S.settings.zMode = e.target.value; $('#zVal').disabled = e.target.value === 'dtm'; };
   $('#zVal').onchange = (e) => { const v = parseFloat(e.target.value); S.settings.defaultZ = isFinite(v) ? v : 0; };
+  // kelompok tanpa nama → diberi nama agar bisa diatur tampil / sembunyi
+  gv.dataset.name = 'Tampilan cepat'; gs.dataset.name = 'Snap'; gl.dataset.name = 'Label'; gu.dataset.name = 'Undo / redo'; gu.classList.add('undogrp'); gz.dataset.name = 'Elevasi Z';
+  // toolbar untuk SEMUA perintah menu — satu kelompok per menu (tersembunyi bawaan; aktifkan lewat klik area kosong toolbar)
+  const iconOf = {}; for (const G of TOOLBAR) for (const it of G.items) { if (it.tool) iconOf['tool-' + it.tool] = ICON[it.tool]; else if (it.cmd && it.icon) iconOf[it.cmd] = ICON[it.icon]; }
+  for (const m of MENUS) {
+    const g = grp('allcmd', 'Semua: ' + m.label); g.dataset.all = '1';
+    const cap = document.createElement('span'); cap.className = 'lbl tbcap'; cap.textContent = m.label; g.appendChild(cap);
+    let head = '';
+    for (const it of m.items) {
+      if (it === '-') continue; if (it.h) { head = it.h; if (g.querySelector('.tbtn')) { const sp = document.createElement('span'); sp.className = 'tbsep'; g.appendChild(sp); } continue; }
+      if (!it.cmd) continue;
+      const al = (CMDS.find(c => c[1] === it.cmd) || [[]])[0] || [];
+      const sk = KEYS[it.cmd] || it.key || '';
+      const ttl = `${m.label}${head ? ' › ' + head : ''} — ${it.label}${al.length ? '  (' + al.slice(0, 3).join(', ') + ')' : ''}${sk ? '   [' + sk + ']' : ''}`;
+      const ic = iconOf[it.cmd] || ICON[it.cmd] || (it.cmd.startsWith('tool-') ? ICON[it.cmd.slice(5)] : null);
+      const b = document.createElement('button'); b.className = 'tbtn' + (ic ? '' : ' tbtxt'); b.title = ttl; b.dataset.cmd = it.cmd;
+      if (ic) b.innerHTML = ic;
+      else { const ab = al.find(a => a.length <= 5 && /^[A-Z0-9]+$/.test(a)) || it.label.replace(/[^A-Za-z0-9 ]/g, '').split(/\s+/).filter(Boolean).map(w => w[0]).join('').slice(0, 4).toUpperCase() || '•'; b.textContent = ab; }
+      if (it.cmd.startsWith('tool-')) { b.dataset.tool = it.cmd.slice(5); if (SAFE_TOOLS.has(it.cmd.slice(5))) b.dataset.safe = '1'; }
+      b.onclick = () => runUI(it.cmd); g.appendChild(b);
+    }
+  }
+  // tombol pengaturan toolbar (selalu tampil di ujung)
+  const more = document.createElement('button'); more.className = 'tbmore'; more.dataset.safe = '1'; more.title = 'Atur toolbar — tampil / sembunyikan kelompok (klik kanan / klik area kosong toolbar juga bisa) (TB)'; more.innerHTML = '<svg viewBox="0 0 24 24" width="16" height="16" fill="currentColor"><circle cx="5" cy="12" r="1.8"/><circle cx="12" cy="12" r="1.8"/><circle cx="19" cy="12" r="1.8"/></svg>';
+  more.onclick = (e) => { e.stopPropagation(); const r = more.getBoundingClientRect(); toolbarMenu(r.right, r.bottom + 4); };
+  tb.appendChild(more);
+  applyTbVis();
+  if (!tb.dataset.wired) {
+    tb.dataset.wired = '1';
+    const empty = (t) => t === tb || (t.classList && (t.classList.contains('tgroup') || t.classList.contains('selmodes') || t.classList.contains('tbsep') || t.classList.contains('tbcap')));
+    tb.addEventListener('click', (e) => { if (empty(e.target)) { e.preventDefault(); toolbarMenu(e.clientX, e.clientY); } });
+    tb.addEventListener('contextmenu', (e) => { if (e.target.closest('input,select,textarea')) return; e.preventDefault(); toolbarMenu(e.clientX, e.clientY); });
+  }
   syncSnapBtns(); syncLabelBtns();
+}
+// ---- tampil / sembunyi kelompok toolbar (disimpan di localStorage) ----
+const TB_VIS_KEY = 'mg-tb-vis';
+function tbVis() { try { return JSON.parse(localStorage.getItem(TB_VIS_KEY) || '{}') || {}; } catch { return {}; } }
+function tbDefault(g) { return !g.dataset.all; }
+function tbShown(g, vis = tbVis()) { const n = g.dataset.name; return n in vis ? !!vis[n] : tbDefault(g); }
+function applyTbVis() {
+  const vis = tbVis();
+  $$('#toolbar .tgroup[data-name]').forEach(g => g.classList.toggle('tb-hidden', !tbShown(g, vis)));
+  // batas kanan kelompok terakhir yang tampil
+  const shown = $$('#toolbar .tgroup:not(.tb-hidden)'); shown.forEach((g, i) => g.classList.toggle('tb-last', i === shown.length - 1));
+  setTimeout(() => { try { V.resize && V.resize(); } catch { } window.dispatchEvent(new Event('resize')); }, 0);
+}
+function setTbVis(name, on) { const v = tbVis(); v[name] = !!on; try { localStorage.setItem(TB_VIS_KEY, JSON.stringify(v)); } catch { } applyTbVis(); }
+function toolbarMenu(x, y) {
+  document.querySelectorAll('.tbmenu').forEach(m => m.remove());
+  const groups = $$('#toolbar .tgroup[data-name]');
+  const m = document.createElement('div'); m.className = 'tbmenu';
+  const vis = tbVis();
+  const row = (g) => {
+    const l = document.createElement('label'); l.className = 'tbm-row';
+    const cb = document.createElement('input'); cb.type = 'checkbox'; cb.checked = tbShown(g, vis); cb.dataset.name = g.dataset.name;
+    cb.onchange = () => setTbVis(g.dataset.name, cb.checked);
+    const n = g.querySelectorAll('.tbtn, .chip, .vbtn, input, select').length;
+    l.append(cb, Object.assign(document.createElement('span'), { textContent: g.dataset.all ? g.dataset.name.replace(/^Semua: /, '') : g.dataset.name }), Object.assign(document.createElement('small'), { textContent: n }));
+    return l;
+  };
+  const head = (t) => Object.assign(document.createElement('div'), { className: 'tbm-h', textContent: t });
+  m.appendChild(head('Kelompok toolbar'));
+  const c1 = document.createElement('div'); c1.className = 'tbm-col'; groups.filter(g => !g.dataset.all).forEach(g => c1.appendChild(row(g))); m.appendChild(c1);
+  m.appendChild(head('Semua perintah per menu'));
+  const c2 = document.createElement('div'); c2.className = 'tbm-col'; groups.filter(g => g.dataset.all).forEach(g => c2.appendChild(row(g))); m.appendChild(c2);
+  const foot = document.createElement('div'); foot.className = 'tbm-foot';
+  const fb = (t, fn, ttl) => { const b = document.createElement('button'); b.className = 'chip'; b.textContent = t; b.title = ttl || ''; b.onclick = () => { fn(); toolbarMenu(x, y); }; foot.appendChild(b); };
+  fb('Tampilkan semua', () => { const v = {}; groups.forEach(g => v[g.dataset.name] = true); try { localStorage.setItem(TB_VIS_KEY, JSON.stringify(v)); } catch { } applyTbVis(); }, 'Tampilkan semua kelompok, termasuk semua perintah menu');
+  fb('Kembalikan bawaan', () => { try { localStorage.removeItem(TB_VIS_KEY); } catch { } applyTbVis(); }, 'Kelompok alat utama tampil, kelompok "semua perintah" tersembunyi');
+  fb('Tutup', () => { }, '');
+  foot.lastChild.onclick = () => close();
+  m.appendChild(foot);
+  document.body.appendChild(m);
+  const r = m.getBoundingClientRect();
+  m.style.left = Math.max(4, Math.min(x, innerWidth - r.width - 6)) + 'px';
+  m.style.top = Math.max(4, Math.min(y, innerHeight - r.height - 6)) + 'px';
+  const close = () => { m.remove(); document.removeEventListener('mousedown', out, true); document.removeEventListener('keydown', esc, true); };
+  const out = (e) => { if (!m.contains(e.target) && !e.target.closest('.tbmore')) close(); };
+  const esc = (e) => { if (e.key === 'Escape') { e.stopPropagation(); close(); } };
+  setTimeout(() => { document.addEventListener('mousedown', out, true); document.addEventListener('keydown', esc, true); }, 0);
+  return m;
 }
 function syncSnapBtns() { $$('.snapc').forEach(b => b.classList.toggle('on', !!S.settings.snap[b.dataset.snap])); }
 // label No. / Desk / Z berlaku per layer: layer yang dipilih di panel (Ctrl/Shift+klik) atau layer aktif
@@ -1297,6 +1386,7 @@ on('cursor', (c) => {
 
 // ================= COMMAND LINE (ala AutoCAD) =================
 const CMDS = [
+  [['TB', 'TOOLBAR', 'TBCFG'], 'tbcfg', 'Atur toolbar — tampil / sembunyi kelompok'], [['TBALL'], 'tb-all', 'Toolbar: tampilkan semua perintah'], [['TBRESET', 'TBDEF'], 'tb-reset', 'Toolbar: kembalikan bawaan'],
   // [alias..., aksi, deskripsi]
   [['L', 'LINE', 'PL', 'PLINE', 'GARIS'], 'tool-line', 'Gambar garis / polyline'],
   [['POL', 'POLYGON', 'PG'], 'tool-poly', 'Gambar polygon (tertutup)'],
@@ -1335,6 +1425,8 @@ const CMDS = [
   [['MV', 'MOVEPT', 'MOVEVERTEX'], 'tool-vmove', 'Pindah titik presisi: seret / klik tujuan / ketik koordinat, aturan Z, vertex bersambung ikut'],
   [['IV', 'INSPT', 'ADDPT', 'INSERTPOINT'], 'tool-vins', 'Sisip titik pada segmen'],
   [['DV', 'DELPT', 'DELETEPOINT'], 'tool-vdel', 'Hapus titik (vertex)'],
+  [['DSG', 'DESAIN', 'DESIGN', 'PITDESIGN', 'BENCH'], 'design', 'Desain lereng berjenjang (pit / timbunan): tinggi jenjang, sudut lereng, lebar berm — jendela interaktif'],
+  [['ROAD', 'JALAN', 'DSGR'], 'design-road', 'Desain jalan: lebar, grade, kemiringan melintang, lereng samping ke DTM'],
   [['FL', 'FOLLOW', 'IKUTI'], 'dig-follow', 'Digitasi ikuti garis (edge follow) — saat menggambar garis / titik / polygon'],
   [['DS', 'DELSEG', 'DELETESEGMENT'], 'brk-del', 'Hapus segmen — opsi Break "Hapus segmen"'],
   [['DSN', 'DELSN', 'HAPUSSTR'], 'del-sn', 'Hapus string berdasarkan nomor (satu / beberapa / rentang)'],
@@ -1812,6 +1904,13 @@ function init() {
   on('ov-preview', () => V.render());
   on('zoom-sel', () => { const L = selItems(); if (!L.length) { toast('Belum ada objek terpilih', 'warn'); return; } const b = [Infinity, Infinity, -Infinity, -Infinity, Infinity, -Infinity]; for (const { item } of L) for (const p of item.pts) { b[0] = Math.min(b[0], p[0]); b[1] = Math.min(b[1], p[1]); b[2] = Math.max(b[2], p[0]); b[3] = Math.max(b[3], p[1]); b[4] = Math.min(b[4], +p[2] || 0); b[5] = Math.max(b[5], +p[2] || 0); } const pad = Math.max(5, (b[2] - b[0] + b[3] - b[1]) * 0.08); V.fit([b[0] - pad, b[1] - pad, b[2] + pad, b[3] + pad, b[4], b[5]]); }); on('changed', () => { if (OVP.ovState().open) OVP.render(); }); let ovSelT = 0; on('selection', () => { if (!OVP.ovState().open) return; clearTimeout(ovSelT); ovSelT = setTimeout(() => OVP.onSelection(), 120); });
   V.overlays.push((ctx, v) => OVP.drawPreview(ctx, v));
+  // desain lereng & jalan (DSG)
+  DSG.DESIGN_HOOKS.buildDTM = A.buildDTMFromSource; DSG.DESIGN_HOOKS.sourceSig = A.sourceSig;
+  DSG.DESIGN_HOOKS.pick = async () => { const l = await T.pickStrings({ title: 'Desain — klik garis sumber (toe / crest / as jalan)', filter: it => it.type === 'line' && it.pts.length > 1, objects: false, hint: 'klik satu garis lalu Enter' }); return l && l.length ? l[l.length - 1] : null; };
+  V.overlays.push((ctx, v) => DSG.drawPreview(ctx, v));
+  on('design-preview', () => V.render());
+  let dsT = 0; on('selection', () => { if (!DSG.DS.open) return; clearTimeout(dsT); dsT = setTimeout(() => DSG.onSelection(), 120); });
+  on('changed', () => { if (DSG.DS.open) { clearTimeout(dsT); dsT = setTimeout(() => DSG.render(), 150); } });
   V.overlays.push((ctx, v) => {
     const P = A.preview; if (!P.items && !P.base && !P.line) return;
     ctx.save();
@@ -1885,6 +1984,6 @@ function init() {
   } else window.addEventListener('beforeunload', (e) => { if (S.dirty) { e.preventDefault(); e.returnValue = ''; } });
   LE.setViewCenterFn(() => V.toWorld(V.C));
   LE.setViewAngleFn(() => ({ az: V.az, el: V.el, ex: V.ex }));
-  window.__mg = { S, V, run, emit, A, T, IMG, LE, LT, AT, OVP, layout: () => LY, togglePanel, reorder: reorderList, effStyle, SEC: { SV: SECV, vw: () => secVW, data: () => sectionData, render: () => renderSection() } };
+  window.__mg = { S, V, run, emit, A, T, IMG, LE, LT, AT, OVP, DSG, toolbarMenu, layout: () => LY, togglePanel, reorder: reorderList, effStyle, SEC: { SV: SECV, vw: () => secVW, data: () => sectionData, render: () => renderSection() } };
 }
 window.addEventListener('DOMContentLoaded', init);

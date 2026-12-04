@@ -821,3 +821,42 @@ body.rowdrag, body.rowdrag * { cursor: grabbing !important; user-select: none !i
 
 #props .digopts { display: flex; flex-direction: column; gap: 6px; margin-top: 8px; padding-top: 8px; border-top: 1px solid var(--border); }
 #props .digopts .chk { display: flex; align-items: center; gap: 6px; font-size: 12px; color: var(--muted); }
+/* desain lereng & jalan (DSG) */
+.dsgpanel { width: 450px; display: flex; flex-direction: column; overflow: hidden; }
+.dsgpanel .sphead { flex: none; }
+.dsgpanel .dsbody { flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; gap: 8px; padding: 8px 10px 10px; overflow: auto; }
+.dsgpanel .dsbody > * { flex: none; }
+.dsgpanel .dssrc { font-size: 12px; padding: 6px 8px; border: 1px solid var(--border); border-radius: 8px; background: var(--panel); display: flex; flex-direction: column; gap: 5px; }
+.dsgpanel .dssrc .row { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
+.dsgpanel .dsgrid { display: grid; grid-template-columns: 1fr 1fr; gap: 6px 10px; align-items: end; }
+.dsgpanel .dsf { display: flex; flex-direction: column; gap: 2px; font-size: 11.5px; color: var(--muted); min-width: 0; }
+.dsgpanel .dsf input, .dsgpanel .dsf select { width: 100%; min-width: 0; }
+.dsgpanel .dsc { display: flex; align-items: center; gap: 6px; font-size: 12px; color: var(--text); }
+.dsgpanel .dsdef { display: flex; align-items: end; gap: 6px; flex-wrap: wrap; font-size: 11.5px; }
+.dsgpanel .dsdef .dsf { width: 82px; }
+.dsgpanel .dstab { width: 100%; border-collapse: collapse; font-size: 12px; }
+.dsgpanel .dstab th { text-align: left; font-weight: 500; color: var(--muted); font-size: 11px; padding: 2px 4px; border-bottom: 1px solid var(--border); }
+.dsgpanel .dstab td { padding: 2px 4px; }
+.dsgpanel .dstab input { width: 100%; min-width: 50px; padding: 3px 5px; }
+.dsgpanel .dsout { border-top: 1px solid var(--border); padding-top: 6px; display: flex; flex-direction: column; gap: 6px; font-size: 12px; }
+.dsgpanel .dsres { font-size: 12px; padding: 6px 8px; border-radius: 7px; background: color-mix(in srgb, var(--accent) 9%, transparent); line-height: 1.45; }
+.dsgpanel .dstabs .chip { font-weight: 600; }
+/* toolbar: atur kelompok tampil / sembunyi + kelompok semua perintah */
+#toolbar { max-height: 42vh; overflow-x: hidden; overflow-y: auto; }
+#toolbar::-webkit-scrollbar { width: 6px; }
+#toolbar .tgroup.tb-hidden { display: none !important; }
+#toolbar .tgroup.tb-last { border-right: 0; }
+#toolbar .tbtn.tbtxt { width: auto; min-width: 28px; padding: 0 5px; font: 600 10px/1 system-ui, 'Segoe UI', sans-serif; letter-spacing: .2px; color: var(--text); }
+#toolbar .tbsep { width: 1px; align-self: stretch; margin: 4px 3px; background: var(--border); }
+#toolbar .tgroup.allcmd { flex-wrap: wrap; row-gap: 2px; max-width: 100%; }
+#toolbar .tgroup.allcmd .tbcap { font-weight: 600; color: var(--accent); margin-right: 4px; }
+#toolbar .tbmore { flex: none; margin-left: auto; width: 26px; height: 26px; border-radius: 7px; border: 1px solid transparent; background: transparent; color: var(--muted); cursor: pointer; display: grid; place-items: center; }
+#toolbar .tbmore:hover { background: var(--hover); color: var(--text); border-color: var(--border); }
+.tbmenu { position: fixed; z-index: 9000; min-width: 300px; max-width: 520px; max-height: 80vh; overflow: auto; background: var(--panel); color: var(--text); border: 1px solid var(--border); border-radius: 10px; box-shadow: 0 14px 40px rgba(0,0,0,.35); padding: 6px; font-size: 12.5px; }
+.tbmenu .tbm-h { font-size: 11px; font-weight: 600; text-transform: uppercase; letter-spacing: .4px; color: var(--muted); padding: 6px 8px 4px; }
+.tbmenu .tbm-col { display: grid; grid-template-columns: 1fr 1fr; gap: 0 4px; }
+.tbmenu .tbm-row { display: flex; align-items: center; gap: 7px; padding: 4px 8px; border-radius: 6px; cursor: pointer; user-select: none; }
+.tbmenu .tbm-row:hover { background: var(--hover); }
+.tbmenu .tbm-row span { flex: 1; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.tbmenu .tbm-row small { color: var(--muted); font-size: 10.5px; }
+.tbmenu .tbm-foot { display: flex; gap: 6px; justify-content: flex-end; border-top: 1px solid var(--border); margin-top: 6px; padding: 6px 4px 2px; flex-wrap: wrap; }
