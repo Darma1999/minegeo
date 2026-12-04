@@ -860,3 +860,14 @@ body.rowdrag, body.rowdrag * { cursor: grabbing !important; user-select: none !i
 .tbmenu .tbm-row span { flex: 1; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .tbmenu .tbm-row small { color: var(--muted); font-size: 10.5px; }
 .tbmenu .tbm-foot { display: flex; gap: 6px; justify-content: flex-end; border-top: 1px solid var(--border); margin-top: 6px; padding: 6px 4px 2px; flex-wrap: wrap; }
+/* chip & tombol tampilan berupa ikon (bukan tulisan) */
+#toolbar .chip.ichip, #toolbar .vbtn.ivbtn { position: relative; display: inline-grid; place-items: center; width: 28px; height: 26px; min-width: 0; padding: 0; border-radius: 7px; }
+#toolbar .chip.ichip svg, #toolbar .vbtn.ivbtn svg { width: 16px; height: 16px; display: block; }
+#toolbar .chip.ichip.on { color: #fff; }
+#toolbar .selmodes .chip.ichip { width: 26px; }
+#toolbar .chip.lblc.ichip::after { position: absolute; right: 2px; top: 0; margin: 0; font-size: 11px; line-height: 1; }
+@media (max-width: 1440px) { #toolbar .chip.ichip, #toolbar .vbtn.ivbtn { width: 25px; height: 24px; padding: 0; } #toolbar .chip.ichip svg, #toolbar .vbtn.ivbtn svg { width: 15px; height: 15px; } }
+@media (max-width: 1200px) { #toolbar .chip.ichip, #toolbar .vbtn.ivbtn { width: 23px; height: 22px; } #toolbar .chip.ichip svg, #toolbar .vbtn.ivbtn svg { width: 14px; height: 14px; } }
+#toolbar .vbtn.ivbtn { background: none; border-color: transparent; color: var(--text); }
+#toolbar .vbtn.ivbtn:hover { background: var(--hover); border-color: var(--border); }
+#toolbar .tbmore { margin: 0 -2px 0 -4px; width: 18px; }

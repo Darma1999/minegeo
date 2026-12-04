@@ -8,6 +8,7 @@ import { $, $$, esc, fmt, toast, buildMenus, isModalOpen, form, commandPalette, 
 import * as TH from './theme.js';
 import * as OVP from './ovpanel.js';
 import * as DSG from './design.js';
+import { CMD_ICON } from './cmdicons.js';
 import * as AT from './attrtable.js';
 import { tinIndexOf } from './view.js';
 import { bboxOf } from './geom.js';
@@ -505,6 +506,18 @@ const TOOLBAR = [
   { name: 'Analisis', items: [{ cmd: 'vol', icon: 'vol', title: 'Volume cut / fill (VOL)' }, { tool: 'identify', title: 'Identifikasi: koordinat, objek, panjang, luas, slope (ID)' }, { tool: 'measure', title: 'Ukur jarak, azimuth & kemiringan (DI)' }, { tool: 'section', title: 'Penampang (SEC)' }, { cmd: 'xsec', icon: 'xsec', title: 'Penampang dari garis terpilih — banyak penampang berurutan, gaya, sinkron peta, plot ke layer (XSEC)' }] },
   { name: 'GIS & citra', items: [{ cmd: 'overlay', icon: 'overlay', title: 'Overlay vektor ala QGIS — Intersection / Union / Clip / Difference / Symmetrical Difference (OV)' }, { cmd: 'attr', icon: 'attr', title: 'Tabel atribut layer aktif — edit, kolom, kalkulator, pilih ekspresi (ATTR)' }, { cmd: 'photo', icon: 'camera', title: 'Foto udara: overlay desain di foto drone, jendela terpisah (FOTO)' }, { cmd: 'ortho', icon: 'image', title: 'Muat orthophoto / citra (ORTHO)' }] }
 ];
+const SEL_ICON = {
+  rect: I('<rect x="3" y="5" width="18" height="14" rx="1.5" stroke-dasharray="3 2.4"/><path d="M14 12l7 2.8-3 1-1 3z" fill="currentColor" stroke-width="1.2"/>'),
+  lasso: I('<path d="M7 16.5C3.5 15 2.5 10 6.5 7s11.5-3 13.5.5-1.5 8-6.5 8.5c-2.3.2-3.3 1-3.7 2.8" stroke-dasharray="3 2.4"/><circle cx="9.6" cy="19.6" r="1.5" fill="currentColor" stroke="none"/>'),
+  poly: I('<path d="M4 9l7.5-5.5L20.5 9 17.5 20h-11z" stroke-dasharray="3 2.4"/><circle cx="4" cy="9" r="1.5" fill="currentColor" stroke="none"/><circle cx="11.5" cy="3.5" r="1.5" fill="currentColor" stroke="none"/><circle cx="20.5" cy="9" r="1.5" fill="currentColor" stroke="none"/><circle cx="17.5" cy="20" r="1.5" fill="currentColor" stroke="none"/><circle cx="6.5" cy="20" r="1.5" fill="currentColor" stroke="none"/>'),
+  inpoly: CMD_ICON['selm-inpoly'],
+  cross: I('<rect x="2.5" y="4" width="12" height="12" rx="1.2" stroke-dasharray="3 2.4"/><circle cx="16" cy="15" r="5.5"/><path d="M14.5 10.7a5.5 5.5 0 00-4 4.8h4z" fill="currentColor" opacity=".55" stroke="none"/>')
+};
+const SNAP_ICON = {
+  point: I('<path d="M2.5 20l6.5-8 6 4 6.5-9" opacity=".5"/><rect x="5.5" y="8.5" width="7" height="7" rx="1"/><circle cx="9" cy="12" r="1.5" fill="currentColor" stroke="none"/>'),
+  line: I('<path d="M3 19L21 5"/><path d="M9.2 8.2l5.6 5.6M14.8 8.2l-5.6 5.6"/>'),
+  surface: I('<path d="M2 19l5.5-10 5 6 4-7 5.5 11z"/><path d="M7.5 9l5 10M12.5 15l4-7" opacity=".5"/><circle cx="12.5" cy="15" r="2.6"/>')
+};
 function buildToolbar() {
   const tb = $('#toolbar'); tb.innerHTML = '';
   const grp = (cls, name) => { const g = document.createElement('div'); g.className = 'tgroup ' + (cls || ''); if (name) g.dataset.name = name; tb.appendChild(g); return g; };
@@ -515,12 +528,12 @@ function buildToolbar() {
       if (it.selmodes) {
         const sm = document.createElement('div'); sm.className = 'selmodes';
         [['segment', 'Obj', 'Pilih per objek / segmen (SM1)'], ['string', 'Str', 'Pilih per string — semua segmen bernomor sama (SM2)']].forEach(([m, l, t]) => {
-          const b = document.createElement('button'); b.className = 'chip selm' + (S.selMode === m ? ' on' : ''); b.dataset.m = m; b.dataset.safe = '1'; b.textContent = l; b.title = t; b.onclick = () => runUI('selm-' + m); sm.appendChild(b);
+          const b = document.createElement('button'); b.className = 'chip ichip selm' + (S.selMode === m ? ' on' : ''); b.dataset.m = m; b.dataset.safe = '1'; b.innerHTML = CMD_ICON['selm-' + m]; b.title = t; b.onclick = () => runUI('selm-' + m); sm.appendChild(b);
         });
         g.appendChild(sm);
         const sh = document.createElement('div'); sh.className = 'selmodes selshape';
         [['rect', '▭', 'Seleksi kotak (SELRECT) — kiri→kanan = di dalam, kanan→kiri = tersentuh'], ['lasso', '✎', 'Seleksi bebas / lasso (SELFREE) — seret menggambar area bebas'], ['poly', '⬠', 'Seleksi polygon (SELPOLY) — klik titik-titik area, Enter / klik kanan = selesai, Backspace = mundur, Esc = batal'], ['inpoly', '⊡', 'Pilih objek di DALAM polygon terpilih (SELIN) — pilih polygon (string tertutup) dulu, lalu klik ini'], ['cross', '∩', 'Objek yang TERSENTUH ikut terpilih (untuk seleksi bebas, polygon & ⊡) — mati = hanya yang seluruhnya di dalam']].forEach(([m, l, t]) => {
-          const b = document.createElement('button'); b.className = 'chip selsh' + ((m === 'cross' ? S.settings.selCross : m === 'inpoly' ? false : (S.settings.selShape || 'rect') === m) ? ' on' : ''); b.dataset.sh = m; b.dataset.safe = '1'; b.textContent = l; b.title = t; b.onclick = () => runUI('selm-' + m); sh.appendChild(b);
+          const b = document.createElement('button'); b.className = 'chip selsh' + ((m === 'cross' ? S.settings.selCross : m === 'inpoly' ? false : (S.settings.selShape || 'rect') === m) ? ' on' : ''); b.dataset.sh = m; b.dataset.safe = '1'; b.innerHTML = SEL_ICON[m]; b.classList.add('ichip'); b.title = t; b.onclick = () => runUI('selm-' + m); sh.appendChild(b);
         });
         g.appendChild(sh); continue;
       }
@@ -541,23 +554,23 @@ function buildToolbar() {
   on('dig-opts', syncDig); syncDig();
   const gv = grp('views');
   [['plan', 'Plan', 'Plan / Top — dari atas (P atau T lalu Spasi, atau Home)'], ['n', 'Utara', 'Lihat ke Utara'], ['e', 'Timur', 'Lihat ke Timur'], ['iso', 'Iso', 'Isometrik']].forEach(([k, l, t]) => {
-    const b = document.createElement('button'); b.className = 'vbtn'; b.textContent = l; b.title = t + cmdHint('v-' + k); b.onclick = () => runUI('v-' + k); b.dataset.safe = '1'; gv.appendChild(b);
+    const b = document.createElement('button'); b.className = 'vbtn ivbtn'; b.innerHTML = CMD_ICON['v-' + k]; b.title = t + cmdHint('v-' + k); b.onclick = () => runUI('v-' + k); b.dataset.safe = '1'; gv.appendChild(b);
   });
   btn(gv, ICON.fit, 'Zoom ke semua (Z)', () => runUI('fit')).dataset.safe = '1';
   const gs = grp('snaps');
   gs.innerHTML = '<span class="lbl">Snap</span>';
   [['point', 'Titik', 'Snap ke vertex'], ['line', 'Garis', 'Snap ke posisi pada segmen'], ['surface', 'Permukaan', 'Snap ke permukaan DTM']].forEach(([k, l, t]) => {
-    const b = document.createElement('button'); b.className = 'chip snapc'; b.textContent = l; b.title = t; b.dataset.snap = k; b.dataset.safe = '1';
+    const b = document.createElement('button'); b.className = 'chip ichip snapc'; b.innerHTML = SNAP_ICON[k]; b.title = 'Snap: ' + t + ' (' + l + ')'; b.dataset.snap = k; b.dataset.safe = '1';
     b.onclick = () => { S.settings.snap[k] = !S.settings.snap[k]; syncSnapBtns(); };
     gs.appendChild(b);
   });
   const gl = grp('labels');
   gl.innerHTML = '<span class="lbl">Label</span>';
   [['sn', 'No.', 'Label nomor string'], ['desc', 'Desk', 'Label deskripsi'], ['z', 'Z', 'Label elevasi']].forEach(([k, l, t]) => {
-    const b = document.createElement('button'); b.className = 'chip lblc'; b.textContent = l; b.title = t; b.dataset.lbl = k; b.dataset.safe = '1';
+    const b = document.createElement('button'); b.className = 'chip ichip lblc'; b.innerHTML = CMD_ICON['lbl-' + k]; b.title = t; b.dataset.lbl = k; b.dataset.safe = '1';
     b.onclick = () => run('lbl-' + k); gl.appendChild(b);
   });
-  { const b = document.createElement('button'); b.className = 'chip lblc'; b.textContent = 'Vertex'; b.title = 'Tampilkan titik vertex pada semua string (VTX)'; b.dataset.lbl = 'vtx'; b.dataset.safe = '1'; b.onclick = () => runUI('vtx'); gl.appendChild(b); }
+  { const b = document.createElement('button'); b.className = 'chip ichip lblc'; b.innerHTML = CMD_ICON.vtx; b.title = 'Tampilkan titik vertex pada semua string (VTX)'; b.dataset.lbl = 'vtx'; b.dataset.safe = '1'; b.onclick = () => runUI('vtx'); gl.appendChild(b); }
   btn(gl, ICON.style, 'Kelola style string (STY)', () => runUI('styles'));
   const gu = grp();
   btn(gu, ICON.undo, 'Undo (U / Ctrl+Z)', () => runUI('undo'));
@@ -582,7 +595,7 @@ function buildToolbar() {
       const al = (CMDS.find(c => c[1] === it.cmd) || [[]])[0] || [];
       const sk = KEYS[it.cmd] || it.key || '';
       const ttl = `${m.label}${head ? ' › ' + head : ''} — ${it.label}${al.length ? '  (' + al.slice(0, 3).join(', ') + ')' : ''}${sk ? '   [' + sk + ']' : ''}`;
-      const ic = iconOf[it.cmd] || ICON[it.cmd] || (it.cmd.startsWith('tool-') ? ICON[it.cmd.slice(5)] : null);
+      const ic = iconOf[it.cmd] || CMD_ICON[it.cmd] || ICON[{ styles: 'style', del: 'trash', about: 'info' }[it.cmd] || it.cmd] || (it.cmd.startsWith('tool-') ? ICON[it.cmd.slice(5)] : null);
       const b = document.createElement('button'); b.className = 'tbtn' + (ic ? '' : ' tbtxt'); b.title = ttl; b.dataset.cmd = it.cmd;
       if (ic) b.innerHTML = ic;
       else { const ab = al.find(a => a.length <= 5 && /^[A-Z0-9]+$/.test(a)) || it.label.replace(/[^A-Za-z0-9 ]/g, '').split(/\s+/).filter(Boolean).map(w => w[0]).join('').slice(0, 4).toUpperCase() || '•'; b.textContent = ab; }
@@ -591,9 +604,9 @@ function buildToolbar() {
     }
   }
   // tombol pengaturan toolbar (selalu tampil di ujung)
-  const more = document.createElement('button'); more.className = 'tbmore'; more.dataset.safe = '1'; more.title = 'Atur toolbar — tampil / sembunyikan kelompok (klik kanan / klik area kosong toolbar juga bisa) (TB)'; more.innerHTML = '<svg viewBox="0 0 24 24" width="16" height="16" fill="currentColor"><circle cx="5" cy="12" r="1.8"/><circle cx="12" cy="12" r="1.8"/><circle cx="19" cy="12" r="1.8"/></svg>';
+  const more = document.createElement('button'); more.className = 'tbmore'; more.dataset.safe = '1'; more.title = 'Atur toolbar — tampil / sembunyikan kelompok (klik kanan / klik area kosong toolbar juga bisa) (TB)'; more.innerHTML = '<svg viewBox="0 0 24 24" width="16" height="16" fill="currentColor"><circle cx="9" cy="6" r="1.6"/><circle cx="15" cy="6" r="1.6"/><circle cx="9" cy="12" r="1.6"/><circle cx="15" cy="12" r="1.6"/><circle cx="9" cy="18" r="1.6"/><circle cx="15" cy="18" r="1.6"/></svg>';
   more.onclick = (e) => { e.stopPropagation(); const r = more.getBoundingClientRect(); toolbarMenu(r.right, r.bottom + 4); };
-  tb.appendChild(more);
+  tb.prepend(more);
   applyTbVis();
   if (!tb.dataset.wired) {
     tb.dataset.wired = '1';
