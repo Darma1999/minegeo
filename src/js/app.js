@@ -583,7 +583,7 @@ function buildToolbar() {
   $('#zVal').onchange = (e) => { const v = parseFloat(e.target.value); S.settings.defaultZ = isFinite(v) ? v : 0; };
   // kelompok tanpa nama → diberi nama agar bisa diatur tampil / sembunyi
   gv.dataset.name = 'Tampilan cepat'; gs.dataset.name = 'Snap'; gl.dataset.name = 'Label'; gu.dataset.name = 'Undo / redo'; gu.classList.add('undogrp'); gz.dataset.name = 'Elevasi Z';
-  // toolbar untuk SEMUA perintah menu — satu kelompok per menu (tersembunyi bawaan; aktifkan lewat klik area kosong toolbar)
+  // toolbar untuk SEMUA perintah menu — satu kelompok per menu (tersembunyi bawaan; aktifkan lewat klik kanan toolbar)
   const iconOf = {}; for (const G of TOOLBAR) for (const it of G.items) { if (it.tool) iconOf['tool-' + it.tool] = ICON[it.tool]; else if (it.cmd && it.icon) iconOf[it.cmd] = ICON[it.icon]; }
   for (const m of MENUS) {
     const g = grp('allcmd', 'Semua: ' + m.label); g.dataset.all = '1';
@@ -603,15 +603,10 @@ function buildToolbar() {
       b.onclick = () => runUI(it.cmd); g.appendChild(b);
     }
   }
-  // tombol pengaturan toolbar (selalu tampil di ujung)
-  const more = document.createElement('button'); more.className = 'tbmore'; more.dataset.safe = '1'; more.title = 'Atur toolbar — tampil / sembunyikan kelompok (klik kanan / klik area kosong toolbar juga bisa) (TB)'; more.innerHTML = '<svg viewBox="0 0 24 24" width="16" height="16" fill="currentColor"><circle cx="9" cy="6" r="1.6"/><circle cx="15" cy="6" r="1.6"/><circle cx="9" cy="12" r="1.6"/><circle cx="15" cy="12" r="1.6"/><circle cx="9" cy="18" r="1.6"/><circle cx="15" cy="18" r="1.6"/></svg>';
-  more.onclick = (e) => { e.stopPropagation(); const r = more.getBoundingClientRect(); toolbarMenu(r.right, r.bottom + 4); };
-  tb.prepend(more);
   applyTbVis();
   if (!tb.dataset.wired) {
     tb.dataset.wired = '1';
-    const empty = (t) => t === tb || (t.classList && (t.classList.contains('tgroup') || t.classList.contains('selmodes') || t.classList.contains('tbsep') || t.classList.contains('tbcap')));
-    tb.addEventListener('click', (e) => { if (empty(e.target)) { e.preventDefault(); toolbarMenu(e.clientX, e.clientY); } });
+    // hanya klik KANAN yang membuka menu atur toolbar (klik kiri tidak, agar tidak terbuka saat salah klik)
     tb.addEventListener('contextmenu', (e) => { if (e.target.closest('input,select,textarea')) return; e.preventDefault(); toolbarMenu(e.clientX, e.clientY); });
   }
   syncSnapBtns(); syncLabelBtns();
@@ -659,7 +654,7 @@ function toolbarMenu(x, y) {
   m.style.left = Math.max(4, Math.min(x, innerWidth - r.width - 6)) + 'px';
   m.style.top = Math.max(4, Math.min(y, innerHeight - r.height - 6)) + 'px';
   const close = () => { m.remove(); document.removeEventListener('mousedown', out, true); document.removeEventListener('keydown', esc, true); };
-  const out = (e) => { if (!m.contains(e.target) && !e.target.closest('.tbmore')) close(); };
+  const out = (e) => { if (!m.contains(e.target)) close(); };
   const esc = (e) => { if (e.key === 'Escape') { e.stopPropagation(); close(); } };
   setTimeout(() => { document.addEventListener('mousedown', out, true); document.addEventListener('keydown', esc, true); }, 0);
   return m;

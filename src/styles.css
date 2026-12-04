@@ -850,8 +850,6 @@ body.rowdrag, body.rowdrag * { cursor: grabbing !important; user-select: none !i
 #toolbar .tbsep { width: 1px; align-self: stretch; margin: 4px 3px; background: var(--border); }
 #toolbar .tgroup.allcmd { flex-wrap: wrap; row-gap: 2px; max-width: 100%; }
 #toolbar .tgroup.allcmd .tbcap { font-weight: 600; color: var(--accent); margin-right: 4px; }
-#toolbar .tbmore { flex: none; margin-left: auto; width: 26px; height: 26px; border-radius: 7px; border: 1px solid transparent; background: transparent; color: var(--muted); cursor: pointer; display: grid; place-items: center; }
-#toolbar .tbmore:hover { background: var(--hover); color: var(--text); border-color: var(--border); }
 .tbmenu { position: fixed; z-index: 9000; min-width: 300px; max-width: 520px; max-height: 80vh; overflow: auto; background: var(--panel); color: var(--text); border: 1px solid var(--border); border-radius: 10px; box-shadow: 0 14px 40px rgba(0,0,0,.35); padding: 6px; font-size: 12.5px; }
 .tbmenu .tbm-h { font-size: 11px; font-weight: 600; text-transform: uppercase; letter-spacing: .4px; color: var(--muted); padding: 6px 8px 4px; }
 .tbmenu .tbm-col { display: grid; grid-template-columns: 1fr 1fr; gap: 0 4px; }
@@ -870,4 +868,3 @@ body.rowdrag, body.rowdrag * { cursor: grabbing !important; user-select: none !i
 @media (max-width: 1200px) { #toolbar .chip.ichip, #toolbar .vbtn.ivbtn { width: 23px; height: 22px; } #toolbar .chip.ichip svg, #toolbar .vbtn.ivbtn svg { width: 14px; height: 14px; } }
 #toolbar .vbtn.ivbtn { background: none; border-color: transparent; color: var(--text); }
 #toolbar .vbtn.ivbtn:hover { background: var(--hover); border-color: var(--border); }
-#toolbar .tbmore { margin: 0 -2px 0 -4px; width: 18px; }
