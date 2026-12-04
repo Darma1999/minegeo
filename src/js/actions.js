@@ -11,6 +11,8 @@ import * as IO from './io.js';
 import * as CAD from './cad.js';
 import * as CV from './convert.js';
 import * as XS from './xsec.js';
+import * as GO from './gisoverlay.js';
+import polygonClipping from 'polygon-clipping';
 import * as PL from './plot.js';
 import { buildTIN, contours, smoothLine, simplifyLine, clipPolyline, lineLength, TinIndex, volumeExact, cutFillOutputs, meshVolume, tinStats, polyArea, polyLength, bboxOf } from './geom.js';
 import { form, message, toast, esc, fmt } from './ui.js';
@@ -3076,32 +3078,69 @@ export async function importSurpacDTM(given) {
   d.file = dtmFile.path ? { path: dtmFile.path, format: 'surpac' } : null; d.savedSig = dtmSig(d);
   emit('imported'); toast(`DTM Surpac dibaca: ${(res.tris.length / 3).toLocaleString('id-ID')} segitiga`, 'ok');
 }
-export async function intersectDTMs() {
-  if (S.project.dtms.length < 2) { toast('Butuh minimal 2 DTM', 'warn'); return; }
-  const v = await form('Perpotongan dua DTM', [
-    { key: 'a', label: 'DTM A (mis. topo aktual)', type: 'select', value: String(S.project.dtms[0].id), options: dtmOptions() },
-    { key: 'b', label: 'DTM B (mis. desain)', type: 'select', value: String(S.project.dtms[1].id), options: dtmOptions() },
-    { key: 'lines', label: 'Garis perpotongan (daylight / catch line) — string 1', type: 'checkbox', value: true },
-    { key: 'cut', label: 'Polygon area A di atas B (cut) — string 2', type: 'checkbox', value: true },
-    { key: 'fill', label: 'Polygon area A di bawah B (fill) — string 3', type: 'checkbox', value: true },
-    { key: 'ov', label: 'Polygon batas area tumpang tindih kedua DTM — string 4', type: 'checkbox', value: true },
-    { key: 'name', label: 'Nama layer hasil', value: 'Perpotongan DTM' }
-  ], { okText: 'Hitung', wide: true });
+// Garis perpotongan dua DTM (daylight / catch line: tempat permukaan A = B) + polygon cut / fill / tumpang tindih
+export async function intersectDTMs(preset = null) {
+  const dts = S.project.dtms.filter(d => !d.solid);
+  if (dts.length < 2) { toast('Butuh minimal 2 DTM', 'warn'); return; }
+  const bopts = boundaryChoices(); const selKey = bopts.find(o => o.value === 'sel') ? 'sel' : '';
+  const al = activeLayer();
+  const v = preset || await form('Garis perpotongan dua DTM', [
+    { key: 'a', label: 'DTM A (mis. topo aktual)', type: 'select', value: String(dts[0].id), options: dtmOptions() },
+    { key: 'b', label: 'DTM B (mis. desain pit / timbunan)', type: 'select', value: String(dts[1].id), options: dtmOptions() },
+    { key: 'h1', type: 'html', html: '<h4 class="fsec">Garis perpotongan</h4>' },
+    { key: 'lines', label: 'Buat garis perpotongan (daylight / catch line)', type: 'checkbox', value: true },
+    { key: 'sn', label: 'Nomor string garis', type: 'number', value: 1, show: x => x.lines },
+    { key: 'desc', label: 'Deskripsi titik', value: 'daylight', show: x => x.lines },
+    { key: 'minLen', label: 'Abaikan garis lebih pendek dari (m), 0 = semua', type: 'number', value: 0, step: 'any', show: x => x.lines },
+    { key: 'bnd', label: 'Batasi ke area (string tertutup)', type: 'select', value: selKey, options: bopts.map(o => o.value === '' ? { value: '', label: '(tanpa batas — seluruh area tumpang tindih)' } : o) },
+    { key: 'h2', type: 'html', html: '<h4 class="fsec">Polygon (opsional)</h4>' },
+    { key: 'cut', label: 'Polygon area A di atas B (cut) — string 2', type: 'checkbox', value: false },
+    { key: 'fill', label: 'Polygon area A di bawah B (fill) — string 3', type: 'checkbox', value: false },
+    { key: 'ov', label: 'Polygon batas area tumpang tindih kedua DTM — string 4', type: 'checkbox', value: false },
+    { key: 'h3', type: 'html', html: '<h4 class="fsec">Hasil</h4>' },
+    { key: 'out', label: 'Simpan ke', type: 'select', value: 'new', options: [{ value: 'new', label: 'Layer baru' }, ...(al ? [{ value: 'active', label: `Layer aktif (${al.name})` }] : [])] },
+    { key: 'name', label: 'Nama layer baru', value: 'Perpotongan DTM', show: x => x.out === 'new' }
+  ], { okText: 'Buat garis', wide: true });
   if (!v) return;
-  const A = getDTM(+v.a), B = getDTM(+v.b); if (A === B) { toast('Pilih dua DTM berbeda', 'warn'); return; }
+  const A = getDTM(+v.a), B = getDTM(+v.b);
+  if (!A || !B || A === B) { toast('Pilih dua DTM berbeda', 'warn'); return; }
+  if (!v.lines && !v.cut && !v.fill && !v.ov) { toast('Pilih minimal satu keluaran', 'warn'); return; }
   toast('Menghitung perpotongan…'); await new Promise(r => setTimeout(r, 30));
   try {
     const r = dtmIntersection(A, B);
+    // batas area: potong garis & polygon ke dalam batas
+    const bnds = resolveBoundaries(v.bnd);
+    const mpB = bnds && bnds.length ? bnds.map(b => [[...b.pts.map(p => [p[0], p[1]]), [b.pts[0][0], b.pts[0][1]]]]) : null;
+    const inB = (x, y) => !mpB || GO.inMP(mpB, x, y);
+    let lines = r.lines;
+    if (mpB) lines = lines.flatMap(l => { const P = l.closed ? [...l.pts, l.pts[0]] : l.pts; const parts = GO.clipLine(P.map(p => [p[0], p[1], p[2], '']), mpB, true); if (parts.length === 1 && l.closed && P.every(p => inB(p[0], p[1]))) return [l]; return parts.map(q => ({ pts: q.map(p => [p[0], p[1], p[2]]), closed: false })); });
+    const len = (l) => { let s2 = 0; const P = l.pts; for (let i = 1; i < P.length; i++) s2 += Math.hypot(P[i][0] - P[i - 1][0], P[i][1] - P[i - 1][1]); if (l.closed && P.length > 2) s2 += Math.hypot(P[0][0] - P[P.length - 1][0], P[0][1] - P[P.length - 1][1]); return s2; };
+    if (v.minLen > 0) lines = lines.filter(l => len(l) >= v.minLen);
+    const clipPoly = (L) => { if (!mpB) return L; const out = []; for (const l of L) { const g = (() => { try { return polygonClipping.intersection([[[...l.pts.map(p => [p[0], p[1]]), [l.pts[0][0], l.pts[0][1]]]]], ...mpB); } catch { return []; } })(); for (const poly of g) poly.forEach(ring => { const ia = new TinIndex(A); out.push({ pts: ring.slice(0, -1).map(p => [p[0], p[1], ia.zAt(p[0], p[1]) ?? 0]), closed: true }); }); } return out; };
+    const cut = v.cut ? clipPoly(r.cut) : [], fill = v.fill ? clipPoly(r.fill) : [], ov = v.ov ? clipPoly(r.overlap) : [];
+    if (!(v.lines && lines.length) && !cut.length && !fill.length && !ov.length) { toast('Kedua DTM tidak berpotongan di area ini', 'warn'); return { lines: 0, length: 0, cut: 0, fill: 0, ov: 0, layer: null }; }
+    let ly;
+    if (v.out === 'active') { ly = activeLayer(); if (!ly || isLocked(ly)) { toast('Layer aktif terkunci / tidak ada', 'warn'); return; } }
     checkpoint();
-    const ly = addLayer(v.name || 'Perpotongan DTM');
-    if (v.lines) r.lines.forEach(l => addItem(ly, { type: 'line', sn: 1, closed: l.closed, pts: l.pts.map(p => [p[0], p[1], p[2], 'daylight']) }));
-    if (v.cut) r.cut.forEach(l => addItem(ly, { type: 'line', sn: 2, closed: true, pts: l.pts.map(p => [p[0], p[1], p[2], 'cut']) }));
-    if (v.fill) r.fill.forEach(l => addItem(ly, { type: 'line', sn: 3, closed: true, pts: l.pts.map(p => [p[0], p[1], p[2], 'fill']) }));
-    if (v.ov) r.overlap.forEach(l => addItem(ly, { type: 'line', sn: 4, closed: true, pts: l.pts.map(p => [p[0], p[1], p[2], 'overlap']) }));
-    S.activeLayerId = ly.id; emit('changed');
-    const aC = r.cut.reduce((s, l) => s + polyArea(l.pts), 0), aF = r.fill.reduce((s, l) => s + polyArea(l.pts), 0), aO = r.overlap.reduce((s, l) => s + polyArea(l.pts), 0);
-    const html = report(`Perpotongan ${A.name} × ${B.name}`, [['Garis perpotongan', r.lines.length + ' string'], ['Polygon cut (A di atas B)', `${r.cut.length} • ${fA(aC)} m²`], ['Polygon fill (A di bawah B)', `${r.fill.length} • ${fA(aF)} m²`], ['Area tumpang tindih', `${r.overlap.length} • ${fA(aO)} m²`]]);
-    message('Perpotongan dua DTM', html);
+    if (!ly) ly = addLayer(v.name || 'Perpotongan DTM');
+    const sn = v.sn >= 1 ? Math.round(v.sn) : 1, desc = v.desc ?? 'daylight';
+    const made = [];
+    if (v.lines) lines.forEach(l => made.push(addItem(ly, { type: 'line', sn, closed: l.closed, pts: l.pts.map(p => [p[0], p[1], p[2], desc]) })));
+    cut.forEach(l => made.push(addItem(ly, { type: 'line', sn: 2, closed: true, pts: l.pts.map(p => [p[0], p[1], p[2], 'cut']) })));
+    fill.forEach(l => made.push(addItem(ly, { type: 'line', sn: 3, closed: true, pts: l.pts.map(p => [p[0], p[1], p[2], 'fill']) })));
+    ov.forEach(l => made.push(addItem(ly, { type: 'line', sn: 4, closed: true, pts: l.pts.map(p => [p[0], p[1], p[2], 'overlap']) })));
+    S.activeLayerId = ly.id; setSel(made.map(item => ({ layer: ly, item })));
+    emit('changed'); emit('selection');
+    const tl = lines.reduce((s2, l) => s2 + len(l), 0);
+    const aC = cut.reduce((s2, l) => s2 + polyArea(l.pts), 0), aF = fill.reduce((s2, l) => s2 + polyArea(l.pts), 0), aO = ov.reduce((s2, l) => s2 + polyArea(l.pts), 0);
+    toast(`${v.lines ? `${lines.length} garis perpotongan (${fmt(tl, 2)} m)` : ''}${cut.length + fill.length + ov.length ? ` • ${cut.length + fill.length + ov.length} polygon` : ''} → layer "${ly.name}"`, 'ok');
+    if (!preset) {
+      const rows = [['DTM A × B', `${A.name} × ${B.name}`], ['Garis perpotongan', v.lines ? `${lines.length} string • panjang ${fmt(tl, 3)} m (string ${sn})` : '-']];
+      if (v.cut) rows.push(['Polygon cut (A di atas B)', `${cut.length} • ${fA(aC)} m²`]); if (v.fill) rows.push(['Polygon fill (A di bawah B)', `${fill.length} • ${fA(aF)} m²`]); if (v.ov) rows.push(['Area tumpang tindih', `${ov.length} • ${fA(aO)} m²`]);
+      if (bnds) rows.push(['Dibatasi ke', bnds.map(b => b.name).join(', ')]);
+      message('Garis perpotongan dua DTM', report(`Perpotongan ${A.name} × ${B.name}`, rows));
+    }
+    return { lines: v.lines ? lines.length : 0, length: tl, cut: cut.length, fill: fill.length, ov: ov.length, layer: ly };
   } catch (e) { toast(e.message, 'error'); }
 }
 

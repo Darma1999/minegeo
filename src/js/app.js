@@ -96,6 +96,7 @@ const ICON = {
   style: I('<circle cx="13.5" cy="6.5" r="1.5"/><circle cx="17.5" cy="10.5" r="1.5"/><circle cx="8.5" cy="7.5" r="1.5"/><circle cx="6.5" cy="12.5" r="1.5"/><path d="M12 2a10 10 0 000 20c1 0 2-1 2-2 0-1.5-1-1.5-1-3s1-2 2.5-2H18a4 4 0 004-4c0-5-4.5-9-10-9z"/>')
 };
 
+ICON.dtmx = I('<path d="M2 15l5-5 4 3 5-6 6 4"/><path d="M2 10l6 4 5-2 4 3 5-2" opacity=".55"/><circle cx="10.4" cy="12.6" r="1.6" fill="currentColor"/><circle cx="16.5" cy="13.4" r="1.6" fill="currentColor"/>');
 ICON.ll = ICON.ruler2; ICON.overlay = I('<circle cx="9" cy="12" r="6"/><circle cx="15" cy="12" r="6"/><path d="M12 7.2a6 6 0 010 9.6" stroke-width="3" opacity=".5"/>'); ICON.attr = I('<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M3 9h18M3 14h18M9 9v11"/>'); ICON.chevUp = I('<path d="M6 15l6-6 6 6"/>'); ICON.chevDown = I('<path d="M6 9l6 6 6-6"/>');
 let V;
 
@@ -239,7 +240,7 @@ const MENUS = [
     { h: 'File Surpac' },
     { label: 'Simpan DTM (.dtm + .str)', cmd: 'dtm-save' }, { label: 'Simpan DTM sebagai…', cmd: 'dtm-saveas' }, { label: 'Buka DTM Surpac…', cmd: 'imp-dtm' },
     { h: 'Turunan' },
-    { label: 'Buat kontur…', cmd: 'contour' }, { label: 'Ubah / perbarui kontur (layer aktif)…', cmd: 'contour-edit' }, { label: 'Gaya & label kontur — real time (layer aktif)…', cmd: 'contour-style' }, { label: 'Boundary dari tepi DTM…', cmd: 'bnd' }, { label: 'Perpotongan 2 DTM → garis & batas cut/fill…', cmd: 'dtm-x' }, { label: 'Info DTM', cmd: 'dtm-info' }] },
+    { label: 'Buat kontur…', cmd: 'contour' }, { label: 'Ubah / perbarui kontur (layer aktif)…', cmd: 'contour-edit' }, { label: 'Gaya & label kontur — real time (layer aktif)…', cmd: 'contour-style' }, { label: 'Boundary dari tepi DTM…', cmd: 'bnd' }, { label: 'Garis perpotongan 2 DTM (daylight)…', cmd: 'dtm-x' }, { label: 'Info DTM', cmd: 'dtm-info' }] },
   { label: 'Analisis', items: [
     { h: 'Volume' },
     { label: 'Volume cut / fill (eksak)…', cmd: 'vol' }, { label: 'Volume stockpile (eksak)…', cmd: 'vol-sp' },
@@ -492,7 +493,7 @@ const TOOLBAR = [
   { name: 'Modifikasi', items: [{ cmd: 'move2', icon: 'move2', title: 'Pindah 2 titik (M)' }, { cmd: 'rotate', icon: 'rotate', title: 'Putar (RO)' }, { cmd: 'scale', icon: 'scale', title: 'Skala (SC)' }, { cmd: 'mirror', icon: 'mirror', title: 'Cermin (MI)' }, { cmd: 'offset', icon: 'offset', title: 'Offset ala Surpac (O)' }] },
   { name: 'Boundary & klip', items: [{ cmd: 'bnd', icon: 'boundary', title: 'Buat boundary otomatis dari titik terluar / DTM (BND)' }, { cmd: 'clip-sel', icon: 'clipb', title: 'Klip data dengan string batas terpilih (CLIPB)' }, { tool: 'clip', title: 'Klip manual — digitize batas (CLIP)' }] },
   { name: 'Tampil / sembunyi', items: [{ cmd: 'hide', icon: 'hide', title: 'Sembunyikan objek terpilih' }, { cmd: 'isolate', icon: 'isolate', title: 'Tampilkan hanya objek terpilih' }, { cmd: 'unhide', icon: 'unhide', title: 'Tampilkan semua objek tersembunyi' }, { cmd: 'strvis', icon: 'strvis', title: 'Tampil / sembunyi per nomor string (HS)' }] },
-  { name: 'DTM', items: [{ cmd: 'dtm-new', icon: 'dtm', title: 'Buat DTM dari layer (DTM)' }, { cmd: 'contour', icon: 'contour', title: 'Buat kontur dari DTM / langsung dari layer (CONT, Alt+A)' }, { tool: 'tridel', title: 'Hapus segitiga DTM — klik / seret kotak (TD)' }] },
+  { name: 'DTM', items: [{ cmd: 'dtm-new', icon: 'dtm', title: 'Buat DTM dari layer (DTM)' }, { cmd: 'contour', icon: 'contour', title: 'Buat kontur dari DTM / langsung dari layer (CONT, Alt+A)' }, { tool: 'tridel', title: 'Hapus segitiga DTM — klik / seret kotak (TD)' }, { cmd: 'dtm-x', icon: 'dtmx', title: 'Garis perpotongan 2 DTM — daylight / catch line (DTMX)' }] },
   { name: 'Analisis', items: [{ cmd: 'vol', icon: 'vol', title: 'Volume cut / fill (VOL)' }, { tool: 'identify', title: 'Identifikasi: koordinat, objek, panjang, luas, slope (ID)' }, { tool: 'measure', title: 'Ukur jarak, azimuth & kemiringan (DI)' }, { tool: 'section', title: 'Penampang (SEC)' }, { cmd: 'xsec', icon: 'xsec', title: 'Penampang dari garis terpilih — banyak penampang berurutan, gaya, sinkron peta, plot ke layer (XSEC)' }] },
   { name: 'GIS & citra', items: [{ cmd: 'overlay', icon: 'overlay', title: 'Overlay vektor ala QGIS — Intersection / Union / Clip / Difference / Symmetrical Difference (OV)' }, { cmd: 'attr', icon: 'attr', title: 'Tabel atribut layer aktif — edit, kolom, kalkulator, pilih ekspresi (ATTR)' }, { cmd: 'photo', icon: 'camera', title: 'Foto udara: overlay desain di foto drone, jendela terpisah (FOTO)' }, { cmd: 'ortho', icon: 'image', title: 'Muat orthophoto / citra (ORTHO)' }] }
 ];
@@ -1387,7 +1388,7 @@ const CMDS = [
   [['DTMEXP', 'EXPDTM'], 'exp-dtm', 'Ekspor DTM ke format lain (LandXML, DWG, DXF, XYZ, SHP, KML)'],
   [['XMLOUT', 'LANDXMLOUT'], 'exp-landxml', 'Ekspor DTM ke LandXML'],
   [['CONVERT', 'KONVERSI', 'CONV'], 'convert', 'Konversi format banyak file sekaligus'],
-  [['DTMX', 'XDTM', 'DAYLIGHT', 'INTERSECT'], 'dtm-x', 'Perpotongan 2 DTM → garis & batas cut/fill'],
+  [['DTMX', 'XDTM', 'DAYLIGHT', 'INTERSECT', 'IDTM', 'GARISPOTONG'], 'dtm-x', 'Garis perpotongan 2 DTM (daylight / catch line), opsional polygon cut / fill'],
   [['OV', 'OVERLAY', 'GIS'], 'overlay', 'Overlay vektor ala QGIS: Intersection / Union / Clip / Difference / Symmetrical Difference, layer input & overlay (bisa hanya objek terpilih), atribut ikut'],
   [['ATTR', 'TABEL', 'ATRIBUT', 'AT'], 'attr', 'Tabel atribut layer (lihat / edit / kolom / kalkulator / pilih ekspresi / statistik)'],
   [['ORTHO', 'IMG'], 'ortho', 'Muat orthophoto / citra'],
