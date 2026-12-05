@@ -3,6 +3,12 @@ name: Build MineGeo Windows Installer
 on:
   push:
     branches: [ main ]
+    # perubahan yang hanya dokumentasi / pengaturan CI tidak membuat installer baru
+    # (build manual tetap bisa lewat tab Actions → Run workflow)
+    paths-ignore:
+      - '**.md'
+      - 'docs/**'
+      - '.github/**'
   workflow_dispatch:
 
 permissions:

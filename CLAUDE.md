@@ -20,7 +20,7 @@ npm run dist                # bundle + electron-builder NSIS installer (Windows 
 
 ## Release
 
-`.github/workflows/build-windows.yml` runs on every push to `main`: `npm ci` → `npm run dist` → GitHub Release tagged `build-<run_number>` with `MineGeo-Setup-<version>.exe`. To ship a version: bump `version` in `package.json` **and** the two top-level entries in `package-lock.json`, add a `(vX.Y.Z)` row to the README feature table, commit with the house style `updatevX.Y.Z: <ringkasan>`, push to `main`. Check the run with `gh api repos/Darma1999/minegeo/actions/runs?per_page=1` (GraphQL-based `gh run watch` is unavailable in Claude Code sessions).
+`.github/workflows/build-windows.yml` runs on every push to `main` (except pushes touching only `**.md`, `docs/**` or `.github/**`; manual runs via `workflow_dispatch`): `npm ci` → `npm run dist` → GitHub Release tagged `build-<run_number>` with `MineGeo-Setup-<version>.exe`. To ship a version: bump `version` in `package.json` **and** the two top-level entries in `package-lock.json`, add a `(vX.Y.Z)` row to the README feature table, commit with the house style `updatevX.Y.Z: <ringkasan>`, push to `main`. Check the run with `gh api repos/Darma1999/minegeo/actions/runs?per_page=1` (GraphQL-based `gh run watch` is unavailable in Claude Code sessions).
 
 ## Architecture
 
