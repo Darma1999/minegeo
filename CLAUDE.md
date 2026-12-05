@@ -1,0 +1,55 @@
+# CLAUDE.md
+
+This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
+
+MineGeo is an offline Windows desktop app (Electron + Three.js) for mine surveying & planning, modelled on Surpac (strings, DTM, volumes, sections) with AutoCAD-style drawing/command line. **All UI text, comments, commit messages and docs are in Bahasa Indonesia** — keep it that way.
+
+## Commands
+
+```bash
+npm ci                      # in a Linux container: ELECTRON_SKIP_BINARY_DOWNLOAD=1 npm ci --ignore-scripts
+npm run bundle              # esbuild src/js/app.js → src/dist/app.bundle.js, src/js/overlay.js → src/dist/overlay.bundle.js
+npm start                   # bundle + electron .
+npm test                    # node tests/accuracy.mjs — all accuracy checks (~seconds); also REWRITES docs/UJI-AKURASI.md
+npm run dist                # bundle + electron-builder NSIS installer (Windows only)
+```
+
+- There is no lint step and no test framework: `tests/accuracy.mjs` is one script of `sec(...)` blocks with `check(name, expected, actual, tol, unit)` / `checkTrue(...)`. To focus on one area, run the whole file (it is fast) and read the `GAGAL:` lines; add new checks as a new numbered `sec('NN. …')` block before the `const pass = …` summary. The line "Open dwg file with error code: 4" is expected noise. Commit the regenerated `docs/UJI-AKURASI.md` and keep the test count in README's **Akurasi** row in sync.
+- `src/dist/` is gitignored; always run `npm run bundle` after editing `src/js/*` to check it compiles.
+- UI smoke test without Electron: after bundling, open `file:///…/src/index.html` in Playwright/Chromium. `window.mg` (preload API) is then `null` and the app degrades (file dialogs unavailable), but drawing, tools and the command line (`#cmdIn`, type a command + Enter, e.g. `L`, `0,0,100`, empty Enter to finish) work. The status bar shows cursor X/Y/Z and the active snap.
+
+## Release
+
+`.github/workflows/build-windows.yml` runs on every push to `main`: `npm ci` → `npm run dist` → GitHub Release tagged `build-<run_number>` with `MineGeo-Setup-<version>.exe`. To ship a version: bump `version` in `package.json` **and** the two top-level entries in `package-lock.json`, add a `(vX.Y.Z)` row to the README feature table, commit with the house style `updatevX.Y.Z: <ringkasan>`, push to `main`. Check the run with `gh api repos/Darma1999/minegeo/actions/runs?per_page=1` (GraphQL-based `gh run watch` is unavailable in Claude Code sessions).
+
+## Architecture
+
+### Processes
+- `main.js` — Electron main: license gate first (`lisensi.js` + `lisensi-preload.js` + `src/lisensi.html`; device-bound code, online check every 3 days), then the main window; all file/system access is `ipcMain.handle('file:…' | 'cad:…' | 'pdf:fromHtml' | 'net:get' | 'py:run' …)`. DWG/DXF parsing runs in `cadworker.js` (worker thread, LibreDWG wasm from `@mlightcad/libredwg-web`); DWG export goes through the external ODA File Converter.
+- `preload.js` — exposes `window.mg` (aka `api` in renderer modules). Renderer code must check `api` before using it.
+- Renderer: `src/index.html` + `src/js/app.js` (bundled). A second window, the aerial-photo overlay (`src/overlay.html`, `src/js/overlay.js`), is synced with the main window through `mg.overlay`.
+
+### Renderer core (read these first)
+- `state.js` — the single global state `S` (`S.project.layers[].items[]`, `S.project.dtms`, `S.sel`, `S.tool`, `S.settings`), a tiny event bus (`on`/`emit`), undo/redo, project save/load.
+  - Data model: a layer item is `{ id, type: 'line' | 'points', sn (string number), closed, pts: [[x, y, z, desc], …], style?, attr?, hidden? }`. Coordinates are real UTM doubles (the view uses a local origin for precision).
+  - **Undo contract**: call `checkpoint()` *before* mutating, then `emit('changed')` after. `emit('changed')` also enforces locked layers centrally (`guardLocks` reverts any change to a layer with `locked: true`) and triggers re-render, panel refresh and `T.invalidateProj()`.
+  - Selection is `S.sel = [{ layerId, itemId }]`; use `selItems()` (only visible / not hidden) rather than reading `S.sel` directly.
+- `view.js` — the single graphics window (plan & 3D in one, orthographic camera). Exposes `project(world) → screen`, `planePoint`, `surfaceAt`, `render()`, flags `needsRebuild` / `needsStrings`, an `overlays` array of 2D canvas draw callbacks, and `handlers` for pointer events.
+- `tools.js` — every interactive tool (`S.tool` string): hit-testing (`findVertex`, `findSegment`, `segCandidates`, `chooseCandidate` for stacked objects), **snapping** (`snapAt` → `{ kind: 'point' | 'int' | 'line' | 'surface' | 'plane', p, ref }`; any code branching on `kind` must handle all snap kinds), digitizing, drag/move, trim/extend, and the overlay drawing (`drawOverlay`). Screen projections are cached per item (`proj`, cleared by `invalidateProj`).
+- `app.js` — UI wiring: `ICON`, `TOOLBAR` groups, `MENUS`, `CMDS` (command-line aliases `[[aliases], action, description]`), `SHORTCUTS`, `PROMPT` (command-line prompt per tool), `run(cmd)` (big switch dispatching actions; `tool-<name>` falls through to `setTool`), `renderRight()` (right "Properti" panel, per-tool option panels), `execCmd` (typed text: coordinates, tool options, aliases), OSNAP dialog, Esc handling (`escAction`).
+- `actions.js` — one-shot commands and dialogs (import/export, DTM, contours, volume, offset/rotate/scale, help text `help()`, settings).
+
+### Pure modules (no DOM — imported by `tests/accuracy.mjs`)
+`geom.js` (TIN, interpolation, contours, volumes, sections), `cdt.js` (constrained Delaunay with breakline validation), `edit.js` (break/join/delete segment), `modify.js` (offset, rotate, scale, mirror), `trim.js` (trim/extend planning), `dtmops.js`, `gisoverlay.js`, `boundary.js`, `design.js` compute functions, `io.js` / `convert.js` / `cad.js` (Surpac STR/DTM, DXF, SHP, KML, GeoJSON, LandXML…), `xsec.js`, `section.js`, `plot.js`, `layout.js`, `camera.js`, `datastudio.js`. Put new geometry here and test it, keeping DOM/UI code in `tools.js` / `app.js` / `actions.js`.
+
+### Adding an interactive tool (touches several files)
+1. `tools.js`: `TOOL_INFO[name]` (status-bar help), handling in `onDown` / `onMove` / `onUp` / `onRight`, preview in `drawOverlay`, reset temp state in `setTool` / `cancelOp` / `hasTemp`; refuse locked layers with `lockedHit(hit)`.
+2. `app.js`: icon in `ICON`, button in a `TOOLBAR` group, entry in `MENUS`, alias in `CMDS`, optional `SHORTCUTS` key (`Alt+<letter>`; check it is free), `PROMPT[name]`, an option panel branch in `renderRight()`, typed options in `execCmd`.
+3. Tool options live in `S.settings` (defaults in `state.js`); edit-tool options are persisted to `localStorage['mg-edit-opts']` in `setToolOpt` and restored at startup.
+4. Help line in `actions.js` `help()`, README feature row / command table.
+
+### Conventions worth knowing
+- Snap/Z semantics matter to users (mining): new point-producing features should respect snap results and offer explicit Z rules where ambiguous (e.g. "ikut kemiringan / tetap / dari batas", MV's "ikut snap / tetap / DTM").
+- Stacked/coincident vertices are common (crest/toe at the same XY); use the existing candidate pickers instead of taking the first hit.
+- Each layer can be linked to its own file (Surpac-style, `layerfile.js`); "dirty" state is tracked per layer and per DTM.
+- `tools/surpac_data_studio_pro_v3.py` is an optional Python helper launched via `py:run`, not part of the build.
