@@ -24,6 +24,7 @@ import * as XS from '../src/js/xsec.js';
 import * as GO from '../src/js/gisoverlay.js';
 import * as SEC from '../src/js/section.js';
 import * as PL from '../src/js/plot.js';
+import * as TR from '../src/js/trim.js';
 import { readFileSync as rfs } from 'fs';
 
 const R = [];
@@ -829,6 +830,60 @@ sec('25. Desain lereng berjenjang & jalan (DSG / ROAD)');
   check('Jalan grade −6 %: Z ujung = 200 − 0,06·110', 200 - 0.06 * 110, R2.center[2][2], 1e-9, 'm');
   check('Jalan: lebar tepi-ke-tepi = 12 m (segmen akhir)', 12, Math.hypot(R2.left[2][0] - R2.right[2][0], R2.left[2][1] - R2.right[2][1]), 1e-9, 'm');
   check('Kemiringan melintang 3 % → tepi 0,18 m di bawah as', R2.center[1][2] - 0.18, R2.left[1][2], 1e-9, 'm');
+}
+
+// ===================================================================
+sec('26. Trim & extend ala AutoCAD (Z ikut kemiringan / tetap / dari batas)');
+{
+  const Ln = (pts, closed = false) => ({ type: 'line', closed, pts: pts.map(p => [E0 + p[0], N0 + p[1], p[2] || 0, '']) });
+  // garis miring 0..100 m, Z 100 → 120 (grade 20 %); batas tegak di x = 30 (Z 500) dan x = 70 (Z 300)
+  const a = Ln([[0, 0, 100], [100, 0, 120]]), c1 = Ln([[30, -50, 500], [30, 50, 500]]), c2 = Ln([[70, -50, 300], [70, 50, 300]]);
+  const Ed = TR.edgesOf([a, c1, c2]);
+  const f = TR.planTrim(a, 0.5, Ed, 'follow');
+  check('Trim tengah: X ujung potongan kiri = batas x=30', E0 + 30, f.pieces[0][1][0], 1e-9, 'm');
+  check('Trim tengah: X awal potongan kanan = batas x=70', E0 + 70, f.pieces[1][0][0], 1e-9, 'm');
+  check('Trim, Z ikut kemiringan: Z di x=30 = 100 + 0,2·30', 106, f.pieces[0][1][2], 1e-9, 'm');
+  check('Trim, Z ikut kemiringan: Z di x=70 = 100 + 0,2·70', 114, f.pieces[1][0][2], 1e-9, 'm');
+  check('Trim: panjang yang dibuang = 40 m', 40, G.polyLength(f.removed, false, false), 1e-9, 'm');
+  const k = TR.planTrim(a, 0.5, Ed, 'keep');
+  check('Trim, Z tetap: Z di x=30 = Z vertex kiri (100)', 100, k.pieces[0][1][2], 1e-12, 'm');
+  check('Trim, Z tetap: Z di x=70 = Z vertex kanan (120)', 120, k.pieces[1][0][2], 1e-12, 'm');
+  const e = TR.planTrim(a, 0.5, Ed, 'edge');
+  check('Trim, Z dari batas: Z di x=30 = 500', 500, e.pieces[0][1][2], 1e-12, 'm');
+  const end = TR.planTrim(a, 0.9, Ed, 'follow');
+  checkTrue('Trim ujung: tersisa 1 potongan 0–70 m', end.pieces.length === 1 && Math.abs(end.pieces[0][1][0] - (E0 + 70)) < 1e-9);
+  checkTrue('Trim tanpa batas memotong → tidak ada perubahan (null)', TR.planTrim(Ln([[0, 100], [10, 100]]), 0.5, Ed, 'follow') === null);
+  // garis menyilang miring 45° (batas di tengah ruas)
+  const d = Ln([[0, -40, 0], [80, 40, 0]]), cut = Ln([[0, 40, 50], [80, -40, 10]]);
+  const pd = TR.planTrim(d, 0.9, TR.edgesOf([d, cut]), 'edge');
+  check('Trim silang 45°: titik potong X = 40', E0 + 40, pd.pieces[0][1][0], 1e-9, 'm');
+  check('Trim silang 45°: Z dari batas = 30 (tengah 50→10)', 30, pd.pieces[0][1][2], 1e-9, 'm');
+  // polygon tertutup 100×40 dipotong dua garis tegak → garis terbuka
+  const sq = Ln([[0, -20, 5], [100, -20, 5], [100, 20, 5], [0, 20, 5]], true);
+  const ps = TR.planTrim(sq, 0.5, TR.edgesOf([sq, c1, c2]), 'follow');
+  checkTrue('Trim polygon: hasil 1 garis terbuka', ps.pieces.length === 1 && ps.closed);
+  check('Trim polygon: panjang tersisa = 280 − 40', 240, G.polyLength(ps.pieces[0], false, false), 1e-9, 'm');
+  // extend: garis 0..20 m grade 10 %, batas x = 30 / 70
+  const b = Ln([[0, 0, 50], [20, 0, 52]]);
+  const Eb = TR.edgesOf([b, c1, c2]);
+  const xf = TR.planExtend(b, 'end', Eb, 'follow');
+  check('Extend ke batas terdekat: jarak 10 m', 10, xf.dist, 1e-9, 'm');
+  check('Extend, Z ikut kemiringan: 52 + 0,1·10', 53, xf.p[2], 1e-9, 'm');
+  checkTrue('Extend ikut kemiringan: titik ujung dipindah (tanpa vertex baru)', xf.move === true);
+  const xk = TR.planExtend(b, 'end', Eb, 'keep');
+  check('Extend, Z tetap: Z = Z ujung (52)', 52, xk.p[2], 1e-12, 'm');
+  checkTrue('Extend Z tetap: vertex baru ditambahkan', xk.move === false);
+  const xe = TR.planExtend(b, 'end', Eb, 'edge');
+  check('Extend, Z dari batas: 500', 500, xe.p[2], 1e-12, 'm');
+  const bb = structuredClone(b); TR.applyExtend(bb, xk);
+  checkTrue('Extend diterapkan: 3 titik, ujung di x = 30', bb.pts.length === 3 && Math.abs(bb.pts[2][0] - (E0 + 30)) < 1e-9);
+  checkTrue('Extend ujung awal (arah barat) tidak menemukan batas → null', TR.planExtend(b, 'start', Eb, 'follow') === null);
+  const sk = Ln([[0, 0, 0], [10, 10, 0]]);
+  const xs = TR.planExtend(sk, 'end', TR.edgesOf([sk, c1]), 'follow');
+  check('Extend diagonal 45° ke x = 30: jarak = 20·√2', 20 * Math.SQRT2, xs.dist, 1e-9, 'm');
+  checkTrue('Ujung terdekat dari klik', TR.nearEnd(a, 0.2) === 'start' && TR.nearEnd(a, 0.8) === 'end');
+  const hx = TR.screenX([0, 0], [10, 10], [0, 10], [10, 0]);
+  check('Snap perpotongan: parameter t = 0,5', 0.5, hx.t, 1e-12, '');
 }
 
 const pass = R.filter(r => r.ok).length;

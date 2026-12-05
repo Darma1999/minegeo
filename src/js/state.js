@@ -17,7 +17,7 @@ export const S = {
   settings: {
     theme: 'dark', defaultZ: 0, zMode: 'const',
     zExag: 1, grid: true, vexag: 1,
-    snap: { point: true, line: true, surface: false },
+    snap: { point: true, int: true, line: true, surface: false },
     labels: { sn: false, desc: false, z: false },
     colorMode: 'layer',   // 'layer' | 'style'
     stringsOnTop: false, showVertices: false, pointSize: 5, dtmOpacity: 1,
@@ -26,7 +26,9 @@ export const S = {
     joinMode: 'same',     // 'same' (string sama saja) | 'any' (antar string berbeda)
     dupMode: 'extend',    // 'extend' | 'dup' | 'standalone'
     digSn: null,          // nomor string untuk digitasi berikutnya (null = otomatis)
-    digDesc: ''           // deskripsi titik untuk digitasi berikutnya
+    digDesc: '',         // deskripsi titik untuk digitasi berikutnya
+    trimZ: 'follow',      // trim / extend: 'follow' (ikut kemiringan) | 'keep' (Z tetap) | 'edge' (Z dari garis batas)
+    trimEdges: 'all'      // batas trim / extend: 'all' (semua garis tampil) | 'sel' (objek terpilih)
   }
 };
 

@@ -1,6 +1,6 @@
 # Laporan uji akurasi MineGeo
 
-Tanggal: 2026-12-04 • 275/275 uji lulus
+Tanggal: 2026-12-05 • 300/300 uji lulus
 
 Setiap uji membandingkan hasil MineGeo dengan nilai teoretis yang diketahui pasti (rumus geometri, bidang analitik, nilai referensi UTM). Koordinat uji memakai angka UTM besar (E 538.000, N 9.935.000) untuk memastikan tidak ada kehilangan presisi.
 
@@ -48,7 +48,7 @@ Setiap uji membandingkan hasil MineGeo dengan nilai teoretis yang diketahui past
 | Penyederhanaan 5 cm: vertex berkurang, bentuk menyimpang < 5 cm | benar 208 → 64 | benar 208 → 64 | 0.0e+0 | 0 | ✅ lulus |
 | Batas polygon: kontur tertutup terpotong jadi 1 busur di dalam batas | benar 1 | benar 1 | 0.0e+0 | 0 | ✅ lulus |
 | Panjang busur setengah lingkaran r 20 m | 62.8318530718 m | 62.8224029779 m | 9.5e-3 | 0.5 | ✅ lulus |
-| Kontur 500 rb segitiga, 99 level < 4 dtk (0.53 dtk) | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| Kontur 500 rb segitiga, 99 level < 4 dtk (0.34 dtk) | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
 
 ## 4. Volume (metode eksak segitiga TIN)
 
@@ -404,3 +404,33 @@ Setiap uji membandingkan hasil MineGeo dengan nilai teoretis yang diketahui past
 | Jalan grade −6 %: Z ujung = 200 − 0,06·110 | 193.4 m | 193.4 m | 0.0e+0 | 1e-9 | ✅ lulus |
 | Jalan: lebar tepi-ke-tepi = 12 m (segmen akhir) | 12 m | 12 m | 0.0e+0 | 1e-9 | ✅ lulus |
 | Kemiringan melintang 3 % → tepi 0,18 m di bawah as | 196.82 m | 196.82 m | 0.0e+0 | 1e-9 | ✅ lulus |
+
+## 26. Trim & extend ala AutoCAD (Z ikut kemiringan / tetap / dari batas)
+
+| Uji | Nilai seharusnya | Hasil MineGeo | Deviasi | Toleransi | Status |
+|---|---|---|---|---|---|
+| Trim tengah: X ujung potongan kiri = batas x=30 | 538030 m | 538030 m | 0.0e+0 | 1e-9 | ✅ lulus |
+| Trim tengah: X awal potongan kanan = batas x=70 | 538070 m | 538070 m | 0.0e+0 | 1e-9 | ✅ lulus |
+| Trim, Z ikut kemiringan: Z di x=30 = 100 + 0,2·30 | 106 m | 106 m | 0.0e+0 | 1e-9 | ✅ lulus |
+| Trim, Z ikut kemiringan: Z di x=70 = 100 + 0,2·70 | 114 m | 114 m | 0.0e+0 | 1e-9 | ✅ lulus |
+| Trim: panjang yang dibuang = 40 m | 40 m | 40 m | 0.0e+0 | 1e-9 | ✅ lulus |
+| Trim, Z tetap: Z di x=30 = Z vertex kiri (100) | 100 m | 100 m | 0.0e+0 | 1e-12 | ✅ lulus |
+| Trim, Z tetap: Z di x=70 = Z vertex kanan (120) | 120 m | 120 m | 0.0e+0 | 1e-12 | ✅ lulus |
+| Trim, Z dari batas: Z di x=30 = 500 | 500 m | 500 m | 0.0e+0 | 1e-12 | ✅ lulus |
+| Trim ujung: tersisa 1 potongan 0–70 m | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| Trim tanpa batas memotong → tidak ada perubahan (null) | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| Trim silang 45°: titik potong X = 40 | 538040 m | 538040 m | 0.0e+0 | 1e-9 | ✅ lulus |
+| Trim silang 45°: Z dari batas = 30 (tengah 50→10) | 30 m | 30 m | 0.0e+0 | 1e-9 | ✅ lulus |
+| Trim polygon: hasil 1 garis terbuka | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| Trim polygon: panjang tersisa = 280 − 40 | 240 m | 240 m | 0.0e+0 | 1e-9 | ✅ lulus |
+| Extend ke batas terdekat: jarak 10 m | 10 m | 10 m | 0.0e+0 | 1e-9 | ✅ lulus |
+| Extend, Z ikut kemiringan: 52 + 0,1·10 | 53 m | 53 m | 0.0e+0 | 1e-9 | ✅ lulus |
+| Extend ikut kemiringan: titik ujung dipindah (tanpa vertex baru) | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| Extend, Z tetap: Z = Z ujung (52) | 52 m | 52 m | 0.0e+0 | 1e-12 | ✅ lulus |
+| Extend Z tetap: vertex baru ditambahkan | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| Extend, Z dari batas: 500 | 500 m | 500 m | 0.0e+0 | 1e-12 | ✅ lulus |
+| Extend diterapkan: 3 titik, ujung di x = 30 | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| Extend ujung awal (arah barat) tidak menemukan batas → null | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| Extend diagonal 45° ke x = 30: jarak = 20·√2 | 28.2842712475 m | 28.2842712475 m | 3.6e-15 | 1e-9 | ✅ lulus |
+| Ujung terdekat dari klik | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| Snap perpotongan: parameter t = 0,5 | 0.5  | 0.5  | 0.0e+0 | 1e-12 | ✅ lulus |

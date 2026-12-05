@@ -1,5 +1,5 @@
 // MineGeo - alat interaksi pada jendela grafis tunggal
-import { S, emit, activeLayer, addItem, checkpoint, selected, selItems, setSel, toggleSel, isSel, findItem, newId } from './state.js';
+import { S, emit, on, activeLayer, addItem, checkpoint, selected, selItems, setSel, toggleSel, isSel, findItem, newId } from './state.js';
 import { distPointSeg, dist2, dist3, azimuth, toDMS, polyLength, polyArea } from './geom.js';
 import { tinIndexOf } from './view.js';
 import { planeSlope } from './dtmstyle.js';
@@ -7,6 +7,7 @@ import * as E from './edit.js';
 import { effStyle } from './styles.js';
 import { form, toast, fmt } from './ui.js';
 import * as SH from './shapes.js';
+import * as TR from './trim.js';
 
 let V = null;
 let tmp = [];             // titik sementara (digitize / ukur / penampang / klip)
@@ -54,7 +55,9 @@ export const TOOL_INFO = {
   mid: 'Titik tengah (MID): klik titik pertama A lalu titik kedua B (snap vertex / titik / garis) — titik baru dibuat tepat di tengah A–B (X, Y, Z rata-rata) di layer aktif • Backspace = pilih ulang A • Esc = batal / keluar • Enter = selesai',
   identify: 'Identifikasi (ID): klik objek / permukaan — koordinat, string, panjang, luas, kemiringan segmen & permukaan (% dan derajat)',
   pan: 'Geser (PAN): seret kiri untuk menggeser tampilan',
-  clip: 'Klip manual: gambar polygon batas, Enter / klik kanan untuk selesai'
+  clip: 'Klip manual: gambar polygon batas, Enter / klik kanan untuk selesai',
+  trim: 'Trim (TR): klik bagian garis yang dibuang — dipotong di garis batas terdekat kiri & kanan • seret garis pagar = trim banyak sekaligus • Shift+klik = extend • Z: ikut kemiringan / tetap / dari batas (panel kanan) • Esc / klik kanan = selesai',
+  extend: 'Extend (EX): klik dekat ujung garis — diperpanjang searah segmen ujung sampai garis batas terdekat • seret garis pagar = extend banyak sekaligus • Shift+klik = trim • Z: ikut kemiringan / tetap / dari batas (panel kanan) • Esc / klik kanan = selesai'
 };
 const DIG = new Set(['point', 'line', 'poly', 'clip', 'measure', 'section']);
 let odrag = null;     // pindah objek: { list, set, base, sx0, sy0, d, moved, click }
@@ -130,6 +133,7 @@ export function setTool(t) {
   if ((S.tool === 'line' || S.tool === 'point' || S.tool === 'poly') && tmp.length) finishDigitize(true);
   const wasShape = SH.isShapeTool(S.tool);
   if (cand) cancelCandidate(); hoverPin = null; odrag = null; mvPick = null;
+  trimReset(); fence = null; trimHover = null;
   S.tool = t; tmp = []; joinFirst = null; box = null; lasso = null; cont = null; stackPick = null; hoverV = null; midA = null; follow = null; if (t !== 'identify') idInfo = null;
   if (SH.isShapeTool(t)) SH.beginShape(t); else if (wasShape) SH.endShape();
   emit('tool', t); V.render();
@@ -154,7 +158,7 @@ function proj(item) {
   if (!a) { a = item.pts.map(p => V.project(p)); projCache.set(item.id, a); }
   return a;
 }
-export function invalidateProj() { projCache.clear(); }
+export function invalidateProj() { projCache.clear(); trimReset(); }
 function visibleItems(fn) {
   for (const ly of S.project.layers) { if (!ly.visible) continue; for (const it of ly.items) { if (it.hidden) continue; if (V.slab && !it.pts.some(p => V.inSlab(p))) continue; fn(ly, it); } }
 }
@@ -416,9 +420,173 @@ export function snapAt(sx, sy, exclude) {
     if (t) return t;
     if (v) return { kind: 'point', p: v.p.slice(0, 3), ref: v };
   }
+  if (sn.int) { const x = intersectAt(sx, sy, 10, exclude); if (x) return x; }
   if (sn.line) { const s = findSegment(sx, sy, 7, exclude); if (s) return { kind: 'line', p: s.p.slice(0, 3), ref: s }; }
   if (sn.surface || S.settings.zMode === 'dtm') { const w = V.surfaceAt(sx, sy); if (w) return { kind: 'surface', p: w }; }
   return { kind: 'plane', p: V.planePoint(sx, sy, S.settings.defaultZ) };
+}
+
+// ---------------- snap perpotongan (intersection) ----------------
+// Titik potong dua segmen garis di dekat kursor (seperti osnap Intersection AutoCAD). Dihitung pada proyeksi layar,
+// sehingga di plan = perpotongan XY sebenarnya, di tampilan 3D = perpotongan semu (apparent). Proyeksi ortografik
+// bersifat affine, jadi parameter t pada segmen sama dengan di dunia → koordinat XY presisi penuh (bukan piksel).
+// Z = elevasi garis yang paling dekat ke kursor pada titik itu (ref.z2 = Z garis kedua).
+export function intersectAt(sx, sy, r = 10, exclude) {
+  const segs = [];
+  visibleItems((ly, it) => {
+    if (it.type !== 'line' || it.pts.length < 2) return;
+    if (it === exclude || (exclude instanceof Set && exclude.has(it))) return;
+    const skip = exclude && exclude.item === it ? exclude.idx : -1;
+    const P = proj(it), n = P.length, m = n - 1 + (it.closed ? 1 : 0);
+    for (let i = 0; i < m; i++) {
+      const j = (i + 1) % n;
+      if (skip >= 0 && (i === skip || j === skip)) continue;
+      const a = P[i], b = P[j]; if (!a || !b) continue;
+      const q = distPointSeg(sx, sy, a, b);
+      if (q.d <= r) segs.push({ ly, it, i, j, a, b, d: q.d, m });
+    }
+  });
+  if (segs.length < 2) return null;
+  segs.sort((p, q) => p.d - q.d);
+  const L = segs.slice(0, 60);
+  let best = null;
+  for (let x = 0; x < L.length; x++) for (let y = x + 1; y < L.length; y++) {
+    const A = L[x], B = L[y];
+    if (A.it === B.it) { const d = Math.abs(A.i - B.i); if (d <= 1 || (A.it.closed && d === A.m - 1)) continue; }   // segmen bersebelahan bertemu di vertex
+    const h = TR.screenX(A.a, A.b, B.a, B.b); if (!h) continue;
+    const px = A.a[0] + h.t * (A.b[0] - A.a[0]), py = A.a[1] + h.t * (A.b[1] - A.a[1]);
+    const dd = Math.hypot(px - sx, py - sy); if (dd > r || (best && dd >= best.dd)) continue;
+    best = { A, B, t: h.t, u: h.u, dd };
+  }
+  if (!best) return null;
+  const { A, B, t, u } = best;
+  const pa = A.it.pts[A.i], pb = A.it.pts[A.j], qa = B.it.pts[B.i], qb = B.it.pts[B.j];
+  const za = (+pa[2] || 0) + t * ((+pb[2] || 0) - (+pa[2] || 0)), zb = (+qa[2] || 0) + u * ((+qb[2] || 0) - (+qa[2] || 0));
+  const p = [pa[0] + t * (pb[0] - pa[0]), pa[1] + t * (pb[1] - pa[1]), za];
+  return { kind: 'int', p, ref: { layer: A.ly, item: A.it, seg: A.i, t, other: { layer: B.ly, item: B.it, seg: B.i, t: u }, z2: zb } };
+}
+
+// ---------------- trim & extend (ala AutoCAD) ----------------
+let fence = null;        // garis pagar: { x0, y0, x1, y1, pending, mode }
+let trimHover = null;    // pratinjau: { key, mode, hit, plan }
+let trimEdgeCache = null; const trimHits = new Map();
+function trimReset() { trimEdgeCache = null; trimHits.clear(); trimHover = null; }
+on('selection', () => { if (S.settings.trimEdges === 'sel') trimReset(); });
+export const trimOpt = () => ({ z: S.settings.trimZ || 'follow', edges: S.settings.trimEdges === 'sel' ? 'sel' : 'all' });
+const isTrimTool = (t) => t === 'trim' || t === 'extend';
+function trimEdges() {
+  if (trimEdgeCache) return trimEdgeCache;
+  const items = [];
+  if (trimOpt().edges === 'sel') for (const f of selItems()) items.push(f.item);
+  else visibleItems((ly, it) => items.push(it));
+  return (trimEdgeCache = TR.edgesOf(items));
+}
+const trimModeOf = (e) => { const base = S.tool === 'extend' ? 'extend' : 'trim'; return e && e.shiftKey ? (base === 'trim' ? 'extend' : 'trim') : base; };
+function trimPlan(mode, item, s) {
+  const E = trimEdges(), z = trimOpt().z;
+  if (mode === 'trim') {
+    let H = trimHits.get(item.id); if (!H) { H = TR.hitsOn(item, E); trimHits.set(item.id, H); }
+    return TR.planTrim(item, s, E, z, H);
+  }
+  if (item.closed) return null;
+  return TR.planExtend(item, TR.nearEnd(item, s), E, z);
+}
+// terapkan rencana trim: potongan pertama menggantikan objek, potongan lain jadi objek baru (nomor string, style & atribut ikut)
+function applyTrim(layer, item, plan) {
+  const [first, ...rest] = plan.pieces;
+  if (!first) { layer.items = layer.items.filter(i => i !== item); return []; }
+  item.pts = first; item.closed = false;
+  const out = [item]; let at = layer.items.indexOf(item);
+  for (const pts of rest) {
+    const nb = { id: newId(), type: 'line', sn: item.sn, closed: false, pts };
+    if (item.style) nb.style = { ...item.style };
+    if (item.attr) nb.attr = { ...item.attr };
+    layer.items.splice(++at, 0, nb); out.push(nb);
+  }
+  return out;
+}
+function doTrimOp(mode, layer, item, plan) {
+  if (mode === 'trim') return applyTrim(layer, item, plan);
+  TR.applyExtend(item, plan); return [item];
+}
+const trimFail = (mode, item) => mode === 'trim' ? 'Tidak ada garis batas yang memotong bagian ini' + (trimOpt().edges === 'sel' ? ' (batas = objek terpilih)' : '') + (item.closed ? ' — polygon perlu ≥ 2 titik potong' : '')
+  : item.closed ? 'String tertutup tidak bisa diperpanjang' : 'Tidak ada garis batas di arah perpanjangan ujung ini' + (trimOpt().edges === 'sel' ? ' (batas = objek terpilih)' : '');
+async function trimClick(sx, sy, mode) {
+  const hit = await pickSeg(sx, sy, 9);
+  if (!hit) { toast(mode === 'trim' ? 'Klik tepat pada bagian garis yang akan dibuang' : 'Klik garis dekat ujung yang akan diperpanjang', 'warn'); return; }
+  if (lockedHit(hit)) return;
+  const plan = trimPlan(mode, hit.item, hit.seg + hit.t);
+  if (!plan) { toast(trimFail(mode, hit.item), 'warn'); return; }
+  checkpoint();
+  doTrimOp(mode, hit.layer, hit.item, plan);
+  trimReset(); emit('changed');
+  const zt = { follow: 'Z ikut kemiringan garis', keep: 'Z tetap', edge: 'Z dari garis batas' }[trimOpt().z];
+  if (mode === 'trim') toast(`Trim string ${hit.item.sn}: ${fmt(polyLength(plan.removed, false, false), 3)} m dibuang • ${zt}`, 'ok');
+  else toast(`Extend string ${hit.item.sn}: +${fmt(plan.dist, 3)} m sampai batas • Z ${fmt(plan.p[2], 3)} (${zt})`, 'ok');
+}
+// garis pagar (fence): semua garis yang dilintasi ikut di-trim / extend di titik lintasnya
+function fenceOp(f) {
+  const hits = [];
+  visibleItems((ly, it) => {
+    if (it.type !== 'line' || it.pts.length < 2 || ly.locked) return;
+    const P = proj(it), n = P.length, m = n - 1 + (it.closed ? 1 : 0);
+    for (let i = 0; i < m; i++) {
+      const a = P[i], b = P[(i + 1) % n]; if (!a || !b) continue;
+      const h = TR.screenX(a, b, [f.x0, f.y0], [f.x1, f.y1]); if (!h) continue;
+      const A = it.pts[i], B = it.pts[(i + 1) % n];
+      hits.push({ layer: ly, w: [A[0] + h.t * (B[0] - A[0]), A[1] + h.t * (B[1] - A[1])] });
+    }
+  });
+  if (!hits.length) { toast('Garis pagar tidak melintasi garis apa pun', 'warn'); return; }
+  let ok = 0, fail = 0;
+  for (const h of hits) {
+    // cari lagi objek & posisi di titik lintas (objek bisa sudah terpotong oleh langkah sebelumnya)
+    let loc = null, bd = Infinity;
+    for (const it of h.layer.items) {
+      if (it.type !== 'line' || it.hidden || it.pts.length < 2) continue;
+      const n = it.pts.length, m = n - 1 + (it.closed ? 1 : 0);
+      for (let i = 0; i < m; i++) { const q = distPointSeg(h.w[0], h.w[1], it.pts[i], it.pts[(i + 1) % n]); if (q.d < bd) { bd = q.d; loc = { item: it, s: i + q.t }; } }
+    }
+    if (!loc || bd > 1e-6) continue;   // bagian ini sudah terbuang
+    const plan = trimPlan(f.mode, loc.item, loc.s);
+    if (!plan) { fail++; continue; }
+    if (!ok) checkpoint();   // satu langkah undo untuk seluruh pagar, dibuat sebelum perubahan pertama
+    doTrimOp(f.mode, h.layer, loc.item, plan); trimReset(); ok++;
+  }
+  if (!ok) { toast(`Tidak ada garis yang bisa di-${f.mode === 'trim' ? 'trim' : 'extend'} (tidak ada batas)`, 'warn'); return; }
+  emit('changed');
+  toast(`${f.mode === 'trim' ? 'Trim' : 'Extend'}: ${ok} bagian${fail ? ` • ${fail} dilewati (tidak ada batas)` : ''}`, 'ok');
+}
+function trimHoverAt(sx, sy, e) {
+  const hit = segCandidates(sx, sy, 9)[0] || null;
+  const mode = trimModeOf(e);
+  if (!hit) { if (trimHover) { trimHover = null; V.render(); } return; }
+  const plan = hit.layer.locked ? null : trimPlan(mode, hit.item, hit.seg + hit.t);
+  const key = mode + ':' + hit.item.id + ':' + (plan ? JSON.stringify(plan.removed ? [plan.prev?.s, plan.next?.s] : plan.p) : 'x');
+  if (trimHover && trimHover.key === key) return;
+  trimHover = { key, mode, hit, plan }; V.render();
+}
+function drawTrim(ctx, v) {
+  if (fence) {
+    ctx.save(); ctx.strokeStyle = fence.mode === 'trim' ? '#f43f5e' : '#22c55e'; ctx.lineWidth = 1.5; ctx.setLineDash([6, 4]);
+    ctx.beginPath(); ctx.moveTo(fence.x0, fence.y0); ctx.lineTo(fence.x1, fence.y1); ctx.stroke(); ctx.restore();
+  }
+  const h = trimHover; if (!h || fence || !cursorS) return;
+  ctx.save(); ctx.lineCap = 'round';
+  if (!h.plan) { ctx.globalAlpha = 0.5; drawItemPath(ctx, v, h.hit.item, '#94a3b8'); ctx.restore(); return; }
+  if (h.mode === 'trim') {
+    ctx.strokeStyle = '#f43f5e'; ctx.lineWidth = 4; ctx.globalAlpha = 0.85; ctx.setLineDash([7, 5]);
+    ctx.beginPath(); h.plan.removed.forEach((p, i) => { const q = v.project(p); if (i) ctx.lineTo(q[0], q[1]); else ctx.moveTo(q[0], q[1]); }); ctx.stroke();
+    ctx.setLineDash([]); ctx.globalAlpha = 1; ctx.fillStyle = '#facc15';
+    for (const k of [0, h.plan.removed.length - 1]) { const q = v.project(h.plan.removed[k]); ctx.beginPath(); ctx.arc(q[0], q[1], 3.5, 0, Math.PI * 2); ctx.fill(); }
+  } else {
+    const a = v.project(h.plan.from), b = v.project(h.plan.p);
+    ctx.strokeStyle = '#22c55e'; ctx.lineWidth = 3; ctx.setLineDash([7, 5]); ctx.beginPath(); ctx.moveTo(a[0], a[1]); ctx.lineTo(b[0], b[1]); ctx.stroke();
+    ctx.setLineDash([]); ctx.fillStyle = '#facc15'; ctx.beginPath(); ctx.arc(b[0], b[1], 4, 0, Math.PI * 2); ctx.fill();
+    const t = `+${fmt(h.plan.dist, 3)} m • Z ${fmt(h.plan.p[2], 3)}`; ctx.font = 'bold 11px Segoe UI, sans-serif'; const w = ctx.measureText(t).width + 10;
+    ctx.fillStyle = 'rgba(15,23,42,.92)'; ctx.fillRect(b[0] + 9, b[1] - 22, w, 17); ctx.fillStyle = '#22c55e'; ctx.textBaseline = 'middle'; ctx.fillText(t, b[0] + 14, b[1] - 13.5);
+  }
+  ctx.restore();
 }
 
 // ---------------- titik tengah (MID) ----------------
@@ -427,6 +595,7 @@ export function snapAt(sx, sy, exclude) {
 export function midSnapAt(sx, sy) {
   const v = findVertex(sx, sy, 12);
   if (v) return { kind: 'point', p: v.p.slice(0, 3), ref: v };
+  if (S.settings.snap.int) { const x = intersectAt(sx, sy, 10); if (x) return x; }
   if (S.settings.snap.line) { const g = findSegment(sx, sy, 8); if (g) return { kind: 'line', p: g.p.slice(0, 3), ref: g }; }
   return null;
 }
@@ -619,9 +788,9 @@ function moveObjs(sx, sy) {
   const o = odrag;
   if (!o.moved) { if (Math.abs(sx - o.sx0) + Math.abs(sy - o.sy0) < 4) return; o.moved = true; }
   const s = snapAt(sx, sy, o.set);
-  const q = s.kind === 'point' || s.kind === 'line' ? s.p : V.planePoint(sx, sy, o.base[2]);
+  const q = s.kind === 'point' || s.kind === 'line' || s.kind === 'int' ? s.p : V.planePoint(sx, sy, o.base[2]);
   o.d = [q[0] - o.base[0], q[1] - o.base[1]].map(v => Math.abs(v) < 1e-9 ? 0 : v);
-  snapNow = s.kind === 'point' || s.kind === 'line' ? s : null;
+  snapNow = s.kind === 'point' || s.kind === 'line' || s.kind === 'int' ? s : null;
   emit('cursor', { x: q[0], y: q[1], z: null, snap: snapNow ? snapNow.kind : null, dx: o.d[0], dy: o.d[1] });
   V.render();
 }
@@ -772,6 +941,7 @@ function onDown(e, sx, sy) {
     drag = { kind: 'vertex', layer: v.layer, item: v.item, idx: v.idx, moved: false, x0: sx, y0: sy, mv: true, co: mvCoincident(v.layer, v.item, v.idx) };
     return;
   }
+  if (isTrimTool(t)) { fence = { x0: sx, y0: sy, x1: sx, y1: sy, pending: true, mode: trimModeOf(e) }; return; }
   if (t === 'pan') { drag = { kind: 'pan', x: sx, y: sy }; return; }
   if (SH.isShapeTool(t)) { const s = snapAt(sx, sy); let p = s.p; if (s.kind === 'plane' && S.project.dtms.some(d => d.visible)) { const w = V.surfaceAt(sx, sy); if (w) p = [p[0], p[1], w[2]]; } SH.shapeClick(p); emitDig(); return; }
   if (t === 'ppoint' && ppick) { const s = snapAt(sx, sy); let p = s.p; if (s.kind === 'plane') { const w = V.surfaceAt(sx, sy); if (w) p = w; } const r = ppick; ppick = null; S.tool = r.prevTool || 'select'; emit('tool', S.tool); V.render(); r.resolve(p.slice(0, 3)); return; }
@@ -923,7 +1093,7 @@ function onMove(e, sx, sy) {
     if (!drag.moved) { if (Math.abs(sx - drag.x0) + Math.abs(sy - drag.y0) < 3) return; if (!drag.dup) checkpoint(); drag.moved = true; }
     const P = drag.item.pts[drag.idx];
     const s = snapAt(sx, sy, { item: drag.item, idx: drag.idx });
-    const q = s.kind === 'point' || s.kind === 'line' || s.kind === 'surface' ? s.p : V.planePoint(sx, sy, P[2]);
+    const q = s.kind === 'point' || s.kind === 'line' || s.kind === 'int' || s.kind === 'surface' ? s.p : V.planePoint(sx, sy, P[2]);
     if (drag.mv) { if (!drag.z0) drag.z0 = P[2]; mvSet(P, q, s.kind !== 'plane', drag.z0); for (const c of drag.co || []) { const Q = c.item.pts[c.idx]; Q[0] = P[0]; Q[1] = P[1]; Q[2] = P[2]; projCache.delete(c.item.id); } }
     else { P[0] = q[0]; P[1] = q[1]; if (s.kind !== 'plane') P[2] = q[2]; }
     snapNow = s;
@@ -935,6 +1105,8 @@ function onMove(e, sx, sy) {
     return;
   }
   if (box) { box.x1 = sx; box.y1 = sy; if (Math.abs(sx - box.x0) + Math.abs(sy - box.y0) > 4) box.pending = false; V.render(); return; }
+  if (fence) { fence.x1 = sx; fence.y1 = sy; if (Math.abs(sx - fence.x0) + Math.abs(sy - fence.y0) > 4) fence.pending = false; V.render(); return; }
+  if (isTrimTool(S.tool) && !drag) { trimHoverAt(sx, sy, e); V.render(); }
   if (lasso) {
     if (lasso.mode === 'lasso' && lasso.down) { const l = lasso.pts[lasso.pts.length - 1]; if (Math.hypot(l[0] - sx, l[1] - sy) >= 3) { lasso.pts.push([sx, sy]); if (lasso.pts.length > 2) lasso.pending = false; } }
     V.render(); return;
@@ -955,6 +1127,7 @@ function onUp() {
     finishShapeSel(l.pts, l.add, l.sub); return;
   }
   if (odrag) { endObjDrag(); return; }
+  if (fence) { const f = fence; fence = null; trimHover = null; if (f.pending) trimClick(f.x0, f.y0, f.mode); else fenceOp(f); V.render(); return; }
   if (drag) { const d = drag; drag = null; snapNow = null; if (d.moved) { V.needsStrings = true; emit('changed'); } else { if (d.preview) { V.needsStrings = true; V.render(); } if (d.click) clickSelect(d.click.x, d.click.y, d.click.add, d.click.sub); } return; }
   if (box && box.tri) {
     const b = box; box = null;
@@ -1126,6 +1299,7 @@ function onRight(e, sx, sy) {
   if (t === 'measure') { resetTemp(); emit('measure'); return; }
   if (t === 'join') { joinFirst = null; V.render(); return; }
   if (t === 'mid') { if (!midBack()) setTool('select'); return; }
+  if (isTrimTool(t)) { setTool('select'); return; }
 }
 async function joinClick(sx, sy) {
   const hit = await pickJoinCandidate(sx, sy, joinFirst);
@@ -1376,6 +1550,7 @@ export function identifyAt(sx, sy) {
 // ---------------- overlay ----------------
 function drawOverlay(ctx, v) {
   const accent = v.colors.accent;
+  if (isTrimTool(S.tool)) drawTrim(ctx, v);
   if (hoverV && HOVER_TOOLS.has(S.tool) && !stackPick && !drag) {
     ctx.save(); ctx.globalAlpha = 0.85; drawItemPath(ctx, v, hoverV.item, accent); ctx.restore();
     const q = v.project(hoverV.p);
@@ -1508,6 +1683,7 @@ function drawOverlay(ctx, v) {
     const s = v.project(snapNow.p);
     ctx.lineWidth = 2;
     if (snapNow.kind === 'point') { ctx.strokeStyle = '#f43f5e'; ctx.strokeRect(s[0] - 7, s[1] - 7, 14, 14); }
+    else if (snapNow.kind === 'int') { ctx.strokeStyle = '#38bdf8'; ctx.strokeRect(s[0] - 8, s[1] - 8, 16, 16); ctx.beginPath(); ctx.moveTo(s[0] - 6, s[1] - 6); ctx.lineTo(s[0] + 6, s[1] + 6); ctx.moveTo(s[0] + 6, s[1] - 6); ctx.lineTo(s[0] - 6, s[1] + 6); ctx.stroke(); }
     else if (snapNow.kind === 'line') { ctx.strokeStyle = '#f59e0b'; ctx.beginPath(); ctx.moveTo(s[0] - 7, s[1] - 7); ctx.lineTo(s[0] + 7, s[1] + 7); ctx.moveTo(s[0] + 7, s[1] - 7); ctx.lineTo(s[0] - 7, s[1] + 7); ctx.stroke(); }
     else { ctx.strokeStyle = '#10b981'; ctx.beginPath(); ctx.arc(s[0], s[1], 7, 0, Math.PI * 2); ctx.stroke(); }
   }
@@ -1549,5 +1725,5 @@ export function addPointWorld(p, hasZ = true) {
 }
 export function digCount() { return tmp.length; }
 // ada operasi yang sedang berjalan pada alat aktif? (dipakai Esc: Esc pertama batalkan operasi, Esc berikutnya kembali ke Pilih)
-export function hasTemp() { return !!(mvPick || tmp.length || joinFirst || midA || cont || drag || odrag || box || lasso || (SH.isShapeTool(S.tool) && SH.shapeCount())); }
-export function cancelOp() { const had = hasTemp(); if (drag && drag.moved) { /* seret vertex sedang berjalan: biarkan selesai saat dilepas */ } tmp = []; joinFirst = null; midA = null; cont = null; follow = null; odrag = null; box = null; lasso = null; if (mvPick) { mvPick = null; emit('mvpick', null); } if (SH.isShapeTool(S.tool)) SH.resetShape(); emitDig(); emit('mid'); V.render(); return had; }
+export function hasTemp() { return !!(fence || mvPick || tmp.length || joinFirst || midA || cont || drag || odrag || box || lasso || (SH.isShapeTool(S.tool) && SH.shapeCount())); }
+export function cancelOp() { const had = hasTemp(); if (drag && drag.moved) { /* seret vertex sedang berjalan: biarkan selesai saat dilepas */ } fence = null; trimHover = null; tmp = []; joinFirst = null; midA = null; cont = null; follow = null; odrag = null; box = null; lasso = null; if (mvPick) { mvPick = null; emit('mvpick', null); } if (SH.isShapeTool(S.tool)) SH.resetShape(); emitDig(); emit('mid'); V.render(); return had; }
