@@ -289,14 +289,17 @@ async function install() {
     const cmd = `try { & ([ScriptBlock]::Create([IO.File]::ReadAllText(${psq(helper)}))) -JobFile ${psq(jobFile)} } catch { [IO.File]::AppendAllText(${psq(bootLog)}, "helper gagal dimulai: $($_ | Out-String)") ; exit 9 }`;
     log(`jalankan helper: ${job.from} → ${job.to} di ${dir}`);
     const outFd = fs.openSync(bootLog, 'w');
-    const ch = spawn(psExe, ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-EncodedCommand', Buffer.from(cmd, 'utf16le').toString('base64')], { detached: true, stdio: ['ignore', outFd, outFd], windowsHide: true, env: psEnv() });
+    const ch = spawn(psExe, ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-EncodedCommand', Buffer.from(cmd, 'utf16le').toString('base64')], { detached: false, stdio: ['ignore', outFd, outFd], windowsHide: true, env: psEnv() });
+    // tidak "detached": PowerShell 5.1 tanpa konsol (DETACHED_PROCESS) tidak berjalan andal. Di Windows proses anak
+    // tidak ikut berhenti saat MineGeo keluar; windowsHide memberi konsol tersembunyi (tanpa jendela berkedip).
     fs.closeSync(outFd);
-    let spawnErr = null; ch.on('error', e => { spawnErr = e; });
+    let spawnErr = null, exitCode = null; ch.on('error', e => { spawnErr = e; }); ch.on('exit', c => { exitCode = c; });
     ch.unref();
     const t0 = Date.now();
     for (;;) {
       await new Promise(r => setTimeout(r, 250));
       if (spawnErr) throw new Error('Updater helper tidak dapat dijalankan: ' + spawnErr.message);
+      if (exitCode != null && !(C.readJson(F.status) || {}).id) { let con = ''; try { con = fs.readFileSync(bootLog, 'utf8').trim().slice(-600); } catch { } throw new Error(`Updater helper berhenti (kode ${exitCode}) sebelum mulai. Tidak ada yang diubah. ${con}`); }
       const s = C.readJson(F.status);
       if (s && s.id === job.id) break;
       if (Date.now() - t0 > 30000) {
