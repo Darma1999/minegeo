@@ -1,6 +1,6 @@
 # Laporan uji akurasi MineGeo
 
-Tanggal: 2026-12-08 • 376/376 uji lulus
+Tanggal: 2026-12-08 • 378/378 uji lulus
 
 Setiap uji membandingkan hasil MineGeo dengan nilai teoretis yang diketahui pasti (rumus geometri, bidang analitik, nilai referensi UTM). Koordinat uji memakai angka UTM besar (E 538.000, N 9.935.000) untuk memastikan tidak ada kehilangan presisi.
 
@@ -35,7 +35,7 @@ Setiap uji membandingkan hasil MineGeo dengan nilai teoretis yang diketahui past
 
 | Uji | Nilai seharusnya | Hasil MineGeo | Deviasi | Toleransi | Status |
 |---|---|---|---|---|---|
-| Interpolasi Z pada bidang (200 titik acak, deviasi maks) | 0 m | 5.68434188608e-13 m | 5.7e-13 | 0.000001 | ✅ lulus |
+| Interpolasi Z pada bidang (200 titik acak, deviasi maks) | 0 m | 5.54223333893e-13 m | 5.5e-13 | 0.000001 | ✅ lulus |
 | Z sepanjang breakline crest (deviasi maks) | 0 m | 0 m | 0.0e+0 | 0.000001 | ✅ lulus |
 | Sisi segitiga yang memotong breakline | 0 buah | 0 buah | 0.0e+0 | 0 | ✅ lulus |
 | Persilangan breakline beda Z terdeteksi sebagai error | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
@@ -535,3 +535,10 @@ Setiap uji membandingkan hasil MineGeo dengan nilai teoretis yang diketahui past
 | Sisa waktu (10 MB pada 2,5 MB/dtk) | 4 dtk | 4 dtk | 0.0e+0 | 0 | ✅ lulus |
 | Tanda tangan manifest sah diterima; manifest diubah 1 karakter ditolak | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
 | URL rilis GitHub dipatok ke tag yang sama dengan manifest | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+
+## 32. Penampang: label elevasi grid per interval tidak hilang pada penampang tinggi
+
+| Uji | Nilai seharusnya | Hasil MineGeo | Deviasi | Toleransi | Status |
+|---|---|---|---|---|---|
+| Grid elevasi per 2 m: semua garis berlabel kecuali tepi bingkai & tepat di Z ujung (470, 600) | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| Label grid elevasi bawah (472–532 m) tetap ada | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |

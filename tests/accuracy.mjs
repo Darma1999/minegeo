@@ -1089,6 +1089,20 @@ sec('31. Pembaruan perangkat lunak: versi, manifest, unduh lanjut (Range), jeda,
   srv.close(); fs.rmSync(tmp, { recursive: true, force: true });
 }
 
+sec('32. Penampang: label elevasi grid per interval tidak hilang pada penampang tinggi');
+{
+  // penampang tinggi (±130 m) dengan grid per 2 m, profil hanya di bagian atas, Z ujung kiri di tengah
+  const secs = [{ name: 'A', L: 200, zmin: 470, zmax: 600, prof: [{ name: 'Topo', color: '#0f0', segs: [[[100, 588], [200, 592]]] }], hits: [],
+    ends: [{ ch: 0, x: 0, y: 0, zs: [{ z: 505 }] }, { ch: 200, x: 200, y: 0, zs: [{ z: 592 }] }] }];
+  const o = { ...XS.XS_DEFAULTS, zStep: 2, chStep: 20, showGrid: true, showEnds: true };
+  const items = XS.plotItems(secs, o, [0, 0]);
+  const zl = items.filter(i => i.sn === 9000 && !i.closed && i.pts[0][2] === i.pts[1][2]);
+  const lab = zl.filter(i => i.pts[0][3] !== '');
+  const missing = zl.filter(i => i.pts[0][3] === '').map(i => i.pts[0][2]);
+  checkTrue('Grid elevasi per 2 m: semua garis berlabel kecuali tepi bingkai & tepat di Z ujung (' + missing.join(', ') + ')', zl.length === 66 && missing.every(z => z === 470 || z === 600 || Math.abs(z - 505) < 1));
+  checkTrue('Label grid elevasi bawah (472–532 m) tetap ada', [472, 480, 500, 520, 532].every(z => lab.some(i => Math.abs(i.pts[0][2] - z) < 1e-9 && i.pts[0][3] === String(z))));
+}
+
 const pass = R.filter(r => r.ok).length;
 const fmtN = (v) => typeof v === 'number' ? (Math.abs(v) >= 1e6 ? v.toFixed(3) : +v.toPrecision(12)).toString() : String(v);
 let md = `# Laporan uji akurasi MineGeo\n\nTanggal: ${new Date().toISOString().slice(0, 10)} • ${pass}/${R.length} uji lulus\n\n`;

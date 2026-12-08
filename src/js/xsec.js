@@ -187,7 +187,7 @@ export function plotItems(secs, o, origin) {
       // melewati tepi kanan); elevasi di tepi kiri, di atas garisnya. Label yang akan menimpa label elevasi ujung
       // atau jalur koordinat di dasar bingkai dilewati.
       const hz = zt - zb, endZ = j => (s.ends && o.showEnds !== false ? (s.ends[j]?.zs || []).map(q => q.z).filter(z => z != null) : []);
-      const nearTop = j => endZ(j).some(z => zt - z < 0.15 * hz);
+      const nearTop = j => endZ(j).some(z => zt - z < Math.min(0.15 * hz, 1.5 * zs));
       const g = sty(o.gridColor || '#334155', { lblDesc: true, lblSize: ts, lblAlign: 'right', lblBase: 'top' });
       for (let c = cs; c < s.L - 1e-9; c += cs) {
         const skip = (c < 0.12 * s.L && nearTop(0)) || (c > 0.85 * s.L && nearTop(1)) || c < 0.06 * s.L;
@@ -195,7 +195,10 @@ export function plotItems(secs, o, origin) {
       }
       const gz = { ...g, lblAlign: 'left', lblBase: 'bottom' }, zl = endZ(0);
       for (let z = Math.ceil(zb / zs - 1e-9) * zs; z <= zt + 1e-9; z += zs) {
-        const skip = z - zb < 0.15 * hz || zt - z < 0.2 * hz || zl.some(q => Math.abs(q - z) < 0.22 * hz);
+        // dilewati HANYA bila benar-benar menimpa: tepat di garis dasar (jalur koordinat ujung) / tepi atas (label CH),
+        // atau dalam setengah interval dari label Z ujung kiri. Batas berbasis interval grid, bukan persentase tinggi
+        // penampang (dulu 15–22 % tinggi → puluhan meter label hilang pada penampang yang tinggi)
+        const skip = z - zb < 0.5 * zs || zt - z < 0.5 * zs || zl.some(q => Math.abs(q - z) < 0.5 * zs);
         items.push({ type: 'line', sn: 9000, closed: false, style: { ...gz }, pts: [[X(0), Y(z), z, skip ? '' : `${+z.toFixed(3)}`], [X(s.L), Y(z), z, '']] });
       }
     }

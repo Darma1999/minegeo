@@ -1,7 +1,7 @@
 {
   "name": "minegeo",
   "productName": "MineGeo",
-  "version": "6.4.0",
+  "version": "6.4.1",
   "description": "MineGeo - aplikasi desktop survey & perencanaan tambang (string, DTM, volume, penampang, 3D)",
   "author": "Darma Setiawan",
   "license": "GPL-3.0-only",

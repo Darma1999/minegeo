@@ -57,7 +57,8 @@
 | **Solid 3D (v6.4.0)** | `SOLID`: buat solid dari polygon terpilih — atas / bawah dari elevasi tetap, offset, polygon kedua, atau DTM — atau *loft* antar beberapa polygon. `SOLIDA`: volume, tonase (densitas / swell), luas permukaan, pusat massa, volume per jenjang, validasi tertutup & arah normal, ekspor CSV. |
 | **Penampang (v6.4.0)** | Ukuran judul terpisah dari label koordinat / elevasi, label tetap di dalam bingkai, label arah A–A', B–B' di penampang dan di garis penampang pada peta. |
 | **Desain jalan, pit & disposal (v6.4.0)** | `ROAD`: lereng berjenjang cut & fill terpisah per sisi (tinggi, sudut, berm per jenjang), grade maksimum wajib (segmen melebihi grade ditandai merah), neraca cut / fill sepanjang jalan (diagram massa, interval penampang, swell, elevasi awal diseimbangkan otomatis). `ROUTE`: rute jalan otomatis dari titik awal ke akhir di atas DTM mengikuti grade maks & lebar. `TVOL`: pit / disposal dari polygon batas + **target volume** — elevasi lantai / puncak dicari otomatis. `LL`: Z awal ikut snap permukaan / titik. |
-| **Akurasi** | `npm test` menjalankan 376 uji akurasi terhadap nilai teoretis (jarak, luas, volume, DTM, offset, putar, trim / extend, solid, desain jalan / pit, file Surpac / DXF, UTM, pembaruan perangkat lunak, data lapangan). Hasil: [docs/UJI-AKURASI.md](docs/UJI-AKURASI.md). |
+| **Perbaikan penampang (v6.4.1)** | Label elevasi grid penampang (mis. per 2 m) muncul di semua garis grid, juga pada penampang yang tinggi; hanya label yang tepat menimpa tepi bingkai / label Z ujung yang dilewati. |
+| **Akurasi** | `npm test` menjalankan 378 uji akurasi terhadap nilai teoretis (jarak, luas, volume, DTM, offset, putar, trim / extend, solid, desain jalan / pit, file Surpac / DXF, UTM, pembaruan perangkat lunak, data lapangan). Hasil: [docs/UJI-AKURASI.md](docs/UJI-AKURASI.md). |
 
 ## Cara install di Windows
 
