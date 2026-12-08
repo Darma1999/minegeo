@@ -19,7 +19,14 @@ $p = Start-Process (Resolve-Path $Old).Path -ArgumentList '/S', '/currentuser' -
 Ok ($p.ExitCode -eq 0) "installer 1.0.0 selesai (kode $($p.ExitCode))"
 $e = Uninstall-Entries
 Ok ($e.Count -eq 1) "satu entri uninstall MineGeo (ada $($e.Count))"
-$dir = ([string]$e[0].InstallLocation).Trim('"').TrimEnd('\')
+function Entry-Dir($p) {
+  if ($p.InstallLocation) { return ([string]$p.InstallLocation).Trim('"').TrimEnd('\') }
+  $u = [string]$p.UninstallString
+  if ($u -match '^\s*"([^"]+)"') { $f = $Matches[1] } else { $f = ($u -split '\s+/')[0].Trim() }
+  return [IO.Path]::GetDirectoryName($f).TrimEnd('\')
+}
+Write-Host "  entri uninstall: $($e[0] | Select-Object DisplayName, DisplayVersion, InstallLocation, UninstallString, Publisher | ConvertTo-Json -Compress)"
+$dir = Entry-Dir $e[0]
 $exe = Join-Path $dir 'MineGeo.exe'
 Write-Host "  folder instalasi: $dir"
 Ok ((Get-Item $exe).VersionInfo.ProductVersion -like '1.0.0*') "MineGeo.exe versi 1.0.0"
@@ -71,7 +78,7 @@ Ok (([string]$y.r.installDir).TrimEnd('\') -ieq $dir) "folder instalasi sama: $(
 $e2 = Uninstall-Entries
 Ok ($e2.Count -eq 1) "tidak ada instalasi kedua (entri uninstall: $($e2.Count))"
 Ok ($e2[0].DisplayVersion -eq '1.0.1') "registry DisplayVersion 1.0.1"
-Ok ((([string]$e2[0].InstallLocation).Trim('"').TrimEnd('\')) -ieq $dir) "registry InstallLocation tetap"
+Ok ((Entry-Dir $e2[0]) -ieq $dir) "registry menunjuk folder yang sama"
 if ($hadDesk) { Ok (Test-Path $desk) 'shortcut desktop tetap ada' }
 if ($hadStart) { Ok (Test-Path $start) 'shortcut Start Menu tetap ada' }
 Ok ((Get-Content (Join-Path $ud 'e2e-marker.txt') -Raw).Trim() -eq 'data-pengguna-123') 'data pengguna (userData) utuh'

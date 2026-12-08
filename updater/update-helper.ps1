@@ -52,6 +52,15 @@ function Get-AppProcesses {
 function Stop-AppProcesses {
   foreach ($pr in @(Get-AppProcesses)) { try { $pr.Kill(); [void]$pr.WaitForExit(15000) } catch { } }
 }
+# folder sebuah entri uninstall: InstallLocation bila ada; electron-builder hanya menulis UninstallString
+# ("<folder>\Uninstall MineGeo.exe" /currentuser)
+function Get-EntryDir($p) {
+  if ($p.InstallLocation) { return ([string]$p.InstallLocation).Trim('"').TrimEnd('\') }
+  $u = [string]$p.UninstallString
+  if (-not $u) { return $null }
+  if ($u -match '^\s*"([^"]+)"') { $f = $Matches[1] } else { $f = ($u -split '\s+/')[0].Trim() }
+  try { return [IO.Path]::GetDirectoryName($f).TrimEnd('\') } catch { return $null }
+}
 # kunci uninstall NSIS milik folder instalasi ini (HKCU = per pengguna, HKLM = semua pengguna)
 function Find-UninstallKeys {
   $res = @()
@@ -61,9 +70,9 @@ function Find-UninstallKeys {
       if (-not (Test-Path $base)) { continue }
       foreach ($k in @(Get-ChildItem $base -ErrorAction SilentlyContinue)) {
         $p = Get-ItemProperty -LiteralPath $k.PSPath -ErrorAction SilentlyContinue
-        if ($p -and $p.InstallLocation) {
-          $loc = ([string]$p.InstallLocation).Trim('"').TrimEnd('\')
-          if ($loc -ieq $dir) { $res += [pscustomobject]@{ Hive = $hive; Key = $k.Name; Leaf = $k.PSChildName; DisplayVersion = [string]$p.DisplayVersion } }
+        if ($p) {
+          $loc = Get-EntryDir $p
+          if ($loc -and $loc -ieq $dir) { $res += [pscustomobject]@{ Hive = $hive; Key = $k.Name; Leaf = $k.PSChildName; DisplayVersion = [string]$p.DisplayVersion } }
         }
       }
     }
