@@ -11,8 +11,17 @@ export const XS_DEFAULTS = {
   // rentang elevasi: auto = per penampang, same = sama untuk semua penampang, manual = zMin..zMax (profil dipotong)
   zRange: 'auto', zMin: 0, zMax: 0, zPad: 0,
   // ujung penampang: koordinat X / Y dan Z tiap profil; titik potong diberi elevasi
-  showEnds: true, endDec: 3, hitZ: true, hitColor: '', strFilter: '', styles: {}
+  showEnds: true, endDec: 3, hitZ: true, hitColor: '', strFilter: '', styles: {},
+  // judul & label arah penampang: ukuran judul sendiri (tidak ikut label koordinat), huruf A–A', B–B', … di gambar & di garis peta
+  titleSize: 14, dirLabels: true, dirStart: 'A', dirOnMap: true
 };
+// huruf arah ke-k: A, B, … Z, AA, AB, … (mulai dari huruf start)
+export function secLetter(k, start = 'A') {
+  let n = k + Math.max(0, (String(start || 'A').toUpperCase().charCodeAt(0) - 65) | 0), out = '';
+  do { out = String.fromCharCode(65 + (n % 26)) + out; n = Math.floor(n / 26) - 1; } while (n >= 0);
+  return out;
+}
+export const secDir = (s) => s.letter ? [s.letter, s.letter + "'"] : null;
 export const XS_COLORS = ['#10b981', '#f97316', '#3b82f6', '#e11d48', '#a855f7', '#0ea5e9'];
 
 // titik di sepanjang polyline pada chainage ch
@@ -129,7 +138,7 @@ export function computeSections(lines, dtms, strings, o = {}) {
     if (!isFinite(zmin)) { zmin = 0; zmax = 1; }
     if (zmax - zmin < 1) { zmax += 0.5; zmin -= 0.5; }
     const pad = +o.zPad > 0 ? +o.zPad : 0; zmin -= pad; zmax += pad;
-    return { k, name: ln.name, line, L, prof, hits, zmin, zmax };
+    return { k, name: ln.name, line, L, prof, hits, zmin, zmax, letter: o.dirLabels === false ? '' : secLetter(k, o.dirStart) };
   });
   if (o.zRange === 'same' && secs.length) { const lo = Math.min(...secs.map(s => s.zmin)), hi = Math.max(...secs.map(s => s.zmax)); secs.forEach(s => { s.zmin = lo; s.zmax = hi; }); }
   if (o.zRange === 'manual' && +o.zMax > +o.zMin) {
@@ -164,7 +173,9 @@ export function plotItems(secs, o, origin) {
   const items = []; const [ox, oy] = origin;
   const dec = o.endDec ?? 3, fx = (v) => (+v).toFixed(dec);
   const sty = (color, extra = {}) => ({ color, ...extra });
-  const txt = sty(o.textColor || '#e2e8f0', { lblDesc: true, marker: 'none', line: 'none' });
+  const ts = +o.textSize > 0 ? +o.textSize : 11, tts = +o.titleSize > 0 ? +o.titleSize : 14;
+  // label teks: ukuran px, perataan (left / right / center) & baseline (top / bottom) — label ujung tetap di dalam bingkai
+  const txt = (align = 'left', base = 'bottom', size = ts, bold = false, dy = 0) => sty(o.textColor || '#e2e8f0', { lblDesc: true, marker: 'none', line: 'none', lblSize: size, lblAlign: align, lblBase: base, lblBold: bold, ...(dy ? { lblDy: dy } : {}) });
   for (const b of lay) {
     const s = b.s; const x0 = ox + b.x, yTop = oy + b.y;   // sudut kiri atas kotak
     const X = (ch) => x0 + ch * hs, Y = (z) => yTop - (s.zmax - z) * vs;
@@ -172,10 +183,21 @@ export function plotItems(secs, o, origin) {
     items.push({ type: 'line', sn: 9000, closed: true, style: sty(o.frameColor || '#64748b', { lblDesc: false }), pts: [[X(0), Y(zb), zb, `${s.name}`], [X(s.L), Y(zb), zb, ''], [X(s.L), Y(zt), zt, ''], [X(0), Y(zt), zt, '']] });
     if (o.showGrid !== false) {
       const cs = o.chStep > 0 ? o.chStep : niceStep(s.L / 8), zs = o.zStep > 0 ? o.zStep : niceStep((zt - zb) / 5);
-      const g = sty(o.gridColor || '#334155', { lblDesc: true });
-      for (let c = cs; c < s.L - 1e-9; c += cs) items.push({ type: 'line', sn: 9000, closed: false, style: { ...g }, pts: [[X(c), Y(zb), zb, `CH ${+c.toFixed(3)}`], [X(c), Y(zt), zt, '']] });
-      // label elevasi langsung angka (tanpa awalan RL)
-      for (let z = Math.ceil(zb / zs - 1e-9) * zs; z <= zt + 1e-9; z += zs) items.push({ type: 'line', sn: 9000, closed: false, style: { ...g }, pts: [[X(0), Y(z), z, `${+z.toFixed(3)}`], [X(s.L), Y(z), z, '']] });
+      // semua label grid DI DALAM bingkai. Chainage di tepi atas, rata kanan terhadap garisnya (teks tidak pernah
+      // melewati tepi kanan); elevasi di tepi kiri, di atas garisnya. Label yang akan menimpa label elevasi ujung
+      // atau jalur koordinat di dasar bingkai dilewati.
+      const hz = zt - zb, endZ = j => (s.ends && o.showEnds !== false ? (s.ends[j]?.zs || []).map(q => q.z).filter(z => z != null) : []);
+      const nearTop = j => endZ(j).some(z => zt - z < 0.15 * hz);
+      const g = sty(o.gridColor || '#334155', { lblDesc: true, lblSize: ts, lblAlign: 'right', lblBase: 'top' });
+      for (let c = cs; c < s.L - 1e-9; c += cs) {
+        const skip = (c < 0.12 * s.L && nearTop(0)) || (c > 0.85 * s.L && nearTop(1)) || c < 0.06 * s.L;
+        items.push({ type: 'line', sn: 9000, closed: false, style: { ...g }, pts: [[X(c), Y(zt), zt, skip ? '' : `CH ${+c.toFixed(3)}`], [X(c), Y(zb), zb, '']] });
+      }
+      const gz = { ...g, lblAlign: 'left', lblBase: 'bottom' }, zl = endZ(0);
+      for (let z = Math.ceil(zb / zs - 1e-9) * zs; z <= zt + 1e-9; z += zs) {
+        const skip = z - zb < 0.15 * hz || zt - z < 0.2 * hz || zl.some(q => Math.abs(q - z) < 0.22 * hz);
+        items.push({ type: 'line', sn: 9000, closed: false, style: { ...gz }, pts: [[X(0), Y(z), z, skip ? '' : `${+z.toFixed(3)}`], [X(s.L), Y(z), z, '']] });
+      }
     }
     s.prof.forEach((p, i) => p.segs.forEach(sg => items.push({ type: 'line', sn: 9001 + i, closed: false, style: sty(p.color, { width: p.width || o.lineWidth || 1, line: p.style || o.lineStyle || 'solid', lblDesc: true }), pts: sg.map((q, j) => [X(q[0]), Y(q[1]), q[1], j === 0 ? p.name : '']) })));
     if (o.showHits !== false && s.hits.length) {
@@ -183,13 +205,29 @@ export function plotItems(secs, o, origin) {
       for (const [c, H] of byC) items.push({ type: 'points', sn: 9100, closed: false, style: sty(c, { lblDesc: true }), pts: H.map(h => [X(h.ch), Y(h.z), h.z, [h.label || '', o.hitZ !== false ? (+h.z).toFixed(2) : ''].filter(Boolean).join(' ')]) });
     }
     if (o.showEnds !== false && s.ends) {
-      for (const e of s.ends) {
-        const pts = [[X(e.ch), Y(zb) - 2.2 * (o.textSize || 11) * hs / 11, zb, `X ${fx(e.x)}  Y ${fx(e.y)}`]];
-        for (const z of e.zs) if (z.z != null) pts.push([X(e.ch), Y(z.z), z.z, fx(z.z)]);
-        items.push({ type: 'points', sn: 9300, closed: false, style: { ...txt }, pts });
+      s.ends.forEach((e, j) => {
+        const al = j ? 'right' : 'left';   // ujung kiri: teks ke kanan, ujung kanan: teks ke kiri → di dalam bingkai
+        items.push({ type: 'points', sn: 9300, closed: false, style: txt(al, 'bottom'), pts: [[X(e.ch), Y(zb), zb, `X ${fx(e.x)}  Y ${fx(e.y)}`]] });
+        // elevasi ujung: di separuh atas teks di bawah titik; di separuh bawah teks di atas titik, naik satu baris
+        // agar tidak menimpa koordinat di dasar bingkai
+        for (const z of e.zs) if (z.z != null) { const up = z.z > (zb + zt) / 2; items.push({ type: 'points', sn: 9300, closed: false, style: txt(al, up ? 'top' : 'bottom', ts, false, up ? 0 : -(ts + 4)), pts: [[X(e.ch), Y(z.z), z.z, fx(z.z)]] }); }
+      });
+    }
+    const dir = secDir(s);
+    if (o.showLabels !== false) {
+      const t = `${s.name}   L=${s.L.toFixed(3)} m   VE ${o.vexag}×`;
+      items.push({ type: 'points', sn: 9200, closed: false, style: txt(dir ? 'center' : 'left', 'bottom', tts, true), pts: [[X(dir ? s.L / 2 : 0), Y(zt), zt, t]] });
+    }
+    if (dir) {   // huruf arah di pojok atas kiri (A) & kanan (A')
+      items.push({ type: 'points', sn: 9400, closed: false, style: txt('left', 'bottom', tts, true), pts: [[X(0), Y(zt), zt, dir[0]]] });
+      items.push({ type: 'points', sn: 9400, closed: false, style: txt('right', 'bottom', tts, true), pts: [[X(s.L), Y(zt), zt, dir[1]]] });
+      if (o.dirOnMap !== false && s.line.length > 1) {   // huruf arah di ujung garis penampang pada peta (posisi sebenarnya)
+        const a = s.line[0], b = s.line[s.line.length - 1];
+        items.push({ type: 'points', sn: 9400, closed: false, style: txt('right', 'bottom', tts, true), pts: [[a[0], a[1], 0, dir[0]]] });
+        items.push({ type: 'points', sn: 9400, closed: false, style: txt('left', 'bottom', tts, true), pts: [[b[0], b[1], 0, dir[1]]] });
+        items.push({ type: 'line', sn: 9401, closed: false, style: sty(o.frameColor || '#64748b', { line: 'dash', lblDesc: false }), pts: s.line.map(q => [q[0], q[1], 0, '']) });
       }
     }
-    if (o.showLabels !== false) items.push({ type: 'points', sn: 9200, closed: false, style: { ...txt }, pts: [[X(0), Y(zt) + 2 * vs / (o.vexag || 1), zt, `${s.name}  L=${s.L.toFixed(3)} m  VE ${o.vexag}×`]] });
   }
   return items;
 }

@@ -1,6 +1,6 @@
 # Laporan uji akurasi MineGeo
 
-Tanggal: 2026-12-05 • 300/300 uji lulus
+Tanggal: 2026-12-08 • 305/305 uji lulus
 
 Setiap uji membandingkan hasil MineGeo dengan nilai teoretis yang diketahui pasti (rumus geometri, bidang analitik, nilai referensi UTM). Koordinat uji memakai angka UTM besar (E 538.000, N 9.935.000) untuk memastikan tidak ada kehilangan presisi.
 
@@ -48,7 +48,7 @@ Setiap uji membandingkan hasil MineGeo dengan nilai teoretis yang diketahui past
 | Penyederhanaan 5 cm: vertex berkurang, bentuk menyimpang < 5 cm | benar 208 → 64 | benar 208 → 64 | 0.0e+0 | 0 | ✅ lulus |
 | Batas polygon: kontur tertutup terpotong jadi 1 busur di dalam batas | benar 1 | benar 1 | 0.0e+0 | 0 | ✅ lulus |
 | Panjang busur setengah lingkaran r 20 m | 62.8318530718 m | 62.8224029779 m | 9.5e-3 | 0.5 | ✅ lulus |
-| Kontur 500 rb segitiga, 99 level < 4 dtk (0.34 dtk) | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| Kontur 500 rb segitiga, 99 level < 4 dtk (0.37 dtk) | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
 
 ## 4. Volume (metode eksak segitiga TIN)
 
@@ -327,6 +327,11 @@ Setiap uji membandingkan hasil MineGeo dengan nilai teoretis yang diketahui past
 | Plot ke layer: skala vertikal (VE 2×) | 1940 m | 1940 m | 0.0e+0 | 1e-9 | ✅ lulus |
 | Plot: bingkai, grid (label CH / elevasi tanpa RL), profil, judul | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
 | Plot: label ujung penampang — koordinat X / Y + Z profil di CH 0 & CH L | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| Label ujung kanan rata kanan & kiri rata kiri (teks tidak keluar bingkai) | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| Koordinat ujung di dalam bingkai (di atas garis dasar) | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| Judul: ukuran sendiri (titleSize), tidak ikut ukuran label koordinat | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| Huruf arah A / A' di gambar + B / B' di penampang kedua + di ujung garis peta | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| Huruf arah ke-27 = AA | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
 | Plot: warna bingkai / grid / profil per objek | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
 | Rentang elevasi tetap: kotak 96–110, profil dipotong di batas | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
 | Rentang elevasi sama untuk semua penampang | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |

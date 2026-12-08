@@ -2003,6 +2003,8 @@ function init() {
       const P = ln.map(p => v.project([p[0], p[1], 0]));
       ctx.strokeStyle = '#f43f5e'; ctx.lineWidth = 2; ctx.setLineDash([8, 4]); ctx.beginPath(); P.forEach((q, j) => j ? ctx.lineTo(q[0], q[1]) : ctx.moveTo(q[0], q[1])); ctx.stroke(); ctx.setLineDash([]);
       ctx.fillStyle = '#f43f5e'; ctx.beginPath(); ctx.arc(P[0][0], P[0][1], 9, 0, Math.PI * 2); ctx.fill(); ctx.fillStyle = '#fff'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillText(String(i + 1), P[0][0], P[0][1]); ctx.textAlign = 'left'; ctx.textBaseline = 'alphabetic';
+      const lt = (X.letters || [])[i];   // huruf arah A – A' di ujung garis penampang
+      if (lt) { ctx.font = 'bold 15px Segoe UI, sans-serif'; ctx.fillStyle = '#f43f5e'; const e = P[P.length - 1]; ctx.textAlign = 'right'; ctx.fillText(lt, P[0][0] - 12, P[0][1] - 8); ctx.textAlign = 'left'; ctx.fillText(lt + "'", e[0] + 8, e[1] - 8); ctx.font = 'bold 12px Segoe UI, sans-serif'; }
     });
     const mark = (m, col, r) => { const q = v.project([m.x, m.y, m.z ?? 0]); ctx.strokeStyle = col; ctx.lineWidth = 2.5; ctx.beginPath(); ctx.arc(q[0], q[1], r, 0, Math.PI * 2); ctx.moveTo(q[0] - r - 5, q[1]); ctx.lineTo(q[0] + r + 5, q[1]); ctx.moveTo(q[0], q[1] - r - 5); ctx.lineTo(q[0], q[1] + r + 5); ctx.stroke(); return q; };
     X.pins.forEach(p => { const q = mark(p, '#22d3ee', 6); ctx.fillStyle = '#22d3ee'; ctx.fillText(p.label, q[0] + 10, q[1] - 8); });

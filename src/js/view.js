@@ -733,6 +733,10 @@ export class GView {
         const st = effStyle(ly, it);
         if (!st.visible || !(st.lblSn || st.lblDesc || st.lblZ)) continue;
         ctx.fillStyle = st.color;
+        // gaya label per objek (mis. hasil plot penampang): ukuran px, perataan & baseline teks
+        const own = st.lblSize || st.lblAlign || st.lblBase || st.lblBold || st.lblDy;
+        if (own) { ctx.font = `${st.lblBold ? 'bold ' : ''}${+st.lblSize > 0 ? +st.lblSize : 11}px Segoe UI, sans-serif`; ctx.textAlign = st.lblAlign || 'left'; ctx.textBaseline = st.lblBase || 'bottom'; }
+        const dx = st.lblAlign === 'right' ? -5 : st.lblAlign === 'center' ? 0 : 5, dy = (st.lblBase === 'top' ? 3 : st.lblBase === 'middle' ? 0 : -3) + (+st.lblDy || 0);
         for (let i = 0; i < it.pts.length; i++) {
           const p = it.pts[i]; if (this.slab && !this.inSlab(p)) continue; const s = this.project(p);
           if (s[0] < -20 || s[1] < 0 || s[0] > this.W + 20 || s[1] > this.H + 20) continue;
@@ -742,8 +746,9 @@ export class GView {
           if (st.lblZ) parts.push((+p[2]).toFixed(2));
           if (!parts.length) continue;
           if (--budget < 0) break;
-          ctx.fillText(parts.join(' '), s[0] + 5, s[1] - 3);
+          ctx.fillText(parts.join(' '), s[0] + dx, s[1] + dy);
         }
+        if (own) { ctx.font = '11px Segoe UI, sans-serif'; ctx.textAlign = 'left'; ctx.textBaseline = 'bottom'; }
         if (budget < 0) break;
       }
     }

@@ -102,7 +102,7 @@ export function effStyle(layer, item) {
     visible: !(use && st.visible === false)
   };
   // gaya khusus per objek (mis. hasil plot penampang: warna bingkai / grid / profil / teks sendiri)
-  if (item.style && typeof item.style === 'object') for (const k of ['color', 'line', 'marker', 'width', 'msize', 'lblDesc', 'lblZ', 'lblSn']) if (item.style[k] !== undefined) r[k] = item.style[k];
+  if (item.style && typeof item.style === 'object') for (const k of ['color', 'line', 'marker', 'width', 'msize', 'lblDesc', 'lblZ', 'lblSn', 'lblSize', 'lblAlign', 'lblBase', 'lblBold', 'lblDy']) if (item.style[k] !== undefined) r[k] = item.style[k];
   return r;
 }
 

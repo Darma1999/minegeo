@@ -1886,7 +1886,7 @@ async function savePlotPDF(svg, o, outPath = null) {
 
 // ================= PENAMPANG BANYAK DARI GARIS =================
 // state untuk sinkronisasi dengan peta (dibaca overlay di app.js)
-export const xsState = { lines: [], cursor: null, pins: [] };
+export const xsState = { lines: [], letters: [], cursor: null, pins: [] };
 export async function crossSections(preset = null) {
   let lines; const lineItems = new Set();
   const pre = selItems().filter(x => x.item.type === 'line' && x.item.pts.length > 1);
@@ -1938,7 +1938,11 @@ export async function crossSections(preset = null) {
       { key: 'textColor', label: 'Warna teks', type: 'color', value: o.textColor },
       { key: 'hitLayerColor', label: 'Titik potong pakai warna layer', type: 'checkbox', value: !o.hitColor },
       { key: 'hitColor', label: 'Warna titik potong', type: 'color', value: o.hitColor || '#f59e0b', show: x => !x.hitLayerColor },
-      { key: 'textSize', label: 'Ukuran label (px)', type: 'number', value: o.textSize },
+      { key: 'textSize', label: 'Ukuran label koordinat / elevasi / grid (px)', type: 'number', value: o.textSize },
+      { key: 'titleSize', label: 'Ukuran judul & huruf arah penampang (px)', type: 'number', value: o.titleSize ?? 14 },
+      { key: 'dirLabels', label: "Label arah penampang A – A', B – B', … (kiri / kanan)", type: 'checkbox', value: o.dirLabels !== false },
+      { key: 'dirStart', label: 'Huruf awal', type: 'select', value: o.dirStart || 'A', options: 'ABCDEFGHIJKLMNOPQRSTUVWXYZ'.split('').map(c => ({ value: c, label: `${c} – ${c}'` })), show: x => x.dirLabels },
+      { key: 'dirOnMap', label: 'Saat plot ke layer: tulis huruf arah & garis penampang di peta', type: 'checkbox', value: o.dirOnMap !== false, show: x => x.dirLabels },
       { key: 'showGrid', label: 'Tampilkan grid & label chainage / elevasi', type: 'checkbox', value: o.showGrid },
       { key: 'showEnds', label: 'Tampilkan koordinat X / Y dan Z di ujung penampang', type: 'checkbox', value: o.showEnds !== false },
       { key: 'endDec', label: 'Desimal label ujung', type: 'number', value: o.endDec ?? 3, show: x => x.showEnds },
@@ -1970,7 +1974,7 @@ export async function crossSections(preset = null) {
     return XS.computeSections(lines, dt, strs, o);
   };
   let secs = compute();
-  xsState.lines = lines.map(l => l.pts); xsState.cursor = null; xsState.pins = []; emit('xsec');
+  xsState.lines = lines.map(l => l.pts); xsState.letters = secs.map(s => s.letter || ''); xsState.cursor = null; xsState.pins = []; emit('xsec');
   if (preset?.noViewer) return { secs, o };
   return xsViewer(secs, o, lines, compute, pickSettings);
 }
@@ -1984,7 +1988,7 @@ function xsDraw(cv, secs, o, hover) {
   const hs = o.hscale, vs = hs * o.vexag;
   let x0 = Infinity, x1 = -Infinity, y0 = Infinity, y1 = -Infinity;
   lay.forEach(b => { x0 = Math.min(x0, b.x); x1 = Math.max(x1, b.x + b.w); y1 = Math.max(y1, b.y); y0 = Math.min(y0, b.y - b.h); });
-  const padL = 60, padR = 20, padT = 30, padB = o.showEnds !== false ? 30 + 2 * o.textSize : 30;
+  const padL = 60, padR = 20, padT = 30 + Math.max(0, (+o.titleSize || 14) - 12), padB = o.showEnds !== false ? 30 + 2 * o.textSize : 30;
   const k = Math.min((W - padL - padR) / Math.max(x1 - x0, 1e-6), (H - padT - padB) / Math.max(y1 - y0, 1e-6));
   const SX = (x) => padL + (x - x0) * k, SY = (y) => padT + (y1 - y) * k;
   const geo = [];
@@ -2010,13 +2014,15 @@ function xsDraw(cv, secs, o, hover) {
       s.ends.forEach((e, j) => {
         const x = X(e.ch); ctx.textAlign = j ? 'right' : 'left'; ctx.fillStyle = o.textColor;
         ctx.fillText(`X ${(+e.x).toFixed(d)}  Y ${(+e.y).toFixed(d)}`, x, Y(s.zmin) + 2 * o.textSize + 6);
-        e.zs.forEach(z => { if (z.z == null) return; ctx.fillStyle = z.color; ctx.beginPath(); ctx.arc(x, Y(z.z), 3, 0, Math.PI * 2); ctx.fill(); ctx.fillText((+z.z).toFixed(d), x + (j ? -6 : 6), Y(z.z) - 5); });
+        e.zs.forEach(z => { if (z.z == null) return; ctx.fillStyle = z.color; ctx.beginPath(); ctx.arc(x, Y(z.z), 3, 0, Math.PI * 2); ctx.fill(); const up = z.z > (s.zmin + s.zmax) / 2; ctx.fillText((+z.z).toFixed(d), x + (j ? -6 : 6), Y(z.z) + (up ? o.textSize + 3 : -5)); });
         ctx.textAlign = 'left';
       });
     }
     s.prof.forEach(p => { const ls = p.style || o.lineStyle; ctx.strokeStyle = p.color; ctx.lineWidth = o.lineWidth; ctx.setLineDash(ls === 'dash' ? [8, 5] : ls === 'dot' ? [2, 4] : ls === 'dashdot' ? [8, 4, 2, 4] : []); p.segs.forEach(sg => { ctx.beginPath(); sg.forEach((q, i) => i ? ctx.lineTo(X(q[0]), Y(q[1])) : ctx.moveTo(X(q[0]), Y(q[1]))); ctx.stroke(); }); });
     ctx.setLineDash([]);
-    if (o.showLabels) { ctx.fillStyle = o.textColor; ctx.font = `600 ${o.textSize + 1}px Segoe UI, sans-serif`; ctx.fillText(`${s.name}   L ${s.L.toFixed(2)} m   VE ${o.vexag}×`, X(0), Y(s.zmax) - 6); ctx.font = `${o.textSize}px Segoe UI, sans-serif`; }
+    const dir = XS.secDir(s), tts = +o.titleSize > 0 ? +o.titleSize : 14;
+    if (o.showLabels) { ctx.fillStyle = o.textColor; ctx.font = `600 ${tts}px Segoe UI, sans-serif`; ctx.textAlign = dir ? 'center' : 'left'; ctx.fillText(`${s.name}   L ${s.L.toFixed(2)} m   VE ${o.vexag}×`, dir ? (X(0) + X(s.L)) / 2 : X(0), Y(s.zmax) - 6); ctx.textAlign = 'left'; ctx.font = `${o.textSize}px Segoe UI, sans-serif`; }
+    if (dir) { ctx.fillStyle = o.textColor; ctx.font = `bold ${tts}px Segoe UI, sans-serif`; ctx.textAlign = 'left'; ctx.fillText(dir[0], X(0), Y(s.zmax) - 6); ctx.textAlign = 'right'; ctx.fillText(dir[1], X(s.L), Y(s.zmax) - 6); ctx.textAlign = 'left'; ctx.font = `${o.textSize}px Segoe UI, sans-serif`; }
   }
   // legenda
   let lx = padL; ctx.font = `${o.textSize}px Segoe UI, sans-serif`;
@@ -2076,7 +2082,7 @@ export async function plotSections(secs, o, preset = null) {
     { key: 'nm', label: 'Nama layer baru', value: 'Cross Section', show: x => x.l === 'new' },
     { key: 'x', label: 'Titik sisip X (kiri atas penampang pertama)', type: 'number', value: def[0], step: 'any' },
     { key: 'y', label: 'Titik sisip Y', type: 'number', value: def[1], step: 'any' },
-    { key: 'p', type: 'html', html: `<p class="muted">Skala horizontal ${o.hscale} m peta / m, vertikal ×${o.vexag}, jarak antar penampang ${o.gap} m, tata letak ${o.layout}. Nomor string: 9000 bingkai & grid (label chainage / elevasi), 9001… profil per DTM, 9100 titik potong, 9200 judul, 9300 koordinat & Z ujung. Warna mengikuti pengaturan penampang. Default diletakkan di kanan data agar tidak menimpa peta.</p>` }
+    { key: 'p', type: 'html', html: `<p class="muted">Skala horizontal ${o.hscale} m peta / m, vertikal ×${o.vexag}, jarak antar penampang ${o.gap} m, tata letak ${o.layout}. Nomor string: 9000 bingkai & grid (label chainage / elevasi), 9001… profil per DTM, 9100 titik potong, 9200 judul, 9300 koordinat & Z ujung, 9400 huruf arah (A – A'), 9401 garis penampang di peta. Warna mengikuti pengaturan penampang. Default diletakkan di kanan data agar tidak menimpa peta.</p>` }
   ], { okText: 'Plot' });
   if (!v) return null;
   const items = XS.plotItems(secs, o, [v.x || 0, v.y || 0]);

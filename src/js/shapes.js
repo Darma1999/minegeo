@@ -277,7 +277,12 @@ export function shapeClick(p, opt = {}) {
     if (!c) { toast('Titik berimpit dengan titik terakhir', 'warn'); return null; }
     st.pts.push(c.p); renderPanel(); hooks.render(); return null;
   }
-  const z = OPTS.common.z === 'const' ? S.settings.defaultZ : (st.pts.length ? st.pts[0][2] : (hooks.zOf(p) ?? p[2] ?? S.settings.defaultZ));
+  // titik awal LL: Z dari snap (titik / garis / permukaan DTM) bila elevasi dinamis atau "Z titik pertama";
+  // Z tetap dari toolbar hanya bila dipilih eksplisit DAN elevasi LL tidak dinamis
+  const snapZ = hooks.zOf(p) ?? p[2];
+  const llDyn = st.tool === 'll' && (OPTS.ll.zMode !== 'fix' || OPTS.common.z !== 'const');
+  const z = st.tool === 'll' ? (llDyn && snapZ != null && isFinite(+snapZ) ? +snapZ : S.settings.defaultZ)
+    : OPTS.common.z === 'const' ? S.settings.defaultZ : (st.pts.length ? st.pts[0][2] : (snapZ ?? S.settings.defaultZ));
   st.pts.push([p[0], p[1], st.pts.length ? st.pts[0][2] : z]);
   if (st.pts.length >= need()) return finish();
   renderPanel(); hooks.render();
@@ -455,7 +460,8 @@ export function renderPanel() {
     chips('sides', [['3', '3'], ['4', '4'], ['5', '5'], ['6', '6'], ['8', '8'], ['12', '12']].map(([v, l]) => [v, l, v + ' sisi']), String(o.sides)) +
     `<div class="spgrid">${field('sides', 'Jumlah sisi', o.sides, 'min="3"', '6')}${o.mode !== 'E' ? field('R', 'Jari-jari tetap (m)', o.R) : ''}</div>`;
   if (t === 'ellipse') body = `<div class="spgrid">${field('A', 'Setengah sumbu 1 (m)', o.A)}${field('B', 'Setengah sumbu 2 (m)', o.B)}${field('n', 'Jumlah segmen', o.n, 'min="8"', '72')}</div><p class="sphint">Klik pusat, ujung sumbu pertama, lalu jarak sumbu kedua. Kolom yang diisi mengunci ukurannya.</p>`;
-  const zc = chips('zmode', [['pick', 'Z titik pertama', 'Elevasi dari titik pertama (snap / DTM)'], ['const', `Z tetap ${S.settings.defaultZ ?? 0}`, 'Elevasi dari kolom Z di toolbar']], OPTS.common.z);
+  const zc = t === 'll' ? chips('zmode', [['pick', 'Z awal dari snap / DTM', 'Elevasi titik awal = titik / garis / permukaan DTM yang di-snap'], ['const', `Z awal tetap ${S.settings.defaultZ ?? 0}`, 'Elevasi titik awal dari kolom Z di toolbar (hanya bila Elevasi = Tetap)']], OPTS.ll.zMode !== 'fix' ? 'pick' : OPTS.common.z)
+    : chips('zmode', [['pick', 'Z titik pertama', 'Elevasi dari titik pertama (snap / DTM)'], ['const', `Z tetap ${S.settings.defaultZ ?? 0}`, 'Elevasi dari kolom Z di toolbar']], OPTS.common.z);
   el.innerHTML = `<div class="sphead" title="Seret untuk memindah panel"><b>${SHAPE_TOOLS[t].name}</b><span class="spcmd">${SHAPE_TOOLS[t].cmd}</span><button class="spundo ib" title="Batalkan titik terakhir (Backspace)">↶</button><button class="spx ib" title="Selesai / tutup alat (Esc)">✕</button></div>
     <div class="spprompt">${esc(shapePrompt())}</div>${body}<div class="spz">${zc}</div>
     <div class="spfoot">Str ${S.settings.digSn || 'otomatis'}${S.settings.digDesc ? ' • ' + esc(S.settings.digDesc) : ''} • layer ${esc(activeLayer()?.name || '-')} • titik ${st.tool === 'll' ? st.pts.length : st.pts.length + '/' + need()}</div>`;
