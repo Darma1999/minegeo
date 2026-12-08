@@ -1949,6 +1949,25 @@ function init() {
   on('ov-preview', () => V.render());
   on('zoom-sel', () => { const L = selItems(); if (!L.length) { toast('Belum ada objek terpilih', 'warn'); return; } const b = [Infinity, Infinity, -Infinity, -Infinity, Infinity, -Infinity]; for (const { item } of L) for (const p of item.pts) { b[0] = Math.min(b[0], p[0]); b[1] = Math.min(b[1], p[1]); b[2] = Math.max(b[2], p[0]); b[3] = Math.max(b[3], p[1]); b[4] = Math.min(b[4], +p[2] || 0); b[5] = Math.max(b[5], +p[2] || 0); } const pad = Math.max(5, (b[2] - b[0] + b[3] - b[1]) * 0.08); V.fit([b[0] - pad, b[1] - pad, b[2] + pad, b[3] + pad, b[4], b[5]]); }); on('changed', () => { if (OVP.ovState().open) OVP.render(); }); let ovSelT = 0; on('selection', () => { if (!OVP.ovState().open) return; clearTimeout(ovSelT); ovSelT = setTimeout(() => OVP.onSelection(), 120); });
   V.overlays.push((ctx, v) => OVP.drawPreview(ctx, v));
+  // tabel atribut: zoom ke objek / titik dari baris tabel + penanda titik (mode Titik)
+  on('zoom-to', ({ pts, mark } = {}) => {
+    if (!pts || !pts.length) return;
+    const b = [Infinity, Infinity, -Infinity, -Infinity, Infinity, -Infinity];
+    for (const p of pts) { b[0] = Math.min(b[0], p[0]); b[1] = Math.min(b[1], p[1]); b[2] = Math.max(b[2], p[0]); b[3] = Math.max(b[3], p[1]); b[4] = Math.min(b[4], +p[2] || 0); b[5] = Math.max(b[5], +p[2] || 0); }
+    const pad = mark || pts.length === 1 ? 15 : Math.max(5, (b[2] - b[0] + b[3] - b[1]) * 0.08);   // titik: ±15 m di sekitarnya
+    V.fit([b[0] - pad, b[1] - pad, b[2] + pad, b[3] + pad, b[4], b[5]]);
+    if (mark) { zoomFlash = performance.now(); const tick = () => { V.render(); if (performance.now() - zoomFlash < 1600) requestAnimationFrame(tick); }; requestAnimationFrame(tick); }
+  });
+  on('attr-mark', () => V.render());
+  let zoomFlash = 0;
+  V.overlays.push((ctx, v) => {
+    const m = AT.markPoint(); if (!m) return;
+    const q = v.project(m), t = performance.now() - zoomFlash, pulse = t < 1600 ? 1 + 1.6 * (1 - t / 1600) * Math.abs(Math.sin(t / 130)) : 1;
+    ctx.save(); ctx.strokeStyle = '#facc15'; ctx.lineWidth = 2.2;
+    ctx.beginPath(); ctx.arc(q[0], q[1], 9 * pulse, 0, Math.PI * 2); ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(q[0] - 15, q[1]); ctx.lineTo(q[0] - 5, q[1]); ctx.moveTo(q[0] + 5, q[1]); ctx.lineTo(q[0] + 15, q[1]); ctx.moveTo(q[0], q[1] - 15); ctx.lineTo(q[0], q[1] - 5); ctx.moveTo(q[0], q[1] + 5); ctx.lineTo(q[0], q[1] + 15); ctx.stroke();
+    ctx.restore();
+  });
   // desain lereng & jalan (DSG)
   DSG.DESIGN_HOOKS.buildDTM = A.buildDTMFromSource; DSG.DESIGN_HOOKS.sourceSig = A.sourceSig;
   DSG.DESIGN_HOOKS.pick = async () => { const l = await T.pickStrings({ title: 'Desain — klik garis sumber (toe / crest / as jalan)', filter: it => it.type === 'line' && it.pts.length > 1, objects: false, hint: 'klik satu garis lalu Enter' }); return l && l.length ? l[l.length - 1] : null; };

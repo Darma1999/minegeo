@@ -1,6 +1,6 @@
 # Laporan uji akurasi MineGeo
 
-Tanggal: 2026-12-08 • 305/305 uji lulus
+Tanggal: 2026-12-08 • 316/316 uji lulus
 
 Setiap uji membandingkan hasil MineGeo dengan nilai teoretis yang diketahui pasti (rumus geometri, bidang analitik, nilai referensi UTM). Koordinat uji memakai angka UTM besar (E 538.000, N 9.935.000) untuk memastikan tidak ada kehilangan presisi.
 
@@ -35,7 +35,7 @@ Setiap uji membandingkan hasil MineGeo dengan nilai teoretis yang diketahui past
 
 | Uji | Nilai seharusnya | Hasil MineGeo | Deviasi | Toleransi | Status |
 |---|---|---|---|---|---|
-| Interpolasi Z pada bidang (200 titik acak, deviasi maks) | 0 m | 5.68434188608e-13 m | 5.7e-13 | 0.000001 | ✅ lulus |
+| Interpolasi Z pada bidang (200 titik acak, deviasi maks) | 0 m | 5.54223333893e-13 m | 5.5e-13 | 0.000001 | ✅ lulus |
 | Z sepanjang breakline crest (deviasi maks) | 0 m | 0 m | 0.0e+0 | 0.000001 | ✅ lulus |
 | Sisi segitiga yang memotong breakline | 0 buah | 0 buah | 0.0e+0 | 0 | ✅ lulus |
 | Persilangan breakline beda Z terdeteksi sebagai error | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
@@ -48,7 +48,7 @@ Setiap uji membandingkan hasil MineGeo dengan nilai teoretis yang diketahui past
 | Penyederhanaan 5 cm: vertex berkurang, bentuk menyimpang < 5 cm | benar 208 → 64 | benar 208 → 64 | 0.0e+0 | 0 | ✅ lulus |
 | Batas polygon: kontur tertutup terpotong jadi 1 busur di dalam batas | benar 1 | benar 1 | 0.0e+0 | 0 | ✅ lulus |
 | Panjang busur setengah lingkaran r 20 m | 62.8318530718 m | 62.8224029779 m | 9.5e-3 | 0.5 | ✅ lulus |
-| Kontur 500 rb segitiga, 99 level < 4 dtk (0.37 dtk) | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| Kontur 500 rb segitiga, 99 level < 4 dtk (0.31 dtk) | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
 
 ## 4. Volume (metode eksak segitiga TIN)
 
@@ -439,3 +439,19 @@ Setiap uji membandingkan hasil MineGeo dengan nilai teoretis yang diketahui past
 | Extend diagonal 45° ke x = 30: jarak = 20·√2 | 28.2842712475 m | 28.2842712475 m | 3.6e-15 | 1e-9 | ✅ lulus |
 | Ujung terdekat dari klik | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
 | Snap perpotongan: parameter t = 0,5 | 0.5  | 0.5  | 0.0e+0 | 1e-12 | ✅ lulus |
+
+## 27. Pencarian tabel atribut (teks, angka, rentang, kolom:syarat)
+
+| Uji | Nilai seharusnya | Hasil MineGeo | Deviasi | Toleransi | Status |
+|---|---|---|---|---|---|
+| Teks mengandung (abaikan besar/kecil) → 1 | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| Kolom:teks → 1,2 | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| Teks persis "PIT A" → 1 | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| Angka > pada kolom → 2 | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| Rentang sn:5..10 → 1,3 | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| Koma desimal z:<=552,3 → 1 | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| DAN (spasi) → 2 | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| ATAU ( | ) → 1,3 | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| Nilai kosong tidak lolos banding angka → 1,2 | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| Kueri kosong = semua → 1,2,3 | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| Tidak sama <> → 1,3 | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |

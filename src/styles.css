@@ -733,7 +733,7 @@ body.rowdrag, body.rowdrag * { cursor: grabbing !important; user-select: none !i
 .attrpanel .atcnt { margin-right: 4px; }
 .attrpanel .atsep { width: 1px; height: 20px; background: var(--border); margin: 0 3px; }
 .attrpanel .atchk { display: flex; align-items: center; gap: 4px; white-space: nowrap; cursor: pointer; }
-.attrpanel .atq { width: 130px; padding: 3px 6px; }
+.attrpanel .atq { width: 210px; padding: 3px 6px; }
 .attrpanel .atx { margin-left: auto; width: 26px; height: 26px; border: 0; background: transparent; color: var(--muted); cursor: pointer; border-radius: 6px; }
 .attrpanel .atx:hover { background: var(--hover); color: var(--text); }
 .attrpanel .atgrid { flex: 1; display: flex; flex-direction: column; min-height: 0; overflow: hidden; }
@@ -746,6 +746,12 @@ body.rowdrag, body.rowdrag * { cursor: grabbing !important; user-select: none !i
 .attrpanel .atr:nth-child(odd) { background: color-mix(in srgb, var(--panel-2) 60%, transparent); }
 .attrpanel .atr:hover { background: var(--hover); }
 .attrpanel .atr.sel { background: color-mix(in srgb, var(--accent) 22%, transparent); }
+.attrpanel .atr.mark { box-shadow: inset 3px 0 0 #facc15; }
+.attrpanel .atd.atzoom { text-align: center; color: var(--accent); cursor: zoom-in; font-style: normal; }
+.attrpanel .atd.atzoom:hover { background: var(--hover); }
+.attrpanel .atseg { display: inline-flex; } .attrpanel .atseg .btn { border-radius: 0; } .attrpanel .atseg .btn:first-child { border-radius: 6px 0 0 6px; } .attrpanel .atseg .btn:last-child { border-radius: 0 6px 6px 0; margin-left: -1px; }
+.attrpanel .atseg .btn.on { background: color-mix(in srgb, var(--accent) 25%, transparent); border-color: var(--accent); color: var(--text); }
+.attrpanel .atqx { width: 20px; height: 22px; margin-left: -4px; border: 0; background: transparent; color: var(--muted); cursor: pointer; }
 .attrpanel .atd { flex: none; padding: 4px 6px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; border-right: 1px solid color-mix(in srgb, var(--border) 60%, transparent); user-select: text; }
 .attrpanel .atd.num { text-align: right; font-variant-numeric: tabular-nums; } .attrpanel .atd.geo { color: var(--muted); }
 .attrpanel .atcell-in { width: 100%; height: 20px; padding: 1px 4px; font-size: 12px; margin: -3px 0; }

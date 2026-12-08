@@ -25,6 +25,7 @@ import * as GO from '../src/js/gisoverlay.js';
 import * as SEC from '../src/js/section.js';
 import * as PL from '../src/js/plot.js';
 import * as TR from '../src/js/trim.js';
+import { compileQuery } from '../src/js/tsearch.js';
 import { readFileSync as rfs } from 'fs';
 
 const R = [];
@@ -893,6 +894,23 @@ sec('26. Trim & extend ala AutoCAD (Z ikut kemiringan / tetap / dari batas)');
   checkTrue('Ujung terdekat dari klik', TR.nearEnd(a, 0.2) === 'start' && TR.nearEnd(a, 0.8) === 'end');
   const hx = TR.screenX([0, 0], [10, 10], [0, 10], [10, 0]);
   check('Snap perpotongan: parameter t = 0,5', 0.5, hx.t, 1e-12, '');
+}
+
+sec('27. Pencarian tabel atribut (teks, angka, rentang, kolom:syarat)');
+{
+  const rows = [{ ID: 1, SN: 5, X: 536420.5, Z: 552.3, DESC: 'BM-01', NAMA: 'PIT A' }, { ID: 2, SN: 12, X: 536500, Z: 560, DESC: 'toe', NAMA: 'PIT B' }, { ID: 3, SN: 7, X: 536600, Z: null, DESC: '', NAMA: 'Disposal' }];
+  const f = (q) => rows.filter(compileQuery(q)).map(r => r.ID).join(',');
+  checkTrue('Teks mengandung (abaikan besar/kecil) → 1', f('bm') === '1');
+  checkTrue('Kolom:teks → 1,2', f('nama:pit') === '1,2');
+  checkTrue('Teks persis "PIT A" → 1', f('NAMA:"PIT A"') === '1');
+  checkTrue('Angka > pada kolom → 2', f('z:>555') === '2');
+  checkTrue('Rentang sn:5..10 → 1,3', f('sn:5..10') === '1,3');
+  checkTrue('Koma desimal z:<=552,3 → 1', f('z:<=552,3') === '1');
+  checkTrue('DAN (spasi) → 2', f('pit z:>555') === '2');
+  checkTrue('ATAU ( | ) → 1,3', f('bm | disposal') === '1,3');
+  checkTrue('Nilai kosong tidak lolos banding angka → 1,2', f('z:>0') === '1,2');
+  checkTrue('Kueri kosong = semua → 1,2,3', f('') === '1,2,3');
+  checkTrue('Tidak sama <> → 1,3', f('sn:<>12') === '1,3');
 }
 
 const pass = R.filter(r => r.ok).length;
