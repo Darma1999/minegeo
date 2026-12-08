@@ -1,11 +1,15 @@
 {
   "name": "minegeo",
   "productName": "MineGeo",
-  "version": "6.3.3",
+  "version": "6.4.0",
   "description": "MineGeo - aplikasi desktop survey & perencanaan tambang (string, DTM, volume, penampang, 3D)",
   "author": "Darma Setiawan",
   "license": "GPL-3.0-only",
   "main": "main.js",
+  "minegeoUpdate": {
+    "repo": "Darma1999/minegeo-releases",
+    "channel": "stable"
+  },
   "scripts": {
     "bundle": "esbuild src/js/app.js --bundle --format=iife --target=chrome120 --outfile=src/dist/app.bundle.js --minify --sourcemap && esbuild src/js/overlay.js --bundle --format=iife --target=chrome120 --outfile=src/dist/overlay.bundle.js --minify --sourcemap",
     "start": "npm run bundle && electron .",
@@ -35,6 +39,7 @@
       "main.js",
       "preload.js",
       "cadworker.js",
+      "updater/**/*",
       "src/index.html",
       "src/styles.css",
       "src/logo.svg",

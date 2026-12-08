@@ -1,0 +1,87 @@
+# MineGeo - uji end-to-end pembaruan di Windows (dipakai .github/workflows/update-e2e.yml)
+#   1. pasang MineGeo lama (1.0.0) per pengguna, buat data pengguna penanda
+#   2. uji ROLLBACK: manifest menjanjikan 1.0.5 tetapi installer menghasilkan 1.0.1 → helper harus memulihkan 1.0.0
+#   3. uji PEMBARUAN: manifest 1.0.1 → aplikasi 1.0.0 memperbarui dirinya sendiri lewat updater in-app
+#   4. periksa: versi, folder sama, satu entri uninstall, shortcut, data pengguna, cadangan, unduh lanjut (Range)
+param([string]$Old, [string]$New, [string]$Feed)
+$ErrorActionPreference = 'Stop'
+$fails = 0
+function Ok([bool]$c, [string]$m) { if ($c) { Write-Host "  [LULUS] $m" -ForegroundColor Green } else { Write-Host "::error::[GAGAL] $m"; $script:fails++ } }
+function Uninstall-Entries { @(Get-ChildItem HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall, HKLM:\Software\Microsoft\Windows\CurrentVersion\Uninstall -ErrorAction SilentlyContinue | ForEach-Object { Get-ItemProperty $_.PSPath } | Where-Object { $_.DisplayName -like 'MineGeo*' }) }
+$Feed = (Resolve-Path $Feed).Path
+$New = (Resolve-Path $New).Path
+$port = 8765
+$srv = Start-Process node -ArgumentList @("tests/e2e/feed-server.cjs", "`"$Feed`"", $port, 25000000) -PassThru -NoNewWindow -RedirectStandardOutput e2e\feed-server.log
+Start-Sleep 2
+
+Write-Host '== Pasang MineGeo 1.0.0'
+$p = Start-Process (Resolve-Path $Old).Path -ArgumentList '/S', '/currentuser' -Wait -PassThru
+Ok ($p.ExitCode -eq 0) "installer 1.0.0 selesai (kode $($p.ExitCode))"
+$e = Uninstall-Entries
+Ok ($e.Count -eq 1) "satu entri uninstall MineGeo (ada $($e.Count))"
+$dir = ([string]$e[0].InstallLocation).Trim('"').TrimEnd('\')
+$exe = Join-Path $dir 'MineGeo.exe'
+Write-Host "  folder instalasi: $dir"
+Ok ((Get-Item $exe).VersionInfo.ProductVersion -like '1.0.0*') "MineGeo.exe versi 1.0.0"
+$asar0 = (Get-FileHash (Join-Path $dir 'resources\app.asar')).Hash
+$ud = Join-Path $env:APPDATA 'MineGeo'
+New-Item -ItemType Directory -Force $ud | Out-Null
+Set-Content (Join-Path $ud 'e2e-marker.txt') 'data-pengguna-123' -Encoding ascii
+$desk = Join-Path ([Environment]::GetFolderPath('Desktop')) 'MineGeo.lnk'
+$start = Join-Path $env:APPDATA 'Microsoft\Windows\Start Menu\Programs\MineGeo.lnk'
+$hadDesk = Test-Path $desk; $hadStart = Test-Path $start
+Write-Host "  shortcut desktop: $hadDesk, start menu: $hadStart"
+
+function Invoke-Update([string]$version, [string]$name) {
+  node scripts/make-update-manifest.cjs --installer $New --version $version --out (Join-Path $Feed 'minegeo-update.json') --notes "Uji E2E $version"
+  $out = Join-Path (Resolve-Path e2e).Path $name
+  if (Test-Path $out) { Remove-Item $out -Recurse -Force }
+  New-Item -ItemType Directory -Force $out | Out-Null
+  $env:MINEGEO_UPDATE_SELFTEST = $out
+  $env:MINEGEO_UPDATE_FEED = "http://127.0.0.1:$port/"
+  Start-Process $exe
+  $deadline = (Get-Date).AddMinutes(10)
+  while ((Get-Date) -lt $deadline -and -not (Test-Path (Join-Path $out 'result.json'))) { Start-Sleep 2 }
+  Remove-Item Env:MINEGEO_UPDATE_SELFTEST, Env:MINEGEO_UPDATE_FEED
+  Start-Sleep 3
+  if (-not (Test-Path (Join-Path $out 'result.json'))) { Write-Host '::error::result.json tidak muncul'; Get-Content "$env:LOCALAPPDATA\MineGeo-Updater\updater.log" -ErrorAction SilentlyContinue; exit 1 }
+  $r = Get-Content (Join-Path $out 'result.json') -Raw | ConvertFrom-Json
+  $d = $null; if (Test-Path (Join-Path $out 'download.json')) { $d = Get-Content (Join-Path $out 'download.json') -Raw | ConvertFrom-Json }
+  Write-Host "  hasil: $($r | ConvertTo-Json -Compress)"
+  if ($d) { Write-Host "  unduh: $($d | ConvertTo-Json -Compress)" }
+  return @{ r = $r; d = $d }
+}
+
+Write-Host '== Uji ROLLBACK (manifest 1.0.5, installer berisi 1.0.1)'
+$x = Invoke-Update '1.0.5' 'rollback'
+Ok ($x.r.status -eq 'rolled-back') "status rolled-back (dapat: $($x.r.status) - $($x.r.message))"
+Ok ($x.r.runningVersion -eq '1.0.0') "versi lama 1.0.0 dijalankan ulang setelah rollback (dapat $($x.r.runningVersion))"
+Ok ((Get-Item $exe).VersionInfo.ProductVersion -like '1.0.0*') "MineGeo.exe kembali ke 1.0.0"
+Ok ((Get-FileHash (Join-Path $dir 'resources\app.asar')).Hash -eq $asar0) "berkas program identik dengan sebelum pembaruan (app.asar)"
+Ok ((Uninstall-Entries).Count -eq 1) "tetap satu entri uninstall"
+Ok ((Uninstall-Entries)[0].DisplayVersion -eq '1.0.0') "registry DisplayVersion dipulihkan ke 1.0.0 (dapat $((Uninstall-Entries)[0].DisplayVersion))"
+Ok ($x.d -and $x.d.resumedFrom -gt 0 -and $x.d.resumeStatus -eq 206) "unduhan dijeda lalu dilanjutkan dengan HTTP Range (dari byte $($x.d.resumedFrom))"
+
+Write-Host '== Uji PEMBARUAN 1.0.0 -> 1.0.1'
+$y = Invoke-Update '1.0.1' 'update'
+Ok ($y.r.status -eq 'success') "status success (dapat: $($y.r.status) - $($y.r.message))"
+Ok ($y.r.runningVersion -eq '1.0.1') "MineGeo 1.0.1 berjalan otomatis setelah pembaruan (dapat $($y.r.runningVersion))"
+Ok ((Get-Item $exe).VersionInfo.ProductVersion -like '1.0.1*') "MineGeo.exe di folder yang sama sekarang 1.0.1"
+Ok (([string]$y.r.installDir).TrimEnd('\') -ieq $dir) "folder instalasi sama: $($y.r.installDir)"
+$e2 = Uninstall-Entries
+Ok ($e2.Count -eq 1) "tidak ada instalasi kedua (entri uninstall: $($e2.Count))"
+Ok ($e2[0].DisplayVersion -eq '1.0.1') "registry DisplayVersion 1.0.1"
+Ok ((([string]$e2[0].InstallLocation).Trim('"').TrimEnd('\')) -ieq $dir) "registry InstallLocation tetap"
+if ($hadDesk) { Ok (Test-Path $desk) 'shortcut desktop tetap ada' }
+if ($hadStart) { Ok (Test-Path $start) 'shortcut Start Menu tetap ada' }
+Ok ((Get-Content (Join-Path $ud 'e2e-marker.txt') -Raw).Trim() -eq 'data-pengguna-123') 'data pengguna (userData) utuh'
+$cb = @(Get-ChildItem "$env:LOCALAPPDATA\MineGeo-Updater\config-backup" -Directory -ErrorAction SilentlyContinue)
+Ok ($cb.Count -ge 1 -and (Test-Path (Join-Path $cb[0].FullName 'e2e-marker.txt'))) "cadangan pengaturan dibuat sebelum memasang ($($cb.Count) cadangan)"
+Ok (-not (Test-Path "$env:LOCALAPPDATA\MineGeo-Updater\app-backup")) 'cadangan rollback dibersihkan setelah berhasil'
+Ok ($y.d -and $y.d.verify.sha256Ok) "SHA-256 terverifikasi ($($y.d.verify.sha256))"
+Start-Sleep 2
+Ok (@(Get-Process MineGeo -ErrorAction SilentlyContinue).Count -eq 0) 'tidak ada proses MineGeo tertinggal'
+
+try { Stop-Process -Id $srv.Id -Force } catch { }
+if ($fails) { Write-Host "::error::$fails pemeriksaan gagal"; exit 1 }
+Write-Host 'SEMUA PEMERIKSAAN LULUS' -ForegroundColor Green

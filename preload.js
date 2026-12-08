@@ -36,6 +36,19 @@ contextBridge.exposeInMainWorld('mg', {
   forceClose: () => ipcRenderer.send('app:force-close'),
   onCloseRequest: (fn) => ipcRenderer.on('app:close-request', () => fn()),
   onOpenProject: (fn) => ipcRenderer.on('app:open-project', (_e, p) => fn(p)),
+  // Software Update Center
+  update: {
+    get: () => ipcRenderer.invoke('upd:get'),
+    check: () => ipcRenderer.invoke('upd:check'),
+    download: () => ipcRenderer.invoke('upd:download'),
+    pause: () => ipcRenderer.invoke('upd:pause'),
+    cancel: () => ipcRenderer.invoke('upd:cancel'),
+    install: () => ipcRenderer.invoke('upd:install'),
+    later: () => ipcRenderer.invoke('upd:later'),
+    set: (o) => ipcRenderer.invoke('upd:set', o),
+    ack: () => ipcRenderer.invoke('upd:ack'),
+    onStatus: (fn) => { const h = (_e, s) => fn(s); ipcRenderer.on('upd:status', h); return () => ipcRenderer.removeListener('upd:status', h); }
+  },
   // jendela Foto Udara
   overlay: {
     open: () => ipcRenderer.invoke('overlay:open'),

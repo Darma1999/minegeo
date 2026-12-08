@@ -1,6 +1,6 @@
 # Laporan uji akurasi MineGeo
 
-Tanggal: 2026-12-08 • 363/363 uji lulus
+Tanggal: 2026-12-08 • 376/376 uji lulus
 
 Setiap uji membandingkan hasil MineGeo dengan nilai teoretis yang diketahui pasti (rumus geometri, bidang analitik, nilai referensi UTM). Koordinat uji memakai angka UTM besar (E 538.000, N 9.935.000) untuk memastikan tidak ada kehilangan presisi.
 
@@ -48,7 +48,7 @@ Setiap uji membandingkan hasil MineGeo dengan nilai teoretis yang diketahui past
 | Penyederhanaan 5 cm: vertex berkurang, bentuk menyimpang < 5 cm | benar 208 → 64 | benar 208 → 64 | 0.0e+0 | 0 | ✅ lulus |
 | Batas polygon: kontur tertutup terpotong jadi 1 busur di dalam batas | benar 1 | benar 1 | 0.0e+0 | 0 | ✅ lulus |
 | Panjang busur setengah lingkaran r 20 m | 62.8318530718 m | 62.8224029779 m | 9.5e-3 | 0.5 | ✅ lulus |
-| Kontur 500 rb segitiga, 99 level < 4 dtk (0.32 dtk) | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| Kontur 500 rb segitiga, 99 level < 4 dtk (0.27 dtk) | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
 
 ## 4. Volume (metode eksak segitiga TIN)
 
@@ -517,3 +517,21 @@ Setiap uji membandingkan hasil MineGeo dengan nilai teoretis yang diketahui past
 | Disposal dari target 300.000 m³: volume desain | 300000 m³ | 299705.926829 m³ | 2.9e+2 | 600 | ✅ lulus |
 | Target melebihi kapasitas batas → dilaporkan (volume maksimum) | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
 | Pit di lereng: galian di atas crest > target → elevasi dasar dinaikkan, volume = target | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+
+## 31. Pembaruan perangkat lunak: versi, manifest, unduh lanjut (Range), jeda, verifikasi SHA-256 & tanda tangan
+
+| Uji | Nilai seharusnya | Hasil MineGeo | Deviasi | Toleransi | Status |
+|---|---|---|---|---|---|
+| Versi 6.4.0 > 6.3.3, 6.10.0 > 6.9.9, 1.0.1 > 1.0.0 | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| Versi sama = 0, pra-rilis 1.2.0-beta < 1.2.0, tidak turun versi | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| Manifest valid: paket x64 terpilih; Windows ARM64 memakai paket x64 | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| Manifest ditolak: aplikasi lain, nama berkas berbahaya, SHA-256 salah, kanal beta | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| Jeda: unduhan berhenti, berkas sebagian disimpan (bukan berkas jadi) | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| Lanjut: diminta dari byte terakhir (HTTP 206, ikut pengalihan), hasil utuh & SHA-256 cocok | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| Server tanpa dukungan Range: unduh ulang dari awal (HTTP 200), hasil tetap utuh | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| Sisa unduhan milik paket lain diabaikan (mulai dari 0) | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| Ukuran paket di server ≠ manifest → ditolak | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| Kecepatan unduh (5 MB dalam 2 dtk) | 2621440.000 B/dtk | 2621440.000 B/dtk | 0.0e+0 | 1 | ✅ lulus |
+| Sisa waktu (10 MB pada 2,5 MB/dtk) | 4 dtk | 4 dtk | 0.0e+0 | 0 | ✅ lulus |
+| Tanda tangan manifest sah diterima; manifest diubah 1 karakter ditolak | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| URL rilis GitHub dipatok ke tag yang sama dengan manifest | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |

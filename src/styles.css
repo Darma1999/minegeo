@@ -881,3 +881,24 @@ body.rowdrag, body.rowdrag * { cursor: grabbing !important; user-select: none !i
 .dsgpanel .dsside1 .dstab input { width: 100%; }
 .dsgpanel .dsbtnrow { display: flex; gap: 6px; flex-wrap: wrap; margin: 6px 0; }
 .dsgpanel .dsbal { margin-top: 6px; display: flex; flex-direction: column; gap: 4px; }
+
+/* Software Update Center */
+.updc { display: flex; flex-direction: column; gap: 8px; min-width: 460px; }
+.updc-head { display: flex; align-items: center; gap: 12px; }
+.updc-head h3 { margin: 0; }
+.updc-logo { width: 52px; height: 52px; background: url(logo.svg) center/contain no-repeat; flex: none; }
+.updc-ver td:first-child { width: 150px; }
+.updc-st { font-weight: 600; }
+.updc-st.st-available, .updc-st.st-ready, .updc-st.st-success, .updc-st.st-up-to-date { color: var(--accent); }
+.updc-st.st-failed { color: var(--danger); }
+.updc-err { padding: 8px 10px; border-radius: 6px; border: 1px solid var(--danger); color: var(--danger); background: color-mix(in srgb, var(--danger) 10%, transparent); }
+.updc-ok { padding: 8px 10px; border-radius: 6px; border: 1px solid var(--accent); background: color-mix(in srgb, var(--accent) 10%, transparent); }
+.updc-bar { height: 10px; border-radius: 5px; background: var(--panel-2); border: 1px solid var(--border); overflow: hidden; }
+.updc-bar i { display: block; height: 100%; background: linear-gradient(90deg, var(--accent), var(--accent-2)); transition: width .2s linear; }
+.updc-prog { font-variant-numeric: tabular-nums; }
+.updc-btns { display: flex; gap: 6px; flex-wrap: wrap; }
+.updc-notes { max-height: 200px; overflow: auto; padding: 6px 10px; border: 1px solid var(--border); border-radius: 6px; background: var(--panel-2); }
+.updc-notes h4 { margin: 8px 0 4px; } .updc-notes p { margin: 4px 0; } .updc-notes ul { margin: 4px 0; padding-left: 18px; }
+.updc-more summary { cursor: pointer; color: var(--muted); }
+.updc-more td:last-child { word-break: break-all; }
+.updc-link { flex-direction: row !important; align-items: center; justify-content: space-between; border-top: 1px solid var(--border); padding-top: 8px; margin-top: 4px; }

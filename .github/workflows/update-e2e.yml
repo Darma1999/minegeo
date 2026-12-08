@@ -1,0 +1,62 @@
+name: Uji E2E Pembaruan (Windows)
+
+# Uji nyata di Windows: pasang MineGeo 1.0.0, lalu biarkan updater in-app memperbarui ke 1.0.1
+# (cek manifest → unduh dengan jeda & lanjut → verifikasi SHA-256 → helper → installer NSIS di folder yang sama
+# → jalankan ulang), plus uji rollback (installer tidak menghasilkan versi yang dijanjikan → versi lama dipulihkan).
+on:
+  workflow_dispatch:
+  push:
+    branches: [ main, 'claude/**' ]
+    paths:
+      - 'updater/**'
+      - 'main.js'
+      - 'package.json'
+      - 'scripts/make-update-manifest.cjs'
+      - 'tests/e2e/**'
+      - '.github/workflows/update-e2e.yml'
+
+jobs:
+  e2e:
+    runs-on: windows-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+      - run: npm ci
+      - name: Build installer 1.0.0 dan 1.0.1
+        shell: pwsh
+        env:
+          CSC_IDENTITY_AUTO_DISCOVERY: false
+        run: |
+          $ErrorActionPreference = 'Stop'
+          New-Item -ItemType Directory -Force e2e\old, e2e\feed | Out-Null
+          npm version 1.0.0 --no-git-tag-version --allow-same-version
+          npm run dist
+          if ($LASTEXITCODE) { exit 1 }
+          Move-Item release\MineGeo-Setup-1.0.0.exe e2e\old\
+          Remove-Item release -Recurse -Force
+          npm version 1.0.1 --no-git-tag-version
+          npm run dist
+          if ($LASTEXITCODE) { exit 1 }
+          Move-Item release\MineGeo-Setup-1.0.1.exe e2e\feed\
+      - name: Uji pembaruan 1.0.0 → 1.0.1 (+ rollback)
+        shell: pwsh
+        run: ./tests/e2e/update-e2e.ps1 -Old e2e\old\MineGeo-Setup-1.0.0.exe -New e2e\feed\MineGeo-Setup-1.0.1.exe -Feed e2e\feed
+      - name: Log updater
+        if: always()
+        shell: pwsh
+        run: |
+          Get-Content "$env:LOCALAPPDATA\MineGeo-Updater\updater.log" -ErrorAction SilentlyContinue
+          Get-ChildItem e2e -Recurse -Filter *.json | ForEach-Object { "== $($_.FullName)"; Get-Content $_.FullName }
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: update-e2e-logs
+          path: |
+            ~/AppData/Local/MineGeo-Updater/*.log
+            ~/AppData/Local/MineGeo-Updater/*.json
+            ~/AppData/Local/MineGeo-Updater/helper/job.json
+            e2e/**/*.json

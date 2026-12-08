@@ -17,6 +17,11 @@ permissions:
 jobs:
   build:
     runs-on: windows-latest
+    env:
+      # secret opsional (tidak pernah masuk ke aplikasi):
+      #   RELEASES_TOKEN      : token GitHub berizin "Contents: write" ke repo rilis publik (sumber pembaruan in-app)
+      #   UPDATE_SIGNING_KEY  : kunci privat Ed25519 untuk menandatangani manifest (lihat scripts/update-keygen.cjs)
+      HAS_RELEASES_TOKEN: ${{ secrets.RELEASES_TOKEN != '' }}
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -35,20 +40,47 @@ jobs:
         env:
           CSC_IDENTITY_AUTO_DISCOVERY: false
 
+      - name: Manifest pembaruan (versi, ukuran, SHA-256, catatan rilis)
+        id: man
+        shell: bash
+        env:
+          UPDATE_SIGNING_KEY: ${{ secrets.UPDATE_SIGNING_KEY }}
+        run: |
+          node scripts/make-update-manifest.cjs
+          echo "version=$(node -p "require('./package.json').version")" >> "$GITHUB_OUTPUT"
+          echo "repo=$(node -p "(require('./package.json').minegeoUpdate||{}).repo||''")" >> "$GITHUB_OUTPUT"
+
       - name: Upload installer (Artifacts)
         uses: actions/upload-artifact@v4
         with:
           name: MineGeo-Setup-Windows
-          path: release/*.exe
+          path: |
+            release/*.exe
+            release/minegeo-update.json*
           retention-days: 30
 
       - name: Publish GitHub Release
         uses: softprops/action-gh-release@v2
         with:
           tag_name: build-${{ github.run_number }}
-          name: MineGeo build ${{ github.run_number }}
-          body: |
-            Installer MineGeo untuk Windows 10/11 (64-bit).
-            Unduh file **MineGeo-Setup-*.exe** di bawah, lalu jalankan.
-            Jika muncul "Windows protected your PC", klik **More info** lalu **Run anyway**.
-          files: release/*.exe
+          name: MineGeo ${{ steps.man.outputs.version }} (build ${{ github.run_number }})
+          body_path: build/release-notes.md
+          files: |
+            release/*.exe
+            release/minegeo-update.json*
+
+      # Sumber pembaruan in-app: repo ini privat, jadi berkas rilisnya tidak bisa diunduh aplikasi tanpa token.
+      # Installer + manifest diterbitkan juga ke repo rilis PUBLIK (hanya berisi installer, tanpa kode sumber).
+      - name: Publish ke repo rilis publik (sumber pembaruan in-app)
+        if: env.HAS_RELEASES_TOKEN == 'true'
+        uses: softprops/action-gh-release@v2
+        with:
+          repository: ${{ steps.man.outputs.repo }}
+          token: ${{ secrets.RELEASES_TOKEN }}
+          tag_name: v${{ steps.man.outputs.version }}-build${{ github.run_number }}
+          name: MineGeo ${{ steps.man.outputs.version }}
+          body_path: build/release-notes.md
+          make_latest: true
+          files: |
+            release/*.exe
+            release/minegeo-update.json*

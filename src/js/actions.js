@@ -1,5 +1,6 @@
 // MineGeo - perintah: file, impor/ekspor, DTM, kontur, volume, dsb.
 import { parseSnRange } from './tsearch.js';
+import { openUpdateCenter } from './updateui.js';
 import { S, emit, addLayer, addItem, addDTM, getLayer, getDTM, activeLayer, checkpoint, serialize, loadProject, resetProject, selected, selItems, setSel, undo, redo, extent, newId, setLocked, isLocked } from './state.js';
 import * as E from './edit.js';
 import { parseSSI, newStyle, autoStyles, invalidateStyles, setStyleForSn, LINE_TYPES, MARKERS, effStyle, labelsFor, setStrLabel, styleForSn } from './styles.js';
@@ -2450,7 +2451,13 @@ export async function settingsDialog() {
     { key: 'pa', label: 'Desimal luas & volume', type: 'select', value: String(st.prec.area), options: [0, 1, 2, 3].map(n => ({ value: String(n), label: String(n) })) },
     { key: 'pang', label: 'Format sudut / azimuth', type: 'select', value: st.prec.angle, options: [{ value: 'dms', label: 'Derajat-menit-detik (45°12\'30.00")' }, { value: 'deg', label: 'Derajat desimal (45.2083°)' }] },
     { key: 'grid', label: 'Tampilkan grid koordinat', type: 'checkbox', value: st.grid }
-  ], { okText: 'Terapkan' });
+  ], { okText: 'Terapkan', onMount: (body) => {
+    const d = document.createElement('div'); d.className = 'frow updc-link';
+    d.innerHTML = '<span>Pembaruan perangkat lunak</span><button class="btn" type="button">⬆ Software Update Center…</button>';
+    d.querySelector('button').onclick = () => openUpdateCenter();
+    d.style.borderTop = 'none'; d.style.borderBottom = '1px solid var(--border)'; d.style.paddingBottom = '8px';
+    body.prepend(d);
+  } });
   if (!v) return;
   st.zExag = v.zExag > 0 ? v.zExag : 1; st.vexag = v.vexag > 0 ? v.vexag : 1;
   st.defaultZ = isFinite(v.defaultZ) ? v.defaultZ : 0; st.grid = v.grid;
@@ -2476,6 +2483,7 @@ export function help() {
     ['Ctrl+K / CARI', 'Cari perintah apa saja berdasarkan nama, menu, atau singkatan'],
     ['Klik kanan', 'Menu cepat: pindah, putar, offset, sembunyikan string, hapus, gambar, tampilkan semua'],
     ['KEYS', 'Daftar lengkap pintasan keyboard (Alt+huruf untuk alat, F-key, Ctrl)'],
+    ['UPDATE', 'Pembaruan Perangkat Lunak (File → Pengaturan): periksa versi baru, unduh di dalam aplikasi (jeda / lanjut / batal), verifikasi SHA-256, pasang & mulai ulang otomatis; rollback bila gagal'],
     ['F2 / K', 'Ketik koordinat: X,Y,Z, relatif ΔX ΔY, atau jarak & azimuth; jendela tetap terbuka untuk titik berikutnya'],
     ['NS / kolom Str di toolbar', 'Nomor string & deskripsi untuk titik / garis / polygon berikutnya'],
     ['LJ / Alt+C', 'Lanjutkan garis dari ujung / titik mandiri / cabang'],

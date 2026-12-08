@@ -29,6 +29,12 @@ npm run dist                # bundle + electron-builder NSIS installer (Windows 
 - `preload.js` — exposes `window.mg` (aka `api` in renderer modules). Renderer code must check `api` before using it.
 - Renderer: `src/index.html` + `src/js/app.js` (bundled). A second window, the aerial-photo overlay (`src/overlay.html`, `src/js/overlay.js`), is synced with the main window through `mg.overlay`.
 
+### Software update (separate module)
+- `updater/core.js` (pure, tested in sec 31 of `tests/accuracy.mjs`): version compare, manifest validation, Range-resume downloader, SHA-256, Ed25519 manifest signature. `updater/updater.js` (main process): state machine + IPC `upd:*` (preload `mg.update`), downloads via Electron `net` (system proxy), verifies, writes a job and launches `updater/update-helper.ps1` (PowerShell 5.1, detached) which backs up `userData` and the install folder, runs the NSIS installer `/S --updated` into the same folder, verifies the exe version, rolls back on failure and relaunches. Renderer UI: `src/js/updateui.js` (menu File → Pembaruan Perangkat Lunak, `UPDATE`, button in Pengaturan).
+- Feed: public repo `minegeoUpdate.repo` (package.json) `releases/latest/download/minegeo-update.json`, made by `scripts/make-update-manifest.cjs` in `build-windows.yml` (needs secret `RELEASES_TOKEN`; the source repo is private). Never put tokens in the app.
+- Real Windows test: `.github/workflows/update-e2e.yml` + `tests/e2e/update-e2e.ps1` (uses env `MINEGEO_UPDATE_SELFTEST` / `MINEGEO_UPDATE_FEED`, which only run the updater, no main window).
+- Release notes for the next version go in `build/release-notes.md`.
+
 ### Renderer core (read these first)
 - `state.js` — the single global state `S` (`S.project.layers[].items[]`, `S.project.dtms`, `S.sel`, `S.tool`, `S.settings`), a tiny event bus (`on`/`emit`), undo/redo, project save/load.
   - Data model: a layer item is `{ id, type: 'line' | 'points', sn (string number), closed, pts: [[x, y, z, desc], …], style?, attr?, hidden? }`. Coordinates are real UTM doubles (the view uses a local origin for precision).

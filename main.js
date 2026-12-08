@@ -6,6 +6,7 @@ const path = require('path');
 const { Worker } = require('worker_threads');
 const fs = require('fs');
 const lic = require('./lisensi');
+const updater = require('./updater/updater');
 
 let win = null;
 let licWin = null;
@@ -91,7 +92,16 @@ function bukaJendelaLisensi(pesan) {
   licWin.on('closed', () => { licWin = null; });
 }
 
+// tutup aman untuk pemasangan pembaruan (pekerjaan sudah disimpan / dikonfirmasi di jendela utama)
+function quitForUpdate() {
+  forceClose = true;
+  for (const w of BrowserWindow.getAllWindows()) { try { w.destroy(); } catch { } }
+  app.quit();
+}
+
 function mulaiAplikasi() {
+  updater.init({ quit: quitForUpdate });
+  if (updater.selftestActive) { updater.runSelftest(); return; }
   const s = lic.statusLokal();
   if (!s.ok) { bukaJendelaLisensi(s.pesan); return; }
   createWindow();

@@ -1,0 +1,233 @@
+# MineGeo - updater helper (proses terpisah dari aplikasi)
+#
+# Dijalankan oleh MineGeo (updater/updater.js) sesaat sebelum aplikasi menutup diri. Langkah:
+#   1. tunggu MineGeo benar-benar tertutup
+#   2. cadangkan data pengguna / pengaturan (userData) -> MineGeo-Updater\config-backup\<waktu>
+#   3. cadangkan folder program lama + kunci registry uninstall -> untuk rollback
+#   4. jalankan installer NSIS mode pembaruan (/S --updated) ke folder instalasi yang SAMA
+#      (izin administrator lewat UAC resmi Windows hanya bila folder instalasi tidak bisa ditulis)
+#   5. periksa hasil (kode keluar, MineGeo.exe ada, versi file = versi baru); gagal -> pulihkan cadangan
+#   6. jalankan MineGeo, tunggu tanda "berhasil berjalan" dari versi baru; tidak ada -> pulihkan versi lama
+# Status ditulis ke job-status.json (dibaca aplikasi), log ke updater.log.
+param(
+  [Parameter(Mandatory = $true)][string]$JobFile,
+  [ValidateSet('main', 'install', 'restore')][string]$Phase = 'main'
+)
+$ErrorActionPreference = 'Stop'
+$job = [IO.File]::ReadAllText($JobFile, [Text.Encoding]::UTF8) | ConvertFrom-Json
+$exe = Join-Path $job.installDir $job.exeName
+$finalPhases = @('success', 'rolled-back', 'failed')
+
+function Write-Log([string]$m) {
+  $line = (Get-Date).ToString('yyyy-MM-dd HH:mm:ss') + " [helper:$Phase] " + $m
+  try { [IO.File]::AppendAllText($job.logFile, $line + "`r`n", (New-Object Text.UTF8Encoding($false))) } catch { }
+}
+function Set-Status([string]$p, [string]$msg, [hashtable]$extra) {
+  $o = [ordered]@{ id = $job.id; phase = $p; message = $msg; from = $job.from; to = $job.to; at = (Get-Date).ToString('o'); final = ($finalPhases -contains $p) }
+  if ($extra) { foreach ($k in $extra.Keys) { $o[$k] = $extra[$k] } }
+  $json = $o | ConvertTo-Json -Depth 5
+  $tmp = $job.statusFile + '.tmp'
+  [IO.File]::WriteAllText($tmp, $json, (New-Object Text.UTF8Encoding($false)))
+  Move-Item -LiteralPath $tmp -Destination $job.statusFile -Force
+  Write-Log "STATUS $p - $msg"
+}
+function Test-Writable([string]$dir) {
+  try { $f = Join-Path $dir ('.mg-write-test-' + [guid]::NewGuid().ToString('N')); [IO.File]::WriteAllText($f, 'x'); Remove-Item -LiteralPath $f -Force; return $true } catch { return $false }
+}
+function Test-Admin {
+  $p = New-Object Security.Principal.WindowsPrincipal([Security.Principal.WindowsIdentity]::GetCurrent())
+  return $p.IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)
+}
+function Invoke-Robocopy([string]$src, [string]$dst, [string[]]$opts) {
+  $src = $src.TrimEnd('\'); $dst = $dst.TrimEnd('\')
+  $out = & robocopy.exe $src $dst @opts /R:2 /W:1 /NFL /NDL /NJH /NJS /NP 2>&1
+  $code = $LASTEXITCODE
+  if ($code -ge 8) { throw "robocopy gagal (kode $code) $src -> $dst : $($out | Select-Object -Last 5 | Out-String)" }
+  return $code
+}
+function Get-AppProcesses {
+  $prefix = $job.installDir.TrimEnd('\') + '\'
+  Get-Process -ErrorAction SilentlyContinue | Where-Object { $p = $null; try { $p = $_.Path } catch { }; $p -and $p.StartsWith($prefix, [StringComparison]::OrdinalIgnoreCase) }
+}
+function Stop-AppProcesses {
+  foreach ($pr in @(Get-AppProcesses)) { try { $pr.Kill(); [void]$pr.WaitForExit(15000) } catch { } }
+}
+# kunci uninstall NSIS milik folder instalasi ini (HKCU = per pengguna, HKLM = semua pengguna)
+function Find-UninstallKeys {
+  $res = @()
+  $dir = $job.installDir.TrimEnd('\')
+  foreach ($hive in @('HKCU', 'HKLM')) {
+    foreach ($base in @("${hive}:\Software\Microsoft\Windows\CurrentVersion\Uninstall", "${hive}:\Software\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall")) {
+      if (-not (Test-Path $base)) { continue }
+      foreach ($k in @(Get-ChildItem $base -ErrorAction SilentlyContinue)) {
+        $p = Get-ItemProperty -LiteralPath $k.PSPath -ErrorAction SilentlyContinue
+        if ($p -and $p.InstallLocation) {
+          $loc = ([string]$p.InstallLocation).Trim('"').TrimEnd('\')
+          if ($loc -ieq $dir) { $res += [pscustomobject]@{ Hive = $hive; Key = $k.Name; Leaf = $k.PSChildName; DisplayVersion = [string]$p.DisplayVersion } }
+        }
+      }
+    }
+  }
+  return , $res
+}
+function Restore-Backup {
+  Set-Status 'rolling-back' 'Memulihkan versi sebelumnya dari cadangan...'
+  if (-not (Test-Path -LiteralPath (Join-Path $job.appBackup $job.exeName))) { throw "cadangan program tidak lengkap di $($job.appBackup)" }
+  Stop-AppProcesses
+  New-Item -ItemType Directory -Force -Path $job.installDir | Out-Null
+  [void](Invoke-Robocopy $job.appBackup $job.installDir @('/MIR', '/IS', '/IT', '/MT:8'))
+  foreach ($f in @(Get-ChildItem -LiteralPath $job.regBackupDir -Filter *.reg -ErrorAction SilentlyContinue)) {
+    & reg.exe import $f.FullName 2>&1 | Out-Null
+    if ($LASTEXITCODE -ne 0) { Write-Log "peringatan: reg import $($f.Name) kode $LASTEXITCODE" }
+  }
+  Write-Log 'pemulihan selesai'
+}
+function Test-InstalledVersion {
+  if (-not (Test-Path -LiteralPath $exe)) { throw "$($job.exeName) tidak ditemukan setelah pemasangan" }
+  $vi = (Get-Item -LiteralPath $exe).VersionInfo
+  $rx = '^' + [regex]::Escape([string]$job.to) + '(\.0)?(\s|$)'
+  if (-not (([string]$vi.ProductVersion -match $rx) -or ([string]$vi.FileVersion -match $rx))) {
+    throw "versi terpasang ($($vi.ProductVersion)) bukan $($job.to)"
+  }
+}
+# pasang + periksa + rollback; kode: 0 berhasil, 2 gagal & dipulihkan, 3 gagal & pemulihan gagal
+function Invoke-InstallWithRollback {
+  try {
+    $hash = (Get-FileHash -LiteralPath $job.installer -Algorithm SHA256).Hash.ToLower()
+    if ($hash -ne ([string]$job.installerSha256).ToLower()) { throw 'SHA-256 installer berubah sebelum dipasang' }
+    $keys = Find-UninstallKeys
+    $mode = '/currentuser'
+    if (@($keys | Where-Object { $_.Hive -eq 'HKLM' }).Count -gt 0) { $mode = '/allusers' }
+    elseif (@($keys).Count -eq 0 -and $env:ProgramFiles -and $job.installDir.StartsWith($env:ProgramFiles, [StringComparison]::OrdinalIgnoreCase)) { $mode = '/allusers' }
+    Set-Status 'installing' "Memasang MineGeo $($job.to) di folder yang sama..." @{ mode = $mode }
+    $psi = New-Object Diagnostics.ProcessStartInfo
+    $psi.FileName = $job.installer
+    # /D= harus argumen terakhir dan tanpa tanda kutip (aturan NSIS)
+    $psi.Arguments = "/S --updated $mode /D=" + $job.installDir.TrimEnd('\')
+    $psi.UseShellExecute = $false
+    $psi.CreateNoWindow = $true
+    Write-Log "installer: $($psi.FileName) $($psi.Arguments)"
+    $p = [Diagnostics.Process]::Start($psi)
+    if (-not $p.WaitForExit(15 * 60 * 1000)) { try { $p.Kill() } catch { }; throw 'installer melewati batas waktu 15 menit' }
+    $code = $p.ExitCode
+    Write-Log "installer selesai, kode $code"
+    if ($code -ne 0) { throw "installer keluar dengan kode $code" }
+    Set-Status 'verifying-install' 'Memeriksa hasil pemasangan...'
+    Test-InstalledVersion
+    $after = Find-UninstallKeys
+    if (@($after).Count -gt 1) { Write-Log "peringatan: $(@($after).Count) entri uninstall untuk folder ini" }
+    return 0
+  } catch {
+    $err = $_.Exception.Message
+    Write-Log "GAGAL pasang: $err"
+    try { Restore-Backup; Set-Status 'install-failed' "Pemasangan gagal: $err" @{ restored = $true }; return 2 }
+    catch { Set-Status 'install-failed' "Pemasangan gagal: $err | pemulihan gagal: $($_.Exception.Message). Cadangan program: $($job.appBackup)" @{ restored = $false }; return 3 }
+  }
+}
+function Invoke-Elevated([string]$ph) {
+  $cmd = "& ([ScriptBlock]::Create([IO.File]::ReadAllText('" + ($job.helperPath -replace "'", "''") + "'))) -JobFile '" + ($JobFile -replace "'", "''") + "' -Phase $ph"
+  $enc = [Convert]::ToBase64String([Text.Encoding]::Unicode.GetBytes($cmd))
+  Write-Log "meminta izin administrator (UAC) untuk fase $ph"
+  try { $ep = Start-Process -FilePath $job.psExe -ArgumentList @('-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-WindowStyle', 'Hidden', '-EncodedCommand', $enc) -Verb RunAs -PassThru -Wait }
+  catch { return -1 }
+  return $ep.ExitCode
+}
+function Start-App {
+  if (Test-Path -LiteralPath $exe) { Start-Process -FilePath $exe -WorkingDirectory $job.installDir; Write-Log "menjalankan $exe" }
+}
+function Wait-LaunchOk([int]$sec) {
+  $deadline = (Get-Date).AddSeconds($sec)
+  while ((Get-Date) -lt $deadline) {
+    if (Test-Path -LiteralPath $job.launchOkFile) {
+      try { $o = [IO.File]::ReadAllText($job.launchOkFile) | ConvertFrom-Json; if ([string]$o.version -eq [string]$job.to) { return $true } } catch { }
+    }
+    Start-Sleep -Milliseconds 700
+  }
+  return $false
+}
+
+# ---------- fase anak (berjalan sebagai administrator) ----------
+if ($Phase -eq 'install') { exit (Invoke-InstallWithRollback) }
+if ($Phase -eq 'restore') { try { Restore-Backup; exit 0 } catch { Write-Log "GAGAL pulihkan: $($_.Exception.Message)"; exit 3 } }
+
+# ---------- fase utama ----------
+$appClosed = $false
+try {
+  Set-Status 'helper-started' 'Updater helper berjalan'
+  Write-Log "pembaruan $($job.from) -> $($job.to), folder $($job.installDir)"
+
+  # 1. tunggu aplikasi tertutup
+  Set-Status 'waiting-exit' 'Menunggu MineGeo tertutup...'
+  $pr = Get-Process -Id $job.pid -ErrorAction SilentlyContinue
+  if ($pr -and -not $pr.WaitForExit(120000)) { throw 'MineGeo tidak tertutup dalam 2 menit - pembaruan dibatalkan, tidak ada yang diubah' }
+  $t0 = Get-Date
+  while (@(Get-AppProcesses).Count -gt 0 -and ((Get-Date) - $t0).TotalSeconds -lt 30) { Start-Sleep -Milliseconds 500 }
+  $left = @(Get-AppProcesses)
+  if ($left.Count -gt 0) { Write-Log "menghentikan $($left.Count) proses MineGeo yang tersisa"; Stop-AppProcesses }
+  $appClosed = $true
+
+  # 2. cadangan data pengguna / pengaturan
+  Set-Status 'backup' 'Mencadangkan pengaturan & data pengguna...'
+  New-Item -ItemType Directory -Force -Path $job.configBackupRoot | Out-Null
+  if (Test-Path -LiteralPath $job.userData) {
+    $dst = Join-Path $job.configBackupRoot ((Get-Date -Format 'yyyyMMdd-HHmmss') + "_$($job.from)_ke_$($job.to)")
+    $xd = @('/XD') + @($job.configExclude | ForEach-Object { [string]$_ })
+    [void](Invoke-Robocopy $job.userData $dst (@('/E') + $xd))
+    Write-Log "cadangan data pengguna: $dst"
+    @(Get-ChildItem -LiteralPath $job.configBackupRoot -Directory | Sort-Object Name -Descending | Select-Object -Skip ([int]$job.keepConfigBackups)) | ForEach-Object { Remove-Item -LiteralPath $_.FullName -Recurse -Force -ErrorAction SilentlyContinue }
+  }
+
+  # 3. cadangan program lama + registry (untuk rollback)
+  Set-Status 'backup-app' 'Mencadangkan program versi lama (untuk rollback)...'
+  if (Test-Path -LiteralPath $job.appBackup) { Remove-Item -LiteralPath $job.appBackup -Recurse -Force }
+  [void](Invoke-Robocopy $job.installDir $job.appBackup @('/MIR', '/MT:8'))
+  if (Test-Path -LiteralPath $job.regBackupDir) { Remove-Item -LiteralPath $job.regBackupDir -Recurse -Force }
+  New-Item -ItemType Directory -Force -Path $job.regBackupDir | Out-Null
+  $i = 0
+  foreach ($k in @(Find-UninstallKeys)) {
+    $i++
+    & reg.exe export $k.Key (Join-Path $job.regBackupDir "uninstall$i.reg") /y 2>&1 | Out-Null
+    $soft = "$($k.Hive)\Software\$($k.Leaf)"
+    & reg.exe query $soft 2>&1 | Out-Null
+    if ($LASTEXITCODE -eq 0) { & reg.exe export $soft (Join-Path $job.regBackupDir "software$i.reg") /y 2>&1 | Out-Null }
+    Write-Log "cadangan registry: $($k.Key) (versi $($k.DisplayVersion))"
+  }
+  if ($i -eq 0) { Write-Log 'peringatan: kunci uninstall untuk folder ini tidak ditemukan' }
+  Remove-Item -LiteralPath $job.launchOkFile -Force -ErrorAction SilentlyContinue
+
+  # 4. pasang (izin administrator hanya bila perlu)
+  $needAdmin = -not (Test-Writable $job.installDir)
+  $elevated = $false
+  if ($needAdmin -and -not (Test-Admin)) {
+    Set-Status 'elevating' 'Meminta izin administrator Windows (UAC)...'
+    $code = Invoke-Elevated 'install'
+    if ($code -eq -1) { throw 'Izin administrator ditolak (UAC dibatalkan) - tidak ada yang diubah' }
+    $elevated = $true
+  } else { $code = Invoke-InstallWithRollback }
+  if ($code -eq 2) { $s = [IO.File]::ReadAllText($job.statusFile) | ConvertFrom-Json; Set-Status 'rolled-back' ([string]$s.message + ' - versi lama dipulihkan'); Start-App; exit 0 }
+  if ($code -ne 0) { $s = [IO.File]::ReadAllText($job.statusFile) | ConvertFrom-Json; Set-Status 'failed' ([string]$s.message); Start-App; exit 1 }
+
+  # 5. jalankan versi baru + periksa kesehatan
+  Set-Status 'restarting' "Menjalankan MineGeo $($job.to)..."
+  Start-App
+  if (Wait-LaunchOk ([int]$job.healthTimeoutSec)) {
+    Set-Status 'success' "MineGeo berhasil diperbarui dari $($job.from) ke $($job.to)"
+    Remove-Item -LiteralPath $job.appBackup -Recurse -Force -ErrorAction SilentlyContinue
+    Remove-Item -LiteralPath $job.regBackupDir -Recurse -Force -ErrorAction SilentlyContinue
+    Remove-Item -LiteralPath $job.installer -Force -ErrorAction SilentlyContinue
+    exit 0
+  }
+  Write-Log 'versi baru tidak memberi tanda berjalan dalam batas waktu'
+  Stop-AppProcesses
+  if ($needAdmin -and -not (Test-Admin)) { $rc = Invoke-Elevated 'restore'; if ($rc -ne 0) { throw "pemulihan gagal (kode $rc). Cadangan program: $($job.appBackup)" } }
+  else { Restore-Backup }
+  Set-Status 'rolled-back' "MineGeo $($job.to) gagal berjalan - versi $($job.from) dipulihkan"
+  Start-App
+  exit 0
+} catch {
+  $msg = $_.Exception.Message
+  Write-Log "GAGAL: $msg"
+  Set-Status 'failed' $msg
+  if ($appClosed -and @(Get-AppProcesses).Count -eq 0) { Start-App }
+  exit 1
+}

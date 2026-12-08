@@ -51,7 +51,13 @@
 | **Penampang & volume (v6.3.1)** | Penampang interaktif (VE dikunci / dinamis, skala horizontal, ukur jarak, kemiringan ° / %, luas, galian / timbunan, pilih garis di peta). Volume cut / fill menghasilkan polygon batas & solid 3D cut / fill. Garis perpotongan 2 DTM. |
 | **Edit & tata letak (v6.3.1)** | Digitasi mengikuti garis, pilih objek bertumpuk, hapus / ganti nomor string, legenda per entri, plot 3D di tata letak, urutan layer = urutan gambar, smoothing kontur real-time. |
 | **Trim, extend & snap potong (v6.3.3)** | `TR` (Alt+F) / `EX` seperti AutoCAD: klik bagian garis yang dibuang (dipotong pada garis batas terdekat di kiri & kanan; polygon tertutup jadi garis terbuka) atau klik dekat ujung garis untuk memperpanjang searah segmen ujung sampai garis batas. **Elevasi titik potong / perpanjangan**: *ikut kemiringan garis* (Z diinterpolasi / grade diteruskan), *tetap* (Z vertex terdekat / titik ujung), atau *dari garis batas*. Batas = semua garis tampil atau hanya objek terpilih. Seret **garis pagar** = trim / extend banyak garis sekaligus, Shift+klik = kebalikannya, pratinjau merah / hijau sebelum klik, satu langkah undo. **Snap Potong** (intersection): snap ke titik potong dua garis, presisi penuh, Z dari garis terdekat ke kursor. |
-| **Akurasi** | `npm test` menjalankan 300 uji akurasi terhadap nilai teoretis (jarak, luas, volume, DTM, offset, putar, trim / extend, file Surpac, UTM, data lapangan). Hasil: [docs/UJI-AKURASI.md](docs/UJI-AKURASI.md). |
+| **Pembaruan perangkat lunak (v6.4.0)** | **File → Pengaturan → Software Update Center** (`UPDATE`): versi terpasang & terbaru, status, catatan rilis, waktu cek terakhir, tombol *Periksa Pembaruan*. Unduhan berjalan **di dalam aplikasi** (persen, ukuran, kecepatan, sisa waktu, *Jeda / Lanjutkan / Batal*, *Coba Lagi*, bisa terus bekerja selama mengunduh), dilanjutkan dari titik terputus (HTTP Range). Paket diverifikasi **SHA-256** (+ tanda tangan digital bila ada), lalu *Siap dipasang*. Dengan persetujuan pengguna: pekerjaan ditawarkan untuk disimpan, MineGeo ditutup aman, **updater helper terpisah** mencadangkan pengaturan & program lama, memasang versi baru **di folder instalasi yang sama** (shortcut, Start Menu, registry, data pengguna tetap; tanpa instalasi kedua), meminta UAC resmi Windows hanya bila perlu, memeriksa hasil, **rollback otomatis** bila gagal, lalu membuka MineGeo kembali. Tanpa browser, tanpa token di aplikasi. |
+| **Impor terpadu & DXF GIS (v6.4.0)** | `IMPORT`: satu menu impor, pilih format atau *Otomatis* (dikelompokkan per ekstensi). DXF dari QGIS / GDAL, ArcGIS & AutoCAD: HATCH (polyline, busur, elips, spline), atribut XDATA & ATTRIB → tabel atribut, entitas paperspace diabaikan, teks Unicode (`\U+`, `%%d`). Ekspor DXF menyertakan atribut (XDATA) dan `.prj`. `SNR`: pilih string per rentang nomor (`1-10, 15, 20..25`). |
+| **Tabel atribut (v6.4.0)** | Mode *Objek* / *Titik (vertex)*, tombol zoom per baris (objek atau vertex ditandai berkedip), pencarian dengan operator: teks, `"persis"`, `> >= < <= = <>`, `a..b`, `kolom:syarat`, spasi = DAN, ` \| ` = ATAU, lalu *Pilih hasil*. |
+| **Solid 3D (v6.4.0)** | `SOLID`: buat solid dari polygon terpilih — atas / bawah dari elevasi tetap, offset, polygon kedua, atau DTM — atau *loft* antar beberapa polygon. `SOLIDA`: volume, tonase (densitas / swell), luas permukaan, pusat massa, volume per jenjang, validasi tertutup & arah normal, ekspor CSV. |
+| **Penampang (v6.4.0)** | Ukuran judul terpisah dari label koordinat / elevasi, label tetap di dalam bingkai, label arah A–A', B–B' di penampang dan di garis penampang pada peta. |
+| **Desain jalan, pit & disposal (v6.4.0)** | `ROAD`: lereng berjenjang cut & fill terpisah per sisi (tinggi, sudut, berm per jenjang), grade maksimum wajib (segmen melebihi grade ditandai merah), neraca cut / fill sepanjang jalan (diagram massa, interval penampang, swell, elevasi awal diseimbangkan otomatis). `ROUTE`: rute jalan otomatis dari titik awal ke akhir di atas DTM mengikuti grade maks & lebar. `TVOL`: pit / disposal dari polygon batas + **target volume** — elevasi lantai / puncak dicari otomatis. `LL`: Z awal ikut snap permukaan / titik. |
+| **Akurasi** | `npm test` menjalankan 376 uji akurasi terhadap nilai teoretis (jarak, luas, volume, DTM, offset, putar, trim / extend, solid, desain jalan / pit, file Surpac / DXF, UTM, pembaruan perangkat lunak, data lapangan). Hasil: [docs/UJI-AKURASI.md](docs/UJI-AKURASI.md). |
 
 ## Cara install di Windows
 
@@ -59,6 +65,7 @@
 2. Unduh **`MineGeo-Setup-x.x.x.exe`**.
 3. Jalankan installer. Jika muncul *"Windows protected your PC"*, klik **More info** → **Run anyway**. Peringatan ini muncul karena installer belum ditandatangani sertifikat berbayar; aplikasinya aman.
 4. MineGeo muncul di Desktop dan Start Menu.
+5. Versi berikutnya tidak perlu diunduh manual: buka **File → Pengaturan → Software Update Center** (atau tunggu notifikasi), klik **Unduh Sekarang**, lalu **Pasang & Mulai Ulang**.
 
 ## Mulai cepat
 
@@ -84,6 +91,8 @@ Ketik perintah di mana saja (seperti AutoCAD), lalu Enter/Spasi. Daftar lengkap 
 | Data | `TXT` Data Studio • `PY` script Python • `PYDS` Surpac Data Studio (Python) |
 | Plot | `LAYOUT` tata letak peta (seperti QGIS) • `PLOT` plot cepat PDF |
 | File | `Ctrl+S`/`LS` simpan layer • `Ctrl+Shift+S`/`LSA` simpan sebagai • `SAVEALL` • `PSAVE` proyek |
+| Desain & solid | `DSG` lereng berjenjang • `ROAD` jalan • `ROUTE` rute otomatis • `TVOL` pit / disposal dari target volume • `SOLID` buat solid • `SOLIDA` analisa solid |
+| Aplikasi | `UPDATE` Software Update Center (periksa, unduh, verifikasi, pasang & mulai ulang) • `IMPORT` impor terpadu • `SNR` pilih rentang nomor string |
 | Tampilan | `Z` zoom semua • `P` / `T` plan (top) • `PAN` pan • `3DO` orbit • `ISO` • `Ctrl+H` sembunyikan • `Ctrl+Shift+H` isolasi • `Ctrl+G` tampilkan semua • `Ctrl+Shift+G` pergi ke koordinat • `ID` identifikasi • `DI` ukur • `SEC` penampang |
 
 ## Build otomatis
@@ -97,6 +106,23 @@ npm install
 npm start        # jalankan aplikasi
 npm run dist     # buat installer di folder release/
 ```
+
+## Pembaruan otomatis (Software Update Center)
+
+Arsitektur: Electron + installer NSIS (electron-builder, `appId` tetap `com.darmasetiawan.minegeo`).
+
+- **Sumber**: GitHub Release stabil terbaru dari repo rilis **publik** `minegeoUpdate.repo` di `package.json` (default `Darma1999/minegeo-releases`), berkas `minegeo-update.json` (versi, ukuran, SHA-256 / SHA-512, catatan rilis) + `MineGeo-Setup-<versi>.exe`. Bukan ZIP kode sumber. Aplikasi tidak menyimpan token apa pun.
+- **Kenapa repo terpisah**: repo `minegeo` privat, sehingga berkas rilisnya tidak bisa diunduh tanpa token. Workflow menerbitkan installer + manifest juga ke repo rilis publik (hanya berisi installer).
+- **Menyiapkan sekali**:
+  1. Buat repo publik kosong `Darma1999/minegeo-releases` (boleh nama lain, lalu ubah `minegeoUpdate.repo`).
+  2. Buat *fine-grained personal access token* dengan akses **hanya** ke repo itu, izin *Contents: Read and write*.
+  3. Simpan token itu sebagai secret Actions **`RELEASES_TOKEN`** di repo `minegeo` (Settings → Secrets and variables → Actions). Token hanya dipakai GitHub Actions, tidak pernah masuk ke aplikasi.
+  4. (Opsional) tanda tangan manifest: `node scripts/update-keygen.cjs` di komputer sendiri → commit `updater/update-pubkey.pem`, simpan kunci privat sebagai secret **`UPDATE_SIGNING_KEY`**. Mulai versi yang memuat kunci publik, manifest tanpa tanda tangan sah ditolak.
+- **Merilis versi baru**: naikkan `version` (`package.json` + `package-lock.json`), tulis catatan di `build/release-notes.md`, push ke `main`. Aplikasi hanya menawarkan versi yang **lebih tinggi** dari versi terpasang.
+- **Folder terpisah**: program = folder instalasi (diganti di tempat) • updater = `%LOCALAPPDATA%\MineGeo-Updater` (unduhan, helper, cadangan rollback, cadangan pengaturan, `updater.log`) • data pengguna = `%APPDATA%\MineGeo` (lisensi, pengaturan; tidak disentuh installer, dicadangkan sebelum memasang, 3 cadangan terakhir disimpan). Proyek, layer, DTM, string dan file kerja ada di folder pilihan pengguna dan tidak pernah disentuh.
+- **Pemasangan**: `updater/update-helper.ps1` (proses terpisah) menunggu MineGeo tertutup → cadangan pengaturan → cadangan folder program + kunci registry uninstall → installer NSIS `/S --updated` ke folder yang sama (UAC resmi Windows hanya bila folder tidak bisa ditulis, mis. Program Files) → cek kode keluar & versi `MineGeo.exe` → jalankan MineGeo baru dan tunggu tanda "berhasil berjalan". Gagal di langkah mana pun → folder program & registry dipulihkan, versi lama dijalankan, dan alasan ditampilkan.
+- **Uji nyata di Windows**: `.github/workflows/update-e2e.yml` membangun 1.0.0 & 1.0.1, memasang 1.0.0, lalu updater in-app memperbarui ke 1.0.1 (cek → unduh dengan jeda & lanjut → verifikasi → helper → installer → jalankan ulang) dan menguji rollback.
+- **Keterbatasan**: installer belum ditandatangani sertifikat code-signing, jadi verifikasi keaslian memakai SHA-256 dari manifest rilis resmi (HTTPS GitHub), plus tanda tangan Ed25519 bila diaktifkan. Kebijakan perusahaan yang memblokir PowerShell / AppLocker dapat menghentikan helper; aplikasi mendeteksinya (helper tidak merespons) dan membatalkan tanpa mengubah apa pun.
 
 ## Teknologi
 

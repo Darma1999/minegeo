@@ -22,6 +22,7 @@ import { isDirty, dirtyLayers, FORMATS } from './layerfile.js';
 import * as IMG from './imagery.js';
 import * as LE from './layoutedit.js';
 import * as LT from './layout.js';
+import * as UPD from './updateui.js';
 
 const api = window.mg || null;
 
@@ -191,7 +192,7 @@ const MENUS = [
     { label: 'Layer baru', cmd: 'layer-new' }, { label: 'Duplikat layer aktif', cmd: 'layer-dup', key: 'Ctrl+Shift+D' }, { label: 'Kunci / buka kunci layer aktif', cmd: 'layer-lock' }, { label: 'Tabel atribut layer aktif…', cmd: 'attr' }, { label: 'Simpan layer aktif', cmd: 'lsave', key: 'Ctrl+S' },
     { label: 'Simpan layer aktif sebagai… (file baru; file asli tetap)', cmd: 'lsaveas', key: 'Ctrl+Shift+S' }, { label: 'Simpan semua layer yang berubah', cmd: 'lsaveall' },
     { h: 'Cetak & gambar' },
-    { label: 'Simpan gambar tampilan (PNG)', cmd: 'png' }, { label: 'Tata letak peta (layout, seperti QGIS)…', cmd: 'layout', key: 'Ctrl+Shift+P' }, { label: 'Plot cepat ke PDF (skala, grid, legenda)…', cmd: 'plot', key: 'Ctrl+P' }, { h: 'Aplikasi' }, { label: 'Pengaturan…', cmd: 'settings' }, '-', { label: 'Keluar', cmd: 'quit' }] },
+    { label: 'Simpan gambar tampilan (PNG)', cmd: 'png' }, { label: 'Tata letak peta (layout, seperti QGIS)…', cmd: 'layout', key: 'Ctrl+Shift+P' }, { label: 'Plot cepat ke PDF (skala, grid, legenda)…', cmd: 'plot', key: 'Ctrl+P' }, { h: 'Aplikasi' }, { label: 'Pengaturan…', cmd: 'settings' }, { label: 'Pembaruan Perangkat Lunak…', cmd: 'update' }, '-', { label: 'Keluar', cmd: 'quit' }] },
   { label: 'Data', items: [
     { h: 'Impor' },
     { label: 'Impor data… (pilih format / otomatis)', cmd: 'import' },
@@ -290,7 +291,7 @@ const MENUS = [
     { label: 'Toolbar: tampilkan semua perintah', cmd: 'tb-all' }, { label: 'Toolbar: kembalikan bawaan', cmd: 'tb-reset' },
     { h: 'Layar' },
     { label: 'Grid', cmd: 'grid' }, { label: 'Legenda DTM', cmd: 'legend' }, { label: 'Tema gelap / terang', cmd: 'theme' }, { label: 'Warna & kecerahan panel / peta…', cmd: 'appearance' }] },
-  { label: 'Bantuan', items: [{ label: 'Cari perintah…', cmd: 'palette' }, { label: 'Daftar pintasan keyboard', cmd: 'keys' }, { label: 'Panduan singkat', cmd: 'help', key: 'F1' }, { label: 'Tentang MineGeo', cmd: 'about' }] }
+  { label: 'Bantuan', items: [{ label: 'Cari perintah…', cmd: 'palette' }, { label: 'Daftar pintasan keyboard', cmd: 'keys' }, { label: 'Panduan singkat', cmd: 'help', key: 'F1' }, { label: 'Periksa pembaruan…', cmd: 'update' }, { label: 'Tentang MineGeo', cmd: 'about' }] }
 ];
 
 const BRK_NAMES = { point: 'Break di titik', edge: 'Break antar 2 vertex', del: 'Hapus segmen (DS)', segment: 'Break segmen → titik mandiri', string: 'Break string → titik mandiri' };
@@ -504,6 +505,7 @@ async function run(cmd) {
     case 'erase': return run('del');
     case 'copypaste': if (!selItems().length) { toast('Pilih objek dulu', 'warn'); return; } A.copySel(); return run('paste2');
     case 'about': return A.about();
+    case 'update': return UPD.openUpdateCenter();
     default:
       if (cmd === 'tool-join' && S.tool !== 'join' && selItems().filter(x => x.item.type === 'line' ? !x.item.closed : x.item.pts.length === 1).length >= 2) return A.joinSelected();
       if (cmd === 'tool-sdel') return run('brk-del');   // alat DS digabung ke Break
@@ -1520,6 +1522,7 @@ const CMDS = [
   [['DTMSAVE', 'SDTM', 'SAVEDTM'], 'dtm-save', 'Simpan DTM ke Surpac (.dtm + .str)'],
   [['DTMOPEN', 'ODTM', 'LOADDTM'], 'imp-dtm', 'Buka DTM Surpac (.dtm + .str)'],
   [['SOLID', 'SOL', 'BUATSOLID'], 'solid-new', 'Buat solid 3D dari polygon terpilih (ekstrusi atas/bawah: Z polygon, elevasi, selisih, DTM; atau loft antar polygon)'],
+  [['UPDATE', 'PEMBARUAN', 'UPD'], 'update', 'Software Update Center: periksa, unduh (jeda/lanjut), verifikasi & pasang versi baru MineGeo'],
   [['SOLIDA', 'ANSOLID', 'SOLVOL'], 'solid-an', 'Analisa solid: volume, tonase, luas, pusat massa, volume per jenjang, validasi tertutup'],
   [['IMPORT', 'IMPOR', 'IMP'], 'import', 'Impor data — satu dialog, pilih format (STR, DTM, DXF, DWG, SHP, CSV, GPX, KML, GeoJSON, LandXML) atau otomatis dari ekstensi'],
   [['DWG', 'DWGIN', 'IMPDWG'], 'imp-dwg', 'Impor AutoCAD DWG (garis, polyline, busur, teks, blok, 3DFACE)'],
@@ -2062,6 +2065,7 @@ function init() {
   setupDrop(); setupSection(); setupCmd();
   if (api) {
     api.onCloseRequest(requestClose);
+    UPD.initUpdates({ confirmSave: () => A.confirmDiscard() });
     api.onOpenProject((p) => A.openProject(p));
     api.startupFile().then(p => { if (p) A.openProject(p); }).catch(() => { });
   } else window.addEventListener('beforeunload', (e) => { if (S.dirty) { e.preventDefault(); e.returnValue = ''; } });

@@ -28,6 +28,11 @@ import * as TR from '../src/js/trim.js';
 import { compileQuery, parseSnRange } from '../src/js/tsearch.js';
 import * as SO from '../src/js/solid.js';
 import * as RD from '../src/js/roaddesign.js';
+import { createRequire } from 'module';
+import os from 'os';
+import crypto from 'crypto';
+import http from 'http';
+const UPC = createRequire(import.meta.url)('../updater/core.js');
 import * as PD from '../src/js/pitdesign.js';
 import { readFileSync as rfs } from 'fs';
 
@@ -1019,6 +1024,69 @@ sec('30. Desain jalan lanjutan (lereng berjenjang cut/fill, grade, neraca, rute 
   const slope = G.buildTIN(pts.map(p => [p[0], p[1], 100 + 0.3 * p[0]]));
   const raise = PD.solveTargetVolume({ type: 'pit', boundary: [[20, 20, 0], [80, 20, 0], [80, 80, 0], [20, 80, 0]], topo: slope, h: 5, a: 60, w: 2, target: 20000, extendUp: true });
   checkTrue('Pit di lereng: galian di atas crest > target → elevasi dasar dinaikkan, volume = target', raise.raised && Math.abs(raise.volume - 20000) < 50 && raise.z > raise.limitZ);
+}
+
+sec('31. Pembaruan perangkat lunak: versi, manifest, unduh lanjut (Range), jeda, verifikasi SHA-256 & tanda tangan');
+{
+  checkTrue('Versi 6.4.0 > 6.3.3, 6.10.0 > 6.9.9, 1.0.1 > 1.0.0', UPC.compareVersions('6.4.0', '6.3.3') === 1 && UPC.compareVersions('6.10.0', '6.9.9') === 1 && UPC.compareVersions('v1.0.1', '1.0.0') === 1);
+  checkTrue('Versi sama = 0, pra-rilis 1.2.0-beta < 1.2.0, tidak turun versi', UPC.compareVersions('1.2.0', '1.2.0') === 0 && UPC.compareVersions('1.2.0-beta', '1.2.0') === -1 && UPC.compareVersions('6.3.3', '6.4.0') === -1);
+  const data = crypto.randomBytes(3 * 1048576 + 12345);
+  const sha = crypto.createHash('sha256').update(data).digest('hex');
+  const good = { app: 'MineGeo', version: '1.0.1', files: [{ arch: 'x64', name: 'MineGeo-Setup-1.0.1.exe', size: data.length, sha256: sha }] };
+  const vm = UPC.validateManifest(good);
+  checkTrue('Manifest valid: paket x64 terpilih; Windows ARM64 memakai paket x64', UPC.pickFile(vm, 'x64').name === 'MineGeo-Setup-1.0.1.exe' && UPC.pickFile(vm, 'arm64').arch === 'x64' && UPC.pickFile(vm, 'ia32') === null);
+  const bad = (m) => { try { UPC.validateManifest(m); return false; } catch { return true; } };
+  checkTrue('Manifest ditolak: aplikasi lain, nama berkas berbahaya, SHA-256 salah, kanal beta', bad({ ...good, app: 'Lain' }) && bad({ ...good, files: [{ ...good.files[0], name: '../x.exe' }] }) && bad({ ...good, files: [{ ...good.files[0], sha256: 'abc' }] }) && bad({ ...good, channel: 'beta' }));
+  // server lokal: Range didukung / tidak didukung, dibatasi kecepatannya
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'mg-upd-'));
+  let ranges = [];
+  const srv = http.createServer((req, res) => {
+    const noRange = req.url.includes('norange');
+    const m = !noRange && /^bytes=(\d+)-$/.exec(req.headers.range || '');
+    const start = m ? +m[1] : 0;
+    ranges.push(start);
+    if (req.url.startsWith('/redir')) { res.writeHead(302, { Location: '/f.exe' }); return res.end(); }
+    res.writeHead(m ? 206 : 200, { 'Content-Length': data.length - start, ...(m ? { 'Content-Range': `bytes ${start}-${data.length - 1}/${data.length}` } : {}) });
+    let i = start; const step = () => { if (i >= data.length) return res.end(); const n = Math.min(65536, data.length - i); res.write(data.subarray(i, i + n)); i += n; setTimeout(step, 1); }; step();
+  });
+  await new Promise(r => srv.listen(0, '127.0.0.1', r));
+  const base = `http://127.0.0.1:${srv.address().port}`;
+  const dest = path.join(tmp, 'MineGeo-Setup-1.0.1.exe');
+  // 1) jeda di ±30 % lalu lanjut dengan Range
+  const ac = new AbortController(); let paused = false;
+  try { await UPC.download({ url: base + '/f.exe', dest, size: data.length, sha256: sha, request: UPC.nodeRequest, signal: ac.signal, onProgress: (g, t) => { if (g > t * 0.3 && !ac.signal.aborted) ac.abort(); } }); } catch (e) { paused = e.name === 'AbortError'; }
+  const partSize = fs.existsSync(dest + '.part') ? fs.statSync(dest + '.part').size : 0;
+  checkTrue('Jeda: unduhan berhenti, berkas sebagian disimpan (bukan berkas jadi)', paused && partSize > 0 && partSize < data.length && !fs.existsSync(dest));
+  ranges = [];
+  const r1 = await UPC.download({ url: base + '/redir', dest, size: data.length, sha256: sha, request: UPC.nodeRequest });
+  const h1 = await UPC.hashFile(dest);
+  checkTrue('Lanjut: diminta dari byte terakhir (HTTP 206, ikut pengalihan), hasil utuh & SHA-256 cocok', r1.resumedFrom === partSize && r1.status === 206 && ranges.includes(partSize) && h1.sha256 === sha && h1.size === data.length && !fs.existsSync(dest + '.part'));
+  // 2) server tanpa Range → mulai ulang dari awal, tetap benar
+  fs.unlinkSync(dest);
+  const ac2 = new AbortController();
+  try { await UPC.download({ url: base + '/norange.exe', dest, size: data.length, sha256: sha, request: UPC.nodeRequest, signal: ac2.signal, onProgress: (g, t) => { if (g > t * 0.5) ac2.abort(); } }); } catch { }
+  const r2 = await UPC.download({ url: base + '/norange.exe', dest, size: data.length, sha256: sha, request: UPC.nodeRequest });
+  checkTrue('Server tanpa dukungan Range: unduh ulang dari awal (HTTP 200), hasil tetap utuh', r2.resumedFrom === 0 && r2.status === 200 && (await UPC.hashFile(dest)).sha256 === sha);
+  // 3) paket lain (SHA-256 manifest berbeda) → sisa unduhan lama tidak dipakai
+  fs.writeFileSync(dest + '.part', data.subarray(0, 1000)); fs.writeFileSync(dest + '.part.json', JSON.stringify({ sha256: 'f'.repeat(64), size: data.length }));
+  const r3 = await UPC.download({ url: base + '/f.exe', dest, size: data.length, sha256: sha, request: UPC.nodeRequest });
+  checkTrue('Sisa unduhan milik paket lain diabaikan (mulai dari 0)', r3.resumedFrom === 0);
+  // 4) ukuran di server tidak sama dengan manifest → ditolak
+  let sizeErr = false;
+  try { await UPC.download({ url: base + '/f.exe', dest: dest + '2', size: data.length + 1, sha256: sha, request: UPC.nodeRequest }); } catch (e) { sizeErr = /ukuran/i.test(e.message); }
+  checkTrue('Ukuran paket di server ≠ manifest → ditolak', sizeErr);
+  // 5) kecepatan & sisa waktu
+  const rm = new UPC.RateMeter(5000); rm.add(0, 1000); rm.add(5 * 1048576, 3000);
+  check('Kecepatan unduh (5 MB dalam 2 dtk)', 2.5 * 1048576, rm.rate(), 1, 'B/dtk');
+  check('Sisa waktu (10 MB pada 2,5 MB/dtk)', 4, UPC.etaSeconds(10 * 1048576, rm.rate()), 0, 'dtk');
+  // 6) tanda tangan Ed25519 manifest
+  const kp = crypto.generateKeyPairSync('ed25519');
+  const pem = kp.publicKey.export({ type: 'spki', format: 'pem' });
+  const txt = JSON.stringify(good);
+  const sig = crypto.sign(null, Buffer.from(txt), kp.privateKey).toString('base64');
+  checkTrue('Tanda tangan manifest sah diterima; manifest diubah 1 karakter ditolak', UPC.verifySignature(txt, sig, pem) && !UPC.verifySignature(txt.replace('1.0.1', '1.0.2'), sig, pem));
+  checkTrue('URL rilis GitHub dipatok ke tag yang sama dengan manifest', UPC.pinnedBase('https://github.com/a/b/releases/latest/download/minegeo-update.json', ['https://github.com/a/b/releases/latest/download/minegeo-update.json', 'https://github.com/a/b/releases/download/build-24/minegeo-update.json', 'https://objects.githubusercontent.com/x']) === 'https://github.com/a/b/releases/download/build-24/');
+  srv.close(); fs.rmSync(tmp, { recursive: true, force: true });
 }
 
 const pass = R.filter(r => r.ok).length;
