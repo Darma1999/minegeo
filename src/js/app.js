@@ -10,6 +10,7 @@ import * as OVP from './ovpanel.js';
 import * as DSG from './design.js';
 import { CMD_ICON } from './cmdicons.js';
 import * as AT from './attrtable.js';
+import * as SOL from './solidui.js';
 import { tinIndexOf } from './view.js';
 import { bboxOf } from './geom.js';
 import { styleForSn, effStyle, invalidateStyles, LINE_TYPES, MARKERS, labelsFor, hasStringLabels, setStrLabel } from './styles.js';
@@ -247,6 +248,8 @@ const MENUS = [
     { label: 'Buat DTM (TIN + breakline) dari layer…', cmd: 'dtm-new' }, { label: 'Potong DTM dengan polygon batas…', cmd: 'dtm-clip' },
     { label: 'Hapus segitiga (klik / kotak)', cmd: 'tool-tridel' }, { label: 'Hapus segitiga panjang / tipis…', cmd: 'dtm-longtri' },
     { label: 'Daftar error breakline…', cmd: 'dtm-errors' }, { label: 'Hapus tanda error breakline', cmd: 'dtm-errclear' },
+    { h: 'Solid 3D' },
+    { label: 'Buat solid 3D (ekstrusi polygon / loft)…', cmd: 'solid-new' }, { label: 'Analisa solid (volume, tonase, per jenjang, validasi)…', cmd: 'solid-an' },
     { h: 'File Surpac' },
     { label: 'Simpan DTM (.dtm + .str)', cmd: 'dtm-save' }, { label: 'Simpan DTM sebagai…', cmd: 'dtm-saveas' }, { label: 'Buka DTM Surpac…', cmd: 'imp-dtm' },
     { h: 'Turunan' },
@@ -392,6 +395,8 @@ async function run(cmd) {
     case 'png': return A.exportPNG(V.png(), (S.project.name || 'minegeo') + '.png');
     case 'quit': return requestClose();
     case 'import': return A.importAny();
+    case 'solid-new': return SOL.createSolid();
+    case 'solid-an': return SOL.analyzeSolid();
     case 'imp-str': return A.importSTR(); case 'imp-dxf': return A.importDXF(); case 'imp-dwg': return A.importDWG(); case 'imp-shp': return A.importSHP();
     case 'imp-csv': return A.importCSV(); case 'imp-gpx': return A.importGPX(); case 'imp-ssi': return A.importSSI();
     case 'imp-kml': return A.importKML(); case 'imp-geojson': return A.importGeoJSON(); case 'imp-landxml': return A.importLandXML();
@@ -1510,6 +1515,8 @@ const CMDS = [
   [['LONGTRI', 'TRILONG'], 'dtm-longtri', 'Hapus segitiga panjang / tipis di tepi DTM'],
   [['DTMSAVE', 'SDTM', 'SAVEDTM'], 'dtm-save', 'Simpan DTM ke Surpac (.dtm + .str)'],
   [['DTMOPEN', 'ODTM', 'LOADDTM'], 'imp-dtm', 'Buka DTM Surpac (.dtm + .str)'],
+  [['SOLID', 'SOL', 'BUATSOLID'], 'solid-new', 'Buat solid 3D dari polygon terpilih (ekstrusi atas/bawah: Z polygon, elevasi, selisih, DTM; atau loft antar polygon)'],
+  [['SOLIDA', 'ANSOLID', 'SOLVOL'], 'solid-an', 'Analisa solid: volume, tonase, luas, pusat massa, volume per jenjang, validasi tertutup'],
   [['IMPORT', 'IMPOR', 'IMP'], 'import', 'Impor data — satu dialog, pilih format (STR, DTM, DXF, DWG, SHP, CSV, GPX, KML, GeoJSON, LandXML) atau otomatis dari ekstensi'],
   [['DWG', 'DWGIN', 'IMPDWG'], 'imp-dwg', 'Impor AutoCAD DWG (garis, polyline, busur, teks, blok, 3DFACE)'],
   [['DXFIN', 'IMPDXF'], 'imp-dxf', 'Impor AutoCAD DXF'],

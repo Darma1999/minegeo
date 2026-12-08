@@ -26,6 +26,7 @@ import * as SEC from '../src/js/section.js';
 import * as PL from '../src/js/plot.js';
 import * as TR from '../src/js/trim.js';
 import { compileQuery, parseSnRange } from '../src/js/tsearch.js';
+import * as SO from '../src/js/solid.js';
 import { readFileSync as rfs } from 'fs';
 
 const R = [];
@@ -948,6 +949,37 @@ sec('28. DXF dari QGIS / GDAL & AutoCAD / ArcGIS (HATCH, XDATA, paperspace, Unic
   const back = CAD.cadToLayers(CAD.dxfToDb(ex.text), 'b', {});
   const bl = back.layers[0].items;
   checkTrue('Ekspor → impor DXF: atribut, Z & teks kembali utuh', bl[0].attr?.NAMA === 'Pit A' && bl[0].attr?.VOL === 12.5 && bl[0].pts.map(p => p[2]).join() === '1,2,3' && bl.some(i => i.pts.some(p => p[3] === 'Sudut 45° ±0,1 → OK')) && back.layers[0].name === 'b : Pit Ø');
+}
+
+sec('29. Solid 3D: ekstrusi, loft, volume, per jenjang, validasi');
+{
+  const sq = (a, z, ox = 0, oy = 0) => [[ox, oy, z], [ox + a, oy, z], [ox + a, oy + a, z], [ox, oy + a, z]];
+  let r = SO.extrudeSolid(sq(10, 5), { mode: 'poly' }, { mode: 'elev', z: 0 }); let st = SO.solidStats(r.pts, r.tris);
+  check('Ekstrusi kotak 10×10 dari Z 5 ke elevasi 0: volume', 500, st.volume, 1e-9, 'm³');
+  check('Ekstrusi kotak: luas permukaan 2·100 + 4·50', 400, st.surfaceArea, 1e-9, 'm²');
+  checkTrue('Ekstrusi kotak: tertutup rapat, normal ke luar, pusat massa (5, 5, 2,5)', st.closed && !st.inverted && st.centroid.every((v, k) => Math.abs(v - [5, 5, 2.5][k]) < 1e-9));
+  r = SO.extrudeSolid(sq(10, 5).reverse(), { mode: 'poly' }, { mode: 'offset', d: -3 }); st = SO.solidStats(r.pts, r.tris);
+  check('Ekstrusi polygon searah jarum jam, bawah = Z polygon − 3', 300, st.volume, 1e-9, 'm³');
+  r = SO.extrudeSolid(sq(10, 0), { mode: 'dtm', zAt: (x, y) => 10 + 0.1 * x }, { mode: 'elev', z: 0 }, { step: 1 }); st = SO.solidStats(r.pts, r.tris);
+  check('Ekstrusi atas = DTM miring z = 10 + 0,1x: volume ∫∫ (eksak untuk bidang)', 1050, st.volume, 1e-6, 'm³');
+  checkTrue('Ekstrusi DTM: tertutup rapat', st.closed);
+  r = SO.extrudeSolid(sq(10, 0), { mode: 'elev', z: 2 }, { mode: 'dtm', zAt: (x) => x * 0.4 }, { step: 1 }); st = SO.solidStats(r.pts, r.tris);
+  check('Bawah DTM melewati atas → dijepit (hanya bagian atas > bawah): ∫ max(0, 2 − 0,4x)', 50, st.volume, 0.6, 'm³');
+  checkTrue('Penjepitan dilaporkan', r.info.clamped > 0);
+  r = SO.loftSolid([sq(4, 6, 3, 3), sq(10, 0)]); st = SO.solidStats(r.pts, r.tris);
+  check('Loft kotak 10×10 (Z 0) ke 4×4 (Z 6): volume frustum h/3·(A1+A2+√A1A2)', 312, st.volume, 1e-6, 'm³');
+  checkTrue('Loft: tertutup & urutan polygon otomatis menurut elevasi', st.closed && !st.inverted);
+  check('Volume di bawah Z 3 (potong bidang, eksak)', 219, SO.volumeBelow(r.pts, r.tris, 3, st.sign), 1e-6, 'm³');
+  const bt = SO.benchTable(r.pts, r.tris, { bench: 2, density: 2.5 });
+  checkTrue('Per jenjang 2 m: 162,667 / 98,667 / 50,667 m³, total = volume', bt.rows.length === 3 && Math.abs(bt.rows[0].volume - 488 / 3) < 1e-6 && Math.abs(bt.rows[2].volume - 152 / 3) < 1e-6 && Math.abs(bt.total - 312) < 1e-6);
+  check('Tonase total (ρ 2,5)', 780, bt.tonnes, 1e-6, 't');
+  const fl = SO.flipSolid(r.tris); const sf = SO.solidStats(r.pts, fl);
+  checkTrue('Normal terbalik terdeteksi & volume mutlak tetap', sf.inverted && Math.abs(sf.volume - 312) < 1e-6);
+  const open = SO.solidStats(r.pts, r.tris.slice(0, -3));
+  checkTrue('Solid berlubang (1 segitiga dihapus) → tidak tertutup, 3 sisi terbuka', !open.closed && open.openEdges === 3);
+  const circ = (R, z, n) => Array.from({ length: n }, (_, k) => [R * Math.cos(2 * Math.PI * k / n), R * Math.sin(2 * Math.PI * k / n), z]);
+  r = SO.loftSolid([circ(5, 0, 120), circ(3, 4, 90)]); st = SO.solidStats(r.pts, r.tris);
+  check('Loft lingkaran R5 → R3 (jumlah titik beda): ≈ kerucut terpancung π·h/3·(R²+r²+Rr)', Math.PI * 4 / 3 * 49, st.volume, 0.5, 'm³');
 }
 
 const pass = R.filter(r => r.ok).length;

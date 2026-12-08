@@ -1,6 +1,6 @@
 # Laporan uji akurasi MineGeo
 
-Tanggal: 2026-12-08 • 334/334 uji lulus
+Tanggal: 2026-12-08 • 350/350 uji lulus
 
 Setiap uji membandingkan hasil MineGeo dengan nilai teoretis yang diketahui pasti (rumus geometri, bidang analitik, nilai referensi UTM). Koordinat uji memakai angka UTM besar (E 538.000, N 9.935.000) untuk memastikan tidak ada kehilangan presisi.
 
@@ -35,7 +35,7 @@ Setiap uji membandingkan hasil MineGeo dengan nilai teoretis yang diketahui past
 
 | Uji | Nilai seharusnya | Hasil MineGeo | Deviasi | Toleransi | Status |
 |---|---|---|---|---|---|
-| Interpolasi Z pada bidang (200 titik acak, deviasi maks) | 0 m | 5.54223333893e-13 m | 5.5e-13 | 0.000001 | ✅ lulus |
+| Interpolasi Z pada bidang (200 titik acak, deviasi maks) | 0 m | 5.68434188608e-13 m | 5.7e-13 | 0.000001 | ✅ lulus |
 | Z sepanjang breakline crest (deviasi maks) | 0 m | 0 m | 0.0e+0 | 0.000001 | ✅ lulus |
 | Sisi segitiga yang memotong breakline | 0 buah | 0 buah | 0.0e+0 | 0 | ✅ lulus |
 | Persilangan breakline beda Z terdeteksi sebagai error | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
@@ -48,7 +48,7 @@ Setiap uji membandingkan hasil MineGeo dengan nilai teoretis yang diketahui past
 | Penyederhanaan 5 cm: vertex berkurang, bentuk menyimpang < 5 cm | benar 208 → 64 | benar 208 → 64 | 0.0e+0 | 0 | ✅ lulus |
 | Batas polygon: kontur tertutup terpotong jadi 1 busur di dalam batas | benar 1 | benar 1 | 0.0e+0 | 0 | ✅ lulus |
 | Panjang busur setengah lingkaran r 20 m | 62.8318530718 m | 62.8224029779 m | 9.5e-3 | 0.5 | ✅ lulus |
-| Kontur 500 rb segitiga, 99 level < 4 dtk (0.32 dtk) | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| Kontur 500 rb segitiga, 99 level < 4 dtk (0.39 dtk) | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
 
 ## 4. Volume (metode eksak segitiga TIN)
 
@@ -478,3 +478,24 @@ Setiap uji membandingkan hasil MineGeo dengan nilai teoretis yang diketahui past
 | Ekspor DXF: $DWGCODEPAGE + APPID MINEGEO + teks hanya ASCII (%%d %%p \U+2192) | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
 | Ekspor DXF: .prj pendamping UTM 50S untuk ArcGIS | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
 | Ekspor → impor DXF: atribut, Z & teks kembali utuh | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+
+## 29. Solid 3D: ekstrusi, loft, volume, per jenjang, validasi
+
+| Uji | Nilai seharusnya | Hasil MineGeo | Deviasi | Toleransi | Status |
+|---|---|---|---|---|---|
+| Ekstrusi kotak 10×10 dari Z 5 ke elevasi 0: volume | 500 m³ | 500 m³ | 5.7e-14 | 1e-9 | ✅ lulus |
+| Ekstrusi kotak: luas permukaan 2·100 + 4·50 | 400 m² | 400 m² | 0.0e+0 | 1e-9 | ✅ lulus |
+| Ekstrusi kotak: tertutup rapat, normal ke luar, pusat massa (5, 5, 2,5) | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| Ekstrusi polygon searah jarum jam, bawah = Z polygon − 3 | 300 m³ | 300 m³ | 0.0e+0 | 1e-9 | ✅ lulus |
+| Ekstrusi atas = DTM miring z = 10 + 0,1x: volume ∫∫ (eksak untuk bidang) | 1050 m³ | 1050 m³ | 0.0e+0 | 0.000001 | ✅ lulus |
+| Ekstrusi DTM: tertutup rapat | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| Bawah DTM melewati atas → dijepit (hanya bagian atas > bawah): ∫ max(0, 2 − 0,4x) | 50 m³ | 50.4955922865 m³ | 5.0e-1 | 0.6 | ✅ lulus |
+| Penjepitan dilaporkan | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| Loft kotak 10×10 (Z 0) ke 4×4 (Z 6): volume frustum h/3·(A1+A2+√A1A2) | 312 m³ | 312 m³ | 2.3e-13 | 0.000001 | ✅ lulus |
+| Loft: tertutup & urutan polygon otomatis menurut elevasi | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| Volume di bawah Z 3 (potong bidang, eksak) | 219 m³ | 219 m³ | 0.0e+0 | 0.000001 | ✅ lulus |
+| Per jenjang 2 m: 162,667 / 98,667 / 50,667 m³, total = volume | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| Tonase total (ρ 2,5) | 780 t | 780 t | 0.0e+0 | 0.000001 | ✅ lulus |
+| Normal terbalik terdeteksi & volume mutlak tetap | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| Solid berlubang (1 segitiga dihapus) → tidak tertutup, 3 sisi terbuka | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| Loft lingkaran R5 → R3 (jumlah titik beda): ≈ kerucut terpancung π·h/3·(R²+r²+Rr) | 205.250720035 m³ | 205.10435256 m³ | 1.5e-1 | 0.5 | ✅ lulus |
