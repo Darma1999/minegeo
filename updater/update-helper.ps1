@@ -38,12 +38,18 @@ function Test-Admin {
   $p = New-Object Security.Principal.WindowsPrincipal([Security.Principal.WindowsIdentity]::GetCurrent())
   return $p.IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)
 }
+# program bawaan (robocopy, reg): di PowerShell 5.1 teks stderr + ErrorActionPreference=Stop dianggap error fatal
+# (reg.exe menulis "The operation completed successfully." ke stderr) - nilai hanya dari kode keluar
+function Invoke-Native([string]$exe, [string[]]$argv) {
+  $old = $ErrorActionPreference; $ErrorActionPreference = 'Continue'
+  try { $out = & $exe @argv 2>&1 | ForEach-Object { "$_" }; $code = $LASTEXITCODE } finally { $ErrorActionPreference = $old }
+  return [pscustomobject]@{ Code = $code; Out = ($out -join "`n") }
+}
 function Invoke-Robocopy([string]$src, [string]$dst, [string[]]$opts) {
   $src = $src.TrimEnd('\'); $dst = $dst.TrimEnd('\')
-  $out = & robocopy.exe $src $dst @opts /R:2 /W:1 /NFL /NDL /NJH /NJS /NP 2>&1
-  $code = $LASTEXITCODE
-  if ($code -ge 8) { throw "robocopy gagal (kode $code) $src -> $dst : $($out | Select-Object -Last 5 | Out-String)" }
-  return $code
+  $r = Invoke-Native 'robocopy.exe' (@($src, $dst) + $opts + @('/R:2', '/W:1', '/NFL', '/NDL', '/NJH', '/NJS', '/NP'))
+  if ($r.Code -ge 8) { throw "robocopy gagal (kode $($r.Code)) $src -> $dst : $($r.Out)" }
+  return $r.Code
 }
 function Get-AppProcesses {
   $prefix = $job.installDir.TrimEnd('\') + '\'
@@ -86,8 +92,8 @@ function Restore-Backup {
   New-Item -ItemType Directory -Force -Path $job.installDir | Out-Null
   [void](Invoke-Robocopy $job.appBackup $job.installDir @('/MIR', '/IS', '/IT', '/MT:8'))
   foreach ($f in @(Get-ChildItem -LiteralPath $job.regBackupDir -Filter *.reg -ErrorAction SilentlyContinue)) {
-    & reg.exe import $f.FullName 2>&1 | Out-Null
-    if ($LASTEXITCODE -ne 0) { Write-Log "peringatan: reg import $($f.Name) kode $LASTEXITCODE" }
+    $r = Invoke-Native 'reg.exe' @('import', $f.FullName)
+    if ($r.Code -ne 0) { Write-Log "peringatan: reg import $($f.Name) kode $($r.Code): $($r.Out)" } else { Write-Log "registry dipulihkan: $($f.Name)" }
   }
   Write-Log 'pemulihan selesai'
 }
@@ -195,10 +201,10 @@ try {
   $i = 0
   foreach ($k in @(Find-UninstallKeys)) {
     $i++
-    & reg.exe export $k.Key (Join-Path $job.regBackupDir "uninstall$i.reg") /y 2>&1 | Out-Null
+    $r = Invoke-Native 'reg.exe' @('export', $k.Key, (Join-Path $job.regBackupDir "uninstall$i.reg"), '/y')
+    if ($r.Code -ne 0) { throw "cadangan registry gagal ($($k.Key)): $($r.Out)" }
     $soft = "$($k.Hive)\Software\$($k.Leaf)"
-    & reg.exe query $soft 2>&1 | Out-Null
-    if ($LASTEXITCODE -eq 0) { & reg.exe export $soft (Join-Path $job.regBackupDir "software$i.reg") /y 2>&1 | Out-Null }
+    if ((Invoke-Native 'reg.exe' @('query', $soft)).Code -eq 0) { [void](Invoke-Native 'reg.exe' @('export', $soft, (Join-Path $job.regBackupDir "software$i.reg"), '/y')) }
     Write-Log "cadangan registry: $($k.Key) (versi $($k.DisplayVersion))"
   }
   if ($i -eq 0) { Write-Log 'peringatan: kunci uninstall untuk folder ini tidak ditemukan' }
