@@ -210,10 +210,13 @@ function cancel() {
 }
 
 // ---------- verifikasi ----------
+// Windows PowerShell 5.1 dengan PSModulePath bawaan: bila MineGeo dijalankan dari PowerShell 7, PSModulePath
+// warisan berisi modul PS7 yang gagal dimuat di 5.1 (ConvertFrom-Json, Get-AuthenticodeSignature, Get-FileHash …)
+function psEnv() { const e = { ...process.env }; for (const k of Object.keys(e)) if (k.toUpperCase() === 'PSMODULEPATH') delete e[k]; return e; }
 function powershell(script, timeout = 60000) {
   return new Promise((resolve) => {
     const exe = path.join(process.env.SystemRoot || 'C:\\Windows', 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe');
-    execFile(exe, ['-NoProfile', '-NonInteractive', '-EncodedCommand', Buffer.from(script, 'utf16le').toString('base64')], { timeout, windowsHide: true }, (err, out) => resolve(err ? { error: err.message } : { out: String(out) }));
+    execFile(exe, ['-NoProfile', '-NonInteractive', '-EncodedCommand', Buffer.from(script, 'utf16le').toString('base64')], { timeout, windowsHide: true, env: psEnv() }, (err, out) => resolve(err ? { error: err.message } : { out: String(out) }));
   });
 }
 const psq = (s) => "'" + String(s).replace(/'/g, "''") + "'";
@@ -282,9 +285,12 @@ async function install() {
     const jobFile = path.join(F.helperDir, 'job.json');
     C.writeJsonAtomic(jobFile, job);
     for (const f of [F.status, F.launchOk]) { try { fs.unlinkSync(f); } catch { } }
-    const cmd = `& ([ScriptBlock]::Create([IO.File]::ReadAllText(${psq(helper)}))) -JobFile ${psq(jobFile)}`;
+    const bootLog = path.join(F.helperDir, 'helper-console.log');
+    const cmd = `try { & ([ScriptBlock]::Create([IO.File]::ReadAllText(${psq(helper)}))) -JobFile ${psq(jobFile)} } catch { [IO.File]::AppendAllText(${psq(bootLog)}, "helper gagal dimulai: $($_ | Out-String)") ; exit 9 }`;
     log(`jalankan helper: ${job.from} → ${job.to} di ${dir}`);
-    const ch = spawn(psExe, ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-WindowStyle', 'Hidden', '-EncodedCommand', Buffer.from(cmd, 'utf16le').toString('base64')], { detached: true, stdio: 'ignore', windowsHide: true });
+    const outFd = fs.openSync(bootLog, 'w');
+    const ch = spawn(psExe, ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-EncodedCommand', Buffer.from(cmd, 'utf16le').toString('base64')], { detached: true, stdio: ['ignore', outFd, outFd], windowsHide: true, env: psEnv() });
+    fs.closeSync(outFd);
     let spawnErr = null; ch.on('error', e => { spawnErr = e; });
     ch.unref();
     const t0 = Date.now();
@@ -293,7 +299,11 @@ async function install() {
       if (spawnErr) throw new Error('Updater helper tidak dapat dijalankan: ' + spawnErr.message);
       const s = C.readJson(F.status);
       if (s && s.id === job.id) break;
-      if (Date.now() - t0 > 20000) throw new Error('Updater helper tidak merespons (PowerShell diblokir kebijakan / antivirus?). Tidak ada yang diubah.');
+      if (Date.now() - t0 > 30000) {
+        let con = ''; try { con = fs.readFileSync(bootLog, 'utf8').trim().slice(-600); } catch { }
+        log('helper tidak merespons; keluaran: ' + con);
+        throw new Error('Updater helper tidak merespons (PowerShell diblokir kebijakan / antivirus?). Tidak ada yang diubah.' + (con ? ' Detail: ' + con.split(/\r?\n/).slice(0, 3).join(' ') : ''));
+      }
     }
     P.job = job; save();
     setState('restarting');
@@ -360,6 +370,7 @@ async function runSelftest() {
   try {
     if (P.job) await watchJob(400000);
     if (P.lastResult && !P.lastResult.reported) { write('result.json', P.lastResult); P.lastResult.reported = true; save(); return app.exit(0); }
+    if (P.ready) { try { fs.unlinkSync(P.ready.path); } catch { } P.ready = null; save(); st.state = 'idle'; }
     await check();
     if (st.state !== 'available') { write('result.json', { status: st.state === 'up-to-date' ? 'no-update' : 'error', error: st.error }); return app.exit(st.state === 'up-to-date' ? 0 : 1); }
     let pausedAt = 0;

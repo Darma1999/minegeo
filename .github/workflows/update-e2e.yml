@@ -42,6 +42,13 @@ jobs:
           npm run dist
           if ($LASTEXITCODE) { exit 1 }
           Move-Item release\MineGeo-Setup-1.0.1.exe e2e\feed\
+      - name: Periksa sintaks updater helper (Windows PowerShell 5.1)
+        shell: powershell
+        run: |
+          $errs = $null
+          [void][System.Management.Automation.Language.Parser]::ParseFile("$pwd\updater\update-helper.ps1", [ref]$null, [ref]$errs)
+          if ($errs) { $errs | ForEach-Object { "::error::$($_.Extent.StartLineNumber): $($_.Message)" }; exit 1 }
+          'sintaks OK'
       - name: Uji pembaruan 1.0.0 → 1.0.1 (+ rollback)
         shell: pwsh
         run: ./tests/e2e/update-e2e.ps1 -Old e2e\old\MineGeo-Setup-1.0.0.exe -New e2e\feed\MineGeo-Setup-1.0.1.exe -Feed e2e\feed
@@ -49,14 +56,15 @@ jobs:
         if: always()
         shell: pwsh
         run: |
-          Get-Content "$env:LOCALAPPDATA\MineGeo-Updater\updater.log" -ErrorAction SilentlyContinue
-          Get-ChildItem e2e -Recurse -Filter *.json | ForEach-Object { "== $($_.FullName)"; Get-Content $_.FullName }
+          New-Item -ItemType Directory -Force e2e\logs | Out-Null
+          Copy-Item "$env:LOCALAPPDATA\MineGeo-Updater\*.log", "$env:LOCALAPPDATA\MineGeo-Updater\*.json", "$env:LOCALAPPDATA\MineGeo-Updater\helper\*" e2e\logs -ErrorAction SilentlyContinue
+          Get-ChildItem e2e\logs | ForEach-Object { "===== $($_.Name)"; Get-Content $_.FullName }
+          Get-ChildItem e2e -Recurse -Filter *.json -Exclude job.json | Where-Object { $_.DirectoryName -notlike '*logs*' } | ForEach-Object { "== $($_.FullName)"; Get-Content $_.FullName }
       - uses: actions/upload-artifact@v4
         if: always()
         with:
           name: update-e2e-logs
           path: |
-            ~/AppData/Local/MineGeo-Updater/*.log
-            ~/AppData/Local/MineGeo-Updater/*.json
-            ~/AppData/Local/MineGeo-Updater/helper/job.json
+            e2e/logs/
             e2e/**/*.json
+            e2e/feed-server.log
