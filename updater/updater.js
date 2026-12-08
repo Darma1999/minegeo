@@ -288,10 +288,14 @@ async function install() {
     const bootLog = path.join(F.helperDir, 'helper-console.log');
     const cmd = `try { & ([ScriptBlock]::Create([IO.File]::ReadAllText(${psq(helper)}))) -JobFile ${psq(jobFile)} } catch { [IO.File]::AppendAllText(${psq(bootLog)}, "helper gagal dimulai: $($_ | Out-String)") ; exit 9 }`;
     log(`jalankan helper: ${job.from} → ${job.to} di ${dir}`);
+    // Dua tahap: (1) PowerShell pendek sebagai anak biasa (konsol tersembunyi) → (2) Start-Process menjalankan helper
+    // sebagai proses mandiri. Alasannya: anak biasa dimasukkan libuv ke job object "kill on close" sehingga ikut mati
+    // saat MineGeo keluar, sedangkan anak "detached" (DETACHED_PROCESS, tanpa konsol) membuat PowerShell 5.1 tidak
+    // berjalan. Cucu proses lepas otomatis dari job tersebut (silent breakaway) dan mendapat konsol tersembunyi sendiri.
+    const enc = (t) => Buffer.from(t, 'utf16le').toString('base64');
+    const stage1 = `Start-Process -FilePath ${psq(psExe)} -WindowStyle Hidden -ArgumentList @('-NoProfile','-NonInteractive','-ExecutionPolicy','Bypass','-EncodedCommand','${enc(cmd)}')`;
     const outFd = fs.openSync(bootLog, 'w');
-    const ch = spawn(psExe, ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-EncodedCommand', Buffer.from(cmd, 'utf16le').toString('base64')], { detached: false, stdio: ['ignore', outFd, outFd], windowsHide: true, env: psEnv() });
-    // tidak "detached": PowerShell 5.1 tanpa konsol (DETACHED_PROCESS) tidak berjalan andal. Di Windows proses anak
-    // tidak ikut berhenti saat MineGeo keluar; windowsHide memberi konsol tersembunyi (tanpa jendela berkedip).
+    const ch = spawn(psExe, ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-EncodedCommand', enc(stage1)], { stdio: ['ignore', outFd, outFd], windowsHide: true, env: psEnv() });
     fs.closeSync(outFd);
     let spawnErr = null, exitCode = null; ch.on('error', e => { spawnErr = e; }); ch.on('exit', c => { exitCode = c; });
     ch.unref();
@@ -299,7 +303,7 @@ async function install() {
     for (;;) {
       await new Promise(r => setTimeout(r, 250));
       if (spawnErr) throw new Error('Updater helper tidak dapat dijalankan: ' + spawnErr.message);
-      if (exitCode != null && !(C.readJson(F.status) || {}).id) { let con = ''; try { con = fs.readFileSync(bootLog, 'utf8').trim().slice(-600); } catch { } throw new Error(`Updater helper berhenti (kode ${exitCode}) sebelum mulai. Tidak ada yang diubah. ${con}`); }
+      if (exitCode != null && exitCode !== 0 && !(C.readJson(F.status) || {}).id) { let con = ''; try { con = fs.readFileSync(bootLog, 'utf8').trim().slice(-600); } catch { } throw new Error(`Updater helper berhenti (kode ${exitCode}) sebelum mulai. Tidak ada yang diubah. ${con}`); }
       const s = C.readJson(F.status);
       if (s && s.id === job.id) break;
       if (Date.now() - t0 > 30000) {
