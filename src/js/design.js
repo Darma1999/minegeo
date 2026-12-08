@@ -8,12 +8,14 @@ import { S, emit, addLayer, addItem, addDTM, getLayer, getDTM, activeLayer, chec
 import { offsetPolyline } from './modify.js';
 import { TinIndex } from './geom.js';
 import { floatPanel, toast, esc, fmt } from './ui.js';
+import * as RD from './roaddesign.js';
 
 const D2R = Math.PI / 180;
 export const DS = {
   open: false, tab: 'bench', src: null, follow: true, preview: true, res: null, err: '',
   bench: { start: 'toe', vdir: 'up', hdir: 'out', n: 3, useTarget: false, target: 0, h: 10, a: 60, w: 5, lastBerm: false, rows: [] },
-  road: { width: 12, pos: 'center', zmode: 'string', grade: 8, z0: null, cross: 0, side: 'none', dtm: '', cutA: 60, fillA: 37, maxD: 150, regrade: true },
+  road: { width: 12, pos: 'center', zmode: 'string', grade: 8, z0: null, cross: 0, side: 'none', dtm: '', cutA: 60, fillA: 37, maxD: 150, regrade: true,
+    maxGrade: 10, cutBench: false, fillBench: false, cutRows: [{ h: 5, a: 60, w: 2 }], fillRows: [{ h: 5, a: 37, w: 3 }], balance: false, interval: 10, swell: 1 },
   out: { layer: 'new', name: 'Desain', snToe: 1, snCrest: 2, snEdge: 10, snCl: 11, snDay: 12, dtm: false }
 };
 // ---------- sumber ----------
@@ -80,6 +82,11 @@ export function computeBench(src, b) {
   return { strings: out, hTot, dTot, overall: dTot > 0 ? Math.atan(hTot / dTot) / D2R : 90, zEnd: z0 };
 }
 // ---------- desain jalan ----------
+// lereng samping: satu sudut, atau berjenjang (tinggi / sudut / berm per jenjang, baris terakhir diulang) — terpisah cut & fill
+export function sideCfg(r) {
+  const rows = (R) => (R || []).map(q => ({ h: +q.h || 0, a: +q.a || 45, w: +q.w || 0 })).filter(q => q.h > 0);
+  return { cut: r.cutBench && rows(r.cutRows).length ? { rows: rows(r.cutRows) } : { a: +r.cutA || 60 }, fill: r.fillBench && rows(r.fillRows).length ? { rows: rows(r.fillRows) } : { a: +r.fillA || 37 } };
+}
 export function computeRoad(src, r) {
   const it = src.item; if (it.closed) return { err: 'Jalan memakai garis terbuka (as / tepi jalan)' };
   const P = it.pts.map(p => [p[0], p[1], +p[2] || 0, p[3] || '']);
@@ -97,25 +104,29 @@ export function computeRoad(src, r) {
   if (r.side === 'dtm') {
     const d = (r.dtm !== '' && r.dtm != null ? getDTM(+r.dtm) : null) || (!r.dtm ? S.project.dtms.find(x => !x.solid) : null); if (!d) return { ...res, err: 'Pilih DTM untuk lereng samping' };
     const idx = new TinIndex(d);
-    const ray = (E, n) => {
-      const zt0 = idx.zAt(E[0], E[1]); if (zt0 == null) { res.miss++; return [E[0], E[1], E[2], '']; }
-      const cut = zt0 > E[2]; const tn = Math.tan((cut ? +r.cutA : +r.fillA) * D2R) * (cut ? 1 : -1);
-      const f = (t) => { const x = E[0] + n[0] * t, y = E[1] + n[1] * t; const zt = idx.zAt(x, y); if (zt == null) return null; return (E[2] + tn * t) - zt; };
-      const maxD = Math.max(1, +r.maxD || 100); let t0 = 0, f0 = f(0); const step = Math.max(0.2, Math.min(2, maxD / 200));
-      for (let t = step; t <= maxD + 1e-9; t += step) {
-        const f1 = f(t); if (f1 == null) break;
-        if ((f0 <= 0 && f1 >= 0) || (f0 >= 0 && f1 <= 0)) { let a = t0, b2 = t, fa = f0; for (let k = 0; k < 40; k++) { const m = (a + b2) / 2, fm = f(m); if (fm == null) break; if ((fa <= 0) === (fm <= 0)) { a = m; fa = fm; } else b2 = m; } const tt = (a + b2) / 2; return [E[0] + n[0] * tt, E[1] + n[1] * tt, E[2] + tn * tt, '']; }
-        t0 = t; f0 = f1;
-      }
-      res.miss++; const tt = Math.min(maxD, t0); return [E[0] + n[0] * tt, E[1] + n[1] * tt, E[2] + tn * tt, ''];
-    };
+    const cfg = sideCfg(r), zAt = (x, y) => idx.zAt(x, y);
+    const ray = (E, n) => { const q = RD.daylightAlong(E, n, zAt, cfg.cut, cfg.fill, Math.max(1, +r.maxD || 100)); if (q.miss) res.miss++; return [q.p[0], q.p[1], q.p[2], '']; };
+    res.zAt = zAt;
     const nrm = (A, B) => { const dx = A[0] - B[0], dy = A[1] - B[1], l = Math.hypot(dx, dy) || 1; return [dx / l, dy / l]; };
     // arah tegak lurus keluar dari jalan di tiap vertex tepi
     const outward = (E, O, i) => { if (Math.hypot(E[0] - O[0], E[1] - O[1]) > 1e-6) return nrm(E, O); const a = C[Math.max(0, i - 1)], b = C[Math.min(C.length - 1, i + 1)]; const tx = b[0] - a[0], ty = b[1] - a[1], l = Math.hypot(tx, ty) || 1; return r.pos === 'left' ? [ty / l, -tx / l].map(v => -v) : [ty / l, -tx / l]; };
     res.dayL = L.map((E, i) => ray(E, outward(E, r.pos === 'left' ? Rr[i] : C[i], i)));
     res.dayR = Rr.map((E, i) => ray(E, outward(E, r.pos === 'right' ? L[i] : C[i], i)));
   }
+  res.grade = RD.gradeCheck(C, +r.maxGrade > 0 ? +r.maxGrade : null);
+  // neraca cut / fill sepanjang jalan (penampang tiap interval)
+  if (r.balance && res.zAt) {
+    try { res.bal = RD.roadSections(C, res.zAt, { width: W, pos: r.pos, cross: r.cross, ...sideCfg(r), maxD: +r.maxD || 150, interval: +r.interval || 10, swell: +r.swell || 1 }); } catch (e) { res.balErr = e.message; }
+  }
   return res;
+}
+// Z awal (mode grade) agar cut = fill di sepanjang jalan
+export function balanceRoadZ0(src, r) {
+  const base = computeRoad(src, { ...r, balance: false }); if (!base.zAt) return { err: 'Aktifkan lereng samping sampai DTM untuk menyeimbangkan' };
+  const z00 = base.zStart, f = (z0) => { const q = computeRoad(src, { ...r, zmode: 'grade', z0, side: 'dtm', balance: false }); const b = RD.roadSections(q.center, q.zAt, { width: r.width, pos: r.pos, cross: r.cross, ...sideCfg(r), maxD: +r.maxD || 150, interval: Math.max(5, +r.interval || 10), swell: +r.swell || 1 }); return b.cut * (+r.swell || 1) - b.fill; };
+  let span = 5, z = null;
+  for (; span <= 200 && z == null; span *= 2) z = RD.solveBalance(f, z00 - span, z00 + span, 0.005);
+  return z == null ? { err: 'Tidak ditemukan Z awal yang menyeimbangkan dalam ±200 m' } : { z0: z };
 }
 // ---------- hitung untuk pratinjau ----------
 export function compute() {
@@ -154,7 +165,7 @@ export function apply() {
   toast(`${DS.tab === 'bench' ? 'Desain lereng' : 'Desain jalan'}: ${made.length} string → layer "${ly.name}"${dtm ? ' + DTM desain' : ''}`, 'ok');
   return { layer: ly, items: made, dtm };
 }
-export const DESIGN_HOOKS = { buildDTM: null, sourceSig: null, pick: null };
+export const DESIGN_HOOKS = { buildDTM: null, sourceSig: null, pick: null, autoRoute: null, targetVol: null };
 
 // ---------- jendela ----------
 export function openDesign(tab) {
@@ -167,6 +178,20 @@ export function onSelection() { if (DS.open && DS.follow && takeSelection()) ren
 const num = (k, lbl, v, step = 'any', extra = '') => `<label class="dsf"><span>${lbl}</span><input type="number" step="${step}" data-k="${k}" value="${v ?? ''}" ${extra}></label>`;
 const sel = (k, lbl, v, opts) => `<label class="dsf"><span>${lbl}</span><select data-k="${k}">${opts.map(([a, b]) => `<option value="${a}" ${String(v) === String(a) ? 'selected' : ''}>${b}</option>`).join('')}</select></label>`;
 const chk = (k, lbl, v) => `<label class="dsc"><input type="checkbox" data-k="${k}" ${v ? 'checked' : ''}> ${lbl}</label>`;
+// ringkasan neraca + diagram massa (kumulatif galian×swell − timbunan) sepanjang chainage
+function balanceHtml(b, swell) {
+  const st = b.stations; if (!st.length) return '';
+  const W = 400, H = 110, P = 6; const L = b.length || 1;
+  const ys = st.map(s => s.mass); const lo = Math.min(0, ...ys), hi = Math.max(0, ...ys), sp = hi - lo || 1;
+  const X = (c) => P + (W - 2 * P) * c / L, Y = (v) => H - P - (H - 2 * P) * (v - lo) / sp;
+  const amax = Math.max(1e-9, ...st.map(s => Math.max(s.cutA, s.fillA)));
+  const bars = st.map(s => { const x = X(s.ch); return `<line x1="${x.toFixed(1)}" y1="${Y(0).toFixed(1)}" x2="${x.toFixed(1)}" y2="${(Y(0) - 26 * s.cutA / amax).toFixed(1)}" stroke="#ef4444" stroke-width="2" opacity=".6"/><line x1="${x.toFixed(1)}" y1="${Y(0).toFixed(1)}" x2="${x.toFixed(1)}" y2="${(Y(0) + 26 * s.fillA / amax).toFixed(1)}" stroke="#3b82f6" stroke-width="2" opacity=".6"/>`; }).join('');
+  const path = st.map((s, i) => `${i ? 'L' : 'M'}${X(s.ch).toFixed(1)},${Y(s.mass).toFixed(1)}`).join('');
+  const net = b.cut * swell - b.fill;
+  return `<div class="dsbal"><div>Galian <b style="color:#ef4444">${fmt(b.cut, 1)} m³</b>${swell !== 1 ? ` (×${fmt(swell, 2)} = ${fmt(b.cut * swell, 1)})` : ''} • Timbunan <b style="color:#3b82f6">${fmt(b.fill, 1)} m³</b> • Selisih <b>${fmt(net, 1)} m³</b> ${Math.abs(net) <= 0.02 * Math.max(b.cut, b.fill, 1) ? '<span style="color:#22c55e">✔ seimbang</span>' : net > 0 ? '(sisa galian → buang)' : '(kurang material → pinjam / borrow)'}</div>
+    <svg viewBox="0 0 ${W} ${H}" preserveAspectRatio="none" style="display:block;width:100%;height:${H}px;background:var(--panel-2);border-radius:6px"><line x1="${P}" y1="${Y(0)}" x2="${W - P}" y2="${Y(0)}" stroke="#64748b" stroke-dasharray="3 3"/>${bars}<path d="${path}" fill="none" stroke="#facc15" stroke-width="2"/></svg>
+    <div class="muted small">Batang merah = luas galian, biru = luas timbunan per penampang; garis kuning = kumulatif (diagram massa). Naik = galian lebih, turun = timbunan lebih.</div></div>`;
+}
 export function render() {
   let el = document.getElementById('dsgPanel');
   if (!DS.open) { el?.remove(); return; }
@@ -199,6 +224,7 @@ export function render() {
       ${chk('bench.lastBerm', 'Berm setelah jenjang terakhir', b.lastBerm)}<span></span>
     </div>
     <div class="dsdef"><span class="muted">Nilai bawaan:</span>${num('bench.h', 'Tinggi (m)', b.h)}${num('bench.a', 'Sudut (°)', b.a)}${num('bench.w', 'Berm (m)', b.w)}<button class="btn" data-a="allrows" title="Terapkan nilai bawaan ke semua jenjang">Semua</button></div>
+    <div class="row dsbtnrow"><button class="btn" data-a="targetvol" title="Pit / disposal: dari polygon batas & DTM, program mencari kedalaman / tinggi agar volume sesuai target">🎯 Pit / disposal dari batas & target volume…</button></div>
     <table class="dstab"><tr><th>#</th><th>Tinggi (m)</th><th>Sudut (°)</th><th>Berm (m)</th><th>Datar lereng</th></tr>
       ${rows.map((q, i) => `<tr><td>${i + 1}</td><td><input type="number" step="any" data-row="${i}" data-f="h" value="${q.h}"></td><td><input type="number" step="any" data-row="${i}" data-f="a" value="${q.a}"></td><td><input type="number" step="any" data-row="${i}" data-f="w" value="${q.w}"></td><td class="muted">${fmt(q.h / Math.tan(Math.max(1, Math.min(89.9, q.a)) * D2R), 2)} m</td></tr>`).join('')}
     </table>`;
@@ -212,16 +238,31 @@ export function render() {
       ${num('road.cross', 'Kemiringan melintang (%)', r.cross)}
       ${sel('road.side', 'Lereng samping', r.side, [['none', 'Tidak'], ...(dt.length ? [['dtm', 'Sampai permukaan DTM (daylight)']] : [])])}
       ${r.side === 'dtm' ? sel('road.dtm', 'DTM', r.dtm || (dt[0] && dt[0].id), dt.map(d => [d.id, d.name])) : '<span></span>'}
-      ${r.side === 'dtm' ? num('road.cutA', 'Sudut lereng galian (°)', r.cutA) : ''}${r.side === 'dtm' ? num('road.fillA', 'Sudut lereng timbunan (°)', r.fillA) : ''}
-      ${r.side === 'dtm' ? num('road.maxD', 'Jarak cari maks (m)', r.maxD) : ''}
+      ${r.side === 'dtm' ? num('road.maxD', 'Jarak cari maks (m)', r.maxD) : ''}${r.side === 'dtm' ? '<span></span>' : ''}
+      ${num('road.maxGrade', 'Grade maksimum wajib (%)', r.maxGrade)}
       ${chk('road.regrade', 'Simpan as jalan (dengan elevasi baru)', r.regrade)}
-    </div>`;
+    </div>
+    ${r.side === 'dtm' ? `<div class="dsside">${['cut', 'fill'].map(k => {
+      const on = r[k + 'Bench'], rows = r[k + 'Rows'] || [];
+      return `<div class="dsside1"><div class="row"><b>${k === 'cut' ? 'Lereng GALIAN (cut)' : 'Lereng TIMBUNAN (fill)'}</b>${chk('road.' + k + 'Bench', 'berjenjang', on)}</div>
+        ${on ? `<table class="dstab"><tr><th>#</th><th>Tinggi (m)</th><th>Sudut (°)</th><th>Berm (m)</th><th></th></tr>${rows.map((q, i) => `<tr><td>${i + 1}</td><td><input type="number" step="any" data-rrow="${i}" data-side="${k}" data-f="h" value="${q.h}"></td><td><input type="number" step="any" data-rrow="${i}" data-side="${k}" data-f="a" value="${q.a}"></td><td><input type="number" step="any" data-rrow="${i}" data-side="${k}" data-f="w" value="${q.w}"></td><td>${rows.length > 1 ? `<button class="ib" data-a="rdel" data-side="${k}" data-i="${i}" title="Hapus jenjang">✕</button>` : ''}</td></tr>`).join('')}</table>
+          <div class="row"><button class="btn" data-a="radd" data-side="${k}">＋ Jenjang</button><span class="muted small">Jenjang terakhir diulang sampai menembus tanah</span></div>`
+        : num('road.' + (k === 'cut' ? 'cutA' : 'fillA'), 'Sudut lereng (°)', k === 'cut' ? r.cutA : r.fillA)}</div>`;
+    }).join('')}</div>
+    <div class="dsgrid">${chk('road.balance', 'Hitung neraca cut / fill sepanjang jalan', r.balance)}${r.balance ? num('road.interval', 'Interval penampang (m)', r.interval) : '<span></span>'}${r.balance ? num('road.swell', 'Faktor kembang galian (swell)', r.swell) : ''}</div>` : ''}
+    <div class="row dsbtnrow">${r.side === 'dtm' && r.zmode === 'grade' ? '<button class="btn" data-a="balance" title="Cari Z awal sehingga volume galian = timbunan">⚖ Seimbangkan Z awal (cut = fill)</button>' : ''}<button class="btn" data-a="autoroute" title="Buat as jalan otomatis dari titik awal ke akhir di atas DTM dengan grade maksimum">🧭 Rute otomatis…</button></div>`;
   }
   // ringkasan hasil
   let info = `<span class="muted">${esc(DS.err || '')}</span>`;
   const R = DS.res;
   if (R && R.type === 'bench') info = `${R.strings.length - 1} string baru • tinggi total <b>${fmt(R.hTot, 2)} m</b> • lebar datar <b>${fmt(R.dTot, 2)} m</b> • sudut keseluruhan <b>${fmt(R.overall, 1)}°</b> • Z akhir ≈ ${fmt(R.zEnd, 2)}${DS.err ? `<br><span class="muted">${esc(DS.err)}</span>` : ''}`;
-  if (R && R.type === 'road') info = `Panjang <b>${fmt(R.length, 2)} m</b> • Z ${fmt(R.zStart, 2)} → ${fmt(R.zEnd, 2)} (${fmt(R.length ? (R.zEnd - R.zStart) / R.length * 100 : 0, 2)} %)${R.dayL ? ` • daylight ${R.dayL.length + R.dayR.length} titik${R.miss ? `, <span class="muted">${R.miss} di luar DTM / tidak ketemu</span>` : ''}` : ''}`;
+  if (R && R.type === 'road') {
+    const g = R.grade;
+    info = `Panjang <b>${fmt(R.length, 2)} m</b> • Z ${fmt(R.zStart, 2)} → ${fmt(R.zEnd, 2)} (${fmt(R.length ? (R.zEnd - R.zStart) / R.length * 100 : 0, 2)} %)${R.dayL ? ` • daylight ${R.dayL.length + R.dayR.length} titik${R.miss ? `, <span class="muted">${R.miss} di luar DTM / tidak ketemu</span>` : ''}` : ''}`;
+    if (g) info += `<br>Grade maks <b>${fmt(g.maxAbs, 2)} %</b>${+r.maxGrade > 0 ? (g.over.length ? ` • <span style="color:#ef4444">⚠ ${g.over.length} segmen (${fmt(g.overLength, 1)} m) melebihi ${fmt(+r.maxGrade, 1)} % — merah di peta</span>` : ` • <span style="color:#22c55e">✔ memenuhi grade maks ${fmt(+r.maxGrade, 1)} %</span>`) : ''}`;
+    if (R.bal) info += balanceHtml(R.bal, +r.swell || 1);
+    else if (R.balErr) info += `<br><span class="muted">Neraca: ${esc(R.balErr)}</span>`;
+  }
   el.innerHTML = `<div class="sphead" title="Seret untuk memindah, tarik sudut kanan-bawah untuk ubah ukuran"><b>Desain lereng & jalan</b><span class="spcmd">DSG</span><button class="spx ib" data-a="close" title="Tutup (Esc)">✕</button></div>
     <div class="dsbody">
     <div class="spchips dstabs"><button class="chip ${DS.tab === 'bench' ? 'on' : ''}" data-a="tab" data-v="bench">Lereng berjenjang</button><button class="chip ${DS.tab === 'road' ? 'on' : ''}" data-a="tab" data-v="road">Jalan</button></div>
@@ -251,11 +292,17 @@ function onClick(e) {
   if (a === 'usesel') { if (!takeSelection()) toast('Pilih garis dulu di peta', 'warn'); return render(); }
   if (a === 'pick') { if (DESIGN_HOOKS.pick) DESIGN_HOOKS.pick().then(x => { if (x) { DS.src = x; render(); } }); return; }
   if (a === 'allrows') { DS.bench.rows = []; return render(); }
+  if (a === 'radd') { const k = t.dataset.side + 'Rows'; const R0 = DS.road[k] || []; DS.road[k] = [...R0, { ...(R0[R0.length - 1] || { h: 5, a: 45, w: 2 }) }]; return render(); }
+  if (a === 'rdel') { const k = t.dataset.side + 'Rows'; DS.road[k] = (DS.road[k] || []).filter((_, i) => i !== +t.dataset.i); return render(); }
+  if (a === 'balance') { const s = srcItem(); if (!s) return; const q = balanceRoadZ0(s, DS.road); if (q.err) toast(q.err, 'warn'); else { DS.road.z0 = +q.z0.toFixed(3); DS.road.balance = true; toast(`Z awal ${fmt(q.z0, 3)} m → galian ≈ timbunan`, 'ok'); } return render(); }
+  if (a === 'autoroute') { if (DESIGN_HOOKS.autoRoute) DESIGN_HOOKS.autoRoute(); return; }
+  if (a === 'targetvol') { if (DESIGN_HOOKS.targetVol) DESIGN_HOOKS.targetVol(); return; }
   if (a === 'apply') { apply(); return render(); }
 }
 function readVal(t) { if (t.type === 'checkbox') return t.checked; if (t.type === 'number') { if (t.value === '') return null; const v = parseFloat(t.value); return isFinite(v) ? v : null; } return t.value; }
 function onChange(e) {
   const t = e.target;
+  if (t.dataset.rrow != null) { const k = t.dataset.side + 'Rows'; const rows = (DS.road[k] || []).slice(); const i = +t.dataset.rrow; const v = parseFloat(t.value); if (isFinite(v)) rows[i] = { ...rows[i], [t.dataset.f]: v }; DS.road[k] = rows; return render(); }
   if (t.dataset.row != null) { const rows = benchRows(DS.bench); const i = +t.dataset.row; const v = parseFloat(t.value); if (isFinite(v)) rows[i] = { ...rows[i], [t.dataset.f]: v }; DS.bench.rows = rows; return render(); }
   const k = t.dataset.k; if (!k) return;
   let v = readVal(t);
@@ -266,7 +313,7 @@ function onChange(e) {
   render();
 }
 let inT = 0;
-function onInput(e) { const t = e.target; if (t.type !== 'number' && !(t.dataset.k === 'out.name')) return; if (t.dataset.k === 'out.name') { DS.out.name = t.value; return; } clearTimeout(inT); inT = setTimeout(() => { const ae = document.activeElement; const key = ae && (ae.dataset.k || (ae.dataset.row != null ? 'r' + ae.dataset.row + ae.dataset.f : null)); const pos = ae && ae.selectionStart; onChange({ target: t }); const el = document.getElementById('dsgPanel'); if (key && el) { const n = ae.dataset.k ? el.querySelector(`[data-k="${ae.dataset.k}"]`) : el.querySelector(`[data-row="${ae.dataset.row}"][data-f="${ae.dataset.f}"]`); if (n) { n.focus(); try { if (pos != null) n.setSelectionRange(pos, pos); } catch { } } } }, 350); }
+function onInput(e) { const t = e.target; if (t.type !== 'number' && !(t.dataset.k === 'out.name')) return; if (t.dataset.k === 'out.name') { DS.out.name = t.value; return; } clearTimeout(inT); inT = setTimeout(() => { const ae = document.activeElement; const key = ae && (ae.dataset.k || (ae.dataset.row != null ? 'r' + ae.dataset.row + ae.dataset.f : null) || (ae.dataset.rrow != null ? 'q' : null)); const pos = ae && ae.selectionStart; onChange({ target: t }); const el = document.getElementById('dsgPanel'); if (key && el) { const n = ae.dataset.k ? el.querySelector(`[data-k="${ae.dataset.k}"]`) : ae.dataset.rrow != null ? el.querySelector(`[data-rrow="${ae.dataset.rrow}"][data-side="${ae.dataset.side}"][data-f="${ae.dataset.f}"]`) : el.querySelector(`[data-row="${ae.dataset.row}"][data-f="${ae.dataset.f}"]`); if (n) { n.focus(); try { if (pos != null) n.setSelectionRange(pos, pos); } catch { } } } }, 350); }
 // ---------- pratinjau ----------
 export function drawPreview(ctx, v) {
   if (!DS.open || !DS.preview || !DS.res) return;
@@ -274,6 +321,6 @@ export function drawPreview(ctx, v) {
   ctx.save(); ctx.lineJoin = 'round';
   const R = DS.res;
   if (R.type === 'bench') R.strings.forEach(s => { if (!s.src) line(s.pts, s.closed, s.kind === 'toe' ? '#22c55e' : '#f97316', 2); });
-  else { line(R.center, false, '#38bdf8', 1.5, [6, 4]); line(R.left, false, '#3b82f6', 2.2); line(R.right, false, '#3b82f6', 2.2); if (R.dayL) { line(R.dayL, false, '#eab308', 1.8); line(R.dayR, false, '#eab308', 1.8); for (const [E, D] of [[R.left, R.dayL], [R.right, R.dayR]]) E.forEach((p, i) => line([p, D[i]], false, 'rgba(234,179,8,.45)', 1)); } }
+  else { line(R.center, false, '#38bdf8', 1.5, [6, 4]); if (R.grade) for (const g of R.grade.over) line([R.center[g.i - 1], R.center[g.i]], false, '#ef4444', 4); line(R.left, false, '#3b82f6', 2.2); line(R.right, false, '#3b82f6', 2.2); if (R.dayL) { line(R.dayL, false, '#eab308', 1.8); line(R.dayR, false, '#eab308', 1.8); for (const [E, D] of [[R.left, R.dayL], [R.right, R.dayR]]) E.forEach((p, i) => line([p, D[i]], false, 'rgba(234,179,8,.45)', 1)); } }
   ctx.setLineDash([]); ctx.restore();
 }

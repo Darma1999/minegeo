@@ -874,3 +874,10 @@ body.rowdrag, body.rowdrag * { cursor: grabbing !important; user-select: none !i
 @media (max-width: 1200px) { #toolbar .chip.ichip, #toolbar .vbtn.ivbtn { width: 23px; height: 22px; } #toolbar .chip.ichip svg, #toolbar .vbtn.ivbtn svg { width: 14px; height: 14px; } }
 #toolbar .vbtn.ivbtn { background: none; border-color: transparent; color: var(--text); }
 #toolbar .vbtn.ivbtn:hover { background: var(--hover); border-color: var(--border); }
+/* desain jalan: lereng samping berjenjang cut / fill, neraca */
+.dsgpanel .dsside { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin: 6px 0; }
+.dsgpanel .dsside1 { border: 1px solid var(--border); border-radius: 7px; padding: 6px; display: flex; flex-direction: column; gap: 4px; }
+.dsgpanel .dsside1 .row { display: flex; align-items: center; gap: 6px; justify-content: space-between; flex-wrap: wrap; }
+.dsgpanel .dsside1 .dstab input { width: 100%; }
+.dsgpanel .dsbtnrow { display: flex; gap: 6px; flex-wrap: wrap; margin: 6px 0; }
+.dsgpanel .dsbal { margin-top: 6px; display: flex; flex-direction: column; gap: 4px; }

@@ -1,6 +1,6 @@
 # Laporan uji akurasi MineGeo
 
-Tanggal: 2026-12-08 • 350/350 uji lulus
+Tanggal: 2026-12-08 • 363/363 uji lulus
 
 Setiap uji membandingkan hasil MineGeo dengan nilai teoretis yang diketahui pasti (rumus geometri, bidang analitik, nilai referensi UTM). Koordinat uji memakai angka UTM besar (E 538.000, N 9.935.000) untuk memastikan tidak ada kehilangan presisi.
 
@@ -48,7 +48,7 @@ Setiap uji membandingkan hasil MineGeo dengan nilai teoretis yang diketahui past
 | Penyederhanaan 5 cm: vertex berkurang, bentuk menyimpang < 5 cm | benar 208 → 64 | benar 208 → 64 | 0.0e+0 | 0 | ✅ lulus |
 | Batas polygon: kontur tertutup terpotong jadi 1 busur di dalam batas | benar 1 | benar 1 | 0.0e+0 | 0 | ✅ lulus |
 | Panjang busur setengah lingkaran r 20 m | 62.8318530718 m | 62.8224029779 m | 9.5e-3 | 0.5 | ✅ lulus |
-| Kontur 500 rb segitiga, 99 level < 4 dtk (0.39 dtk) | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| Kontur 500 rb segitiga, 99 level < 4 dtk (0.32 dtk) | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
 
 ## 4. Volume (metode eksak segitiga TIN)
 
@@ -499,3 +499,21 @@ Setiap uji membandingkan hasil MineGeo dengan nilai teoretis yang diketahui past
 | Normal terbalik terdeteksi & volume mutlak tetap | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
 | Solid berlubang (1 segitiga dihapus) → tidak tertutup, 3 sisi terbuka | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
 | Loft lingkaran R5 → R3 (jumlah titik beda): ≈ kerucut terpancung π·h/3·(R²+r²+Rr) | 205.250720035 m³ | 205.10435256 m³ | 1.5e-1 | 0.5 | ✅ lulus |
+
+## 30. Desain jalan lanjutan (lereng berjenjang cut/fill, grade, neraca, rute otomatis) & pit/disposal dari target volume
+
+| Uji | Nilai seharusnya | Hasil MineGeo | Deviasi | Toleransi | Status |
+|---|---|---|---|---|---|
+| Lereng berjenjang: naik 5 m, berm datar 2 m, jenjang berikut diulang | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| Neraca: jalan lebar 10 m, galian 2 m, lereng 45° → (10·2 + 2·2) × 100 | 2400 m³ | 2400 m³ | 4.5e-13 | 0.5 | ✅ lulus |
+| Neraca: timbunan 3 m dengan lereng berjenjang (2 m, berm 1 m) → (30 + 2·5,5) × 100 | 4100 m³ | 4100.03968133 m³ | 4.0e-2 | 1 | ✅ lulus |
+| Seimbangkan Z awal: cut ≈ fill (selisih < 0,5 m³) | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| Cek grade maks 10 %: segmen 12 % ditandai | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| Profil memanjang dibatasi grade 10 % | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| Rute otomatis naik bukit 15 %: berkelok (lebih panjang dari garis lurus), mencapai titik akhir, grade ≤ 8 % | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| Rute otomatis: galian maks kecil (< 1 m) karena mengikuti tanah | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| Pit dari target 500.000 m³: volume desain | 500000 m³ | 500021.943357 m³ | 2.2e+1 | 1000 | ✅ lulus |
+| Pit: lantai sesuai rumus frustum (lereng 45°, tanpa berm) | 500021.943357 m³ | 500021.943357 m³ | 9.9e-10 | 1 | ✅ lulus |
+| Disposal dari target 300.000 m³: volume desain | 300000 m³ | 299705.926829 m³ | 2.9e+2 | 600 | ✅ lulus |
+| Target melebihi kapasitas batas → dilaporkan (volume maksimum) | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| Pit di lereng: galian di atas crest > target → elevasi dasar dinaikkan, volume = target | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |

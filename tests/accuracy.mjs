@@ -27,6 +27,8 @@ import * as PL from '../src/js/plot.js';
 import * as TR from '../src/js/trim.js';
 import { compileQuery, parseSnRange } from '../src/js/tsearch.js';
 import * as SO from '../src/js/solid.js';
+import * as RD from '../src/js/roaddesign.js';
+import * as PD from '../src/js/pitdesign.js';
 import { readFileSync as rfs } from 'fs';
 
 const R = [];
@@ -980,6 +982,43 @@ sec('29. Solid 3D: ekstrusi, loft, volume, per jenjang, validasi');
   const circ = (R, z, n) => Array.from({ length: n }, (_, k) => [R * Math.cos(2 * Math.PI * k / n), R * Math.sin(2 * Math.PI * k / n), z]);
   r = SO.loftSolid([circ(5, 0, 120), circ(3, 4, 90)]); st = SO.solidStats(r.pts, r.tris);
   check('Loft lingkaran R5 → R3 (jumlah titik beda): ≈ kerucut terpancung π·h/3·(R²+r²+Rr)', Math.PI * 4 / 3 * 49, st.volume, 0.5, 'm³');
+}
+
+sec('30. Desain jalan lanjutan (lereng berjenjang cut/fill, grade, neraca, rute otomatis) & pit/disposal dari target volume');
+{
+  const cfg = { rows: [{ h: 5, a: 45, w: 2 }] };
+  checkTrue('Lereng berjenjang: naik 5 m, berm datar 2 m, jenjang berikut diulang', Math.abs(RD.sideDz(5, cfg) - 5) < 1e-9 && RD.sideDz(6.5, cfg) === 5 && Math.abs(RD.sideDz(8, cfg) - 6) < 1e-9 && Math.abs(RD.sideDz(14, cfg) - 10) < 1e-9);
+  const flat = () => 10;
+  let r = RD.roadSections([[0, 0, 8], [100, 0, 8]], flat, { width: 10, cut: { a: 45 }, fill: { a: 45 }, interval: 10, du: 0.05 });
+  check('Neraca: jalan lebar 10 m, galian 2 m, lereng 45° → (10·2 + 2·2) × 100', 2400, r.cut, 0.5, 'm³');
+  r = RD.roadSections([[0, 0, 13], [100, 0, 13]], flat, { width: 10, cut: { a: 45 }, fill: { rows: [{ h: 2, a: 45, w: 1 }] }, interval: 10, du: 0.02 });
+  check('Neraca: timbunan 3 m dengan lereng berjenjang (2 m, berm 1 m) → (30 + 2·5,5) × 100', 4100, r.fill, 1, 'm³');
+  const zt = (x) => 100 + 0.08 * x;
+  const f = (z0) => { const q = RD.roadSections([[0, 0, z0], [200, 0, z0 + 10]], zt, { width: 10, cut: { a: 60 }, fill: { a: 37 }, interval: 10 }); return q.cut - q.fill; };
+  const z0 = RD.solveBalance(f, 80, 120);
+  checkTrue('Seimbangkan Z awal: cut ≈ fill (selisih < 0,5 m³)', z0 != null && Math.abs(f(z0)) < 0.5);
+  const gc = RD.gradeCheck([[0, 0, 0], [100, 0, 8], [200, 0, 20]], 10);
+  checkTrue('Cek grade maks 10 %: segmen 12 % ditandai', gc.over.length === 1 && Math.abs(gc.maxAbs - 12) < 1e-9 && Math.abs(gc.overLength - 100) < 1e-9);
+  const gp = RD.gradeProfile([0, 10, 20, 30, 40], [0, 5, 0, 5, 0], 10, 0, 0);
+  checkTrue('Profil memanjang dibatasi grade 10 %', gp.every((z, k) => !k || Math.abs(z - gp[k - 1]) <= 1 + 1e-9));
+  const hill = (x, y) => 100 + 60 * Math.exp(-((x - 500) ** 2 + (y - 500) ** 2) / (2 * 200 ** 2));
+  const ar = RD.autoRoute(hill, [100, 500], [500, 500], { maxGrade: 8 });
+  checkTrue('Rute otomatis naik bukit 15 %: berkelok (lebih panjang dari garis lurus), mencapai titik akhir, grade ≤ 8 %', ar.feasible && ar.length > ar.straight * 1.3 && ar.gradeMax <= 8 + 1e-6 && Math.abs(ar.zEnd - hill(500, 500)) < 1e-6);
+  checkTrue('Rute otomatis: galian maks kecil (< 1 m) karena mengikuti tanah', ar.maxCut < 1 && ar.maxFill < 1);
+  const pts = []; for (let i = 0; i <= 20; i++) for (let j = 0; j <= 20; j++) pts.push([i * 20 - 100, j * 20 - 100, 100]);
+  const topo = G.buildTIN(pts);
+  const Bd = [[0, 0, 0], [200, 0, 0], [200, 200, 0], [0, 200, 0]];
+  const pit = PD.solveTargetVolume({ type: 'pit', boundary: Bd, topo, h: 10, a: 45, w: 0, target: 500000 });
+  const d = 100 - pit.z, Vf = d / 3 * (40000 + (200 - 2 * d) ** 2 + 200 * (200 - 2 * d));
+  check('Pit dari target 500.000 m³: volume desain', 500000, pit.volume, 1000, 'm³');
+  check('Pit: lantai sesuai rumus frustum (lereng 45°, tanpa berm)', Vf, pit.volume, 1, 'm³');
+  const dump = PD.solveTargetVolume({ type: 'dump', boundary: Bd, topo, h: 10, a: 30, w: 5, target: 300000 });
+  check('Disposal dari target 300.000 m³: volume desain', 300000, dump.volume, 600, 'm³');
+  const big = PD.solveTargetVolume({ type: 'pit', boundary: Bd, topo, h: 10, a: 45, w: 0, target: 5e7 });
+  checkTrue('Target melebihi kapasitas batas → dilaporkan (volume maksimum)', !big.reached && big.vMax > 1e6 && /maksimum/.test(big.msg));
+  const slope = G.buildTIN(pts.map(p => [p[0], p[1], 100 + 0.3 * p[0]]));
+  const raise = PD.solveTargetVolume({ type: 'pit', boundary: [[20, 20, 0], [80, 20, 0], [80, 80, 0], [20, 80, 0]], topo: slope, h: 5, a: 60, w: 2, target: 20000, extendUp: true });
+  checkTrue('Pit di lereng: galian di atas crest > target → elevasi dasar dinaikkan, volume = target', raise.raised && Math.abs(raise.volume - 20000) < 50 && raise.z > raise.limitZ);
 }
 
 const pass = R.filter(r => r.ok).length;

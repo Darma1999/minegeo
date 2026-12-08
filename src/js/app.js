@@ -11,6 +11,7 @@ import * as DSG from './design.js';
 import { CMD_ICON } from './cmdicons.js';
 import * as AT from './attrtable.js';
 import * as SOL from './solidui.js';
+import * as DUI from './designui.js';
 import { tinIndexOf } from './view.js';
 import { bboxOf } from './geom.js';
 import { styleForSn, effStyle, invalidateStyles, LINE_TYPES, MARKERS, labelsFor, hasStringLabels, setStrLabel } from './styles.js';
@@ -240,7 +241,7 @@ const MENUS = [
     { h: 'Objek terpilih' },
     { label: 'Pindah dengan 2 titik (dari → ke)', cmd: 'move2' }, { label: 'Salin dengan 2 titik', cmd: 'copy2' }, { label: 'Geser ΔX ΔY ΔZ…', cmd: 'movexyz' },
     { label: 'Putar (sudut, titik pusat)…', cmd: 'rotate' }, { label: 'Putar dengan referensi (titik pusat + titik kedua → titik tujuan)…', cmd: 'rotref' }, { label: 'Skala (faktor, titik dasar)…', cmd: 'scale' }, { label: 'Cermin (garis 2 titik)…', cmd: 'mirror' },
-    { label: 'Offset (jarak + ΔZ / grade / sudut, ala Surpac)…', cmd: 'offset' }, { label: 'Desain lereng berjenjang (pit / timbunan)…', cmd: 'design' }, { label: 'Desain jalan…', cmd: 'design-road' },
+    { label: 'Offset (jarak + ΔZ / grade / sudut, ala Surpac)…', cmd: 'offset' }, { label: 'Desain lereng berjenjang (pit / timbunan)…', cmd: 'design' }, { label: 'Desain jalan…', cmd: 'design-road' }, { label: 'Rute jalan otomatis (titik awal → akhir, grade maks)…', cmd: 'route' }, { label: 'Pit / disposal dari batas & target volume…', cmd: 'tvol' },
     { h: 'Boundary & klip' },
     { label: 'Buat boundary otomatis (titik terluar / tepi DTM)…', cmd: 'bnd' }, { label: 'Klip dengan string batas terpilih…', cmd: 'clip-sel' }, { label: 'Klip manual (digitize batas)', cmd: 'tool-clip' }] },
   { label: 'DTM', items: [
@@ -448,6 +449,7 @@ async function run(cmd) {
     case 'tbcfg': { const r = $('#toolbar').getBoundingClientRect(); return toolbarMenu(Math.max(10, r.right - 540), r.bottom + 4); }
     case 'tb-all': { const v = {}; $$('#toolbar .tgroup[data-name]').forEach(g => v[g.dataset.name] = true); try { localStorage.setItem(TB_VIS_KEY, JSON.stringify(v)); } catch { } applyTbVis(); return toast('Semua kelompok toolbar ditampilkan'); }
     case 'tb-reset': { try { localStorage.removeItem(TB_VIS_KEY); } catch { } applyTbVis(); return toast('Toolbar kembali ke bawaan'); }
+    case 'route': return DUI.autoRouteDialog(); case 'tvol': return DUI.targetVolumeDialog();
     case 'design': return DSG.openDesign('bench'); case 'design-road': return DSG.openDesign('road');
     case 'dig-follow': { if (!['line', 'point', 'poly'].includes(S.tool)) setTool('line'); T.toggleFollow(true); renderRight(); return; }
     case 'section-pick': {
@@ -1472,6 +1474,8 @@ const CMDS = [
   [['IV', 'INSPT', 'ADDPT', 'INSERTPOINT'], 'tool-vins', 'Sisip titik pada segmen'],
   [['DV', 'DELPT', 'DELETEPOINT'], 'tool-vdel', 'Hapus titik (vertex)'],
   [['DSG', 'DESAIN', 'DESIGN', 'PITDESIGN', 'BENCH'], 'design', 'Desain lereng berjenjang (pit / timbunan): tinggi jenjang, sudut lereng, lebar berm — jendela interaktif'],
+  [['ROUTE', 'RUTE', 'AUTOROAD'], 'route', 'Rute jalan otomatis dari titik awal ke akhir di atas DTM dengan grade maksimum (pilih garis awal→akhir)'],
+  [['TVOL', 'PITVOL', 'DUMPVOL', 'TARGETVOL'], 'tvol', 'Desain pit / disposal dari polygon batas + DTM + volume target (kedalaman / tinggi dicari otomatis)'],
   [['ROAD', 'JALAN', 'DSGR'], 'design-road', 'Desain jalan: lebar, grade, kemiringan melintang, lereng samping ke DTM'],
   [['FL', 'FOLLOW', 'IKUTI'], 'dig-follow', 'Digitasi ikuti garis (edge follow) — saat menggambar garis / titik / polygon'],
   [['DS', 'DELSEG', 'DELETESEGMENT'], 'brk-del', 'Hapus segmen — opsi Break "Hapus segmen"'],
@@ -1981,6 +1985,7 @@ function init() {
     ctx.restore();
   });
   // desain lereng & jalan (DSG)
+  DSG.DESIGN_HOOKS.autoRoute = DUI.autoRouteDialog; DSG.DESIGN_HOOKS.targetVol = DUI.targetVolumeDialog;
   DSG.DESIGN_HOOKS.buildDTM = A.buildDTMFromSource; DSG.DESIGN_HOOKS.sourceSig = A.sourceSig;
   DSG.DESIGN_HOOKS.pick = async () => { const l = await T.pickStrings({ title: 'Desain — klik garis sumber (toe / crest / as jalan)', filter: it => it.type === 'line' && it.pts.length > 1, objects: false, hint: 'klik satu garis lalu Enter' }); return l && l.length ? l[l.length - 1] : null; };
   V.overlays.push((ctx, v) => DSG.drawPreview(ctx, v));
