@@ -1,6 +1,6 @@
 # Laporan uji akurasi MineGeo
 
-Tanggal: 2026-12-08 • 316/316 uji lulus
+Tanggal: 2026-12-08 • 334/334 uji lulus
 
 Setiap uji membandingkan hasil MineGeo dengan nilai teoretis yang diketahui pasti (rumus geometri, bidang analitik, nilai referensi UTM). Koordinat uji memakai angka UTM besar (E 538.000, N 9.935.000) untuk memastikan tidak ada kehilangan presisi.
 
@@ -48,7 +48,7 @@ Setiap uji membandingkan hasil MineGeo dengan nilai teoretis yang diketahui past
 | Penyederhanaan 5 cm: vertex berkurang, bentuk menyimpang < 5 cm | benar 208 → 64 | benar 208 → 64 | 0.0e+0 | 0 | ✅ lulus |
 | Batas polygon: kontur tertutup terpotong jadi 1 busur di dalam batas | benar 1 | benar 1 | 0.0e+0 | 0 | ✅ lulus |
 | Panjang busur setengah lingkaran r 20 m | 62.8318530718 m | 62.8224029779 m | 9.5e-3 | 0.5 | ✅ lulus |
-| Kontur 500 rb segitiga, 99 level < 4 dtk (0.31 dtk) | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| Kontur 500 rb segitiga, 99 level < 4 dtk (0.32 dtk) | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
 
 ## 4. Volume (metode eksak segitiga TIN)
 
@@ -230,7 +230,7 @@ Setiap uji membandingkan hasil MineGeo dengan nilai teoretis yang diketahui past
 | Shapefile PolyLineZ / PointZ: tulis → baca kembali sama | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
 | Shapefile: kolom atribut pengguna (teks, angka, ya/tidak) tulis → baca kembali per objek | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
 | Shapefile dari GDAL (poly.shp): 10 polygon + atribut EAS_ID | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
-| DWG AutoCAD 2000 dibaca LibreDWG: 2 layer berisi garis + DTM dari 3DFACE | benar [["dwg : Tavolo 3",21],["dwg : Tavolo 2",6]] | benar [["dwg : Tavolo 3",21],["dwg : Tavolo 2",6]] | 0.0e+0 | 0 | ✅ lulus |
+| DWG AutoCAD 2000 dibaca LibreDWG: 2 layer berisi garis + DTM dari 3DFACE | benar [["dwg : Tavolo 3",25],["dwg : Tavolo 2",6]] | benar [["dwg : Tavolo 3",25],["dwg : Tavolo 2",6]] | 0.0e+0 | 0 | ✅ lulus |
 
 ## 13. Citra besar & satelit
 
@@ -455,3 +455,26 @@ Setiap uji membandingkan hasil MineGeo dengan nilai teoretis yang diketahui past
 | Nilai kosong tidak lolos banding angka → 1,2 | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
 | Kueri kosong = semua → 1,2,3 | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
 | Tidak sama <> → 1,3 | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| Rentang nomor string "1-3, 8, 10..15, >100" | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| Rentang nomor string pakai spasi "1 - 3 20 > 100" | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| Rentang nomor string negatif & tidak valid | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+
+## 28. DXF dari QGIS / GDAL & AutoCAD / ArcGIS (HATCH, XDATA, paperspace, Unicode) + ekspor DXF
+
+| Uji | Nilai seharusnya | Hasil MineGeo | Deviasi | Toleransi | Status |
+|---|---|---|---|---|---|
+| GDAL (QGIS) DXF: polygon tertulis sebagai HATCH → 2 cincin tertutup (luar + lubang) | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| GDAL HATCH: luas cincin luar 100×100 | 10000 m² | 10000 m² | 0.0e+0 | 0.000001 | ✅ lulus |
+| GDAL DXF: garis 3D (POLYLINE) Z per vertex | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| AutoCAD R2013: entitas paperspace (Layout1) tidak ikut diimpor | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| XDATA ala ArcGIS → atribut objek (NAMA teks, LUAS angka) | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| Atribut blok (ATTRIB ELEV) → atribut titik | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| MTEXT: kode format dibuang & \U+00B0 → ° | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| TEXT rata tengah: posisi dari titik perataan (11/21) | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| HATCH jalur polyline dengan bulge 0,5: luas | 11747.2469453 m² | 11742.9575195 m² | 4.3e+0 | 15 | ✅ lulus |
+| HATCH jalur tepi (garis + busur 180° R 50): luas = 100² + π·50²/2 | 13926.990817 m² | 13922.0097656 m² | 5.0e+0 | 10 | ✅ lulus |
+| HATCH busur searah jarum jam (sudut komplementer DXF): menonjol ke x = 150 | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| HATCH tepi spline kuadrat (0,0)(50,100)(100,0): luas = 2/3·100·50 | 3333.33333333 m² | 3332.69032922 m² | 6.4e-1 | 2 | ✅ lulus |
+| Ekspor DXF: $DWGCODEPAGE + APPID MINEGEO + teks hanya ASCII (%%d %%p \U+2192) | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| Ekspor DXF: .prj pendamping UTM 50S untuk ArcGIS | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| Ekspor → impor DXF: atribut, Z & teks kembali utuh | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |

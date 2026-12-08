@@ -9,7 +9,7 @@
 //  text     : 'skip' | 'desc' (titik + teks sbg deskripsi) | 'elev' (teks angka → titik ber-Z)
 //  faces    : true = 3DFACE dikumpulkan menjadi DTM per layer
 //  layers   : daftar nama layer CAD yang diimpor (kosong = semua)
-export const CAD_DEFAULTS = { split: true, snMode: 'layer', segs: 72, blocks: 'point', text: 'desc', faces: true, layers: null };
+export const CAD_DEFAULTS = { split: true, snMode: 'layer', segs: 72, blocks: 'point', text: 'desc', faces: true, hatch: 'line', attrs: true, layers: null };
 
 export function cadSummary(db) {
   const ms = modelSpace(db);
@@ -77,7 +77,27 @@ function splinePts(e, segs) {
   return out;
 }
 const num = (s) => { const m = /^[\s+]*([-+]?\d+(?:[.,]\d+)?)\s*(m|mdpl|rl)?\s*$/i.exec(String(s).replace(/\\[A-Za-z][^;]*;|[{}]/g, '').trim()); return m ? parseFloat(m[1].replace(',', '.')) : null; };
-const cleanText = (s) => String(s || '').replace(/\\P/g, ' ').replace(/\\[A-Za-z][^;]*;/g, '').replace(/[{}]/g, '').replace(/\s+/g, ' ').trim();
+// teks CAD: kode MTEXT (\P baris baru, \f font;, \H tinggi; …), Unicode \U+XXXX (AutoCAD / ArcGIS / QGIS) & %%d %%p %%c
+const cleanText = (s) => String(s || '').replace(/\\U\+([0-9A-Fa-f]{4})/g, (_, h) => String.fromCharCode(parseInt(h, 16))).replace(/\\M\+[0-9A-Fa-f]{5}/g, '')
+  .replace(/%%[dD]/g, '°').replace(/%%[pP]/g, '±').replace(/%%[cC]/g, 'Ø').replace(/%%%/g, '%').replace(/%%[uUoOkK]/g, '')
+  .replace(/\\P/g, ' ').replace(/\\[A-Za-z][^;\\{}]*;/g, '').replace(/\\[LlOoKkNn~]/g, '').replace(/\\([\\{}])/g, '$1').replace(/(^|[^\\])[{}]/g, '$1').replace(/\s+/g, ' ').trim();
+// nama layer: hanya Unicode \U+XXXX & %%c/%%d/%%p (tanpa membuang kode MTEXT)
+const decName = (s) => String(s ?? '').replace(/\\U\+([0-9A-Fa-f]{4})/g, (_, h) => String.fromCharCode(parseInt(h, 16))).replace(/%%[dD]/g, '°').replace(/%%[pP]/g, '±').replace(/%%[cC]/g, 'Ø');
+// atribut dari XDATA (mis. ArcGIS "Export To CAD": 1001 nama aplikasi, lalu 1000 nama kolom / nilai).
+// Pola nama–nilai berselang → { NAMA: nilai }; selain itu → { APP_1, APP_2, … }
+export function xdataAttr(xd) {
+  const out = {};
+  const list = Array.isArray(xd) ? xd : xd ? [xd] : [];
+  for (const g of list) {
+    const app = String(g.appName || 'XDATA').replace(/[^A-Za-z0-9_]/g, '_').slice(0, 10);
+    const vals = []; const walk = (a) => { for (const v of a || []) { if (Array.isArray(v.value)) walk(v.value); else if (typeof v.value === 'string' || typeof v.value === 'number') vals.push(v.value); } }; walk(g.value);
+    if (!vals.length) continue;
+    const pairs = vals.length % 2 === 0 && vals.every((v, i) => i % 2 || (typeof v === 'string' && /^[A-Za-z_][\w ]{0,30}$/.test(v)));
+    if (pairs) for (let i = 0; i < vals.length; i += 2) out[String(vals[i]).trim().replace(/\s+/g, '_').slice(0, 10)] = vals[i + 1];
+    else vals.forEach((v, i) => { out[`${app.slice(0, 7)}_${i + 1}`] = v; });
+  }
+  return out;
+}
 
 // transformasi sisipan blok (skala, rotasi, posisi; basis blok)
 function insertXf(ins, base) {
@@ -118,6 +138,26 @@ function geomOf(e, o, blocks, depth = 0) {
         if (j >= 0 && V[i].bulge && e.type !== 'POLYLINE3D') out.push(...bulgePts(a, [V[j].x, V[j].y, a[2]], V[i].bulge, segs));
       }
       return [{ kind: 'line', pts: e.type === 'POLYLINE3D' ? out : out.map(W), closed }];
+    }
+    case 'HATCH': {
+      // arsiran / isian polygon (QGIS & GDAL menulis polygon sebagai HATCH): tiap jalur batas → garis tertutup
+      if (o.hatch === 'skip') return [];
+      const z = e.elevationPoint?.z ?? e.elevation ?? 0; const out = [];
+      for (const bp of e.boundaryPaths || []) {
+        const q = [];
+        if (bp.vertices) {
+          const V = bp.vertices; if (!V.length) continue;
+          for (let i = 0; i < V.length; i++) { const a = [V[i].x, V[i].y, z]; q.push(a); const j = i + 1 < V.length ? i + 1 : 0; if (V[i].bulge) q.push(...bulgePts(a, [V[j].x, V[j].y, z], V[i].bulge, segs)); }
+        } else for (const ed of bp.edges || []) {
+          const add = (pts) => { for (const p of pts) { const l = q[q.length - 1]; if (!l || Math.hypot(l[0] - p[0], l[1] - p[1]) > 1e-9) q.push(p); } };
+          if (ed.type === 1) add([[ed.start.x, ed.start.y, z], [ed.end.x, ed.end.y, z]]);
+          else if (ed.type === 2) { const ccw = ed.isCCW !== false, a0 = ed.startAngle || 0, a1 = ed.endAngle || 0; let pts = arcPoints([ed.center.x, ed.center.y, z], ed.radius, a0, a1, segs, z); if (!ccw) pts = pts.map(p => [ed.center.x + (p[0] - ed.center.x), ed.center.y - (p[1] - ed.center.y), z]); add(pts); }
+          else if (ed.type === 3) { const M = ed.end, a = Math.hypot(M.x, M.y), b = a * (ed.lengthOfMinorAxis || 1), rot = Math.atan2(M.y, M.x); let t0 = ed.startAngle || 0, t1 = ed.endAngle ?? 2 * Math.PI, d = t1 - t0; while (d <= 1e-12) d += 2 * Math.PI; const n = Math.max(8, Math.ceil(d / (2 * Math.PI) * segs)), sg = ed.isCCW === false ? -1 : 1, pts = []; for (let i = 0; i <= n; i++) { const t = sg * (t0 + d * i / n), x = a * Math.cos(t), y = b * Math.sin(t); pts.push([ed.center.x + x * Math.cos(rot) - y * Math.sin(rot), ed.center.y + x * Math.sin(rot) + y * Math.cos(rot), z]); } add(pts); }
+          else if (ed.type === 4) { const sp = splinePts({ degree: ed.degree, knots: ed.knots || [], controlPoints: (ed.controlPoints || []).map(p => ({ x: p.x, y: p.y, z })), fitPoints: (ed.fitDatum || []).map(p => ({ x: p.x, y: p.y, z })), weights: (ed.controlPoints || []).map(p => p.weight ?? 1) }, segs); add(sp.length ? sp.map(p => [p[0], p[1], z]) : (ed.controlPoints || []).map(p => [p.x, p.y, z])); }
+        }
+        if (q.length > 2) out.push({ kind: 'line', pts: q.map(W), closed: true });
+      }
+      return out;
     }
     case 'CIRCLE': { const c = P(e.center); const pts = arcPoints(c, e.radius, 0, 2 * Math.PI, segs, c[2]); pts.pop(); return [{ kind: 'line', pts: pts.map(W), closed: true }]; }
     case 'ARC': { const c = P(e.center); return [{ kind: 'line', pts: arcPoints(c, e.radius, e.startAngle || 0, e.endAngle || 0, segs, c[2]).map(W) }]; }
@@ -175,30 +215,34 @@ export function cadToLayers(db, name, opts = {}) {
     if (!inModel(e, ms)) continue;
     const ln = e.layer || '0';
     if (want && !want.has(ln)) continue;
-    if (e.isVisible === false) continue;
+    if (e.isVisible === false || e.isInPaperSpace) continue;
     let gs; try { gs = geomOf(e, o, blocks); } catch { gs = []; }
     if (!gs.length) { stats.skipped[e.type] = (stats.skipped[e.type] || 0) + 1; continue; }
     if (!byLayer.has(ln)) { byLayer.set(ln, { items: [], faces: [] }); order.push(ln); snOfLayer.set(ln, order.length); }
     const L = byLayer.get(ln);
     const aci = e.colorIndex && e.colorIndex > 0 && e.colorIndex < 256 ? e.colorIndex : (layerColor.get(ln) || 7);
     const sn = o.snMode === 'color' ? Math.abs(aci) : o.snMode === 'one' ? 1 : snOfLayer.get(ln);
+    // atribut objek: XDATA (ArcGIS) + atribut blok (ATTRIB: TAG = nilai)
+    let attr = o.attrs === false ? null : { ...xdataAttr(e.xdata), ...Object.fromEntries((e.type === 'INSERT' ? e.attribs || [] : []).filter(a => a.tag).map(a => [String(a.tag).slice(0, 10), cleanText(a.text?.text)])) };
+    if (attr) for (const k of Object.keys(attr)) if (typeof attr[k] === 'string' && attr[k] !== '' && /^[-+]?\d+(\.\d+)?$/.test(attr[k].trim())) attr[k] = +attr[k];
+    if (attr && !Object.keys(attr).length) attr = null;
     for (const g of gs) {
       const pts = g.pts.filter(p => p.every(Number.isFinite));
       if (g.kind === 'face') { if (pts.length >= 3) { L.faces.push(pts); stats.faces++; } continue; }
-      if (g.kind === 'point') { for (const p of pts) L.items.push({ type: 'points', sn, closed: false, pts: [[p[0], p[1], p[2] || 0, g.desc || '']] }); stats.points += pts.length; continue; }
+      if (g.kind === 'point') { for (const p of pts) L.items.push({ type: 'points', sn, closed: false, pts: [[p[0], p[1], p[2] || 0, g.desc || '']], ...(attr ? { attr: { ...attr } } : {}) }); stats.points += pts.length; continue; }
       // garis: buang titik berurutan yang sama
       const q = []; for (const p of pts) { const l = q[q.length - 1]; if (!l || Math.abs(l[0] - p[0]) > 1e-9 || Math.abs(l[1] - p[1]) > 1e-9 || Math.abs(l[2] - p[2]) > 1e-9) q.push(p); }
       let closed = !!g.closed;
       if (q.length > 2 && Math.hypot(q[0][0] - q[q.length - 1][0], q[0][1] - q[q.length - 1][1]) < 1e-9 && Math.abs(q[0][2] - q[q.length - 1][2]) < 1e-9) { q.pop(); closed = true; }
       if (q.length < 2) continue;
-      L.items.push({ type: 'line', sn, closed: closed && q.length > 2, pts: q.map(p => [p[0], p[1], p[2] || 0, '']) });
+      L.items.push({ type: 'line', sn, closed: closed && q.length > 2, pts: q.map(p => [p[0], p[1], p[2] || 0, '']), ...(attr ? { attr: { ...attr } } : {}) });
       stats.lines++;
     }
   }
   // gabung titik mandiri per nomor string (seperti impor STR)
   const pack = (items) => {
     const pts = new Map(); const out = [];
-    for (const it of items) { if (it.type !== 'points') { out.push(it); continue; } let g = pts.get(it.sn); if (!g) { g = { type: 'points', sn: it.sn, closed: false, pts: [] }; pts.set(it.sn, g); out.push(g); } g.pts.push(it.pts[0]); }
+    for (const it of items) { if (it.type !== 'points' || it.attr) { out.push(it); continue; } let g = pts.get(it.sn); if (!g) { g = { type: 'points', sn: it.sn, closed: false, pts: [] }; pts.set(it.sn, g); out.push(g); } g.pts.push(it.pts[0]); }
     return out;
   };
   const layers = [], dtms = [];
@@ -223,7 +267,7 @@ export function cadToLayers(db, name, opts = {}) {
 // ---------- DXF → struktur entitas yang sama dengan hasil LibreDWG ----------
 // (DXF dibaca sendiri agar DXF sederhana tanpa HEADER/TABLES pun terbaca; sudut DXF dalam derajat → radian)
 export function dxfToDb(text) {
-  const L = String(text).split(/\r?\n/);
+  const L = String(text).replace(/^\uFEFF/, '').split(/\r\n|\r|\n/);
   const pairs = [];
   for (let i = 0; i + 1 < L.length; i += 2) { const c = parseInt(L[i], 10); if (Number.isNaN(c)) { i--; continue; } pairs.push([c, L[i + 1].replace(/\s+$/, '')]); }
   const db = { layers: [], blocks: [{ name: '*Model_Space', handle: 'MS', entities: [] }], entities: [] };
@@ -233,8 +277,45 @@ export function dxfToDb(text) {
   const one = (rec, c, d) => { const p = rec.g.find(x => x[0] === c); return p ? p[1] : d; };
   const numv = (rec, c, d = 0) => { const v = one(rec, c, null); return v === null ? d : parseFloat(v); };
   const pt = (rec, b) => ({ x: numv(rec, 10 + b), y: numv(rec, 20 + b), z: numv(rec, 30 + b) });
-  const common = (rec) => ({ layer: one(rec, 8, '0'), colorIndex: parseInt(one(rec, 62, '256'), 10), extrusionDirection: { x: numv(rec, 210, 0), y: numv(rec, 220, 0), z: numv(rec, 230, 1) }, ownerBlockRecordSoftId: block ? block.handle : 'MS' });
+  // XDATA: 1001 nama aplikasi, lalu kode ≥ 1000 (bentuk sama dengan LibreDWG: { appName, value: [{ code, value }] })
+  const xdata = (rec) => { const out = []; let g = null; for (const [k, v] of rec.g) { if (k === 1001) { g = { appName: v, value: [] }; out.push(g); } else if (g && k >= 1000 && k !== 1002) g.value.push({ code: k, value: (k >= 1010 && k < 1060) || (k >= 1070 && k <= 1071) ? parseFloat(v) : v }); } return out.length ? out : undefined; };
+  const common = (rec) => ({ xdata: xdata(rec), isInPaperSpace: one(rec, 67, '0').trim() === '1', layer: decName(one(rec, 8, '0')), colorIndex: parseInt(one(rec, 62, '256'), 10), extrusionDirection: { x: numv(rec, 210, 0), y: numv(rec, 220, 0), z: numv(rec, 230, 1) }, ownerBlockRecordSoftId: block ? block.handle : 'MS' });
   const push = (e) => { if (!e) return; if (block) block.entities.push(e); else if (section === 'ENTITIES') db.entities.push(e); };
+  // HATCH: jalur batas polyline (bulge) atau tepi (garis, busur, elips, spline); sudut busur → radian
+  const hatch = (rec, c) => {
+    const G = rec.g; let k = G.findIndex(x => x[0] === 91); if (k < 0) return null;
+    const z = numv(rec, 30, 0); const nP = parseInt(G[k][1], 10); k++;
+    const at = (code) => (k < G.length && G[k][0] === code ? G[k++][1] : null);
+    const skipTo = (code) => { while (k < G.length && G[k][0] !== code) k++; };
+    const paths = [];
+    for (let p = 0; p < nP && k < G.length; p++) {
+      skipTo(92); const fl = parseInt(at(92), 10) || 0;
+      if (fl & 2) {
+        const hb = +(at(72) || 0); at(73); const nv = parseInt(at(93), 10) || 0; const V = [];
+        for (let j = 0; j < nv && k < G.length; j++) { const x = +at(10), y = +at(20); const b = hb ? +(at(42) || 0) : 0; V.push({ x, y, bulge: b }); }
+        paths.push({ boundaryPathTypeFlag: fl, vertices: V });
+      } else {
+        const ne = parseInt(at(93), 10) || 0; const E = [];
+        for (let j = 0; j < ne && k < G.length; j++) {
+          skipTo(72); const t = parseInt(at(72), 10);
+          if (t === 1) E.push({ type: 1, start: { x: +at(10), y: +at(20) }, end: { x: +at(11), y: +at(21) } });
+          else if (t === 2) E.push({ type: 2, center: { x: +at(10), y: +at(20) }, radius: +at(40), startAngle: rad(at(50)), endAngle: rad(at(51)), isCCW: at(73) !== '0' });
+          else if (t === 3) E.push({ type: 3, center: { x: +at(10), y: +at(20) }, end: { x: +at(11), y: +at(21) }, lengthOfMinorAxis: +at(40), startAngle: rad(at(50)), endAngle: rad(at(51)), isCCW: at(73) !== '0' });
+          else if (t === 4) {
+            const deg = parseInt(at(94), 10) || 3; const rat = at(73) === '1'; at(74); const nk = parseInt(at(95), 10) || 0, nc = parseInt(at(96), 10) || 0;
+            const kn = [], cp = [], fp = []; for (let a = 0; a < nk; a++) kn.push(+at(40));
+            for (let a = 0; a < nc; a++) { const x = +at(10), y = +at(20); const w = rat ? +(at(42) || 1) : 1; cp.push({ x, y, weight: w }); }
+            // jumlah titik fit (R2010+) — bedakan dari 97 jumlah objek sumber di akhir jalur
+            if (k + 1 < G.length && G[k][0] === 97 && (G[k + 1][0] === 11 || G[k + 1][0] === 97 || (G[k][1].trim() === '0' && G[k + 1][0] === 72))) { const nf = parseInt(at(97), 10) || 0; for (let a = 0; a < nf; a++) fp.push({ x: +at(11), y: +at(21) }); if (k < G.length && G[k][0] === 12) { at(12); at(22); at(13); at(23); } }
+            E.push({ type: 4, degree: deg, knots: kn, controlPoints: cp, fitDatum: fp });
+          }
+        }
+        paths.push({ boundaryPathTypeFlag: fl, edges: E });
+      }
+      const ns = k < G.length && G[k][0] === 97 ? parseInt(at(97), 10) || 0 : 0; for (let a = 0; a < ns && k < G.length && G[k][0] === 330; a++) k++;
+    }
+    return { type: 'HATCH', ...c, elevationPoint: { x: 0, y: 0, z }, boundaryPaths: paths };
+  };
   const conv = (rec) => {
     const c = common(rec);
     switch (rec.type) {
@@ -257,7 +338,9 @@ export function dxfToDb(text) {
         }
         return { type: 'SPLINE', ...c, flag: parseInt(one(rec, 70, '0'), 10), degree: parseInt(one(rec, 71, '3'), 10), knots: kn, controlPoints: cp, fitPoints: fp, weights: w };
       }
-      case 'TEXT': return { type: 'TEXT', ...c, text: one(rec, 1, ''), startPoint: pt(rec, 0) };
+      // TEXT rata tengah / kanan (72 / 73 ≠ 0): posisi sebenarnya di titik perataan 11/21/31
+      case 'TEXT': { const al = +one(rec, 72, '0') || +one(rec, 73, '0'); return { type: 'TEXT', ...c, text: one(rec, 1, ''), startPoint: al && one(rec, 11, null) !== null ? pt(rec, 1) : pt(rec, 0) }; }
+      case 'HATCH': return hatch(rec, c);
       case 'MTEXT': return { type: 'MTEXT', ...c, text: rec.g.filter(x => x[0] === 3).map(x => x[1]).join('') + one(rec, 1, ''), insertionPoint: pt(rec, 0) };
       case '3DFACE': case 'SOLID': case 'TRACE': return { type: rec.type, ...c, corner1: pt(rec, 0), corner2: pt(rec, 1), corner3: pt(rec, 2), corner4: pt(rec, 3) };
       default: return null;
@@ -269,7 +352,7 @@ export function dxfToDb(text) {
     if (v === 'SECTION') { const rec = read(); section = one(rec, 2, null); continue; }
     if (v === 'ENDSEC') { section = null; i++; continue; }
     if (v === 'EOF') break;
-    if (section === 'TABLES' && v === 'LAYER') { const rec = read(); const nm = one(rec, 2, null); if (nm) db.layers.push({ name: nm, colorIndex: Math.abs(parseInt(one(rec, 62, '7'), 10)) }); continue; }
+    if (section === 'TABLES' && v === 'LAYER') { const rec = read(); const nm = one(rec, 2, null); if (nm) db.layers.push({ name: decName(nm), colorIndex: Math.abs(parseInt(one(rec, 62, '7'), 10)) }); continue; }
     if (section === 'BLOCKS' && v === 'BLOCK') { const rec = read(); block = { name: one(rec, 2, ''), handle: 'B' + db.blocks.length, basePoint: pt(rec, 0), entities: [] }; db.blocks.push(block); continue; }
     if (section === 'BLOCKS' && v === 'ENDBLK') { block = null; read(); continue; }
     if (section !== 'ENTITIES' && section !== 'BLOCKS') { i++; continue; }

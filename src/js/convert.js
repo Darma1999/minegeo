@@ -58,7 +58,17 @@ const kmlColor = (hex, a = 'ff') => { const [r, g, b] = hexRgb(hex); const h = (
 export function exportDXFFull(layers, dtms = [], o = {}) {
   const out = [];
   const w = (c, v) => { out.push(String(c)); out.push(String(v)); };
-  const clean = (s) => String(s || '0').replace(/[<>\/\\":;?*|=,`]/g, '_').slice(0, 60) || '0';
+  // karakter non-ASCII ditulis \U+XXXX (dibaca AutoCAD, ODA, ArcGIS & GDAL/QGIS) → tidak rusak oleh codepage
+  // (°, ± dan Ø memakai kode standar %%d %%p %%c yang juga dibaca GDAL / QGIS)
+  const uni = (s) => String(s).replace(/°/g, '%%d').replace(/±/g, '%%p').replace(/[Ø⌀]/g, '%%c').replace(/[^\x20-\x7e]/g, (ch) => '\\U+' + ch.charCodeAt(0).toString(16).toUpperCase().padStart(4, '0'));
+  const clean = (s) => uni(String(s || '0').replace(/[<>\/\\":;?*|=,`]/g, '_').slice(0, 60)) || '0';
+  // atribut objek (tabel atribut) → XDATA aplikasi MINEGEO: pasangan nama / nilai (dibaca kembali oleh MineGeo)
+  const xd = (e) => {
+    const a = o.attrs === false ? null : e.attr; if (!a) return;
+    const ent = Object.entries(a).filter(([, v]) => v !== null && v !== undefined && v !== ''); if (!ent.length) return;
+    w(1001, 'MINEGEO');
+    for (const [k, v] of ent) { w(1000, uni(k).slice(0, 255)); if (typeof v === 'number' && isFinite(v)) w(1040, v); else w(1000, uni(typeof v === 'boolean' ? (v ? 'Y' : 'N') : v).replace(/[\r\n]/g, ' ').slice(0, 250)); }
+  };
   const colorOf = o.colorOf || ((ly) => ly.color);
   const names = new Map();
   for (const ly of layers) names.set(clean(ly.name), hexToACI(ly.color || '#ffffff'));
@@ -70,6 +80,7 @@ export function exportDXFFull(layers, dtms = [], o = {}) {
   ex = ex || [0, 0, 0, 1, 1, 0];
   w(0, 'SECTION'); w(2, 'HEADER');
   w(9, '$ACADVER'); w(1, 'AC1009');
+  w(9, '$DWGCODEPAGE'); w(3, 'ANSI_1252');
   w(9, '$INSBASE'); w(10, 0); w(20, 0); w(30, 0);
   w(9, '$EXTMIN'); w(10, ex[0]); w(20, ex[1]); w(30, ex[2]);
   w(9, '$EXTMAX'); w(10, ex[3]); w(20, ex[4]); w(30, ex[5]);
@@ -84,6 +95,10 @@ export function exportDXFFull(layers, dtms = [], o = {}) {
   if (!names.has('0')) { w(0, 'LAYER'); w(2, '0'); w(70, 0); w(62, 7); w(6, 'CONTINUOUS'); }
   for (const [n, c] of names) { w(0, 'LAYER'); w(2, n); w(70, 0); w(62, c); w(6, 'CONTINUOUS'); }
   w(0, 'ENDTAB');
+  w(0, 'TABLE'); w(2, 'APPID'); w(70, 2);
+  w(0, 'APPID'); w(2, 'ACAD'); w(70, 0);
+  w(0, 'APPID'); w(2, 'MINEGEO'); w(70, 0);
+  w(0, 'ENDTAB');
   w(0, 'ENDSEC');
   w(0, 'SECTION'); w(2, 'ENTITIES');
   for (const ly of layers) {
@@ -92,11 +107,11 @@ export function exportDXFFull(layers, dtms = [], o = {}) {
       const c = hexToACI(colorOf(ly, e) || ly.color || '#ffffff');
       if (e.type === 'points' || e.pts.length === 1) {
         for (const p of e.pts) {
-          w(0, 'POINT'); w(8, ln); w(62, c); w(10, p[0]); w(20, p[1]); w(30, +p[2] || 0);
-          if (o.pointText !== false && p[3]) { w(0, 'TEXT'); w(8, ln); w(62, c); w(10, p[0]); w(20, p[1]); w(30, +p[2] || 0); w(40, o.textHeight || 1); w(1, String(p[3]).replace(/[\r\n]/g, ' ')); }
+          w(0, 'POINT'); w(8, ln); w(62, c); w(10, p[0]); w(20, p[1]); w(30, +p[2] || 0); xd(e);
+          if (o.pointText !== false && p[3]) { w(0, 'TEXT'); w(8, ln); w(62, c); w(10, p[0]); w(20, p[1]); w(30, +p[2] || 0); w(40, o.textHeight || 1); w(1, uni(String(p[3]).replace(/[\r\n]/g, ' '))); }
         }
       } else {
-        w(0, 'POLYLINE'); w(8, ln); w(62, c); w(66, 1); w(10, 0); w(20, 0); w(30, 0); w(70, 8 + (e.closed ? 1 : 0));
+        w(0, 'POLYLINE'); w(8, ln); w(62, c); w(66, 1); w(10, 0); w(20, 0); w(30, 0); w(70, 8 + (e.closed ? 1 : 0)); xd(e);
         for (const p of e.pts) { w(0, 'VERTEX'); w(8, ln); w(10, p[0]); w(20, p[1]); w(30, +p[2] || 0); w(70, 32); }
         w(0, 'SEQEND'); w(8, ln);
       }
@@ -380,8 +395,8 @@ export function buildExport(fmt, data, o = {}) {
       const r = IO.exportSurpacDTM(dtms[0], stem + '.str', dtms[0].name, o.strings || null);
       return { kind: 'siblings', files: [{ ext: '.str', text: r.str }, { ext: '.dtm', text: r.dtm }] };
     }
-    if (fmt === 'dxf') return { kind: 'text', text: exportDXFFull([], dtms) };
-    if (fmt === 'dwg') return { kind: 'dwg', dxf: exportDXFFull([], dtms) };
+    if (fmt === 'dxf') return { kind: 'text', text: exportDXFFull([], dtms), prj: prjUTM(o.crs) || null };
+    if (fmt === 'dwg') return { kind: 'dwg', dxf: exportDXFFull([], dtms), prj: prjUTM(o.crs) || null };
     if (fmt === 'landxml') return { kind: 'text', text: exportLandXML(dtms, o) };
     if (fmt === 'xyz') return { kind: 'text', text: exportXYZ(dtms) };
     if (fmt === 'shp') return shpOut(dtms.flatMap(d => dtmToItems(d)), name, o.crs);
@@ -390,8 +405,9 @@ export function buildExport(fmt, data, o = {}) {
   }
   const items = mergeItems(layers);
   if (fmt === 'str') return { kind: 'text', text: IO.exportSTR(items, name) };
-  if (fmt === 'dxf') return { kind: 'text', text: exportDXFFull(layers, dtms, o) };
-  if (fmt === 'dwg') return { kind: 'dwg', dxf: exportDXFFull(layers, dtms, o) };
+  // .prj pendamping (WKT UTM WGS84): ArcGIS membaca sistem koordinat CAD dari <nama>.prj di samping DXF / DWG
+  if (fmt === 'dxf') return { kind: 'text', text: exportDXFFull(layers, dtms, o), prj: prjUTM(o.crs) || null };
+  if (fmt === 'dwg') return { kind: 'dwg', dxf: exportDXFFull(layers, dtms, o), prj: prjUTM(o.crs) || null };
   if (fmt === 'csv') return { kind: 'text', text: IO.exportCSV(layers) };
   if (fmt === 'geojson') return { kind: 'text', text: IO.exportGeoJSON(items, name) };
   if (fmt === 'shp') return shpOut(items, name, o.crs, layers.length === 1 && layers[0].fields && layers[0].fields.length ? layers[0].fields : null, o.shpMainKind);

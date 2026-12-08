@@ -45,3 +45,18 @@ export function compileQuery(q) {
   };
   return (row) => ors.some(and => and.every(c => one(c, row)));
 }
+
+// rentang nomor string: "1-5, 8, 10..20, >100, <=3" → fungsi (sn) => boolean (null bila teks tidak valid)
+export function parseSnRange(src) {
+  const parts = String(src ?? '').replace(/\s*(\.\.|–|-(?=\s*\d))\s*/g, (m, op, off, str) => (off > 0 && /\d\s*$/.test(str.slice(0, off)) ? op : m.trim())).replace(/(>=|<=|>|<)\s+/g, '$1').split(/[,;\s]+/).map(x => x.trim()).filter(Boolean);
+  if (!parts.length) return null;
+  const T = [];
+  for (const p of parts) {
+    let m;
+    if ((m = p.match(/^(-?\d+(?:\.\d+)?)\s*(?:-|\.\.|–|s\/d|sd)\s*(-?\d+(?:\.\d+)?)$/i))) { const a = +m[1], b = +m[2]; T.push(n => n >= Math.min(a, b) && n <= Math.max(a, b)); }
+    else if ((m = p.match(/^(>=|<=|>|<)\s*(-?\d+(?:\.\d+)?)$/))) { const v = +m[2], op = m[1]; T.push(n => op === '>' ? n > v : op === '<' ? n < v : op === '>=' ? n >= v : n <= v); }
+    else if (/^-?\d+(?:\.\d+)?$/.test(p)) { const v = +p; T.push(n => n === v); }
+    else return null;
+  }
+  return (sn) => { const n = +sn; return isFinite(n) && T.some(t => t(n)); };
+}

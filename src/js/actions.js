@@ -1,4 +1,5 @@
 // MineGeo - perintah: file, impor/ekspor, DTM, kontur, volume, dsb.
+import { parseSnRange } from './tsearch.js';
 import { S, emit, addLayer, addItem, addDTM, getLayer, getDTM, activeLayer, checkpoint, serialize, loadProject, resetProject, selected, selItems, setSel, undo, redo, extent, newId, setLocked, isLocked } from './state.js';
 import * as E from './edit.js';
 import { parseSSI, newStyle, autoStyles, invalidateStyles, setStyleForSn, LINE_TYPES, MARKERS, effStyle, labelsFor, setStrLabel, styleForSn } from './styles.js';
@@ -175,6 +176,55 @@ export async function renameProject() {
 }
 
 // ================= IMPOR =================
+// Impor terpadu: satu pintu seperti Ekspor — pilih format di dialog (atau Otomatis dari ekstensi file), lalu
+// diteruskan ke pengimpor format masing-masing (opsi tiap format tetap sama seperti menu lamanya).
+export const IMPORT_FORMATS = [
+  { v: 'auto', l: 'Otomatis dari ekstensi file (boleh banyak file berbeda format)', ext: ['str', 'dxf', 'dwg', 'shp', 'csv', 'txt', 'xyz', 'pts', 'gpx', 'kml', 'geojson', 'json', 'xml', 'landxml', 'ssi', 'mgs'] },
+  { v: 'str', l: 'String Surpac (.str)', ext: ['str'] },
+  { v: 'dtm', l: 'DTM Surpac (.dtm + .str)', ext: ['dtm'] },
+  { v: 'dxf', l: 'AutoCAD DXF (.dxf) — juga dari QGIS / ArcGIS / Civil 3D', ext: ['dxf'] },
+  { v: 'dwg', l: 'AutoCAD DWG (.dwg) — juga dari ArcGIS / Civil 3D', ext: ['dwg'] },
+  { v: 'shp', l: 'ESRI Shapefile (.shp + .dbf + .prj)', ext: ['shp'] },
+  { v: 'csv', l: 'Titik CSV / TXT / XYZ', ext: ['csv', 'txt', 'xyz', 'pts'] },
+  { v: 'gpx', l: 'GPS GPX (→ UTM)', ext: ['gpx'] },
+  { v: 'kml', l: 'Google Earth KML (→ UTM)', ext: ['kml'] },
+  { v: 'geojson', l: 'GeoJSON (.geojson / .json)', ext: ['geojson', 'json'] },
+  { v: 'landxml', l: 'LandXML TIN (.xml)', ext: ['xml', 'landxml'] },
+  { v: 'ssi', l: 'Style string (.ssi / .mgs)', ext: ['ssi', 'mgs'] }
+];
+export async function importAny(preFmt = null) {
+  let last = 'auto'; try { last = localStorage.getItem('mg-imp-fmt') || 'auto'; } catch { }
+  const v = await form('Impor data', [
+    { key: 'p', type: 'html', html: '<p class="muted">Pilih format file yang akan diimpor. <b>Otomatis</b> mengenali format dari ekstensi file sehingga beberapa file berbeda format bisa diimpor sekaligus. Opsi khusus tiap format (layer CAD, kolom Shapefile, zona UTM, dll.) tetap ditanyakan setelah file dipilih.</p>' },
+    { key: 'fmt', label: 'Format', type: 'select', value: preFmt || last, options: IMPORT_FORMATS.map(f => ({ value: f.v, label: f.l })) }
+  ], { okText: 'Pilih file…' });
+  if (!v) return;
+  try { localStorage.setItem('mg-imp-fmt', v.fmt); } catch { }
+  const direct = { str: importSTR, dtm: importSurpacDTM, dxf: importDXF, dwg: importDWG, shp: importSHP, csv: importCSV, gpx: importGPX, kml: importKML, geojson: importGeoJSON, landxml: importLandXML, ssi: importSSI };
+  if (v.fmt !== 'auto') return direct[v.fmt]();
+  // otomatis: pilih banyak file → kelompokkan per format → pengimpor masing-masing
+  if (!api?.pickPaths) { toast('Impor otomatis hanya di aplikasi desktop — pilih format tertentu', 'warn'); return; }
+  const F = IMPORT_FORMATS[0];
+  const files = await api.pickPaths({ title: 'Impor data (format otomatis)', filters: [{ name: 'Semua format yang didukung', extensions: F.ext }, ...IMPORT_FORMATS.slice(1).filter(f => f.v !== 'dtm').map(f => ({ name: f.l, extensions: f.ext }))] });
+  if (!files || !files.length) return;
+  const groups = new Map();
+  for (const f of files) {
+    const ext = String(f.name).split('.').pop().toLowerCase();
+    const fmt = IMPORT_FORMATS.slice(1).find(x => x.ext.includes(ext))?.v;
+    if (!fmt) { toast(`${f.name}: format .${ext} tidak dikenal`, 'warn'); continue; }
+    if (!groups.has(fmt)) groups.set(fmt, []); groups.get(fmt).push(f);
+  }
+  const text = async (f) => ({ name: f.name, path: f.path, text: await api.readFile(f.path).then(t => (t && typeof t === 'object' ? t.text : t)) });
+  for (const [fmt, fs] of groups) {
+    try {
+      if (fmt === 'dwg') { await importDWG(fs); continue; }
+      if (fmt === 'shp') { await importSHP(fs); continue; }
+      const T = []; for (const f of fs) T.push(await text(f));
+      if (fmt === 'csv') { for (const t of T) await (/\.txt$/i.test(t.name) ? fieldImport([t]) : importCSV([t])); continue; }
+      await direct[fmt](T);
+    } catch (e) { toast(`Gagal mengimpor ${fs.map(f => f.name).join(', ')}: ${e.message}`, 'error'); }
+  }
+}
 export async function importSTR(given) {
   const files = given || await openText([{ name: 'Surpac string', extensions: ['str'] }], true, 'Impor string Surpac');
   if (!files.length) return;
@@ -227,18 +277,20 @@ async function importCadDb(db, fileName, kind) {
   let saved = {}; try { saved = JSON.parse(localStorage.getItem('mg-cad-opts') || '{}'); } catch { }
   const o0 = { ...CAD.CAD_DEFAULTS, ...saved };
   const v = await form(`Impor ${kind} — ${fileName}`, [
-    { key: 'p', type: 'html', html: `<p class="muted">${sum.total.toLocaleString('id-ID')} objek di ${sum.layers.length} layer CAD. Garis, polyline 2D/3D, busur, lingkaran, elips, spline, titik, teks, blok dan 3DFACE diimpor; dimensi, hatch & solid 3D dilewati.</p>` },
+    { key: 'p', type: 'html', html: `<p class="muted">${sum.total.toLocaleString('id-ID')} objek di ${sum.layers.length} layer CAD. Garis, polyline 2D/3D, busur, lingkaran, elips, spline, titik, teks, blok, arsiran (HATCH) dan 3DFACE diimpor; dimensi & solid 3D dilewati. Cocok untuk DXF/DWG dari AutoCAD, QGIS, ArcGIS, Civil 3D, Global Mapper.</p>` },
     { key: 'layers', label: 'Layer CAD yang diimpor', type: 'checklist', value: sum.layers.map(l => l.name), options: sum.layers.map(l => ({ value: l.name, label: `${l.name} (${l.n})` })) },
     { key: 'split', label: 'Susunan layer', type: 'select', value: o0.split ? '1' : '0', options: [{ value: '1', label: 'Satu layer MineGeo per layer CAD' }, { value: '0', label: 'Gabung menjadi satu layer' }] },
     { key: 'snMode', label: 'Nomor string', type: 'select', value: o0.snMode, options: [{ value: 'layer', label: 'Per layer CAD (1, 2, 3, …)' }, { value: 'color', label: 'Dari warna objek (indeks warna AutoCAD)' }, { value: 'one', label: 'Semua string 1' }] },
     { key: 'text', label: 'Teks', type: 'select', value: o0.text, options: [{ value: 'desc', label: 'Titik dengan teks sebagai deskripsi' }, { value: 'elev', label: 'Teks angka → titik elevasi (Z = angka, mis. label spot height)' }, { value: 'skip', label: 'Abaikan teks' }] },
     { key: 'blocks', label: 'Blok (INSERT)', type: 'select', value: o0.blocks, options: [{ value: 'point', label: 'Titik di posisi blok (nama + atribut sebagai deskripsi)' }, { value: 'explode', label: 'Pecah isi blok menjadi garis / titik' }, { value: 'skip', label: 'Abaikan blok' }] },
+    { key: 'hatch', label: 'Arsiran (HATCH) — polygon dari QGIS / ArcGIS sering ditulis sebagai HATCH', type: 'select', value: o0.hatch || 'line', options: [{ value: 'line', label: 'Batas arsiran → garis tertutup (polygon)' }, { value: 'skip', label: 'Abaikan arsiran' }] },
+    { key: 'attrs', label: 'Atribut objek dari XDATA (ArcGIS) & atribut blok → tabel atribut', type: 'checkbox', value: o0.attrs !== false },
     { key: 'faces', label: '3DFACE / polyface menjadi DTM (permukaan)', type: 'checkbox', value: o0.faces },
     { key: 'segs', label: 'Segmen per lingkaran untuk busur / lingkaran / elips', type: 'number', value: o0.segs },
     { key: 'name', label: 'Nama dasar layer', value: baseName(fileName) }
   ], { okText: 'Impor', wide: true });
   if (!v) return false;
-  const opts = { split: v.split === '1', snMode: v.snMode, text: v.text, blocks: v.blocks, faces: v.faces, segs: Math.max(8, v.segs | 0 || 72) };
+  const opts = { split: v.split === '1', snMode: v.snMode, text: v.text, blocks: v.blocks, faces: v.faces, hatch: v.hatch, attrs: v.attrs, segs: Math.max(8, v.segs | 0 || 72) };
   try { localStorage.setItem('mg-cad-opts', JSON.stringify(opts)); } catch { }
   const res = CAD.cadToLayers(db, v.name || baseName(fileName), { ...opts, layers: v.layers });
   checkpoint();
@@ -1123,6 +1175,36 @@ export function descMatches(desc, q, mode, cs) {
   if (mode === 'exact') return a === b;
   if (mode === 'starts') return a.startsWith(b);
   return a.includes(b);
+}
+// pilih objek menurut rentang nomor string, mis. "1-5, 8, 10..20, >100"
+export async function selectBySnRange(preset = null) {
+  const sns = new Map();
+  for (const l of S.project.layers) if (l.visible) for (const it of l.items) if (!it.hidden) sns.set(it.sn, (sns.get(it.sn) || 0) + 1);
+  const list = [...sns].sort((a, b) => a[0] - b[0]);
+  let last = ''; try { last = localStorage.getItem('mg-snrange') || ''; } catch { }
+  const s0 = selected();
+  const v = preset || await form('Pilih menurut rentang nomor string', [
+    { key: 'q', label: 'Nomor string', value: last || (s0 ? String(s0.item.sn) : ''), placeholder: '1-5, 8, 10..20, >100', hint: `Pisahkan dengan koma. Rentang: 1-5 atau 1..5; banding: >100, <=3. Ada: ${list.slice(0, 30).map(([k, n]) => `${k} (${n})`).join(', ')}${list.length > 30 ? ', …' : ''}` },
+    { key: 'scope', label: 'Lingkup', type: 'select', value: 'all', options: [{ value: 'all', label: 'Semua layer terlihat' }, { value: 'active', label: `Layer aktif saja (${activeLayer()?.name || '-'})` }] },
+    { key: 'kind', label: 'Jenis objek', type: 'select', value: 'any', options: [{ value: 'any', label: 'Semua (garis, polygon, titik)' }, { value: 'line', label: 'Garis terbuka saja' }, { value: 'poly', label: 'Polygon (garis tertutup) saja' }, { value: 'points', label: 'Titik saja' }] },
+    { key: 'add', label: 'Tambahkan ke seleksi yang ada', type: 'checkbox', value: false },
+    { key: 'zoom', label: 'Zoom ke hasil', type: 'checkbox', value: true }
+  ], { okText: 'Pilih' });
+  if (!v) return 0;
+  const m = parseSnRange(v.q);
+  if (!m) { toast(`Rentang "${v.q}" tidak valid — contoh: 1-5, 8, 10..20, >100`, 'warn'); return 0; }
+  try { localStorage.setItem('mg-snrange', String(v.q)); } catch { }
+  const okKind = (it) => v.kind === 'any' || (v.kind === 'points' ? it.type === 'points' : v.kind === 'poly' ? it.type === 'line' && it.closed : it.type === 'line' && !it.closed);
+  const found = [];
+  for (const l of S.project.layers) if (l.visible && (v.scope !== 'active' || l.id === activeLayer()?.id)) for (const it of l.items) if (!it.hidden && m(it.sn) && okKind(it)) found.push({ layer: l, item: it });
+  if (!found.length) { toast(`Tidak ada objek dengan nomor string ${v.q}`, 'warn'); return 0; }
+  const keep = v.add ? selItems() : [];
+  const seen = new Set(keep.map(x => x.item.id));
+  setSel([...keep, ...found.filter(x => !seen.has(x.item.id))]); emit('selection');
+  if (v.zoom) emit('zoom-sel');
+  const nSn = new Set(found.map(x => x.item.sn)).size;
+  toast(`${found.length} objek dipilih (${nSn} nomor string: ${v.q})`, 'ok');
+  return found.length;
 }
 export async function selectByDescription(preset = null) {
   const s0 = selected(); const d0 = s0 ? (s0.item.pts.find(p => p[3])?.[3] || '') : '';
@@ -2544,9 +2626,11 @@ async function writeBuilt(res, path) {
     const text = res.kind === 'text' ? res.text : res.kind === 'dwg' ? res.dxf : (res.files.find(f => f.text) || {}).text || '';
     const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([text])); a.download = String(path).split(/[\\/]/).pop(); a.click(); return path;
   }
-  if (res.kind === 'text') return api.saveFile({ path, text: res.text });
+  // .prj pendamping DXF / DWG (sistem koordinat untuk ArcGIS) — gagal menulis .prj tidak menggagalkan ekspor
+  const prjSide = async (p) => { if (res.prj && p && api.saveFile) { try { await api.saveFile({ path: String(p).replace(/\.[^.\\/]+$/, '') + '.prj', text: res.prj }); } catch { } } return p; };
+  if (res.kind === 'text') return prjSide(await api.saveFile({ path, text: res.text }));
   if (res.kind === 'siblings') { const w = await api.writeSiblings(path, res.files); return w[0] || path; }
-  if (res.kind === 'dwg') return writeDwg(res.dxf, path);
+  if (res.kind === 'dwg') return prjSide(await writeDwg(res.dxf, path));
   throw new Error('Jenis keluaran tidak dikenal');
 }
 // DWG: DXF dibuat MineGeo lalu diubah ODA File Converter (gratis) menjadi DWG AutoCAD 2018

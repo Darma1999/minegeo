@@ -25,7 +25,7 @@ import * as GO from '../src/js/gisoverlay.js';
 import * as SEC from '../src/js/section.js';
 import * as PL from '../src/js/plot.js';
 import * as TR from '../src/js/trim.js';
-import { compileQuery } from '../src/js/tsearch.js';
+import { compileQuery, parseSnRange } from '../src/js/tsearch.js';
 import { readFileSync as rfs } from 'fs';
 
 const R = [];
@@ -911,6 +911,43 @@ sec('27. Pencarian tabel atribut (teks, angka, rentang, kolom:syarat)');
   checkTrue('Nilai kosong tidak lolos banding angka → 1,2', f('z:>0') === '1,2');
   checkTrue('Kueri kosong = semua → 1,2,3', f('') === '1,2,3');
   checkTrue('Tidak sama <> → 1,3', f('sn:<>12') === '1,3');
+  const sr = (q) => { const m = parseSnRange(q); return m ? [1, 2, 3, 5, 8, 10, 15, 20, 101].filter(m).join(',') : 'null'; };
+  checkTrue('Rentang nomor string "1-3, 8, 10..15, >100"', sr('1-3, 8, 10..15, >100') === '1,2,3,8,10,15,101');
+  checkTrue('Rentang nomor string pakai spasi "1 - 3 20 > 100"', sr('1 - 3 20 > 100') === '1,2,3,20,101');
+  checkTrue('Rentang nomor string negatif & tidak valid', sr('-5--1') === '' && sr('abc') === 'null' && sr('') === 'null');
+}
+
+sec('28. DXF dari QGIS / GDAL & AutoCAD / ArcGIS (HATCH, XDATA, paperspace, Unicode) + ekspor DXF');
+{
+  const rd = (f, o = {}) => CAD.cadToLayers(CAD.dxfToDb(rfs(new URL('./data/' + f, import.meta.url), 'utf8')), 'x', o);
+  const area = (P) => { let a = 0; for (let i = 0; i < P.length; i++) { const p = P[i], q = P[(i + 1) % P.length]; a += p[0] * q[1] - q[0] * p[1]; } return Math.abs(a / 2); };
+  const g = rd('qgis_gdal_r2004.dxf');
+  const L = (r, n) => r.layers.find(l => l.name === 'x : ' + n);
+  checkTrue('GDAL (QGIS) DXF: polygon tertulis sebagai HATCH → 2 cincin tertutup (luar + lubang)', L(g, 'PIT')?.items.length === 2 && L(g, 'PIT').items.every(i => i.closed && i.pts.every(p => p[2] === 540)));
+  check('GDAL HATCH: luas cincin luar 100×100', 10000, Math.max(...L(g, 'PIT').items.map(i => area(i.pts))), 1e-6, 'm²');
+  checkTrue('GDAL DXF: garis 3D (POLYLINE) Z per vertex', L(g, 'JALAN')?.items[0].pts.map(p => p[2]).join() === '550.1,552.3,555');
+  const a = rd('autocad_r2013_xdata.dxf', { blocks: 'point' });
+  checkTrue('AutoCAD R2013: entitas paperspace (Layout1) tidak ikut diimpor', L(a, 'PIT').items.length === 2);
+  const xl = L(a, 'PIT').items.find(i => i.attr);
+  checkTrue('XDATA ala ArcGIS → atribut objek (NAMA teks, LUAS angka)', xl && xl.attr.NAMA === 'Batas Pit' && xl.attr.LUAS === 1234.5);
+  checkTrue('Atribut blok (ATTRIB ELEV) → atribut titik', L(a, 'BM').items[0].attr?.ELEV === 552.75);
+  checkTrue('MTEXT: kode format dibuang & \\U+00B0 → °', L(a, 'TEKS').items.some(i => i.pts.some(p => p[3] === 'Pit Utara °')));
+  checkTrue('TEXT rata tengah: posisi dari titik perataan (11/21)', L(a, 'TEKS').items.some(i => i.pts.some(p => p[3] === 'BM-01' && p[0] === 536420 && p[1] === 9049210)));
+  const ar = L(a, 'ARSIR').items.map(i => area(i.pts)).sort((x, y) => x - y);
+  check('HATCH jalur polyline dengan bulge 0,5: luas', 10000 + (2 * Math.atan(0.5) * 2 * (125 / 2) ** 2 / 2 - 0.5 * 100 * (125 / 2 - 25)) , ar[0], 15, 'm²');
+  check('HATCH jalur tepi (garis + busur 180° R 50): luas = 100² + π·50²/2', 10000 + Math.PI * 1250, ar[1], 10, 'm²');
+  const c = rd('hatch_cw_spline.dxf');
+  const cw = L(c, 'CW').items[0], sp = L(c, 'SPL').items[0];
+  checkTrue('HATCH busur searah jarum jam (sudut komplementer DXF): menonjol ke x = 150', Math.abs(Math.max(...cw.pts.map(p => p[0])) - 150) < 1e-6);
+  check('HATCH tepi spline kuadrat (0,0)(50,100)(100,0): luas = 2/3·100·50', 10000 / 3, area(sp.pts), 2, 'm²');
+  // ekspor DXF MineGeo: atribut → XDATA, Unicode aman, .prj untuk ArcGIS, dibaca kembali
+  const ly = { name: 'Pit Ø', color: '#ff8800', items: [{ type: 'line', sn: 1, closed: true, pts: [[0, 0, 1, ''], [10, 0, 2, ''], [10, 10, 3, '']], attr: { NAMA: 'Pit A', VOL: 12.5 } }, { type: 'points', sn: 2, closed: false, pts: [[5, 5, 9, 'Sudut 45° ±0,1 → OK']] }] };
+  const ex = CV.buildExport('dxf', { layers: [ly] }, { crs: { zone: 50, south: true } });
+  checkTrue('Ekspor DXF: $DWGCODEPAGE + APPID MINEGEO + teks hanya ASCII (%%d %%p \\U+2192)', /\$DWGCODEPAGE/.test(ex.text) && /APPID\r\n  2|MINEGEO/.test(ex.text) && /^[\x00-\x7f]*$/.test(ex.text) && ex.text.includes('Sudut 45%%d %%p0,1 \\U+2192 OK'));
+  checkTrue('Ekspor DXF: .prj pendamping UTM 50S untuk ArcGIS', /UTM_Zone_50S|UTM zone 50S/i.test(ex.prj || ''));
+  const back = CAD.cadToLayers(CAD.dxfToDb(ex.text), 'b', {});
+  const bl = back.layers[0].items;
+  checkTrue('Ekspor → impor DXF: atribut, Z & teks kembali utuh', bl[0].attr?.NAMA === 'Pit A' && bl[0].attr?.VOL === 12.5 && bl[0].pts.map(p => p[2]).join() === '1,2,3' && bl.some(i => i.pts.some(p => p[3] === 'Sudut 45° ±0,1 → OK')) && back.layers[0].name === 'b : Pit Ø');
 }
 
 const pass = R.filter(r => r.ok).length;

@@ -192,6 +192,7 @@ const MENUS = [
     { label: 'Simpan gambar tampilan (PNG)', cmd: 'png' }, { label: 'Tata letak peta (layout, seperti QGIS)…', cmd: 'layout', key: 'Ctrl+Shift+P' }, { label: 'Plot cepat ke PDF (skala, grid, legenda)…', cmd: 'plot', key: 'Ctrl+P' }, { h: 'Aplikasi' }, { label: 'Pengaturan…', cmd: 'settings' }, '-', { label: 'Keluar', cmd: 'quit' }] },
   { label: 'Data', items: [
     { h: 'Impor' },
+    { label: 'Impor data… (pilih format / otomatis)', cmd: 'import' },
     { label: 'String Surpac (.str)…', cmd: 'imp-str' }, { label: 'DTM Surpac (.dtm + .str)…', cmd: 'imp-dtm' }, { label: 'AutoCAD DXF (.dxf)…', cmd: 'imp-dxf' }, { label: 'AutoCAD DWG (.dwg)…', cmd: 'imp-dwg' }, { label: 'Shapefile (.shp)…', cmd: 'imp-shp' },
     { label: 'Titik CSV / TXT / XYZ (cepat)…', cmd: 'imp-csv' }, { label: 'GPS GPX (→ UTM)…', cmd: 'imp-gpx' }, { label: 'Google Earth KML (→ UTM)…', cmd: 'imp-kml' }, { label: 'GeoJSON…', cmd: 'imp-geojson' }, { label: 'LandXML TIN (.xml)…', cmd: 'imp-landxml' },
     { h: 'Data lapangan' },
@@ -206,7 +207,7 @@ const MENUS = [
     { label: 'Undo', cmd: 'undo', key: 'Ctrl+Z' }, { label: 'Redo', cmd: 'redo', key: 'Ctrl+Y' },
     { h: 'Pilih' },
     { label: 'Mode pilih per objek (segmen)', cmd: 'selm-segment' }, { label: 'Mode pilih per string (semua segmen se-nomor)', cmd: 'selm-string' },
-    { label: 'Pilih semua segmen bernomor sama', cmd: 'selsn' }, { label: 'Pilih semua di layer aktif', cmd: 'sellayer', key: 'Ctrl+A' },
+    { label: 'Pilih semua segmen bernomor sama', cmd: 'selsn' }, { label: 'Pilih menurut rentang nomor string… (mis. 1-5, 8, >100)', cmd: 'selsnr' }, { label: 'Pilih semua di layer aktif', cmd: 'sellayer', key: 'Ctrl+A' },
     { label: 'Balik seleksi (invert)', cmd: 'selinv', key: 'Ctrl+Shift+I' }, { label: 'Pilih berdasarkan deskripsi…', cmd: 'seldesc' }, { label: 'Pilih objek di dalam polygon terpilih (⊡)', cmd: 'selm-inpoly' }, { label: 'Pilih dengan ekspresi atribut (tabel atribut)…', cmd: 'attr' }, { label: 'Kembalikan seleksi sebelumnya', cmd: 'selprev' },
     { h: 'Salin & hapus' },
     { label: 'Potong objek terpilih (Cut — pindah ke layer lain)', cmd: 'cut', key: 'Ctrl+X' }, { label: 'Salin objek terpilih', cmd: 'copy', key: 'Ctrl+C' }, { label: 'Tempel ke layer aktif', cmd: 'paste', key: 'Ctrl+V' },
@@ -390,6 +391,7 @@ async function run(cmd) {
     case 'rename': return A.renameProject();
     case 'png': return A.exportPNG(V.png(), (S.project.name || 'minegeo') + '.png');
     case 'quit': return requestClose();
+    case 'import': return A.importAny();
     case 'imp-str': return A.importSTR(); case 'imp-dxf': return A.importDXF(); case 'imp-dwg': return A.importDWG(); case 'imp-shp': return A.importSHP();
     case 'imp-csv': return A.importCSV(); case 'imp-gpx': return A.importGPX(); case 'imp-ssi': return A.importSSI();
     case 'imp-kml': return A.importKML(); case 'imp-geojson': return A.importGeoJSON(); case 'imp-landxml': return A.importLandXML();
@@ -409,6 +411,7 @@ async function run(cmd) {
     case 'layer-dup': return A.duplicateLayer(S.activeLayerId); case 'layer-lock': return A.toggleLock(S.activeLayerId);
     case 'selinv': return A.invertSelection(); case 'seldesc': return A.selectByDescription(); case 'selprev': return A.selectPrevious();
     case 'copyto': return A.moveSelToLayer(true); case 'moveto': return A.moveSelToLayer(false); case 'movexyz': return A.moveSel();
+    case 'selsnr': return A.selectBySnRange();
     case 'selsn': return A.selectBySn(); case 'sellayer': return A.selectLayerAll();
     case 'renum': return A.renumberDialog(); case 'del-sn': return A.deleteByNumber(); case 'close': return A.toggleClosed(); case 'reverse': return A.reverseSel();
     case 'type': return A.toggleType(); case 'offset': return A.offsetSel(); case 'setz': return A.setSelZ();
@@ -1494,6 +1497,7 @@ const CMDS = [
   [['K', 'KOORD', 'TYPEPT'], 'typecoord', 'Ketik koordinat titik'],
   [['SA', 'SELECTALL', 'ALL'], 'sellayer', 'Pilih semua di layer aktif'],
   [['SSN', 'SELSN'], 'selsn', 'Pilih semua segmen bernomor sama'],
+  [['SNR', 'SELSNR', 'SNRANGE'], 'selsnr', 'Pilih menurut rentang nomor string (mis. 1-5, 8, 10..20, >100)'],
   [['U', 'UNDO'], 'undo', 'Undo'], [['REDO', 'MREDO'], 'redo', 'Redo'],
   [['OS', 'OSNAP', 'SNAP'], 'osnap', 'Pengaturan snap'],
   [['DTM', 'TIN', 'SURFACE'], 'dtm-new', 'Buat DTM dengan breakline'],
@@ -1506,6 +1510,7 @@ const CMDS = [
   [['LONGTRI', 'TRILONG'], 'dtm-longtri', 'Hapus segitiga panjang / tipis di tepi DTM'],
   [['DTMSAVE', 'SDTM', 'SAVEDTM'], 'dtm-save', 'Simpan DTM ke Surpac (.dtm + .str)'],
   [['DTMOPEN', 'ODTM', 'LOADDTM'], 'imp-dtm', 'Buka DTM Surpac (.dtm + .str)'],
+  [['IMPORT', 'IMPOR', 'IMP'], 'import', 'Impor data — satu dialog, pilih format (STR, DTM, DXF, DWG, SHP, CSV, GPX, KML, GeoJSON, LandXML) atau otomatis dari ekstensi'],
   [['DWG', 'DWGIN', 'IMPDWG'], 'imp-dwg', 'Impor AutoCAD DWG (garis, polyline, busur, teks, blok, 3DFACE)'],
   [['DXFIN', 'IMPDXF'], 'imp-dxf', 'Impor AutoCAD DXF'],
   [['SHP', 'SHPIN', 'IMPSHP'], 'imp-shp', 'Impor Shapefile (.shp + .dbf + .prj)'],
