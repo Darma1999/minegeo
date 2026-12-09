@@ -18,7 +18,7 @@ export const RW = {
   man: { ...(L0.man || {}) },
   cfg: { interval: 5, tol: 0.25, mode: 'crown', superOn: true, widen: true, profMode: 'string', grade: 8, zs: '', zeMode: 'string', swell: 1.2,
     cutBench: true, fillBench: true, cutRows: [{ h: 10, a: 60, w: 5 }], fillRows: [{ h: 10, a: 37, w: 5 }], cutA: 60, fillA: 37, maxD: 150,
-    bund: 'fill', ditch: 'cut', ditchD: 1, ditchW: 3, ditchB: 1, dtm: '', benchMode: 'rel', benchRef: 0, benchHc: 10, benchHf: 10, benchMinH: 1, ...(L0.cfg || {}) },
+    bund: 'fill', ditch: 'cut', ditchD: 1, ditchW: 3, ditchB: 1, dtm: '', straighten: 'off', benchMode: 'rel', benchRef: 0, benchHc: 10, benchHf: 10, benchMinH: 1, ...(L0.cfg || {}) },
   out: { layer: 'new', name: 'Desain jalan', dtm: true, final: true, sn: { cl: 11, eop: 10, bund: 13, ditch: 14, crest: 15, toe: 16, day: 12 }, ...(L0.out || {}) }
 };
 export const HOOKS = { pickPoint: null, lastSnap: null, cancelPick: null };
@@ -57,6 +57,25 @@ export function compute() {
       src = RE.sourceProfile(pts, idx, AL);
     }
   } catch (e) { RW.err = e.message; return null; }
+  // luruskan lekukan kecil (opsional): alinemen dirapikan ulang, profil sumber dipetakan lewat posisi terdekat
+  RW.straightInfo = '';
+  if (c.straighten && c.straighten !== 'off') {
+    try {
+      const so = RE.straightenOpts(c.straighten, P.width), dense = [];
+      for (let s = 0; s < AL.length; s += 1) { const a = RE.alignAt(AL, s); dense.push([a.x, a.y, s]); }
+      { const a = RE.alignAt(AL, AL.length); dense.push([a.x, a.y, AL.length]); }
+      const sm = RE.smoothAlign(dense, { Rmin: P.Rmin, Rsw: P.Rsw, ...so, maxMove: Math.max(Math.max(3, P.Rmin * 0.35), so.straightDev * 0.6) });
+      if (sm.AL) {
+        const A0 = AL, src0 = src, A1 = sm.AL, n0 = AL.curves.length;
+        // peta chainage baru → lama (maju searah, jendela pencarian)
+        let k = 0; const sOld = (sn) => { const p = RE.alignAt(A1, sn); let best = Infinity, bk = k; for (let j = Math.max(0, k - 30); j < Math.min(dense.length, k + 240); j++) { const d = (dense[j][0] - p.x) ** 2 + (dense[j][1] - p.y) ** 2; if (d < best) { best = d; bk = j; } } k = bk; return dense[bk][2]; };
+        const at = (sn) => src0.at(sOld(sn));
+        const ratio = A0.length / Math.max(1e-9, A1.length); src = { ...src0, at: (sn) => { k = Math.max(0, Math.floor(sn * ratio) - 90); return at(sn); } };
+        AL = A1; void A0;
+        RW.straightInfo = `diluruskan: ${n0} → ${AL.curves.length} tikungan`;
+      }
+    } catch (e) { RW.straightInfo = 'pelurusan gagal: ' + e.message; }
+  }
   // profil
   const G = P.maxGrade / 100, K = { crest: P.Kc, sag: P.Ks }, Lvc = Math.max(10, P.V / 2);
   const zs = c.zs !== '' && isFinite(+c.zs) ? +c.zs : src.at(0);
@@ -163,7 +182,7 @@ export function render() {
     const C = R.C, cv = R.AL.curves, bad = cv.filter(x => x.below && !x.switchback).length;
     summary = `<div class="rsum"><div><b>${fmt(R.AL.length, 1)} m</b> panjang • ${cv.length} tikungan${bad ? ` (<span class="rerr">${bad} di bawah R min</span>)` : ''} • grade maks <b>${fmt(Math.abs(C.gradeMax), 2)} %</b></div>
       <div>Galian <b>${fmt(C.cut, 0)} m³</b> • timbunan <b>${fmt(C.fill, 0)} m³</b> • netto ${fmt(C.cut * (+c.swell || 1) - C.fill, 0)} m³ (swell ${fmt(+c.swell || 1, 2)})</div>
-      <div class="muted small">${C.stations.length} stasiun • profil ${esc(R.profInfo)} • ${ms.toFixed(0)} ms</div>
+      <div class="muted small">${C.stations.length} stasiun • profil ${esc(R.profInfo)}${RW.straightInfo ? ' • ' + esc(RW.straightInfo) : ''} • ${ms.toFixed(0)} ms</div>
       ${C.issues.length ? `<ul class="rissues">${C.issues.slice(0, 6).map(x => `<li>⚠ ${esc(x.msg)}</li>`).join('')}${C.issues.length > 6 ? `<li class="muted">… ${C.issues.length - 6} lainnya (lihat laporan)</li>` : ''}</ul>` : '<div class="rok">✓ Semua tikungan, grade dan lereng memenuhi parameter</div>'}</div>`;
   } else summary = `<div class="rsum"><span class="rerr">${esc(RW.err)}</span></div>`;
   const curvesTab = R && R.AL.curves.length ? `<table class="rtab rcurves"><tr><th>#</th><th>Sta</th><th>Δ (°)</th><th>R (m)</th><th>e (%)</th><th>Aman</th></tr>${R.AL.curves.slice(0, 80).map((cv, i) => { const z = R.C.SC.list[i]; const v = RE.safeSpeed(cv.R, (z ? z.e : P.nc / 100), P.f); return `<tr class="${cv.below && !cv.switchback ? 'bad' : ''}"><td>${i + 1}${cv.switchback ? ' ↩' : ''}</td><td>${fmt(cv.s0, 1)}</td><td>${fmt(Math.abs(cv.delta) * 180 / Math.PI, 1)}</td><td>${fmt(cv.R, 1)}</td><td>${fmt((z ? z.e : 0) * 100, 1)}</td><td>${fmt(v, 0)} km/j</td></tr>`; }).join('')}</table>` : '<p class="muted small">Belum ada tikungan.</p>';
@@ -193,6 +212,7 @@ export function render() {
         <label class="rf">Interval stasiun (m) ${num('cfg.interval', c.interval)}</label>
         <label class="rf" title="Toleransi penyederhanaan garis sumber menjadi titik PI">Toleransi PI (m) ${num('cfg.tol', c.tol)}</label>
         <label class="rf">Crossfall normal ${sel('cfg.mode', c.mode, [['crown', 'Punggung (dua arah)'], ['left', 'Satu arah — miring ke kiri'], ['right', 'Satu arah — miring ke kanan']])}</label>
+        <label class="rf" title="Tikungan / belokan kecil diganti garis lurus selama jalan baru tetap dekat garis asli — lebih mudah dibuat di lapangan">Luruskan lekukan kecil ${sel('cfg.straighten', c.straighten, [['off', 'Tidak (ikuti garis)'], ['low', 'Sedikit (< 8°, geser ≤ ¼ lebar)'], ['mid', 'Sedang (< 15°, geser ≤ ½ lebar)'], ['high', 'Kuat (< 30°, geser ≤ 1 lebar jalan)']])}</label>
         <div class="rf">${chk('cfg.superOn', c.superOn, 'Superelevasi di tikungan')}${chk('cfg.widen', c.widen, 'Pelebaran di tikungan')}</div>
       </div>
       ${curvesTab}
@@ -381,6 +401,7 @@ export async function runRoute(A, B, vias = [], d = curDTM(), preset = null, ext
     { key: 'G', label: 'Grade maksimum (%)', type: 'number', value: P.maxGrade },
     { key: 'Rmin', label: 'Jari-jari tikungan min (m) — dari kecepatan & kendaraan', type: 'number', value: P.Rmin },
     { key: 'Rsw', label: 'Jari-jari tikungan balik / switchback (m)', type: 'number', value: P.Rsw },
+    { key: 'straight', label: 'Luruskan lekukan kecil (lebih mudah dibuat di lapangan)', type: 'select', value: 'high', options: [{ value: 'high', label: 'Kuat — belokan < 30° diluruskan (disarankan)' }, { value: 'mid', label: 'Sedang — belokan < 15°' }, { value: 'low', label: 'Sedikit — belokan < 8°' }, { value: 'off', label: 'Tidak' }] },
     { key: 'avoid', label: 'Hindari galian / timbunan', type: 'select', value: 'mid', options: [{ value: 'low', label: 'Sedikit — rute lebih pendek' }, { value: 'mid', label: 'Sedang (disarankan)' }, { value: 'high', label: 'Kuat — ikut kontur, rute lebih panjang' }] },
     ...(extra.guide ? [{ key: 'guideW', label: `Seberapa ketat mengikuti garis panduan (${esc(extra.srcName || 'garis')})`, type: 'select', value: 'mid', options: [{ value: 'low', label: 'Longgar — boleh menjauh demi galian / timbunan kecil' }, { value: 'mid', label: 'Sedang (disarankan)' }, { value: 'high', label: 'Ketat — sedekat mungkin dengan garis' }] }] : []),
     { key: 'margin', label: 'Lebar koridor pencarian (m, 0 = otomatis)', type: 'number', value: 0 },
@@ -401,7 +422,7 @@ export async function runRoute(A, B, vias = [], d = curDTM(), preset = null, ext
     for (let i = 0; i < pts.length - 1; i++) {
       const last = i === pts.length - 2;
       const zEnd = last ? zB : (zAt(pts[i + 1][0], pts[i + 1][1]) ?? pts[i + 1][2]);
-      const r = hybridRoute(zAt, pts[i], pts[i + 1], { G, Rmin, Rsw, W: P.width, zA: zCur, zB: zEnd, startH, startHs: i === 0 ? startHs : null, endH: last && cB && cB.type === 'end' ? cB.out + Math.PI : null, bbox: bb, guide: extra.guide || null, guideW: v.guideW === 'low' ? 0.5 : v.guideW === 'high' ? 6 : 1.5, margin: +v.margin > 0 ? +v.margin : undefined, earthW });
+      const r = hybridRoute(zAt, pts[i], pts[i + 1], { G, Rmin, Rsw, W: P.width, zA: zCur, zB: zEnd, startH, startHs: i === 0 ? startHs : null, endH: last && cB && cB.type === 'end' ? cB.out + Math.PI : null, bbox: bb, straighten: RE.straightenOpts(v.straight || 'high', P.width), guide: extra.guide || null, guideW: v.guideW === 'low' ? 0.5 : v.guideW === 'high' ? 6 : 1.5, margin: +v.margin > 0 ? +v.margin : undefined, earthW });
       els.push(...r.AL.els.map(e => { const o = { ...e }; delete o.s0; delete o.s1; return o; }));
       const endA = RE.alignAt(r.AL, r.AL.length); startH = endA.h; zCur = r.zEnd; totalIter += r.iter;
       info = info ? { ...r, length: info.length + r.length, gradeMax: Math.max(info.gradeMax, r.gradeMax), maxCut: Math.max(info.maxCut, r.maxCut), maxFill: Math.max(info.maxFill, r.maxFill), minR: Math.min(info.minR, r.minR), overlaps: [...info.overlaps, ...r.overlaps] } : r;

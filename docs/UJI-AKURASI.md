@@ -1,6 +1,6 @@
 # Laporan uji akurasi MineGeo
 
-Tanggal: 2026-12-09 • 469/469 uji lulus
+Tanggal: 2026-12-09 • 472/472 uji lulus
 
 Setiap uji membandingkan hasil MineGeo dengan nilai teoretis yang diketahui pasti (rumus geometri, bidang analitik, nilai referensi UTM). Koordinat uji memakai angka UTM besar (E 538.000, N 9.935.000) untuk memastikan tidak ada kehilangan presisi.
 
@@ -48,7 +48,7 @@ Setiap uji membandingkan hasil MineGeo dengan nilai teoretis yang diketahui past
 | Penyederhanaan 5 cm: vertex berkurang, bentuk menyimpang < 5 cm | benar 208 → 64 | benar 208 → 64 | 0.0e+0 | 0 | ✅ lulus |
 | Batas polygon: kontur tertutup terpotong jadi 1 busur di dalam batas | benar 1 | benar 1 | 0.0e+0 | 0 | ✅ lulus |
 | Panjang busur setengah lingkaran r 20 m | 62.8318530718 m | 62.8224029779 m | 9.5e-3 | 0.5 | ✅ lulus |
-| Kontur 500 rb segitiga, 99 level < 4 dtk (0.43 dtk) | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| Kontur 500 rb segitiga, 99 level < 4 dtk (0.60 dtk) | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
 
 ## 4. Volume (metode eksak segitiga TIN)
 
@@ -643,6 +643,9 @@ Setiap uji membandingkan hasil MineGeo dengan nilai teoretis yang diketahui past
 | Jalur berliku kecil → tikungan semua ≥ R min 30 m (R terkecil 30.0 m, 22 tikungan) | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
 | Ujung awal & akhir tetap di titik semula | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
 | Alinemen halus tetap dekat jalur asli (simpangan maks 2.95 m ≤ 15 m) | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| Pelurusan "kuat": lekukan kecil diganti garis lurus (5 → 0 tikungan), geser maks 11.9 m ≤ 1 lebar jalan | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| Pelurusan: ujung awal & akhir tetap | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| Pelurusan "tidak": alinemen tetap mengikuti lekukan | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
 | Kemiringan melintang & pelebaran berubah mulus di tikungan berbalik (lompatan maks 1.4e-4 per 5 cm) | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
 | Setiap titik lereng milik as jalan terdekatnya — tidak menyeberang ke kaki serpentin / pusat tikungan (0 dari 1534 melanggar) | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
 | Feature line tanpa lipatan / silang diri (0) | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |

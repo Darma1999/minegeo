@@ -7,6 +7,8 @@
 - **Profil & rute memperhitungkan kemiringan melintang tanah**, sehingga timbunan yang tidak bertemu tanah jauh berkurang.
 - **Parit trapesium**: atur kedalaman, lebar atas dan **lebar dasar** parit (isi 0 untuk parit bentuk V).
 - **Rute otomatis dari garis yang sudah ada**: pilih garis lalu jalankan `ROUTE`. Titik awal dan akhir diambil dari ujung garis, dan garis bisa dipakai sebagai panduan jalur (longgar / sedang / ketat).
+- **Luruskan lekukan kecil**: belokan-belokan kecil pada rute (yang sulit dibentuk di lapangan) diganti garis lurus dengan tikungan busur hanya di belokan yang benar-benar perlu. Rute otomatis memakai tingkat *Kuat* (bisa dipilih di dialog rute), dan di panel desain jalan ada pilihan Tidak / Sedikit / Sedang / Kuat. Pada data uji 3,6 km jumlah tikungan turun dari 137 menjadi 36.
+- **Parit dan tanggul menerus**: di peralihan galian ↔ timbunan parit / tanggul tidak lagi berhenti mendadak; ujungnya meruncing dan menyambung ke tepi jalan. Bagian lereng yang pendek-pendek (berkedip galian/timbunan) disatukan, dan lubang kecil di permukaan desain ditutup.
 - Perhitungan desain jalan panjang sekitar 3× lebih cepat.
 
 ## MineGeo 6.5.2

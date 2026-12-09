@@ -147,11 +147,12 @@ export function hybridRoute(zAt, A, B, o = {}) {
   if (o.smooth !== false && AL.length > Rmin) {
     const dense = []; for (let s = 0; s < AL.length; s += 1) { const p = alignAt(AL, s); dense.push([p.x, p.y]); } dense.push([B[0], B[1]]);
     // makin kecil faktor → makin sedikit pergeseran (panjang & posisi lebih dekat jalur pencarian)
-    for (const f of [1, 0.5, 0.25]) {
+    // percobaan: pelurusan penuh → setengah → tanpa pelurusan (perapian makin ringan)
+    const st0 = o.straighten || {}, tries = [...(st0.minDefl ? [[1, 1], [1, 0.5]] : []), [1, 0], [0.5, 0], [0.25, 0]];
+    for (const [f, sf] of tries) {
       try {
-        const mm = (o.maxMove ?? Math.max(3, Rmin * 0.35)) * f;
-        const sm = smoothAlign(dense, { Rmin, Rsw, lockStart: o.startH != null || !!(o.startHs && o.startHs.length), lockEnd: o.endH != null, maxMove: mm, tol: Math.max(0.3, Rmin * 0.08 * f) });
-        const A2 = sm.AL; let ok = A2 && A2.length >= Lreq * 1.002 && A2.curves.every(c => c.R >= Rsw * 0.99);
+        const st = { minDefl: (st0.minDefl || 0) * sf, straightDev: (st0.straightDev || 0) * sf }, mm = Math.max((o.maxMove ?? Math.max(3, Rmin * 0.35)) * f, st.straightDev * 0.6), sm = smoothAlign(dense, { Rmin, Rsw, lockStart: o.startH != null || !!(o.startHs && o.startHs.length), lockEnd: o.endH != null, maxMove: mm, tol: Math.max(0.3, Rmin * 0.08 * f), minDefl: st.minDefl, straightDev: st.straightDev });
+        const A2 = sm.AL; let ok = A2 && A2.length >= Lreq * 1.002 && A2.curves.every(c => c.R >= Rsw * 0.99 && !(c.below && !c.switchback && st.minDefl));
         if (ok) for (let s = 0; s <= A2.length && ok; s += 4) { const p = alignAt(A2, s); if (!(zg(p.x, p.y) === zg(p.x, p.y)) && zAt(p.x, p.y) == null) ok = false; }
         if (ok) { AL = A2; smoothed = true; break; }
       } catch { /* coba faktor berikutnya / tetap pakai jalur mentah */ }

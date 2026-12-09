@@ -138,6 +138,10 @@ export function fitAlignment(PI, R, o = {}) {
   for (const c of curves) { const e = els[c.el]; c.s0 = e.s0; c.s1 = e.s1; c.sm = (e.s0 + e.s1) / 2; }
   return { els, curves, length: s };
 }
+// tingkat pelurusan lekukan kecil → { minDefl (°), straightDev (m) }
+export function straightenOpts(level, W = 20) {
+  return level === 'low' ? { minDefl: 8, straightDev: 0.25 * W } : level === 'high' ? { minDefl: 30, straightDev: 1.0 * W } : level === 'off' || !level ? { minDefl: 0 } : { minDefl: 15, straightDev: 0.5 * W };
+}
 // HALUSKAN jalur rapat (mis. hasil Hybrid A* yang tersusun dari potongan pendek) menjadi alinemen PI yang rapi:
 // Douglas–Peucker → busur di tiap PI (R min; kelompok belokan searah dengan total ≥ swAngle = tikungan balik pakai R sw)
 // → PI yang busurnya tidak muat digabung dengan tetangganya (perpotongan tangen luar) / dibuang bila belokannya kecil.
@@ -159,6 +163,24 @@ export function smoothAlign(P, o = {}) {
   if (o.lockEnd && PI.length >= 2 && P.length >= 2) { const n = P.length, h = Math.atan2(P[n - 1][1] - P[n - 2][1], P[n - 1][0] - P[n - 2][0]), m = PI.length, d = Math.min(8, Math.hypot(PI[m - 1][0] - PI[m - 2][0], PI[m - 1][1] - PI[m - 2][1]) / 3); ins(m - 1, [PI[m - 1][0] - Math.cos(h) * d, PI[m - 1][1] - Math.sin(h) * d]); }
   const turn = (i) => { const a = PI[i - 1], b = PI[i], c = PI[i + 1]; const u1 = Math.atan2(b[1] - a[1], b[0] - a[0]), u2 = Math.atan2(c[1] - b[1], c[0] - b[0]); let d = u2 - u1; while (d > Math.PI) d -= TAU; while (d < -Math.PI) d += TAU; return d; };
   const segL = (i) => Math.hypot(PI[i + 1][0] - PI[i][0], PI[i + 1][1] - PI[i][1]);
+  // LURUSKAN lekukan kecil (lebih mudah dibuat di lapangan): PI dengan belokan < minDefl dibuang — juga pasangan belok
+  // kiri-kanan (S kecil) — selama garis lurus penggantinya tetap dalam straightDev m dari jalur asli. Yang terkecil dulu.
+  if (o.minDefl > 0) {
+    const md = o.minDefl * D2R, dev = Math.max(0.5, o.straightDev ?? maxMove), rc = Math.ceil(dev / hc);
+    const nearR = (x, y) => { const i0 = Math.floor(x / hc), j0 = Math.floor(y / hc); for (let i = i0 - rc - 1; i <= i0 + rc + 1; i++) for (let j = j0 - rc - 1; j <= j0 + rc + 1; j++) { const b = H.get(hk(i, j)); if (b) for (let k = 0; k < b.length; k += 2) if (Math.hypot(b[k] - x, b[k + 1] - y) <= dev) return true; } return false; };
+    const segOk = (a, b) => { const L = Math.hypot(b[0] - a[0], b[1] - a[1]), n = Math.max(1, Math.ceil(L / 2)); for (let k = 0; k <= n; k++) if (!nearR(a[0] + (b[0] - a[0]) * k / n, a[1] + (b[1] - a[1]) * k / n)) return false; return true; };
+    for (let guard = 0; guard < 5000; guard++) {
+      let best = -1, bv = Infinity, two = false;
+      for (let i = 1; i < PI.length - 1; i++) {
+        if (lock[i]) continue; const d = Math.abs(turn(i));
+        if (d < md && d < bv && segOk(PI[i - 1], PI[i + 1])) { bv = d; best = i; two = false; }
+        // S kecil: dua belokan berlawanan arah yang berdekatan
+        if (i + 1 < PI.length - 1 && !lock[i + 1]) { const d2 = turn(i + 1); if (Math.sign(d2) !== Math.sign(turn(i)) && Math.max(d, Math.abs(d2)) < 2 * md && segL(i) < 6 * Rmin && Math.max(d, Math.abs(d2)) < bv && segOk(PI[i - 1], PI[i + 2])) { bv = Math.max(d, Math.abs(d2)); best = i; two = true; } }
+      }
+      if (best < 0) break;
+      del(best, two ? 2 : 1);
+    }
+  }
   const lineX = (a, b, c, d) => { const r = [b[0] - a[0], b[1] - a[1]], q = [d[0] - c[0], d[1] - c[1]], den = r[0] * q[1] - r[1] * q[0]; if (Math.abs(den) < 1e-12) return null; const t = ((c[0] - a[0]) * q[1] - (c[1] - a[1]) * q[0]) / den, u = ((c[0] - a[0]) * r[1] - (c[1] - a[1]) * r[0]) / den; return { p: [a[0] + t * r[0], a[1] + t * r[1]], t, u }; };
   let AL = null, req = [];
   for (let it = 0; it < 4000; it++) {
@@ -542,7 +564,7 @@ export function buildCorridor(o) {
     const sec = buildSection(st, T, zAt);
     st.sec = sec; st.zg = zAt(a.x, a.y); stations.push(st);
   }
-  // ratakan status galian / timbunan: deretan pendek (≤ 2 stasiun / < 6 m) yang berbeda dari kedua tetangganya dipaksa
+  // ratakan status galian / timbunan: deretan pendek (≤ 2 stasiun / < 20 m) yang berbeda dari kedua tetangganya dipaksa
   // mengikuti tetangga → garis jenjang & parit / tanggul tidak berkedip
   if (o.smoothState !== false && stations.length > 4) for (const sd of ['L', 'R']) {
     const stt = stations.map(st => !!st.sec['cut' + sd]);
@@ -550,7 +572,7 @@ export function buildCorridor(o) {
       if (stt[i] === stt[i - 1]) { i++; continue; }
       let j = i; while (j + 1 < stations.length && stt[j + 1] === stt[i]) j++;
       const len = stations[j].s - stations[i].s;
-      if (j + 1 < stations.length && stt[j + 1] === stt[i - 1] && (j - i + 1 <= 2 || len < 6)) {
+      if (j + 1 < stations.length && stt[j + 1] === stt[i - 1] && (j - i + 1 <= 2 || len < (o.stateMin ?? 30))) {
         for (let k = i; k <= j; k++) { const st = stations[k]; st['force' + sd] = stt[i - 1]; st.sec = buildSection(st, T, zAt); stt[k] = stt[i - 1]; }
       }
       i = j + 1;
@@ -565,7 +587,7 @@ export function buildCorridor(o) {
   // titik tepat garis jenjang (crest / toe) keluar / masuk tanah di antara dua stasiun, dari templat lereng maya →
   // garis berakhir rapi di daylight (tanpa gerigi), dan garis daylight melewati titik-titik itu
   const sideLine = (st, sd) => { const L = st.sec.line, iC = L.findIndex(p => p.code === 'CL'); return sd === 'L' ? L.slice(0, iC) : L.slice(iC + 1); };
-  const cross = new Map(), isSlope = (c) => /^(CREST|TOE)/.test(c);
+  const cross = new Map(), isSlope = (c) => /^(CREST|TOE)/.test(c), isEdge = (c) => /^(DITCH|DITCHB|DITCHO|BUND|BUNDO)$/.test(c), mid3 = (a, b) => [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2, (a[2] + b[2]) / 2];   // parit / tanggul meruncing ke satu titik di tepi jalan
   for (let i = 0; i + 1 < stations.length; i++) {
     const A = stations[i], B = stations[i + 1];
     for (const sd of ['L', 'R']) {
@@ -621,12 +643,15 @@ export function buildCorridor(o) {
     for (let i = 0; i < n; i++) {
       const w = arr[i];
       if (!w) continue;
-      if (!cur.length) { i0 = i; sClip = isSlope(code) && i > 0 && !arr[i - 1] && clipGap(i - 1, sd, code); if (i > 0 && !arr[i - 1] && isSlope(code)) { const c = cx(i - 1, false); if (c) cur.push(c.p); } }
+      if (!cur.length) { i0 = i; sClip = isSlope(code) && i > 0 && !arr[i - 1] && clipGap(i - 1, sd, code); if (i > 0 && !arr[i - 1] && isSlope(code)) { const c = cx(i - 1, false); if (c) cur.push(c.p); }
+        // parit / tanggul yang mulai di tengah jalan: disambung (meruncing) dari tepi jalan stasiun sebelumnya
+        if (i > 0 && !arr[i - 1] && isEdge(code)) { const e = at.get('EOP_' + sd); if (e && e[i - 1] && e[i]) cur.push(mid3(e[i - 1], e[i])); } }
       if (code === 'DAY' && cur.length && i > 0 && arr[i - 1]) { const l = cross.get((i - 1) + '|' + sd); if (l) for (const c of l) cur.push(c.p); }
       cur.push(w);
       if (i + 1 >= n || !arr[i + 1]) {
         let eClip = false;
         if (isSlope(code) && i + 1 < n) { const c = cx(i, true); if (c) cur.push(c.p); else eClip = clipGap(i + 1, sd, code); }
+        if (isEdge(code) && i + 1 < n) { const e = at.get('EOP_' + sd); if (e && e[i + 1] && e[i]) cur.push(mid3(e[i], e[i + 1])); }
         pieces.push({ pts: cur, i0, i1: i, sClip, eClip }); cur = [];
       }
     }
@@ -796,7 +821,7 @@ function corridorSurface(AL, stations, F, zAt, o = {}) {
   while (qh < qt) { const c = q[qh++], i = c % NX, j = (c - i) / NX; const nb = [i > 0 ? c - 1 : -1, i < NX - 1 ? c + 1 : -1, j > 0 ? c - NX : -1, j < NY - 1 ? c + NX : -1]; for (const m of nb) if (m >= 0 && !IN[m] && ST[m] === 1) { IN[m] = 1; q[qt++] = m; } }
   for (let i = 0; i < NX; i++) { IN[i] = 0; IN[(NY - 1) * NX + i] = 0; } for (let j = 0; j < NY; j++) { IN[j * NX] = 0; IN[j * NX + NX - 1] = 0; }   // tepi raster selalu luar → kontur tertutup
   // isi lubang kecil (pulau tidak aktif yang dikelilingi daerah aktif) → tanpa "bolong"
-  const holeMax = (o.holeArea ?? 150) / (h * h), seen = new Uint8Array(NX * NY);
+  const holeMax = (o.holeArea ?? 600) / (h * h), seen = new Uint8Array(NX * NY);
   for (let c0 = 0; c0 < NX * NY; c0++) {
     if (IN[c0] || seen[c0] || ST[c0] === 0) continue;
     const comp = []; let open = false; qh = qt = 0; q[qt++] = c0; seen[c0] = 1;

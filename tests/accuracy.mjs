@@ -1278,6 +1278,15 @@ sec('37. Desain jalan: perapian alinemen rute, penampang tanpa silang, DTM tanpa
   checkTrue('Ujung awal & akhir tetap di titik semula', Math.hypot(e0.x - 0, e0.y - dense[0][1]) < 1e-9 && Math.hypot(e1.x - 600, e1.y - dense[600][1]) < 1e-9);
   let dev = 0; for (let s = 0; s <= sm.AL.length; s += 2) { const a = RE.alignAt(sm.AL, s); let m = 1e9; for (const p of dense) m = Math.min(m, Math.hypot(p[0] - a.x, p[1] - a.y)); dev = Math.max(dev, m); }
   checkTrue(`Alinemen halus tetap dekat jalur asli (simpangan maks ${dev.toFixed(2)} m ≤ 15 m)`, dev <= 15);
+  // a2) luruskan lekukan kecil (mudah dibuat di lapangan)
+  const wig = []; for (let x = 0; x <= 800; x += 1) wig.push([x, 7 * Math.sin(x / 55)]);
+  const s0 = RE.smoothAlign(wig, { Rmin: 30, Rsw: 15 }), sH = RE.smoothAlign(wig, { Rmin: 30, Rsw: 15, ...RE.straightenOpts('high', 20) });
+  let devH = 0; for (let s = 0; s <= sH.AL.length; s += 2) { const a = RE.alignAt(sH.AL, s); let m = 1e9; for (const p of wig) m = Math.min(m, Math.hypot(p[0] - a.x, p[1] - a.y)); devH = Math.max(devH, m); }
+  checkTrue(`Pelurusan "kuat": lekukan kecil diganti garis lurus (${s0.AL.curves.length} → ${sH.AL.curves.length} tikungan), geser maks ${devH.toFixed(1)} m ≤ 1 lebar jalan`, s0.AL.curves.length >= 4 && sH.AL.curves.length <= 1 && devH <= 20 + 1e-6);
+  const e1h = RE.alignAt(sH.AL, sH.AL.length);
+  checkTrue('Pelurusan: ujung awal & akhir tetap', Math.hypot(e1h.x - 800, e1h.y - wig[800][1]) < 1e-9 && RE.alignAt(sH.AL, 0).x === 0);
+  const sOff = RE.smoothAlign(wig, { Rmin: 30, Rsw: 15, ...RE.straightenOpts('off', 20) });
+  checkTrue('Pelurusan "tidak": alinemen tetap mengikuti lekukan', sOff.AL.curves.length === s0.AL.curves.length);
   // b) superelevasi & pelebaran kontinu pada tikungan berbalik yang berdekatan
   const P = RE.designParams({ vehicle: 'hd785', speed: 30 });
   const ALr = RE.fitAlignment([[0, 0], [100, 0], [150, 40], [200, 0], [300, 0]], 30, { Rmin: 30 });
