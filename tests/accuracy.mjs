@@ -1228,8 +1228,8 @@ sec('35. Desain jalan lengkap: parameter kendaraan & kecepatan, alinemen busur, 
   const zP = (x, y) => 100 + 0.05 * x + 0.1 * y;
   const C = RE.buildCorridor({ AL, zAt: zP, P, T: { ...Tm, W: P.width, cut: { rows: [{ h: 10, a: 60, w: 5 }] }, fill: { rows: [{ h: 10, a: 37, w: 5 }] }, maxD: 150 }, profile: (s) => 100 + 0.02 * s, interval: 10 });
   const codes = new Set(C.feats.map(f => f.code));
-  checkTrue('Feature line: CL, EOP kiri/kanan, CREST/TOE jenjang & daylight tersambung antar stasiun', ['CL', 'EOP_L', 'EOP_R', 'DAY_L', 'DAY_R'].every(c => codes.has(c)) && [...codes].some(c => /^CREST\d_/.test(c)) && [...codes].some(c => /^TOE\d_/.test(c)));
-  let spike = 0; for (const f of C.feats) for (let i = 1; i < f.pts.length; i++) spike = Math.max(spike, Math.hypot(f.pts[i][0] - f.pts[i - 1][0], f.pts[i][1] - f.pts[i - 1][1]));
+  checkTrue('Feature line: CL, EOP kiri/kanan, CREST/TOE jenjang & daylight tersambung antar stasiun', ['CL', 'EOP_L', 'EOP_R', 'DAY'].every(c => codes.has(c)) && [...codes].some(c => /^CREST\d_/.test(c)) && [...codes].some(c => /^TOE\d_/.test(c)));
+  let spike = 0; for (const f of C.feats) if (f.code !== 'DAY') for (let i = 1; i < f.pts.length; i++) spike = Math.max(spike, Math.hypot(f.pts[i][0] - f.pts[i - 1][0], f.pts[i][1] - f.pts[i - 1][1]));
   checkTrue(`Tanpa spike: jarak titik berurutan feature line ≤ 40 m (maks ${spike.toFixed(1)} m)`, spike <= 40);
   const last = C.stations.at(-1); check('Volume kumulatif = total galian', C.cut, last.cumCut, 1e-9, 'm³');
   const tin = RE.corridorTIN(C.feats);
@@ -1296,7 +1296,12 @@ sec('37. Desain jalan: perapian alinemen rute, penampang tanpa silang, DTM tanpa
   const segX = (a, b, c, d) => { const o = (p, q, r) => (q[0] - p[0]) * (r[1] - p[1]) - (q[1] - p[1]) * (r[0] - p[0]); return o(a, b, c) * o(a, b, d) < 0 && o(c, d, a) * o(c, d, b) < 0; };
   let selfX = 0; for (const f of Cs.feats) { const P2 = f.pts; for (let i = 1; i < P2.length; i++) for (let j = i + 2; j < P2.length; j++) if (segX(P2[i - 1], P2[i], P2[j - 1], P2[j])) selfX++; }
   checkTrue(`Feature line tanpa lipatan / silang diri (${selfX})`, selfX === 0);
-  checkTrue('Garis daylight kiri & kanan tetap menyambung utuh (1 garis per sisi)', Cs.feats.filter(f => f.code === 'DAY_L').length === 1 && Cs.feats.filter(f => f.code === 'DAY_R').length === 1);
+  const dayL = Cs.feats.filter(f => f.code === 'DAY');
+  checkTrue(`Garis daylight menyambung utuh (${dayL.length} garis tertutup mengelilingi koridor)`, dayL.length === 1 && Math.hypot(dayL[0].pts[0][0] - dayL[0].pts.at(-1)[0], dayL[0].pts[0][1] - dayL[0].pts.at(-1)[1]) < 1e-6);
+  let dayErr = 0; for (const p of dayL[0].pts) dayErr = Math.max(dayErr, Math.abs(p[2] - zS(p[0], p[1])));
+  checkTrue(`Titik daylight tepat di tanah (selisih maks ${dayErr.toFixed(3)} m)`, dayErr < 1e-6);
+  let kink = 0; for (const f of Cs.feats) if (/^(CREST|TOE)/.test(f.code)) for (let i = 1; i < f.pts.length - 1; i++) { const a = f.pts[i - 1], b = f.pts[i], c = f.pts[i + 1]; let d = Math.atan2(c[1] - b[1], c[0] - b[0]) - Math.atan2(b[1] - a[1], b[0] - a[0]); while (d > Math.PI) d -= 2 * Math.PI; while (d < -Math.PI) d += 2 * Math.PI; kink = Math.max(kink, Math.abs(d)); }
+  checkTrue(`Garis jenjang halus — tidak ada patahan tajam (belokan maks ${(kink * 180 / Math.PI).toFixed(1)}° per titik)`, kink * 180 / Math.PI < 20);
   // d) DTM desain menutup seluruh koridor (tanpa lubang)
   const tin = RE.corridorTIN(Cs.feats, Cs);
   const inTri = (x, y, a, b, c) => { const d = (b[1] - c[1]) * (a[0] - c[0]) + (c[0] - b[0]) * (a[1] - c[1]); const l1 = ((b[1] - c[1]) * (x - c[0]) + (c[0] - b[0]) * (y - c[1])) / d, l2 = ((c[1] - a[1]) * (x - c[0]) + (a[0] - c[0]) * (y - c[1])) / d; return l1 >= -1e-9 && l2 >= -1e-9 && 1 - l1 - l2 >= -1e-9; };

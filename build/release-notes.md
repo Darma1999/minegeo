@@ -2,7 +2,8 @@
 
 **Pengguna MineGeo 6.4.0:** pembaruan otomatis dari 6.4.0 tidak bisa berjalan karena bug updater di versi itu. Unduh MineGeo-Setup-6.5.3.exe dari github.com/Darma1999/minegeo-releases/releases/latest lalu pasang di folder yang sama (proyek, pengaturan dan lisensi tetap aman). Setelah itu pembaruan berikutnya otomatis.
 
-- **Desain jalan lebih rapi**: rute otomatis dirapikan menjadi tikungan busur yang halus (tidak lagi patah-patah), garis lereng di sisi dalam tikungan tajam dan di antara kaki serpentin tidak lagi saling silang, superelevasi dan pelebaran berubah mulus, dan DTM desain tidak berlubang.
+- **Desain jalan lebih rapi**: rute otomatis dirapikan menjadi tikungan busur yang halus (tidak lagi patah-patah), garis lereng di sisi dalam tikungan tajam dan di antara kaki serpentin tidak lagi saling silang, superelevasi dan pelebaran berubah mulus. Garis crest / toe kini menerus dan halus (sudut dalam dibulatkan), dan garis daylight menjadi satu garis tertutup yang menerus.
+- **DTM akhir (topo + desain)**: selain DTM desain, kini dibuat juga DTM gabungan topo dan desain, sehingga permukaan utuh tanpa lubang (bisa dimatikan di bagian Hasil).
 - **Profil & rute memperhitungkan kemiringan melintang tanah**, sehingga timbunan yang tidak bertemu tanah jauh berkurang.
 - **Parit trapesium**: atur kedalaman, lebar atas dan **lebar dasar** parit (isi 0 untuk parit bentuk V).
 - **Rute otomatis dari garis yang sudah ada**: pilih garis lalu jalankan `ROUTE`. Titik awal dan akhir diambil dari ujung garis, dan garis bisa dipakai sebagai panduan jalur (longgar / sedang / ketat).

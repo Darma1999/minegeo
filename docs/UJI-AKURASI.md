@@ -1,6 +1,6 @@
 # Laporan uji akurasi MineGeo
 
-Tanggal: 2026-12-09 • 467/467 uji lulus
+Tanggal: 2026-12-09 • 469/469 uji lulus
 
 Setiap uji membandingkan hasil MineGeo dengan nilai teoretis yang diketahui pasti (rumus geometri, bidang analitik, nilai referensi UTM). Koordinat uji memakai angka UTM besar (E 538.000, N 9.935.000) untuk memastikan tidak ada kehilangan presisi.
 
@@ -35,7 +35,7 @@ Setiap uji membandingkan hasil MineGeo dengan nilai teoretis yang diketahui past
 
 | Uji | Nilai seharusnya | Hasil MineGeo | Deviasi | Toleransi | Status |
 |---|---|---|---|---|---|
-| Interpolasi Z pada bidang (200 titik acak, deviasi maks) | 0 m | 5.68434188608e-13 m | 5.7e-13 | 0.000001 | ✅ lulus |
+| Interpolasi Z pada bidang (200 titik acak, deviasi maks) | 0 m | 5.54223333893e-13 m | 5.5e-13 | 0.000001 | ✅ lulus |
 | Z sepanjang breakline crest (deviasi maks) | 0 m | 0 m | 0.0e+0 | 0.000001 | ✅ lulus |
 | Sisi segitiga yang memotong breakline | 0 buah | 0 buah | 0.0e+0 | 0 | ✅ lulus |
 | Persilangan breakline beda Z terdeteksi sebagai error | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
@@ -48,7 +48,7 @@ Setiap uji membandingkan hasil MineGeo dengan nilai teoretis yang diketahui past
 | Penyederhanaan 5 cm: vertex berkurang, bentuk menyimpang < 5 cm | benar 208 → 64 | benar 208 → 64 | 0.0e+0 | 0 | ✅ lulus |
 | Batas polygon: kontur tertutup terpotong jadi 1 busur di dalam batas | benar 1 | benar 1 | 0.0e+0 | 0 | ✅ lulus |
 | Panjang busur setengah lingkaran r 20 m | 62.8318530718 m | 62.8224029779 m | 9.5e-3 | 0.5 | ✅ lulus |
-| Kontur 500 rb segitiga, 99 level < 4 dtk (0.57 dtk) | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| Kontur 500 rb segitiga, 99 level < 4 dtk (0.43 dtk) | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
 
 ## 4. Volume (metode eksak segitiga TIN)
 
@@ -614,8 +614,8 @@ Setiap uji membandingkan hasil MineGeo dengan nilai teoretis yang diketahui past
 | Garis jenjang berhenti di tempat ramp memotong elevasinya | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
 | Mode ikut jalan: crest 1 naik sejajar ramp (ΔZ ujung = 8 % × 400 m) | 32 m | 32 m | 1.4e-14 | 0.000001 | ✅ lulus |
 | Feature line: CL, EOP kiri/kanan, CREST/TOE jenjang & daylight tersambung antar stasiun | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
-| Tanpa spike: jarak titik berurutan feature line ≤ 40 m (maks 11.5 m) | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
-| Volume kumulatif = total galian | 118677.001731 m³ | 118677.001731 m³ | 0.0e+0 | 1e-9 | ✅ lulus |
+| Tanpa spike: jarak titik berurutan feature line ≤ 40 m (maks 10.0 m) | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| Volume kumulatif = total galian | 118677.019409 m³ | 118677.019409 m³ | 0.0e+0 | 1e-9 | ✅ lulus |
 | DTM desain dari feature line (CDT) terbentuk | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
 | Profil optimal: grade ≤ 8 % (maks 8.000 %) & ujung tetap | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
 | Profil optimal lebih dekat ke tanah dari grade tetap | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
@@ -644,9 +644,11 @@ Setiap uji membandingkan hasil MineGeo dengan nilai teoretis yang diketahui past
 | Ujung awal & akhir tetap di titik semula | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
 | Alinemen halus tetap dekat jalur asli (simpangan maks 2.95 m ≤ 15 m) | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
 | Kemiringan melintang & pelebaran berubah mulus di tikungan berbalik (lompatan maks 1.4e-4 per 5 cm) | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
-| Setiap titik lereng milik as jalan terdekatnya — tidak menyeberang ke kaki serpentin / pusat tikungan (0 dari 1528 melanggar) | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| Setiap titik lereng milik as jalan terdekatnya — tidak menyeberang ke kaki serpentin / pusat tikungan (0 dari 1534 melanggar) | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
 | Feature line tanpa lipatan / silang diri (0) | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
-| Garis daylight kiri & kanan tetap menyambung utuh (1 garis per sisi) | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| Garis daylight menyambung utuh (1 garis tertutup mengelilingi koridor) | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| Titik daylight tepat di tanah (selisih maks 0.000 m) | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| Garis jenjang halus — tidak ada patahan tajam (belokan maks 4.7° per titik) | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
 | DTM desain menutup koridor tanpa lubang (600/600 titik acak di dalam penampang tertutup segitiga) | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
 | Lebar dasar parit | 1 m | 1 m | 0.0e+0 | 1e-9 | ✅ lulus |
 | Kedalaman parit | 1 m | 1 m | 0.0e+0 | 1e-9 | ✅ lulus |

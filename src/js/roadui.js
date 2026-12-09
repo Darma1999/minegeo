@@ -19,7 +19,7 @@ export const RW = {
   cfg: { interval: 5, tol: 0.25, mode: 'crown', superOn: true, widen: true, profMode: 'string', grade: 8, zs: '', zeMode: 'string', swell: 1.2,
     cutBench: true, fillBench: true, cutRows: [{ h: 10, a: 60, w: 5 }], fillRows: [{ h: 10, a: 37, w: 5 }], cutA: 60, fillA: 37, maxD: 150,
     bund: 'fill', ditch: 'cut', ditchD: 1, ditchW: 3, ditchB: 1, dtm: '', benchMode: 'rel', benchRef: 0, benchHc: 10, benchHf: 10, benchMinH: 1, ...(L0.cfg || {}) },
-  out: { layer: 'new', name: 'Desain jalan', dtm: true, sn: { cl: 11, eop: 10, bund: 13, ditch: 14, crest: 15, toe: 16, day: 12 }, ...(L0.out || {}) }
+  out: { layer: 'new', name: 'Desain jalan', dtm: true, final: true, sn: { cl: 11, eop: 10, bund: 13, ditch: 14, crest: 15, toe: 16, day: 12 }, ...(L0.out || {}) }
 };
 export const HOOKS = { pickPoint: null, lastSnap: null, cancelPick: null };
 const PARAMS = [
@@ -114,13 +114,15 @@ export function apply() {
   if (!ly) { ly = addLayer(RW.out.name || 'Desain jalan'); ly.road = { inp: structuredClone(RW.inp), man: structuredClone(RW.man), cfg: structuredClone(RW.cfg) }; }
   const made = [];
   for (const f of r.C.feats) { if (f.minor) continue; /* potongan sangat pendek hanya untuk DTM */ const [sn, desc] = CODE(f.code); made.push(addItem(ly, { type: 'line', sn: +sn || 1, closed: false, pts: f.pts.map(p => [p[0], p[1], p[2], desc]) })); }
-  let dtm = null;
+  let dtm = null, fin = null;
   if (RW.out.dtm) { try { const T = RE.corridorTIN(r.C.feats, r.C); if (T.tris.length) dtm = addDTM(`DTM ${ly.name}`, T.pts, T.tris); } catch (e) { toast('DTM desain gagal: ' + e.message, 'warn'); } }
+  // DTM akhir = topo + desain (tanpa lubang: di luar daerah desain tetap permukaan topo)
+  if (RW.out.final && r.C.inside && r.dtm) { try { const M = RE.mergedTIN(r.C.feats, r.C, r.dtm); if (M.tris.length) fin = addDTM(`DTM akhir ${ly.name} (topo + desain)`, M.pts, M.tris); } catch (e) { toast('DTM akhir gagal: ' + e.message, 'warn'); } }
   S.activeLayerId = ly.id; setSel(made.map(item => ({ layer: ly, item })));
   emit('changed'); emit('selection');
   const C = r.C;
-  toast(`Desain jalan: ${made.length} string → layer "${ly.name}"${dtm ? ' + DTM desain' : ''} • galian ${fmt(C.cut, 0)} m³, timbunan ${fmt(C.fill, 0)} m³${C.issues.length ? ` • ${C.issues.length} peringatan` : ''}`, C.issues.length ? 'warn' : 'ok');
-  return { layer: ly, items: made, dtm };
+  toast(`Desain jalan: ${made.length} string → layer "${ly.name}"${dtm ? ' + DTM desain' : ''}${fin ? ' + DTM akhir (topo + desain)' : ''} • galian ${fmt(C.cut, 0)} m³, timbunan ${fmt(C.fill, 0)} m³${C.issues.length ? ` • ${C.issues.length} peringatan` : ''}`, C.issues.length ? 'warn' : 'ok');
+  return { layer: ly, items: made, dtm, final: fin };
 }
 
 // ---------- panel ----------
@@ -228,7 +230,8 @@ export function render() {
         ${RW.out.layer === 'new' ? `<label class="rf">Nama layer <input type="text" data-k="out.name" value="${esc(RW.out.name)}"></label>` : ''}
       </div>
       <div class="rgrid r4">${[['cl', 'As'], ['eop', 'Tepi'], ['bund', 'Tanggul'], ['ditch', 'Parit'], ['crest', 'Crest'], ['toe', 'Toe'], ['day', 'Daylight']].map(([k, l]) => `<label class="rf">No. string ${l} ${num('sn.' + k, RW.out.sn[k])}</label>`).join('')}</div>
-      ${chk('out.dtm', RW.out.dtm, 'Buat DTM desain (dari penampang, jenjang ikut terbentuk)')}
+      ${chk('out.dtm', RW.out.dtm, 'Buat DTM desain (badan jalan + lereng saja)')}
+      ${chk('out.final', RW.out.final, 'Buat DTM akhir (topo + desain digabung, tanpa lubang)')}
     </details>
     ${summary}
     <div class="rbtns"><button class="btn" data-a="report" ${R ? '' : 'disabled'}>Laporan & penampang…</button><button class="btn primary" data-a="apply" ${R ? '' : 'disabled'}>Buat jalan</button></div>
