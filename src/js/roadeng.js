@@ -309,23 +309,32 @@ function sideSlope(start, side, cfgCut, cfgFill, gz, maxD) {
       tp = t; fp = fc; if (t >= len - 1e-12) return null;
     }
   };
+  // mode elevasi tetap (jenjang datar): crest / toe tepat di ref + n·H di semua stasiun; lereng pertama dari tepi jalan
+  // setinggi sisa ke elevasi jenjang terdekat (min minH), sudut & berm tetap dari baris jenjang
+  const lev = cfg.rows && cfg.rows.length && cfg.lev && +cfg.lev.H > 0 ? { ref: +cfg.lev.ref || 0, H: +cfg.lev.H, minH: Math.max(0, cfg.lev.minH ?? Math.min(1, +cfg.lev.H / 4)) } : null;
+  const nextLevel = (zz) => {
+    if (cut) { let L = lev.ref + lev.H * Math.ceil((zz - lev.ref) / lev.H - 1e-9); if (L - zz < lev.minH - 1e-9) L += lev.H; return L; }
+    let L = lev.ref + lev.H * Math.floor((zz - lev.ref) / lev.H + 1e-9); if (zz - L < lev.minH - 1e-9) L -= lev.H; return L;
+  };
+  const tag = (L) => '@' + (+L.toFixed(3));
   while (k < 200) {
     const r = rows[Math.min(k, rows.length - 1)];
-    const a = clamp(+r.a || 45, 1, 89.9), tanA = Math.tan(a * D2R), h = +r.h > 0 ? +r.h : Infinity, w = Math.max(0, +r.w || 0);
+    const lv = lev ? nextLevel(z) : null;
+    const a = clamp(+r.a || 45, 1, 89.9), tanA = Math.tan(a * D2R), h = lev ? Math.abs(lv - z) : +r.h > 0 ? +r.h : Infinity, w = Math.max(0, +r.w || 0);
     const run = isFinite(h) ? h / tanA : Math.max(0, maxD - total);
     const x = findCross(u, z, side, sg * tanA, Math.max(1e-6, Math.min(run, maxD - total)));
     if (x && x.miss) return { pts: [...pts, { code: 'DAY', u: u + side * (x.t || 0), z: z + sg * tanA * (x.t || 0) }], miss: true, cut };
     if (x) { pts.push({ code: 'DAY', u: u + side * x.t, z: z + sg * tanA * x.t }); return { pts, miss: false, cut }; }
     // batter penuh
     if (!isFinite(h) || total + run >= maxD - 1e-9) { pts.push({ code: 'DAY', u: u + side * Math.min(run, maxD - total), z: z + sg * tanA * Math.min(run, maxD - total) }); return { pts, miss: true, cut }; }
-    u += side * run; z += sg * h; total += run;
-    pts.push({ code: (cut ? 'CREST' : 'TOE') + (k + 1), u, z });
+    u += side * run; z = lev ? lv : z + sg * h; total += run;
+    pts.push({ code: (cut ? 'CREST' : 'TOE') + (lev ? tag(lv) : k + 1), u, z });
     if (w > 0) {
       const y = findCross(u, z, side, 0, Math.min(w, maxD - total));
       if (y && y.miss) return { pts: [...pts, { code: 'DAY', u: u + side * (y.t || 0), z }], miss: true, cut };
       if (y) { pts.push({ code: 'DAY', u: u + side * y.t, z }); return { pts, miss: false, cut }; }
       u += side * w; total += w;
-      pts.push({ code: (cut ? 'TOE' : 'CREST') + (k + 2), u, z });
+      pts.push({ code: (cut ? 'TOE' : 'CREST') + (lev ? tag(lv) : k + 2), u, z });
       if (total >= maxD - 1e-9) return { pts, miss: true, cut };
     }
     k++;

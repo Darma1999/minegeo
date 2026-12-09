@@ -1206,6 +1206,24 @@ sec('35. Desain jalan lengkap: parameter kendaraan & kecepatan, alinemen busur, 
   const secMiss = RE.buildSection({ x: 0, y: 0, h: 0, z: 100, gL: -0.03, gR: -0.03, wL: 0, wR: 0 }, { ...Tm, maxD: 15 }, zg);
   const lastL = secMiss.line[0], bo = secMiss.line.find(p => p.code === 'BUNDO');
   checkTrue('Daylight tidak ketemu: berhenti di titik terakhir (tanpa spike) & ditandai', secMiss.missL && Math.abs(lastL.u - bo.u) <= 15 + 1e-6);
+  // jenjang datar di elevasi tetap (ref + n·H) — tidak ikut naik turun jalan
+  const Tabs = { ...Tm, cut: { rows: [{ h: 10, a: 60, w: 5 }], lev: { ref: 0, H: 10, minH: 1 } }, fill: { rows: [{ h: 5, a: 37, w: 4 }], lev: { ref: 0, H: 5, minH: 1 } } };
+  const sA = RE.buildSection({ x: 0, y: 0, h: 0, z: 104, gL: -0.03, gR: -0.03, wL: 0, wR: 0 }, Tabs, zg);
+  const crR = sA.line.filter(p => /^CREST@/.test(p.code) && p.u > 0), crL = sA.line.filter(p => /^(CREST|TOE)@/.test(p.code) && p.u < 0);
+  checkTrue('Elevasi tetap (galian): crest tepat di 110, 120 … (kelipatan interval, bukan tepi jalan + 10)', crR.length >= 2 && crR.every(p => Math.abs(p.z / 10 - Math.round(p.z / 10)) < 1e-9 && p.code === 'CREST@' + p.z) && Math.abs(crR[0].z - 110) < 1e-9);
+  checkTrue('Elevasi tetap (timbunan): toe / crest tepat di kelipatan 5 m di bawah jalan', crL.length >= 2 && crL.every(p => Math.abs(p.z / 5 - Math.round(p.z / 5)) < 1e-9));
+  const sA2 = RE.buildSection({ x: 0, y: 0, h: 0, z: 109.5, gL: -0.03, gR: -0.03, wL: 0, wR: 0 }, { ...Tabs, bund: 'none' }, (x, y) => 101.5 - 1.5 * y);
+  const first = sA2.line.find(p => /^CREST@/.test(p.code) && p.u > 0);
+  check('Lereng pertama < tinggi min (110 − 109,2 = 0,8 m < 1 m) → langsung ke elevasi 120', 120, first && first.z, 1e-9, 'm');
+  const ALr = RE.fitAlignment([[0, 0], [400, 0]], 50, { Rmin: 50 });
+  const zR = (x, y) => (y < 0 ? 100 - 0.9 * y : 100 - 0.3 * y) + 0.08 * x;
+  const Cr = RE.buildCorridor({ AL: ALr, zAt: zR, P, T: { ...Tabs, maxD: 150 }, profile: (s) => 100 + 0.08 * s, interval: 5 });
+  const lv = Cr.feats.filter(f => /^CREST@/.test(f.code));
+  checkTrue(`Ramp 8 %: garis crest jenjang datar (Z konstan) di tiap elevasi (${lv.length} garis)`, lv.length > 5 && lv.every(f => f.pts.every(p => Math.abs(p[2] - f.pts[0][2]) < 1e-9)));
+  checkTrue('Garis jenjang berhenti di tempat ramp memotong elevasinya', lv.some(f => f.pts.at(-1)[0] < 399 || f.pts[0][0] > 1));
+  const Crel = RE.buildCorridor({ AL: ALr, zAt: zR, P, T: { ...Tm, maxD: 150 }, profile: (s) => 100 + 0.08 * s, interval: 5 });
+  const cr1 = Crel.feats.find(f => f.code === 'CREST1_R');
+  check('Mode ikut jalan: crest 1 naik sejajar ramp (ΔZ ujung = 8 % × 400 m)', 32, cr1.pts.at(-1)[2] - cr1.pts[0][2], 1e-6, 'm');
   // koridor lengkap pada bidang miring
   const zP = (x, y) => 100 + 0.05 * x + 0.1 * y;
   const C = RE.buildCorridor({ AL, zAt: zP, P, T: { ...Tm, W: P.width, cut: { rows: [{ h: 10, a: 60, w: 5 }] }, fill: { rows: [{ h: 10, a: 37, w: 5 }] }, maxD: 150 }, profile: (s) => 100 + 0.02 * s, interval: 10 });

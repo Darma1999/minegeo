@@ -1,3 +1,7 @@
+## MineGeo 6.5.2
+
+- **Desain jalan — jenjang datar di elevasi tetap**: di bagian Penampang ada pilihan **Elevasi jenjang**. *Ikut elevasi jalan* = tinggi jenjang dihitung dari tepi jalan (crest / toe sejajar ramp). *Elevasi tetap* = crest dan berm datar tepat di elevasi acuan ± kelipatan interval (mis. 100, 110, 120 m) di sepanjang ramp; lereng pertama dari tepi jalan setinggi sisa ke elevasi jenjang terdekat. Garis jenjang berhenti di tempat ramp memotong elevasinya, dan deskripsinya berisi elevasi (mis. "crest 110").
+
 ## MineGeo 6.5.1
 
 **Penting untuk pengguna MineGeo 6.4.0:** pembaruan otomatis dari versi 6.4.0 selalu gagal ("Updater helper tidak merespons") karena bug pada updater bawaan versi 6.4.0 itu sendiri. Bug ini sudah diperbaiki sejak 6.4.1, tetapi versi 6.4.0 tetap memakai updater lamanya. Solusinya, pasang versi baru **sekali secara manual**: unduh MineGeo-Setup-6.5.1.exe dari github.com/Darma1999/minegeo-releases/releases/latest (atau jalankan installer yang sudah terunduh di folder %LOCALAPPDATA%\MineGeo-Updater\downloads), lalu pasang di folder yang sama. Proyek, pengaturan dan lisensi tetap aman. Setelah itu pembaruan berikutnya berjalan otomatis.

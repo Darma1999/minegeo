@@ -18,7 +18,7 @@ export const RW = {
   man: { ...(L0.man || {}) },
   cfg: { interval: 5, tol: 0.25, mode: 'crown', superOn: true, widen: true, profMode: 'string', grade: 8, zs: '', zeMode: 'string', swell: 1.2,
     cutBench: true, fillBench: true, cutRows: [{ h: 10, a: 60, w: 5 }], fillRows: [{ h: 10, a: 37, w: 5 }], cutA: 60, fillA: 37, maxD: 150,
-    bund: 'fill', ditch: 'cut', ditchD: 0.5, ditchW: 1.5, dtm: '', ...(L0.cfg || {}) },
+    bund: 'fill', ditch: 'cut', ditchD: 0.5, ditchW: 1.5, dtm: '', benchMode: 'rel', benchRef: 0, benchHc: 10, benchHf: 10, benchMinH: 1, ...(L0.cfg || {}) },
   out: { layer: 'new', name: 'Desain jalan', dtm: true, sn: { cl: 11, eop: 10, bund: 13, ditch: 14, crest: 15, toe: 16, day: 12 }, ...(L0.out || {}) }
 };
 export const HOOKS = { pickPoint: null, lastSnap: null, cancelPick: null };
@@ -81,8 +81,14 @@ export function compute() {
   }
   const T = {
     W: P.width, bund: c.bund, bundH: P.bund, bundM: 1.5, ditch: c.ditch, ditchD: +c.ditchD || 0, ditchW: +c.ditchW || 1.5, maxD: Math.max(5, +c.maxD || 150),
-    cut: c.cutBench ? { rows: c.cutRows.filter(r => +r.h > 0) } : { a: +c.cutA || 60 }, fill: c.fillBench ? { rows: c.fillRows.filter(r => +r.h > 0) } : { a: +c.fillA || 37 }
+    cut: c.cutBench ? { rows: c.cutRows.filter(r => +r.h > 0 || c.benchMode === 'abs') } : { a: +c.cutA || 60 }, fill: c.fillBench ? { rows: c.fillRows.filter(r => +r.h > 0 || c.benchMode === 'abs') } : { a: +c.fillA || 37 }
   };
+  // jenjang datar di elevasi tetap (ref + n·interval) atau relatif terhadap tepi jalan (ΔZ tetap)
+  if (c.benchMode === 'abs') {
+    const ref = isFinite(+c.benchRef) ? +c.benchRef : 0, minH = Math.max(0, +c.benchMinH || 0);
+    if (T.cut.rows) T.cut.lev = { ref, H: Math.max(0.1, +c.benchHc || 10), minH };
+    if (T.fill.rows) T.fill.lev = { ref, H: Math.max(0.1, +c.benchHf || 10), minH };
+  }
   let C;
   try { C = RE.buildCorridor({ AL, zAt, P, T, profile: prof, interval: c.interval, mode: c.mode, superOn: c.superOn, widen: c.widen, swell: +c.swell || 1 }); }
   catch (e) { RW.err = 'Koridor gagal: ' + e.message; return null; }
@@ -92,6 +98,8 @@ export function compute() {
 
 // ---------- terapkan ----------
 const CODE = (code) => {
+  const m = /^(.*)@([-\d.]+)$/.exec(code.replace(/_(L|R)$/, ''));
+  if (m) { const r = CODE(m[1]); return [r[0], r[1] + ' ' + m[2]]; }      // jenjang elevasi tetap: "crest 110"
   const c = code.replace(/_(L|R)$/, ''); const o = RW.out.sn;
   if (c === 'CL') return [o.cl, 'as']; if (c === 'EOP') return [o.eop, 'tepi']; if (c === 'BUND') return [o.bund, 'tanggul']; if (c === 'BUNDO') return [o.bund, 'kaki tanggul'];
   if (c === 'DITCH') return [o.ditch, 'parit']; if (c === 'DITCHO') return [o.ditch, 'tepi parit']; if (c === 'DAY') return [o.day, 'daylight'];
@@ -126,7 +134,7 @@ const badge = (k) => (RW.man[k] != null && RW.man[k] !== '' ? `<button class="rb
 const sel = (k, v, opts) => `<select data-k="${k}">${opts.map(([a, b]) => `<option value="${a}" ${String(v) === String(a) ? 'selected' : ''}>${esc(b)}</option>`).join('')}</select>`;
 const num = (k, v, extra = '') => `<input type="number" step="any" data-k="${k}" value="${v ?? ''}" ${extra}>`;
 const chk = (k, v, lbl, t = '') => `<label class="rc" title="${esc(t)}"><input type="checkbox" data-k="${k}" ${v ? 'checked' : ''}> ${lbl}</label>`;
-const rowsTab = (key, rows) => `<table class="rtab"><tr><th>#</th><th>Tinggi (m)</th><th>Sudut (°)</th><th>Berm (m)</th><th></th></tr>${rows.map((r, i) => `<tr><td>${i + 1}</td><td><input type="number" step="any" data-row="${key}:${i}:h" value="${r.h}"></td><td><input type="number" step="any" data-row="${key}:${i}:a" value="${r.a}"></td><td><input type="number" step="any" data-row="${key}:${i}:w" value="${r.w}"></td><td>${rows.length > 1 ? `<button class="ib" data-del="${key}:${i}" title="Hapus jenjang">✕</button>` : ''}</td></tr>`).join('')}</table><button class="chip" data-add="${key}">+ Jenjang</button> <span class="muted small">jenjang terakhir diulang sampai menembus tanah</span>`;
+const rowsTab = (key, rows, abs) => `<table class="rtab"><tr><th>#</th>${abs ? '' : '<th>Tinggi (m)</th>'}<th>Sudut (°)</th><th>Berm (m)</th><th></th></tr>${rows.map((r, i) => `<tr><td>${i + 1}</td>${abs ? '' : `<td><input type="number" step="any" data-row="${key}:${i}:h" value="${r.h}"></td>`}<td><input type="number" step="any" data-row="${key}:${i}:a" value="${r.a}"></td><td><input type="number" step="any" data-row="${key}:${i}:w" value="${r.w}"></td><td>${rows.length > 1 ? `<button class="ib" data-del="${key}:${i}" title="Hapus jenjang">✕</button>` : ''}</td></tr>`).join('')}</table><button class="chip" data-add="${key}">+ Jenjang</button> <span class="muted small">jenjang terakhir diulang sampai menembus tanah</span>`;
 let openSec = { veh: true, al: false, prof: false, sec: false, out: false };
 export function render() {
   if (!RW.open) return;
@@ -203,8 +211,15 @@ export function render() {
         <label class="rf">DTM tanah ${sel('cfg.dtm', c.dtm, [['', ds.length ? 'DTM tampil pertama' : '— belum ada DTM —'], ...ds.map(d => [d.id, d.name])])}</label>
         <label class="rf">Jarak cari daylight maks (m) ${num('cfg.maxD', c.maxD)}</label>
       </div>
-      <div class="rsides"><div class="rside"><b>Lereng GALIAN</b> ${chk('cfg.cutBench', c.cutBench, 'berjenjang')}${c.cutBench ? rowsTab('cut', c.cutRows) : `<label class="rf">Sudut (°) ${num('cfg.cutA', c.cutA)}</label>`}</div>
-      <div class="rside"><b>Lereng TIMBUNAN</b> ${chk('cfg.fillBench', c.fillBench, 'berjenjang')}${c.fillBench ? rowsTab('fill', c.fillRows) : `<label class="rf">Sudut (°) ${num('cfg.fillA', c.fillA)}</label>`}</div></div>
+      <div class="rgrid rbmode">
+        <label class="rf">Elevasi jenjang ${sel('cfg.benchMode', c.benchMode, [['rel', 'Ikut elevasi jalan (ΔZ tetap dari tepi jalan)'], ['abs', 'Elevasi tetap — jenjang datar (ref + n × interval)']])}</label>
+        ${c.benchMode === 'abs' ? `<label class="rf">Elevasi acuan (m) ${num('cfg.benchRef', c.benchRef)}</label>
+        <label class="rf">Interval elevasi galian (m) ${num('cfg.benchHc', c.benchHc)}</label><label class="rf">Interval elevasi timbunan (m) ${num('cfg.benchHf', c.benchHf)}</label>
+        <label class="rf" title="Bila sisa tinggi dari tepi jalan ke elevasi jenjang terdekat lebih kecil dari ini, lereng pertama langsung ke elevasi jenjang berikutnya">Tinggi min lereng pertama (m) ${num('cfg.benchMinH', c.benchMinH)}</label>` : ''}
+      </div>
+      <p class="muted small">${c.benchMode === 'abs' ? `Crest / berm tepat di elevasi ${fmt(+c.benchRef || 0, 1)} ± n × interval di semua stasiun (garis datar, berhenti di tempat ramp memotong elevasi itu). Lereng pertama dari tepi jalan setinggi sisa ke elevasi jenjang terdekat.` : 'Tinggi jenjang dihitung dari tepi jalan, jadi crest / toe ikut naik-turun sejajar jalan (ramp).'}</p>
+      <div class="rsides"><div class="rside"><b>Lereng GALIAN</b> ${chk('cfg.cutBench', c.cutBench, 'berjenjang')}${c.cutBench ? rowsTab('cut', c.cutRows, c.benchMode === 'abs') : `<label class="rf">Sudut (°) ${num('cfg.cutA', c.cutA)}</label>`}</div>
+      <div class="rside"><b>Lereng TIMBUNAN</b> ${chk('cfg.fillBench', c.fillBench, 'berjenjang')}${c.fillBench ? rowsTab('fill', c.fillRows, c.benchMode === 'abs') : `<label class="rf">Sudut (°) ${num('cfg.fillA', c.fillA)}</label>`}</div></div>
     </details>
     <details data-sec="out" ${openSec.out ? 'open' : ''}><summary>Hasil</summary>
       <div class="rgrid">
