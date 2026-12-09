@@ -196,4 +196,19 @@ export const CMD_ICON = {
   palette: C('<rect x="2" y="5" width="20" height="14" rx="3"/><circle cx="8.5" cy="11.5" r="3"/><path d="M10.7 13.7L13 16M15.5 10h3.5M15.5 13.5h2.5"/>'),
   keys: C('<rect x="2" y="6" width="20" height="12" rx="2"/><path d="M6 10h.01M10 10h.01M14 10h.01M18 10h.01M7 14h10" stroke-width="2.2"/>'),
   help: C('<circle cx="12" cy="12" r="9"/><path d="M9.5 9.5a2.5 2.5 0 015 0c0 1.7-2.5 2-2.5 3.6"/><path d="M12 16.8v.1" stroke-width="2.4"/>'),
+// ---------- perintah baru (v6.3.3 – v6.4.x) ----------
+  update: C('<path d="M20 12a8 8 0 11-2.3-5.6"/><path d="M20 3v5h-5"/><path d="M12 8v5M9.8 10.8L12 13l2.2-2.2"/><path d="M8.5 16h7"/>'),
+  import: C('<path d="M13 21H5a1 1 0 01-1-1V3a1 1 0 011-1h8l4 4v5"/><path d="M13 2v4h4"/>', B.in),
+  selsnr: C(G.hash, '<path d="M14 19.5h8M14 15.5h3M19 15.5h3"/>'),
+  'trimz-follow': C('<path d="M3 19L15 9"/><path d="M15 9l6-5" stroke-dasharray="2 2" opacity=".55"/><path d="M12 3v18" stroke-width="2.4"/>', '<path d="M17 21l4-3"/>'),
+  'trimz-keep': C('<path d="M3 15h9"/><path d="M12 15h9" stroke-dasharray="2 2" opacity=".55"/><path d="M12 3v18" stroke-width="2.4"/><path d="M15 20h6"/>'),
+  'trimz-edge': C('<path d="M3 18l9-6"/><path d="M12 3v18" stroke-width="2.4"/><circle cx="12" cy="12" r="2.2" fill="currentColor" stroke="none"/><path d="M14.5 12h6M18 9.5l2.5 2.5-2.5 2.5"/>'),
+  'trime-all': C('<path d="M4 3v18M10 3v18M16 3v18" stroke-width="2.2"/><path d="M2 12h20" stroke-dasharray="2 2" opacity=".55"/>'),
+  'trime-sel': C('<path d="M6 3v18" stroke-width="2.4"/><path d="M14 3v18" opacity=".35"/><path d="M2 12h12" stroke-dasharray="2 2" opacity=".55"/>', B.cursor),
+  route: C('<path d="M2 19l5-4 5 2 9-7" opacity=".4"/><circle cx="4" cy="5" r="2"/><circle cx="20" cy="19" r="2"/><path d="M6 5h5a3 3 0 010 6H9a3 3 0 000 6h9"/>'),
+  tvol: C('<path d="M2 8h20l-4 10H6z"/><path d="M6 13h12" stroke-dasharray="1.8 1.8" opacity=".6"/><path d="M12 2v4M10 4h4"/>'),
+  'solid-new': C('<path d="M12 2.5l8 4.5v9l-8 4.5-8-4.5V7z"/><path d="M12 12l8-5M12 12v9.5M12 12L4 7"/>', B.plus),
+  'solid-an': C('<path d="M10 2.5l7 4v8l-7 4-7-4v-8z"/><path d="M10 10.5l7-4M10 10.5v8M10 10.5L3 6.5"/>', B.info),
+  'styles-layer': C(G.layer, B.brush),
+
 };

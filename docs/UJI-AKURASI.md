@@ -1,6 +1,6 @@
 # Laporan uji akurasi MineGeo
 
-Tanggal: 2026-12-08 • 378/378 uji lulus
+Tanggal: 2026-12-09 • 404/404 uji lulus
 
 Setiap uji membandingkan hasil MineGeo dengan nilai teoretis yang diketahui pasti (rumus geometri, bidang analitik, nilai referensi UTM). Koordinat uji memakai angka UTM besar (E 538.000, N 9.935.000) untuk memastikan tidak ada kehilangan presisi.
 
@@ -35,7 +35,7 @@ Setiap uji membandingkan hasil MineGeo dengan nilai teoretis yang diketahui past
 
 | Uji | Nilai seharusnya | Hasil MineGeo | Deviasi | Toleransi | Status |
 |---|---|---|---|---|---|
-| Interpolasi Z pada bidang (200 titik acak, deviasi maks) | 0 m | 5.54223333893e-13 m | 5.5e-13 | 0.000001 | ✅ lulus |
+| Interpolasi Z pada bidang (200 titik acak, deviasi maks) | 0 m | 5.68434188608e-13 m | 5.7e-13 | 0.000001 | ✅ lulus |
 | Z sepanjang breakline crest (deviasi maks) | 0 m | 0 m | 0.0e+0 | 0.000001 | ✅ lulus |
 | Sisi segitiga yang memotong breakline | 0 buah | 0 buah | 0.0e+0 | 0 | ✅ lulus |
 | Persilangan breakline beda Z terdeteksi sebagai error | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
@@ -48,7 +48,7 @@ Setiap uji membandingkan hasil MineGeo dengan nilai teoretis yang diketahui past
 | Penyederhanaan 5 cm: vertex berkurang, bentuk menyimpang < 5 cm | benar 208 → 64 | benar 208 → 64 | 0.0e+0 | 0 | ✅ lulus |
 | Batas polygon: kontur tertutup terpotong jadi 1 busur di dalam batas | benar 1 | benar 1 | 0.0e+0 | 0 | ✅ lulus |
 | Panjang busur setengah lingkaran r 20 m | 62.8318530718 m | 62.8224029779 m | 9.5e-3 | 0.5 | ✅ lulus |
-| Kontur 500 rb segitiga, 99 level < 4 dtk (0.42 dtk) | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| Kontur 500 rb segitiga, 99 level < 4 dtk (0.33 dtk) | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
 
 ## 4. Volume (metode eksak segitiga TIN)
 
@@ -542,3 +542,39 @@ Setiap uji membandingkan hasil MineGeo dengan nilai teoretis yang diketahui past
 |---|---|---|---|---|---|
 | Grid elevasi per 2 m: semua garis berlabel kecuali tepi bingkai & tepat di Z ujung (470, 600) | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
 | Label grid elevasi bawah (472–532 m) tetap ada | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+
+## 33. Offset / Expand string (jenjang, berm, jarak, ke elevasi, ke DTM) & konversi kemiringan
+
+| Uji | Nilai seharusnya | Hasil MineGeo | Deviasi | Toleransi | Status |
+|---|---|---|---|---|---|
+| Jenjang H 10 m, lereng 60°: jarak datar = H / tan 60° | 5.7735026919 m | 5.7735026919 m | 0.0e+0 | 1e-9 | ✅ lulus |
+| Jenjang naik: Z crest = 110 | 110 m | 110 m | 0.0e+0 | 1e-9 | ✅ lulus |
+| Jenjang naik → deskripsi otomatis "crest" | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| Berm 6 m: geser 6 m, Z tetap | 6 m | 6 m | 0.0e+0 | 1e-9 | ✅ lulus |
+| Berm (naik) → deskripsi "toe" | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| Jenjang turun ke dalam: luas toe = 80² | 6400 m² | 6400 m² | 0.0e+0 | 0.000001 | ✅ lulus |
+| Jenjang turun: Z toe = 90 | 90 m | 90 m | 0.0e+0 | 1e-9 | ✅ lulus |
+| Rasio 1,5H:1V: jarak datar = 15 m | 15 m | 15 m | 0.0e+0 | 1e-9 | ✅ lulus |
+| Jarak 10 m, Z ikut grade 8 % turun: ΔZ = −0,8 | 99.2 m | 99.2 m | 0.0e+0 | 1e-9 | ✅ lulus |
+| Ke elevasi 120 (lereng 45°): titik Z 100 bergeser 20 m | -20 m | -20 m | 3.6e-15 | 1e-9 | ✅ lulus |
+| Ke elevasi 120: titik Z 110 bergeser 10 m | -10 m | -10 m | 1.8e-15 | 1e-9 | ✅ lulus |
+| Ke elevasi: semua titik hasil di Z 120 | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| Ke DTM (lereng 45° naik): jarak = 10 / (1 − 0,2) = 12,5 m | -12.5 m | -12.5 m | 1.8e-14 | 0.000001 | ✅ lulus |
+| Ke DTM: Z hasil tepat di permukaan | 102.5 m | 102.5 m | 1.4e-14 | 0.000001 | ✅ lulus |
+| Ke DTM turun (string di atas DTM): Z hasil di permukaan | 101.666666667 m | 101.666666667 m | 0.0e+0 | 0.000001 | ✅ lulus |
+| Garis terbuka: lipatan di sudut cekung dibuang | benar [[0,3,0,""],[7,3,0,""],[7,10,0,""]] | benar [[0,3,0,""],[7,3,0,""],[7,10,0,""]] | 0.0e+0 | 0 | ✅ lulus |
+| Konversi 65° → % (tan 65° × 100) | 214.450692051 % | 214.450692051 % | 0.0e+0 | 1e-9 | ✅ lulus |
+| Konversi 1,5H:1V → derajat | 33.690067526 ° | 33.690067526 ° | 0.0e+0 | 1e-9 | ✅ lulus |
+| Ketik di baris perintah: h12 → jenjang 12, 8% → grade, 1.5h → H:V | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| Selang-seling jenjang ⇄ berm | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+
+## 34. Style per layer (ikut project / style layer sendiri / warna polos)
+
+| Uji | Nilai seharusnya | Hasil MineGeo | Deviasi | Toleransi | Status |
+|---|---|---|---|---|---|
+| Ikut project: warna dari style project | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| Style layer sendiri: edit hanya mengubah layer itu | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| Style project tidak berubah oleh edit style layer | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| Edit style project tidak mengubah layer dengan style sendiri | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| Warna layer polos: style diabaikan | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| Mode warna global "layer" hanya untuk layer ikut project; style layer tetap dipakai | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |

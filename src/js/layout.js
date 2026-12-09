@@ -4,7 +4,7 @@
 // dan Canvas (tampilan editor & ekspor PNG) → hasil cetak sama dengan yang terlihat di editor.
 import { S, emit, extent } from './state.js';
 import * as IMG from './imagery.js';
-import { effStyle } from './styles.js';
+import { effStyle, layerStyleSrc, styleListOf, usesStyle } from './styles.js';
 import { dtmStyle, paletteColor, slopeDeg } from './dtmstyle.js';
 import { toast, form, message, esc, holdModal } from './ui.js';
 import { PAPERS, niceIv, parseQPT } from './plot.js';
@@ -460,12 +460,20 @@ function wrapText(line, size, maxW, o) {
 export function legendAuto(L, it) {
   const m = mapFor(L, it); const out = [];
   const lys = m ? mapLayers(m) : S.project.layers.filter(l => l.visible);
-  if (S.settings.colorMode === 'style' && S.project.styles.length) {
-    const used = new Set();
-    for (const l of lys) for (const i of l.items) { try { const st = effStyle(l, i); used.add(st.color); } catch { } }
-    for (const st of S.project.styles) if (st.visible !== false && used.has(st.color)) out.push({ key: `st${st.from}-${st.to}`, color: st.color, auto: st.name || `String ${st.from}${st.to !== st.from ? '–' + st.to : ''}`, kind: 'line', dash: DASHMAP[st.line] || null });
-    for (const l of lys) if (l.contour) out.push({ key: 'ct' + l.id, color: l.contour.cMajor || l.color, auto: l.name, kind: 'line' });
-  } else for (const l of lys) if (l.items.length) out.push({ key: 'ly' + l.id, color: l.color, auto: l.name, kind: l.items.every(i => i.type === 'points') ? 'point' : l.items.every(i => i.closed) ? 'poly' : 'line' });
+  // per layer: ikut style project → entri style project; style layer sendiri → entri style layer itu; warna polos → entri layer
+  const stName = (st) => st.name || `String ${st.from}${st.to !== st.from ? '–' + st.to : ''}`;
+  const lyEntry = (l) => ({ key: 'ly' + l.id, color: l.color, auto: l.name, kind: l.items.every(i => i.type === 'points') ? 'point' : l.items.every(i => i.closed) ? 'poly' : 'line' });
+  const projUsed = new Set(), rest = [];
+  for (const l of lys) {
+    const src = layerStyleSrc(l), list = styleListOf(l);
+    if (!usesStyle(l) || !list.length) { if (l.items.length) rest.push(lyEntry(l)); continue; }
+    if (l.contour) { rest.push({ key: 'ct' + l.id, color: l.contour.cMajor || l.color, auto: l.name, kind: 'line' }); continue; }
+    const used = new Set(); for (const i of l.items) { try { used.add(effStyle(l, i).color); } catch { } }
+    if (src === 'project') used.forEach(c => projUsed.add(c));
+    else for (const st of list) if (st.visible !== false && used.has(st.color)) rest.push({ key: `ls${l.id}-${st.from}-${st.to}`, color: st.color, auto: `${stName(st)} (${l.name})`, kind: 'line', dash: DASHMAP[st.line] || null });
+  }
+  for (const st of S.project.styles) if (st.visible !== false && projUsed.has(st.color)) out.push({ key: `st${st.from}-${st.to}`, color: st.color, auto: stName(st), kind: 'line', dash: DASHMAP[st.line] || null });
+  out.push(...rest);
   // DTM sesuai warna tampilannya (tunggal / kelas elevasi / gradasi / kemiringan)
   if (!m || m.dtm !== 'none') for (const d of S.project.dtms) {
     if (!d.visible || !d.tris?.length) continue;

@@ -8,13 +8,15 @@ import { $, $$, esc, fmt, toast, buildMenus, isModalOpen, form, commandPalette, 
 import * as TH from './theme.js';
 import * as OVP from './ovpanel.js';
 import * as DSG from './design.js';
+import * as EXU from './expandui.js';
+import { sideOfPoint } from './modify.js';
 import { CMD_ICON } from './cmdicons.js';
 import * as AT from './attrtable.js';
 import * as SOL from './solidui.js';
 import * as DUI from './designui.js';
 import { tinIndexOf } from './view.js';
 import { bboxOf } from './geom.js';
-import { styleForSn, effStyle, invalidateStyles, LINE_TYPES, MARKERS, labelsFor, hasStringLabels, setStrLabel } from './styles.js';
+import { styleForSn, effStyle, invalidateStyles, LINE_TYPES, MARKERS, labelsFor, hasStringLabels, setStrLabel, layerStyleSrc, makeLayerStyles, STYLE_SRC } from './styles.js';
 import { dtmStyle } from './dtmstyle.js';
 import { fC, fD, fA, fAz, fDeg, fCraw } from './prec.js';
 import { dist2, dist3, azimuth } from './geom.js';
@@ -242,7 +244,7 @@ const MENUS = [
     { h: 'Objek terpilih' },
     { label: 'Pindah dengan 2 titik (dari → ke)', cmd: 'move2' }, { label: 'Salin dengan 2 titik', cmd: 'copy2' }, { label: 'Geser ΔX ΔY ΔZ…', cmd: 'movexyz' },
     { label: 'Putar (sudut, titik pusat)…', cmd: 'rotate' }, { label: 'Putar dengan referensi (titik pusat + titik kedua → titik tujuan)…', cmd: 'rotref' }, { label: 'Skala (faktor, titik dasar)…', cmd: 'scale' }, { label: 'Cermin (garis 2 titik)…', cmd: 'mirror' },
-    { label: 'Offset (jarak + ΔZ / grade / sudut, ala Surpac)…', cmd: 'offset' }, { label: 'Desain lereng berjenjang (pit / timbunan)…', cmd: 'design' }, { label: 'Desain jalan…', cmd: 'design-road' }, { label: 'Rute jalan otomatis (titik awal → akhir, grade maks)…', cmd: 'route' }, { label: 'Pit / disposal dari batas & target volume…', cmd: 'tvol' },
+    { label: 'Offset / Expand string (jenjang, berm, ke elevasi, ke DTM)…', cmd: 'offset' }, { label: 'Desain lereng berjenjang (pit / timbunan)…', cmd: 'design' }, { label: 'Desain jalan…', cmd: 'design-road' }, { label: 'Rute jalan otomatis (titik awal → akhir, grade maks)…', cmd: 'route' }, { label: 'Pit / disposal dari batas & target volume…', cmd: 'tvol' },
     { h: 'Boundary & klip' },
     { label: 'Buat boundary otomatis (titik terluar / tepi DTM)…', cmd: 'bnd' }, { label: 'Klip dengan string batas terpilih…', cmd: 'clip-sel' }, { label: 'Klip manual (digitize batas)', cmd: 'tool-clip' }] },
   { label: 'DTM', items: [
@@ -281,7 +283,7 @@ const MENUS = [
     { h: 'Tampil / sembunyi' },
     { label: 'Sembunyikan objek terpilih', cmd: 'hide' }, { label: 'Tampilkan hanya objek terpilih (isolasi)', cmd: 'isolate' }, { label: 'Tampilkan semua objek tersembunyi', cmd: 'unhide' }, { label: 'Tampil / sembunyi per nomor string…', cmd: 'strvis' },
     { h: 'Style & label' },
-    { label: 'Kelola style string…', cmd: 'styles' }, { label: 'Impor style .ssi / .mgs…', cmd: 'imp-ssi' }, { label: 'Ekspor style .mgs…', cmd: 'exp-style' }, { label: 'Warna menurut style / layer', cmd: 'colormode' },
+    { label: 'Kelola style string (project)…', cmd: 'styles' }, { label: 'Style layer aktif saja…', cmd: 'styles-layer' }, { label: 'Impor style .ssi / .mgs…', cmd: 'imp-ssi' }, { label: 'Ekspor style .mgs…', cmd: 'exp-style' }, { label: 'Warna menurut style / layer', cmd: 'colormode' },
     { label: 'Label nomor string', cmd: 'lbl-sn' }, { label: 'Label deskripsi', cmd: 'lbl-desc' }, { label: 'Label elevasi', cmd: 'lbl-z' }, { label: 'Label per nomor string (layer aktif)…', cmd: 'lbl-str' }, { label: 'Label vertex layer aktif…', cmd: 'vlabel' }, { label: 'Tampilkan vertex', cmd: 'vtx' },
     { h: 'Panel' },
     { label: 'Panel Layer (tampil / sembunyi)', cmd: 'pnl-layers' }, { label: 'Panel DTM (tampil / sembunyi)', cmd: 'pnl-dtm' }, { label: 'Panel Citra (tampil / sembunyi)', cmd: 'pnl-img' }, { label: 'Panel Properti (tampil / sembunyi)', cmd: 'pnl-props' },
@@ -324,7 +326,7 @@ on('ctxmenu', ({ x, y, hit }) => {
     const sns = [...new Set(sel.map(s => s.item.sn))]; const one = sel.length === 1 ? sel[0].item : null;
     items.push({ h: sel.length === 1 ? `String ${one.sn} • ${one.type === 'points' ? one.pts.length + ' titik mandiri' : one.pts.length + ' titik' + (one.closed ? ', tertutup' : '')}` : `${sel.length} objek terpilih` });
     items.push(it('Pindah (2 titik)', 'move2'), it('Salin (2 titik)', 'copy2'), it('Putar…', 'rotate'), it('Skala…', 'scale'), it('Cermin…', 'mirror'));
-    if (one && one.type === 'line') items.push(it('Offset…', 'offset'), it('Desain lereng / jalan dari garis ini…', 'design'));
+    if (one && one.type === 'line') items.push(it('Offset / Expand…', 'offset'), it('Desain lereng / jalan dari garis ini…', 'design'));
     items.push('-', it('Ganti nomor string…', 'renum'), it('Tutup / buka string', 'close'), it('Balik arah', 'reverse'), it('Set / drape elevasi…', 'setz'));
     items.push('-', it('Sembunyikan objek ini', 'hide'), it('Tampilkan hanya objek ini', 'isolate'),
       { label: `Sembunyikan string ${sns.join(', ')}`, key: '', fn: () => { checkpoint(); const n = A.hideStrings(sns, true); toast(`${n} segmen string ${sns.join(', ')} disembunyikan — Ctrl+G tampilkan semua`, 'ok'); } },
@@ -421,7 +423,7 @@ async function run(cmd) {
     case 'selsnr': return A.selectBySnRange();
     case 'selsn': return A.selectBySn(); case 'sellayer': return A.selectLayerAll();
     case 'renum': return A.renumberDialog(); case 'del-sn': return A.deleteByNumber(); case 'close': return A.toggleClosed(); case 'reverse': return A.reverseSel();
-    case 'type': return A.toggleType(); case 'offset': return A.offsetSel(); case 'setz': return A.setSelZ();
+    case 'type': return A.toggleType(); case 'offset': return EXU.start(); case 'offset-dialog': return A.offsetSel(); case 'setz': return A.setSelZ();
     case 'clip-sel': return A.clipDialog();
     case 'del': return A.deleteBySelMode();
     case 'selm-segment': return setSelMode('segment'); case 'selm-string': return setSelMode('string');
@@ -469,7 +471,7 @@ async function run(cmd) {
     case 'layout': return LE.openLayoutManager();
     case 'topts': return A.convertToPoints();
     case 'ptedit': { const s = selected(); const vs = s && vtxSel.itemId === s.item.id && selItems().length === 1 ? [...vtxSel.set] : []; return A.editPointsProps(vs.length ? [{ layer: s.layer, item: s.item, idxs: vs.sort((a, b) => a - b) }] : null); }
-    case 'styles': return A.styleEditor();
+    case 'styles': return A.styleEditor(); case 'styles-layer': { const L = activeLayer(); if (!L) { toast('Belum ada layer aktif', 'warn'); return; } return A.styleEditor(L.id); }
     case 'colormode': S.settings.colorMode = S.settings.colorMode === 'style' ? 'layer' : 'style'; if (S.settings.colorMode === 'style' && !S.project.styles.length) toast('Belum ada style — buka Style → Kelola style', 'warn'); emit('styles'); return;
     case 'lbl-sn': toggleLayerLabel('sn'); return;
     case 'lbl-desc': toggleLayerLabel('desc'); return;
@@ -523,7 +525,7 @@ const TOOLBAR = [
   { name: 'Edit titik', items: [{ tool: 'vmove', title: 'Pindah titik presisi (MV) — seret atau klik vertex → klik / ketik tujuan, aturan Z (snap / tetap / DTM), vertex bersambung ikut pindah' }, { tool: 'vins', title: 'Sisip titik (IV) — tahan & seret untuk langsung memindah titik baru' }, { cmd: 'dup-dup', icon: 'vdup', title: 'Gandakan titik di tempat (DPT, Alt+D) — XY sama, untuk tepi tegak; bagian dari alat LJ' }, { tool: 'vdel', title: 'Hapus titik — pilih bila bertumpuk (DV)' }] },
   { name: 'Pecah & gabung string', items: [{ tool: 'brk', title: 'Break: di titik / antar vertex / hapus segmen / segmen → titik / string → titik (BR, DS)' }, { tool: 'join', title: 'Join: string sama / antar string (J)' }, { tool: 'renum', title: 'Ganti nomor string (SN)' }] },
   { name: 'Trim & extend', items: [{ tool: 'trim', title: 'Trim ala AutoCAD — klik bagian garis yang dibuang, dipotong di garis batas; seret = pagar; Shift+klik = extend; Z ikut kemiringan / tetap / dari batas (TR)' }, { tool: 'extend', title: 'Extend ala AutoCAD — klik dekat ujung garis, diperpanjang sampai garis batas; seret = pagar; Shift+klik = trim; Z ikut kemiringan / tetap / dari batas (EX)' }] },
-  { name: 'Modifikasi', items: [{ cmd: 'move2', icon: 'move2', title: 'Pindah 2 titik (M)' }, { cmd: 'rotate', icon: 'rotate', title: 'Putar (RO)' }, { cmd: 'scale', icon: 'scale', title: 'Skala (SC)' }, { cmd: 'mirror', icon: 'mirror', title: 'Cermin (MI)' }, { cmd: 'offset', icon: 'offset', title: 'Offset ala Surpac (O)' }] },
+  { name: 'Modifikasi', items: [{ cmd: 'move2', icon: 'move2', title: 'Pindah 2 titik (M)' }, { cmd: 'rotate', icon: 'rotate', title: 'Putar (RO)' }, { cmd: 'scale', icon: 'scale', title: 'Skala (SC)' }, { cmd: 'mirror', icon: 'mirror', title: 'Cermin (MI)' }, { cmd: 'offset', icon: 'offset', title: 'Offset / Expand string — jenjang, berm, ke elevasi, ke DTM, kemiringan terkunci (O)' }] },
   { name: 'Desain', items: [{ cmd: 'design', icon: 'bench', title: 'Desain lereng berjenjang — tinggi jenjang, sudut lereng, berm (DSG)' }, { cmd: 'design-road', icon: 'road', title: 'Desain jalan — lebar, grade, kemiringan melintang, lereng samping ke DTM (ROAD)' }] },
   { name: 'Boundary & klip', items: [{ cmd: 'bnd', icon: 'boundary', title: 'Buat boundary otomatis dari titik terluar / DTM (BND)' }, { cmd: 'clip-sel', icon: 'clipb', title: 'Klip data dengan string batas terpilih (CLIPB)' }, { tool: 'clip', title: 'Klip manual — digitize batas (CLIP)' }] },
   { name: 'Tampil / sembunyi', items: [{ cmd: 'hide', icon: 'hide', title: 'Sembunyikan objek terpilih' }, { cmd: 'isolate', icon: 'isolate', title: 'Tampilkan hanya objek terpilih' }, { cmd: 'unhide', icon: 'unhide', title: 'Tampilkan semua objek tersembunyi' }, { cmd: 'strvis', icon: 'strvis', title: 'Tampil / sembunyi per nomor string (HS)' }] },
@@ -603,9 +605,14 @@ function buildToolbar() {
   btn(gu, ICON.redo, 'Redo (REDO / Ctrl+Y)', () => runUI('redo'));
   const gz = grp('zgroup');
   gz.innerHTML = `<span class="lbl">Z</span>
-    <select id="zMode" title="Sumber elevasi bila tidak ada snap"><option value="const">Konstan</option><option value="dtm">Dari DTM</option></select>
-    <input id="zVal" type="number" step="any" title="Z default digitize" value="${S.settings.defaultZ}">`;
-  $('#zMode').onchange = (e) => { S.settings.zMode = e.target.value; $('#zVal').disabled = e.target.value === 'dtm'; };
+    <select id="zMode" title="Sumber elevasi titik saat menggambar"><option value="const">Konstan</option><option value="dtm">Dari DTM</option><option value="grade" title="Z titik berikutnya = Z titik sebelumnya + grade × jarak datar (titik pertama dari snap / Z konstan)">Grade terkunci</option></select>
+    <input id="zVal" type="number" step="any" title="Z default digitize (titik pertama bila tidak ada snap)" value="${S.settings.defaultZ}">
+    <span id="zGradeW" class="zgradew" title="Grade terkunci (%) — positif naik, negatif turun. Berlaku untuk alat garis & polygon; Z yang diketik tetap dipakai"><input id="zGrade" type="number" step="any" value="${S.settings.gradeLock}"><i>%</i></span>`;
+  try { const zg = JSON.parse(localStorage.getItem('mg-zmode') || '{}'); if (isFinite(zg.gradeLock)) { S.settings.gradeLock = zg.gradeLock; $('#zGrade').value = zg.gradeLock; } } catch { }
+  const syncZ = () => { const m = S.settings.zMode; $('#zMode').value = m; $('#zVal').disabled = m === 'dtm'; $('#zGradeW').style.display = m === 'grade' ? '' : 'none'; };
+  $('#zMode').onchange = (e) => { S.settings.zMode = e.target.value; try { localStorage.setItem('mg-zmode', JSON.stringify({ zMode: S.settings.zMode, gradeLock: S.settings.gradeLock })); } catch { } syncZ(); if (e.target.value === 'grade') toast(`Grade terkunci ${S.settings.gradeLock} % — Z titik berikutnya mengikuti grade dari titik sebelumnya`); };
+  $('#zGrade').onchange = (e) => { const v = parseFloat(String(e.target.value).replace(',', '.')); S.settings.gradeLock = isFinite(v) ? v : 0; try { localStorage.setItem('mg-zmode', JSON.stringify({ zMode: S.settings.zMode, gradeLock: S.settings.gradeLock })); } catch { } };
+  syncZ();
   $('#zVal').onchange = (e) => { const v = parseFloat(e.target.value); S.settings.defaultZ = isFinite(v) ? v : 0; };
   // kelompok tanpa nama → diberi nama agar bisa diatur tampil / sembunyi
   gv.dataset.name = 'Tampilan cepat'; gs.dataset.name = 'Snap'; gl.dataset.name = 'Label'; gu.dataset.name = 'Undo / redo'; gu.classList.add('undogrp'); gz.dataset.name = 'Elevasi Z';
@@ -926,6 +933,7 @@ function msMenu(kind, id, e) {
     { label: 'Batal pilih', key: 'Esc', fn: () => { MS[kind].clear(); renderLeft(); } },
     ...(kind === 'layers' || kind === 'dtm' ? orderMenu(kind, [...MS[kind]]) : []),
     ...(kind === 'layers' && n === 1 ? ['-', { label: 'Duplikat layer', key: 'Ctrl+Shift+D', fn: () => A.duplicateLayer(id) }, { label: S.project.layers.find(l => l.id === id)?.locked ? 'Buka kunci layer' : 'Kunci layer', fn: () => A.toggleLock(id) }, { label: 'Tabel atribut…', fn: () => AT.openAttrTable(id) }, { label: 'Label vertex (nomor / deskripsi / Z)…', fn: () => A.vertexLabels(id) }, { label: 'Label string per nomor string…', fn: () => A.stringLabels(id) }, { label: S.clipCut ? 'Tempel ke layer ini (pindahkan objek Cut)' : 'Tempel ke layer ini', fn: () => { S.activeLayerId = id; A.pasteClip(false); } }, '-', { label: 'Simpan layer', key: 'Ctrl+S', fn: () => A.saveLayer(id) }, { label: 'Simpan layer sebagai… (file baru, file asli tetap)', key: 'Ctrl+Shift+S', fn: () => A.saveLayer(id, true) }] : []),
+    ...(kind === 'layers' ? (() => { const ls = [...MS.layers].map(i => S.project.layers.find(l => l.id === i)).filter(Boolean); const cur = ls.length ? layerStyleSrc(ls[0]) : 'project'; return ['-', { h: n > 1 ? `Style ${n} layer` : 'Style layer' }, ...STYLE_SRC.map(o => ({ label: `${ls.every(l => layerStyleSrc(l) === o.value) ? '✓ ' : ''}${o.label}`, fn: () => setLayersStyleSrc(ls, o.value) })), ...(n === 1 ? [{ label: 'Edit style layer ini…', fn: () => A.styleEditor(id) }] : [])]; })() : []),
     ...(kind === 'layers' && n > 1 ? ['-', { label: `Kunci ${n} layer`, fn: () => [...MS.layers].forEach(i => A.toggleLock(i, true)) }, { label: `Buka kunci ${n} layer`, fn: () => [...MS.layers].forEach(i => A.toggleLock(i, false)) }] : []),
     ...(kind === 'layers' ? [{ label: n > 1 ? `Ekspor ${n} layer ke format lain…` : 'Ekspor ke format lain (DWG, SHP, KML…)…', fn: () => A.exportLayersAs(null, null, [...MS.layers]) }] : []),
     ...(kind === 'dtm' && n === 1 ? ['-', { label: 'Simpan DTM', fn: () => A.saveDTM(id) }, { label: 'Simpan DTM sebagai…', fn: () => A.saveDTM(id, true) }, { label: 'Ekspor DTM ke format lain (LandXML, DWG…)…', fn: () => A.exportDTMAs(id) }] : []),
@@ -1002,10 +1010,17 @@ function msRow(row, kind, id, onPlain) {
   row.addEventListener('contextmenu', (e) => msMenu(kind, id, e));
 }
 
+// ganti sumber style beberapa layer (ikut project / style sendiri / warna polos) — style sendiri dibuat dari salinan project
+function setLayersStyleSrc(ls, src) {
+  checkpoint();
+  for (const L of ls) { if (src === 'layer' && !(Array.isArray(L.styles) && L.styles.length)) makeLayerStyles(L); else if (src === 'project') delete L.styleSrc; else L.styleSrc = src; }
+  invalidateStyles(); emit('styles'); renderLeft();
+  toast(src === 'layer' ? `${ls.length > 1 ? ls.length + ' layer' : 'Layer "' + ls[0].name + '"'} memakai style sendiri — edit style-nya tidak mengubah style project` : src === 'color' ? 'Layer memakai warna layer polos' : 'Layer ikut style project', 'ok');
+}
 function renderLeft() {
   msPrune();
   const L = $('#layerList');
-  if (!L.__ct) { L.__ct = true; L.addEventListener('click', (e) => { const c = e.target.closest('.ctstyle'); if (c) { e.stopPropagation(); A.contourStyle(+c.dataset.ct); } }, true); }
+  if (!L.__ct) { L.__ct = true; L.addEventListener('click', (e) => { const c = e.target.closest('.ctstyle'); if (c) { e.stopPropagation(); A.contourStyle(+c.dataset.ct); } const st = e.target.closest('.stag'); if (st) { e.stopPropagation(); A.styleEditor(+st.dataset.sty); } }, true); }
   L.innerHTML = S.project.layers.length ? '' : '<div class="empty">Belum ada layer.<br>Impor data atau klik + untuk membuat layer.</div>';
   for (const ly of S.project.layers) {
     const n = ly.items.reduce((a, i) => a + i.pts.length, 0);
@@ -1016,7 +1031,7 @@ function renderLeft() {
     row.innerHTML = `<button class="ib vis" title="Tampil / sembunyi">${ly.visible ? ICON.eye : ICON.eyeoff}</button>
       <input type="color" class="sw" value="${ly.color}" title="Warna layer (mode warna layer)">
       <div class="lname" title="${esc(ly.name)}${fname ? ' — file: ' + esc(ly.file ? ly.file.path : fname + ' (impor, tidak terhubung)') : ''}${dirty ? ' — BELUM DISIMPAN' : ''} • klik = layer aktif, Ctrl/Shift+klik = pilih banyak, klik ganda = ganti nama"><span>${ly.locked ? `<b class="lkb" title="Layer terkunci">${ICON.lock}</b>` : ''}${dirty ? '<b class="dot">●</b> ' : ''}${esc(ly.name)}</span></div>
-      <div class="lmeta"><small>${ly.labels && (ly.labels.sn || ly.labels.desc || ly.labels.z) ? `<span class="ctag" title="Label string aktif di layer ini (chip No./Desk/Z di toolbar)">${[ly.labels.sn && 'No', ly.labels.desc && 'Desk', ly.labels.z && 'Z'].filter(Boolean).join('·')}</span> ` : ''}${hasStringLabels(ly) ? `<span class="ctag" title="Label diatur per nomor string: ${esc(Object.keys(ly.lblStr).sort((a, b) => a - b).join(', '))} (klik kanan → Label string per nomor string)">label str ${Object.keys(ly.lblStr).length}</span> ` : ''}${ly.vlabels ? '<span class="ctag" title="Label vertex aktif (klik kanan → Label vertex)">label</span> ' : ''}${ly.contour ? `<span class="ctag ctstyle" data-ct="${ly.id}" title="Layer kontur — klik untuk gaya & label (real time), klik kanan untuk ubah / perbarui">kontur ${ly.contour.iv} m</span> ` : ''}${ly.items.length} segmen • ${n.toLocaleString('id-ID')} titik${A.hiddenCount(ly) ? ` • <span class="warnc" title="Ctrl+G untuk menampilkan">${A.hiddenCount(ly)} disembunyikan</span>` : ''}${fname ? ` • <span class="lfile" title="File sumber">${esc(fname)}</span>` : ''}</small>
+      <div class="lmeta"><small>${layerStyleSrc(ly) !== 'project' ? `<span class="ctag stag" data-sty="${ly.id}" title="${layerStyleSrc(ly) === 'layer' ? 'Layer ini memakai style sendiri (tidak terpengaruh style project). Klik untuk edit' : 'Layer ini memakai warna layer polos. Klik untuk atur style'}">${layerStyleSrc(ly) === 'layer' ? 'Style layer' : 'Warna polos'}</span> ` : ''}${ly.labels && (ly.labels.sn || ly.labels.desc || ly.labels.z) ? `<span class="ctag" title="Label string aktif di layer ini (chip No./Desk/Z di toolbar)">${[ly.labels.sn && 'No', ly.labels.desc && 'Desk', ly.labels.z && 'Z'].filter(Boolean).join('·')}</span> ` : ''}${hasStringLabels(ly) ? `<span class="ctag" title="Label diatur per nomor string: ${esc(Object.keys(ly.lblStr).sort((a, b) => a - b).join(', '))} (klik kanan → Label string per nomor string)">label str ${Object.keys(ly.lblStr).length}</span> ` : ''}${ly.vlabels ? '<span class="ctag" title="Label vertex aktif (klik kanan → Label vertex)">label</span> ' : ''}${ly.contour ? `<span class="ctag ctstyle" data-ct="${ly.id}" title="Layer kontur — klik untuk gaya & label (real time), klik kanan untuk ubah / perbarui">kontur ${ly.contour.iv} m</span> ` : ''}${ly.items.length} segmen • ${n.toLocaleString('id-ID')} titik${A.hiddenCount(ly) ? ` • <span class="warnc" title="Ctrl+G untuk menampilkan">${A.hiddenCount(ly)} disembunyikan</span>` : ''}${fname ? ` • <span class="lfile" title="File sumber">${esc(fname)}</span>` : ''}</small>
       <button class="ib lk ${ly.locked ? 'on' : ''}" title="${ly.locked ? 'Terkunci — klik untuk membuka kunci' : 'Kunci layer (objek tidak bisa diubah)'}">${ly.locked ? ICON.lock : ICON.unlock}</button>
       <button class="ib sv ${dirty ? 'need' : ''}" title="${dirty ? 'Belum disimpan — klik untuk simpan' : 'Tersimpan'} (Shift+klik = simpan sebagai format lain)">${ICON.save}</button>
       <button class="ib zm" title="Zoom ke layer">${ICON.fit}</button>
@@ -1098,7 +1113,8 @@ function renderImages() {
 let digInfo = null;
 function styleBox(sel) {
   const sns = [...new Set(sel.map(x => x.item.sn))];
-  const st = styleForSn(sns[0]);
+  const L0 = sel[0].layer, src = layerStyleSrc(L0), layersSel = [...new Set(sel.map(x => x.layer))];
+  const st = src === 'color' ? null : styleForSn(sns[0], L0);
   const eff = effStyle(sel[0].layer, sel[0].item);
   const color = st ? st.color : eff.color;
   const isPts = sel.every(x => x.item.type === 'points' || x.item.pts.length === 1);
@@ -1107,7 +1123,10 @@ function styleBox(sel) {
   const W = [1, 2, 3, 4, 5, 6, 8, 10];
   const sz = [4, 5, 6, 7, 8, 10, 12, 14, 16, 20];
   const msize = +(st?.msize) || S.settings.pointSize || 7;
-  return `<h4>Style string ${esc(sns.slice(0, 12).join(', '))}${sns.length > 12 ? '…' : ''} <small class="muted">— berlaku untuk semua string bernomor sama</small></h4>
+  const scopeNote = src === 'layer' ? `hanya layer <b>${esc(L0.name)}</b> — style project tidak berubah` : src === 'color' ? `layer <b>${esc(L0.name)}</b> memakai warna layer polos; mengubah style di sini membuat layer ikut style project` : `semua layer yang ikut style project (${S.project.layers.filter(l => layerStyleSrc(l) === 'project').length} layer)`;
+  return `<h4>Style string ${esc(sns.slice(0, 12).join(', '))}${sns.length > 12 ? '…' : ''}</h4>
+    <div class="qscope"><span>Berlaku untuk</span><div class="exseg"><button class="chip${src !== 'layer' ? ' on' : ''}" data-scope="project" title="Ubah style project — berlaku di semua layer yang ikut style project">Semua layer (project)</button><button class="chip${src === 'layer' ? ' on' : ''}" data-scope="layer" title="Buat / pakai style khusus layer ini — style project tidak berubah">Layer ini saja</button></div>${layersSel.length > 1 ? `<small class="muted">${layersSel.length} layer terpilih</small>` : ''}</div>
+    <p class="muted small qscope-note">→ ${scopeNote}</p>
     <div class="qstyle">
       <label title="Warna garis & marker">Warna <input type="color" class="sw" data-q="color" value="${color}"></label>
       ${isPts ? '' : `<label title="Jenis garis. 'Tanpa garis' = hanya marker di setiap titik">Garis <select data-q="line">${opt(LINE_TYPES, line)}</select></label>
@@ -1118,7 +1137,7 @@ function styleBox(sel) {
       <label class="ck"><input type="checkbox" data-q="lblSn" ${st?.lblSn ? 'checked' : ''}> No.</label>
       <label class="ck"><input type="checkbox" data-q="lblDesc" ${st?.lblDesc ? 'checked' : ''}> Desk</label>
       <label class="ck"><input type="checkbox" data-q="lblZ" ${st?.lblZ ? 'checked' : ''}> Z</label>
-    </div>${S.settings.colorMode !== 'style' ? '<p class="muted small">Mode warna saat ini: <b>layer</b>. Mengubah style di sini otomatis beralih ke warna menurut style.</p>' : ''}`;
+    </div>${src === 'project' && S.settings.colorMode !== 'style' ? '<p class="muted small">Mode warna saat ini: <b>layer</b>. Mengubah style project di sini otomatis beralih ke warna menurut style.</p>' : ''}`;
 }
 // vertex terpilih di tabel titik (untuk edit banyak titik sekaligus); otomatis kosong bila objek berganti
 const vtxSel = { itemId: null, set: new Set(), last: null };
@@ -1298,6 +1317,13 @@ function renderRight() {
   if ($('#vtxEditSel', R)) $('#vtxEditSel', R).onclick = () => { const s = selected(); if (s) A.editPointsProps([{ layer: s.layer, item: s.item, idxs: [...vtxSelFor(s.item)].sort((a, b) => a - b) }]); };
   if ($('#vtxEditAll', R)) $('#vtxEditAll', R).onclick = () => { const s = selected(); if (s) A.editPointsProps([{ layer: s.layer, item: s.item }]); };
   if ($('#vtxSelClr', R)) $('#vtxSelClr', R).onclick = () => { vtxSel.set.clear(); renderRight(); V.render(); };
+  $$('[data-scope]', R).forEach(b => b.onclick = () => {
+    const ls = [...new Set(selItems().map(x => x.layer))]; if (!ls.length) return;
+    checkpoint();
+    if (b.dataset.scope === 'layer') { for (const L of ls) if (layerStyleSrc(L) !== 'layer') { if (Array.isArray(L.styles) && L.styles.length) { L.styleSrc = 'layer'; } else makeLayerStyles(L); } toast(ls.length > 1 ? `${ls.length} layer memakai style sendiri — edit di sini tidak mengubah style project` : `Layer "${ls[0].name}" memakai style sendiri — edit di sini tidak mengubah style project`, 'ok'); }
+    else { for (const L of ls) L.styleSrc = 'project'; toast('Layer kembali ikut style project (style layer sendiri disimpan, bisa dipakai lagi)'); }
+    invalidateStyles(); emit('styles');
+  });
   $$('[data-q]', R).forEach(inp => inp.addEventListener('change', () => {
     const q = inp.dataset.q;
     const v = inp.type === 'checkbox' ? inp.checked : (q === 'width' || q === 'msize') ? +inp.value : inp.value;
@@ -1344,7 +1370,7 @@ on('layers-saved', () => { renderLeft(); updateTitle(); });
 on('pick', () => renderRight());
 on('changed', () => { dropAutoLayers(); T.cancelStackPick(); S.dirty = true; T.invalidateProj(); V.needsRebuild = true; V.render(); renderLeft(); renderRight(); updateTitle(); if (S.section) refreshSection(); });
 on('visual', () => { T.invalidateProj(); V.needsRebuild = true; V.render(); renderLeft(); updateTitle(); if (S.section) refreshSection(); });
-on('styles', () => { S.dirty = true; invalidateStyles(); V.needsStrings = true; V.render(); renderRight(); updateTitle(); });
+on('styles', () => { S.dirty = true; invalidateStyles(); V.needsStrings = true; V.render(); renderRight(); renderLeft(); updateTitle(); });
 // proyek kosong langsung siap menggambar: satu layer kosong otomatis (hilang sendiri bila data diimpor ke layer lain)
 function ensureStartLayer() {
   if (S.project.layers.length || S.project.dtms.length) return;
@@ -1455,7 +1481,8 @@ const CMDS = [
   [['SM1', 'SELSEG', 'SELOBJ'], 'selm-segment', 'Mode pilih per objek (segmen)'],
   [['SM2', 'SELSTR'], 'selm-string', 'Mode pilih per string'],
   [['CO', 'CP', 'COPY'], 'copypaste', 'Salin string terpilih (tempel khusus)'],
-  [['O', 'OFFSET'], 'offset', 'Offset string: jarak + ΔZ / grade / sudut, berulang (ala Surpac)'],
+  [['O', 'OFFSET', 'EXPAND', 'EXSTR', 'OE'], 'offset', 'Offset / Expand string: jenjang, berm, jarak, ke elevasi, ke DTM — kemiringan terkunci & preset'],
+  [['OFD', 'OFFSETD'], 'offset-dialog', 'Offset (dialog lama: jarak + ΔZ / grade / sudut, berulang)'],
   [['BR', 'BREAK'], 'tool-brk', 'Break (opsi terakhir yang dipakai)'],
   [['BRP', 'BREAKPT'], 'brk-point', 'Break di titik / vertex'],
   [['BRE', 'BR2', 'BREAKEDGE'], 'brk-edge', 'Break antar 2 vertex (bagian 1 titik → titik mandiri)'],
@@ -1550,7 +1577,7 @@ const CMDS = [
   [['PY', 'PYTHON'], 'py', 'Jalankan script Python'],
   [['VOL', 'VOLUME', 'CUTFILL'], 'vol', 'Volume cut/fill (eksak)'],
   [['STOCK', 'STOCKPILE'], 'vol-sp', 'Volume stockpile'],
-  [['STY', 'STYLE', 'STYLES'], 'styles', 'Kelola style string'],
+  [['STY', 'STYLE', 'STYLES'], 'styles', 'Kelola style string (project & per layer)'], [['STL', 'STYLEL', 'LSTYLE'], 'styles-layer', 'Style layer aktif saja (tidak mempengaruhi style project)'],
   [['PANEL', 'PNL'], 'panels', 'Atur tata letak panel (tampil / sembunyi)'],
   [['LA', 'LAYER'], 'layer-new', 'Layer baru'],
   [['RECENT', 'TERAKHIR'], 'recent', 'Buka proyek terakhir'],
@@ -1601,7 +1628,17 @@ function cmdLog(t, kind = '') {
   while (h.children.length > 3) h.firstChild.remove();
 }
 function setPrompt() { $('#cmdPrompt').textContent = S.tool === 'mid' && T.getMidA() ? 'MIDPOINT  pilih titik kedua (B) [Backspace = ulang A, Esc = batal]:' : T.SH.isShapeTool(S.tool) ? T.SH.shapePrompt() : S.tool === 'ppoint' && T.getPPick() ? T.getPPick().prompt + ' [x,y,z / Esc]:' : (PROMPT[S.tool] || 'Perintah:'); }
+// grade terkunci (Z = titik sebelumnya + grade × jarak datar) bila Z tidak diketik
 function parsePoint(t) {
+  const r = parsePoint0(t);
+  if (r && r.p && S.settings.zMode === 'grade' && ['line', 'poly'].includes(S.tool)) {
+    const last = T.lastPoint(), n = String(t).split(',').length;
+    const explicitZ = /[<>]/.test(t) ? n >= 2 : n >= 3;
+    if (last && !explicitZ) { r.p[2] = T.gradeZ(last, r.p); r.hasZ = true; }
+  }
+  return r;
+}
+function parsePoint0(t) {
   const last = T.lastPoint();
   const zDef = () => {
     if (last) return +last[2] || 0;
@@ -1992,6 +2029,9 @@ function init() {
   DSG.DESIGN_HOOKS.buildDTM = A.buildDTMFromSource; DSG.DESIGN_HOOKS.sourceSig = A.sourceSig;
   DSG.DESIGN_HOOKS.pick = async () => { const l = await T.pickStrings({ title: 'Desain — klik garis sumber (toe / crest / as jalan)', filter: it => it.type === 'line' && it.pts.length > 1, objects: false, hint: 'klik satu garis lalu Enter' }); return l && l.length ? l[l.length - 1] : null; };
   V.overlays.push((ctx, v) => DSG.drawPreview(ctx, v));
+  // offset / expand string interaktif
+  Object.assign(EXU.HOOKS, { pickPoint: T.pickPoint, cancelPick: T.cancelPPick, ensureSel: A.ensureSel, setPreview: A.setPreview, clearPreview: A.clearPreview, sideOfPoint });
+  on('changed', () => { if (EXU.EX.open) setTimeout(() => EXU.render(), 0); });
   on('design-preview', () => V.render());
   let dsT = 0; on('selection', () => { if (!DSG.DS.open) return; clearTimeout(dsT); dsT = setTimeout(() => DSG.onSelection(), 120); });
   on('changed', () => { if (DSG.DS.open) { clearTimeout(dsT); dsT = setTimeout(() => DSG.render(), 150); } });
@@ -2071,6 +2111,6 @@ function init() {
   } else window.addEventListener('beforeunload', (e) => { if (S.dirty) { e.preventDefault(); e.returnValue = ''; } });
   LE.setViewCenterFn(() => V.toWorld(V.C));
   LE.setViewAngleFn(() => ({ az: V.az, el: V.el, ex: V.ex }));
-  window.__mg = { S, V, run, emit, A, T, IMG, LE, LT, AT, OVP, DSG, toolbarMenu, layout: () => LY, togglePanel, reorder: reorderList, effStyle, SEC: { SV: SECV, vw: () => secVW, data: () => sectionData, render: () => renderSection() } };
+  window.__mg = { S, V, run, emit, A, T, EXU, IMG, LE, LT, AT, OVP, DSG, toolbarMenu, layout: () => LY, togglePanel, reorder: reorderList, effStyle, SEC: { SV: SECV, vw: () => secVW, data: () => sectionData, render: () => renderSection() } };
 }
 window.addEventListener('DOMContentLoaded', init);

@@ -15,7 +15,7 @@ export const S = {
   selMode: 'segment',   // 'segment' (per objek) | 'string' (semua segmen se-nomor)
   images: [],           // citra / orthophoto
   settings: {
-    theme: 'dark', defaultZ: 0, zMode: 'const',
+    theme: 'dark', defaultZ: 0, zMode: 'const', gradeLock: 8,
     zExag: 1, grid: true, vexag: 1,
     snap: { point: true, int: true, line: true, surface: false },
     labels: { sn: false, desc: false, z: false },

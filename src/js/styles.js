@@ -49,16 +49,41 @@ export function newStyle(from, to, color) {
   return { from, to, step: 1, name: from === to ? `String ${from}` : `String ${from}-${to}`, color: color || '#22d3ee', line: 'solid', marker: 'none', pointMarker: 'cross', msize: 7, width: 1, lblSn: false, lblDesc: false, lblZ: false, visible: true };
 }
 
+// ---------- sumber style per layer ----------
+// 'project' (bawaan): ikut style project — mengikuti mode warna global (style / warna layer)
+// 'layer'  : style layer sendiri (salinan, bisa diedit tanpa mempengaruhi project) — selalu diwarnai menurut style
+// 'color'  : warna layer polos (abaikan style)
+export const STYLE_SRC = [
+  { value: 'project', label: 'Ikut style project', hint: 'Mengikuti style project; berubah bila style project diubah' },
+  { value: 'layer', label: 'Style layer sendiri', hint: 'Salinan khusus layer ini — diedit tanpa mempengaruhi style project' },
+  { value: 'color', label: 'Warna layer polos', hint: 'Semua string memakai warna layer, style diabaikan' }
+];
+export const layerStyleSrc = (layer) => (layer && (layer.styleSrc === 'layer' || layer.styleSrc === 'color') ? layer.styleSrc : 'project');
+export function styleListOf(layer) {
+  if (layerStyleSrc(layer) === 'layer') { if (!Array.isArray(layer.styles)) layer.styles = []; return layer.styles; }
+  return S.project.styles;
+}
 let cache = null;
 export function invalidateStyles() { cache = null; }
-export function styleForSn(sn) {
+export function styleFromList(list, sn) {
   if (!cache) cache = new Map();
-  if (cache.has(sn)) return cache.get(sn);
-  const list = S.project.styles;
+  let m = cache.get(list); if (!m) { m = new Map(); cache.set(list, m); }
+  if (m.has(sn)) return m.get(sn);
   let st = list.find(s => !s.isDefault && sn >= s.from && sn <= s.to && ((sn - s.from) % (s.step || 1) === 0)) || null;
   if (!st) st = list.find(s => s.isDefault) || null;
-  cache.set(sn, st);
+  m.set(sn, st);
   return st;
+}
+// style untuk nomor string; dengan layer → memakai daftar style layer itu (bila style sendiri)
+export function styleForSn(sn, layer) { return styleFromList(layer ? styleListOf(layer) : S.project.styles, sn); }
+// apakah string di layer ini diwarnai menurut style (bukan warna layer)?
+export function usesStyle(layer) { const src = layerStyleSrc(layer); return src === 'layer' || (src === 'project' && S.settings.colorMode === 'style'); }
+// jadikan layer memakai style sendiri (salinan style project, atau dibuat otomatis dari nomor string layer bila project kosong)
+export function makeLayerStyles(layer, fromList) {
+  const base = fromList || S.project.styles;
+  layer.styles = base.length ? structuredClone(base) : autoStylesFor(layer.items.map(i => i.sn), []);
+  layer.styleSrc = 'layer'; invalidateStyles();
+  return layer.styles;
 }
 
 const NO_LBL = Object.freeze({});
@@ -84,8 +109,9 @@ export function effStyle(layer, item) {
     const c = layer.contour, mj = !!item.major;
     return { color: mj ? c.cMajor : c.cMinor, line: 'solid', marker: 'none', width: mj ? (+c.wMajor || 2) : (+c.wMinor || 1), msize: S.settings.pointSize, lblSn: false, lblDesc: false, lblZ: false, visible: true, contour: true };
   }
-  const st = styleForSn(item.sn);
-  const use = S.settings.colorMode === 'style' && st;
+  const src = layerStyleSrc(layer);
+  const st = src === 'color' ? null : styleForSn(item.sn, layer);
+  const use = !!st && usesStyle(layer);
   const L = labelsFor(layer, item);   // label No./Desk/Z: per layer, dapat dibatasi / dikecualikan per string
   const isPts = item.type === 'points' || item.pts.length === 1;
   let line = 'solid', marker = 'none';
@@ -106,26 +132,33 @@ export function effStyle(layer, item) {
   return r;
 }
 
-export function setStyleForSn(sn, patch) {
-  let st = S.project.styles.find(s => !s.isDefault && s.from === sn && s.to === sn);
+// ubah style satu nomor string. layer dengan style sendiri → hanya daftar layer itu; selain itu → style project
+export function setStyleForSn(sn, patch, layer) {
+  const own = layer && layerStyleSrc(layer) === 'layer';
+  const list = own ? styleListOf(layer) : S.project.styles;
+  let st = list.find(s => !s.isDefault && s.from === sn && s.to === sn);
   if (!st) {
-    const base = styleForSn(sn);
+    const base = styleFromList(list, sn);
     st = { ...(base || newStyle(sn, sn)), from: sn, to: sn, step: 1, isDefault: false, name: `String ${sn}` };
-    S.project.styles.unshift(st);
+    list.unshift(st);
   }
   Object.assign(st, patch);
-  S.settings.colorMode = 'style';
+  if (!own) { S.settings.colorMode = 'style'; if (layer && layerStyleSrc(layer) === 'color') layer.styleSrc = 'project'; }
   invalidateStyles();
   return st;
 }
 
 export function autoStyles() {
-  const sns = new Set();
-  S.project.layers.forEach(l => l.items.forEach(i => sns.add(i.sn)));
+  const sns = [];
+  S.project.layers.forEach(l => l.items.forEach(i => sns.push(i.sn)));
+  return autoStylesFor(sns, S.project.styles);
+}
+// style otomatis untuk nomor string yang belum punya style di daftar `list`
+export function autoStylesFor(snList, list = []) {
   const pal = ['#ef4444', '#22c55e', '#3b82f6', '#facc15', '#22d3ee', '#d946ef', '#f97316', '#a855f7', '#84cc16', '#14b8a6', '#f472b6', '#9ca3af'];
   const out = [];
-  [...sns].sort((a, b) => a - b).forEach((sn, k) => {
-    if (S.project.styles.some(s => !s.isDefault && sn >= s.from && sn <= s.to && ((sn - s.from) % (s.step || 1) === 0))) return;
+  [...new Set(snList)].sort((a, b) => a - b).forEach((sn, k) => {
+    if (list.some(s => !s.isDefault && sn >= s.from && sn <= s.to && ((sn - s.from) % (s.step || 1) === 0))) return;
     out.push(newStyle(sn, sn, pal[k % pal.length]));
   });
   return out;

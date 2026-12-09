@@ -34,6 +34,8 @@ import crypto from 'crypto';
 import http from 'http';
 const UPC = createRequire(import.meta.url)('../updater/core.js');
 import * as PD from '../src/js/pitdesign.js';
+import * as EXP from '../src/js/expand.js';
+import * as STY from '../src/js/styles.js';
 import { readFileSync as rfs } from 'fs';
 
 const R = [];
@@ -1101,6 +1103,62 @@ sec('32. Penampang: label elevasi grid per interval tidak hilang pada penampang 
   const missing = zl.filter(i => i.pts[0][3] === '').map(i => i.pts[0][2]);
   checkTrue('Grid elevasi per 2 m: semua garis berlabel kecuali tepi bingkai & tepat di Z ujung (' + missing.join(', ') + ')', zl.length === 66 && missing.every(z => z === 470 || z === 600 || Math.abs(z - 505) < 1));
   checkTrue('Label grid elevasi bawah (472–532 m) tetap ada', [472, 480, 500, 520, 532].every(z => lab.some(i => Math.abs(i.pts[0][2] - z) < 1e-9 && i.pts[0][3] === String(z))));
+}
+
+sec('33. Offset / Expand string (jenjang, berm, jarak, ke elevasi, ke DTM) & konversi kemiringan');
+{
+  const sq = { pts: [[0, 0, 100, ''], [100, 0, 100, ''], [100, 100, 100, ''], [0, 100, 100, '']], closed: true };
+  const out = EXP.outSide(sq.pts), C = (o) => ({ ...EXP.defaultCfg(), ...o });
+  let r = EXP.expandStep(sq, C({ mode: 'bench', h: 10, slope: 60, unit: 'deg', vdir: 'up' }), out);
+  const d60 = 10 / Math.tan(60 * Math.PI / 180);
+  check('Jenjang H 10 m, lereng 60°: jarak datar = H / tan 60°', d60, -Math.min(...r.lines[0].map(p => p[0])), 1e-9, 'm');
+  check('Jenjang naik: Z crest = 110', 110, r.lines[0][0][2], 1e-9, 'm');
+  checkTrue('Jenjang naik → deskripsi otomatis "crest"', r.lines[0].every(p => p[3] === 'crest'));
+  r = EXP.expandStep(sq, C({ mode: 'berm', w: 6 }), out);
+  check('Berm 6 m: geser 6 m, Z tetap', 6, -Math.min(...r.lines[0].map(p => p[0])), 1e-9, 'm');
+  checkTrue('Berm (naik) → deskripsi "toe"', r.lines[0][0][3] === 'toe' && r.lines[0][0][2] === 100);
+  r = EXP.expandStep(sq, C({ mode: 'bench', h: 10, slope: 45, vdir: 'down' }), -out);
+  check('Jenjang turun ke dalam: luas toe = 80²', 6400, Math.abs(EXP.signedArea(r.lines[0])), 1e-6, 'm²');
+  check('Jenjang turun: Z toe = 90', 90, r.lines[0][0][2], 1e-9, 'm');
+  r = EXP.expandStep(sq, C({ mode: 'bench', h: 10, slope: 1.5, unit: 'hv', vdir: 'up' }), out);
+  check('Rasio 1,5H:1V: jarak datar = 15 m', 15, -Math.min(...r.lines[0].map(p => p[0])), 1e-9, 'm');
+  r = EXP.expandStep(sq, C({ mode: 'dist', dist: 10, zmode: 'slope', slope: 8, unit: 'pct', vdir: 'down' }), out);
+  check('Jarak 10 m, Z ikut grade 8 % turun: ΔZ = −0,8', 99.2, r.lines[0][0][2], 1e-9, 'm');
+  const ln = { pts: [[0, 0, 100, ''], [100, 0, 110, '']], closed: false };
+  r = EXP.expandStep(ln, C({ mode: 'elev', elev: 120, slope: 45 }), 1);
+  check('Ke elevasi 120 (lereng 45°): titik Z 100 bergeser 20 m', -20, r.lines[0][0][1], 1e-9, 'm');
+  check('Ke elevasi 120: titik Z 110 bergeser 10 m', -10, r.lines[0][1][1], 1e-9, 'm');
+  checkTrue('Ke elevasi: semua titik hasil di Z 120', r.lines[0].every(p => Math.abs(p[2] - 120) < 1e-9));
+  const zAt = (x, y) => 100 - 0.2 * y;   // bidang miring: makin ke −Y makin tinggi
+  r = EXP.expandStep({ pts: [[0, 0, 90, ''], [100, 0, 90, '']], closed: false }, C({ mode: 'dtm', slope: 45 }), 1, { zAt });
+  check('Ke DTM (lereng 45° naik): jarak = 10 / (1 − 0,2) = 12,5 m', -12.5, r.lines[0][0][1], 1e-6, 'm');
+  check('Ke DTM: Z hasil tepat di permukaan', zAt(0, r.lines[0][0][1]), r.lines[0][0][2], 1e-6, 'm');
+  r = EXP.expandStep({ pts: [[0, 0, 110, ''], [100, 0, 110, '']], closed: false }, C({ mode: 'dtm', slope: 45 }), 1, { zAt });
+  check('Ke DTM turun (string di atas DTM): Z hasil di permukaan', zAt(0, r.lines[0][0][1]), r.lines[0][0][2], 1e-6, 'm');
+  r = EXP.expandStep({ pts: [[0, 0, 0, ''], [10, 0, 0, ''], [10, 10, 0, '']], closed: false }, C({ mode: 'dist', dist: 3 }), -1);
+  checkTrue('Garis terbuka: lipatan di sudut cekung dibuang', r.lines[0].length === 3 && Math.abs(r.lines[0][1][0] - 7) < 1e-9 && Math.abs(r.lines[0][1][1] - 3) < 1e-9, JSON.stringify(r.lines[0]));
+  check('Konversi 65° → % (tan 65° × 100)', Math.tan(65 * Math.PI / 180) * 100, EXP.convertSlope(65, 'deg', 'pct'), 1e-9, '%');
+  check('Konversi 1,5H:1V → derajat', Math.atan(1 / 1.5) * 180 / Math.PI, EXP.convertSlope(1.5, 'hv', 'deg'), 1e-9, '°');
+  checkTrue('Ketik di baris perintah: h12 → jenjang 12, 8% → grade, 1.5h → H:V', JSON.stringify(EXP.parseTyped('h12', {})) === '{"mode":"bench","h":12}' && EXP.parseTyped('8%', {}).unit === 'pct' && EXP.parseTyped('1.5h', {}).unit === 'hv');
+  checkTrue('Selang-seling jenjang ⇄ berm', EXP.nextMode({ alt: true, mode: 'bench' }) === 'berm' && EXP.nextMode({ alt: true, mode: 'berm' }) === 'bench' && EXP.nextMode({ alt: false, mode: 'bench' }) === 'bench');
+}
+sec('34. Style per layer (ikut project / style layer sendiri / warna polos)');
+{
+  const saveS = S.project.styles, saveCM = S.settings.colorMode;
+  S.project.styles = [STY.newStyle(1, 1, '#ff0000')]; S.settings.colorMode = 'style'; STY.invalidateStyles();
+  const LA = { id: 9001, name: 'A', color: '#00ff00', items: [] }, LB = { id: 9002, name: 'B', color: '#0000ff', items: [] }, LC = { id: 9003, name: 'C', color: '#123456', items: [] };
+  const it = { type: 'line', sn: 1, pts: [[0, 0, 0, ''], [1, 0, 0, '']] };
+  checkTrue('Ikut project: warna dari style project', STY.effStyle(LA, it).color === '#ff0000');
+  STY.makeLayerStyles(LB); STY.setStyleForSn(1, { color: '#00ffff', width: 3 }, LB);
+  checkTrue('Style layer sendiri: edit hanya mengubah layer itu', STY.effStyle(LB, it).color === '#00ffff' && STY.effStyle(LB, it).width === 3);
+  checkTrue('Style project tidak berubah oleh edit style layer', S.project.styles[0].color === '#ff0000' && STY.effStyle(LA, it).color === '#ff0000');
+  STY.setStyleForSn(1, { color: '#ffaa00' }, LA);
+  checkTrue('Edit style project tidak mengubah layer dengan style sendiri', STY.effStyle(LA, it).color === '#ffaa00' && STY.effStyle(LB, it).color === '#00ffff');
+  LC.styleSrc = 'color'; STY.invalidateStyles();
+  checkTrue('Warna layer polos: style diabaikan', STY.effStyle(LC, it).color === '#123456');
+  S.settings.colorMode = 'layer'; STY.invalidateStyles();
+  checkTrue('Mode warna global "layer" hanya untuk layer ikut project; style layer tetap dipakai', STY.effStyle(LA, it).color === '#00ff00' && STY.effStyle(LB, it).color === '#00ffff');
+  S.project.styles = saveS; S.settings.colorMode = saveCM; STY.invalidateStyles();
 }
 
 const pass = R.filter(r => r.ok).length;

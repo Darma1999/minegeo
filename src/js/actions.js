@@ -3,7 +3,7 @@ import { parseSnRange } from './tsearch.js';
 import { openUpdateCenter } from './updateui.js';
 import { S, emit, addLayer, addItem, addDTM, getLayer, getDTM, activeLayer, checkpoint, serialize, loadProject, resetProject, selected, selItems, setSel, undo, redo, extent, newId, setLocked, isLocked } from './state.js';
 import * as E from './edit.js';
-import { parseSSI, newStyle, autoStyles, invalidateStyles, setStyleForSn, LINE_TYPES, MARKERS, effStyle, labelsFor, setStrLabel, styleForSn } from './styles.js';
+import { parseSSI, newStyle, autoStyles, autoStylesFor, invalidateStyles, setStyleForSn, LINE_TYPES, MARKERS, effStyle, labelsFor, setStrLabel, styleForSn, layerStyleSrc, styleListOf, makeLayerStyles, STYLE_SRC, usesStyle } from './styles.js';
 import { dtmStyle, PALETTES, DTM_DEFAULT } from './dtmstyle.js';
 import { fC, fD, fA } from './prec.js';
 import { buildCDT, filterTris, compact, clipDTMExact } from './cdt.js';
@@ -772,7 +772,7 @@ function dropLocked(a) {
   if (ok.length < a.length) { const nm = [...new Set(a.filter(x => isLocked(x.layer)).map(x => x.layer.name))]; toast(`${a.length - ok.length} objek di layer terkunci (${nm.join(', ')}) tidak diubah`, 'warn'); }
   return ok;
 }
-async function ensureSel(what, filter, forEdit = true) {
+export async function ensureSel(what, filter, forEdit = true) {
   let a = selItems().filter(x => !filter || filter(x.item)); if (a.length) return forEdit ? dropLocked(a) : a;
   const list = await T.pickStrings({ title: `${what} — pilih objek`, filter, objects: true, hint: 'klik objek atau seret kotak' });
   if (!list || !list.length) return [];
@@ -1893,10 +1893,20 @@ function plotData(o) {
   const dashOf = (line) => ({ dash: '2 1.2', dot: '0.4 1', dashdot: '2 1 0.4 1' })[line] || '';
   const layers = S.project.layers.filter(l => l.visible).map(l => ({ name: l.name, color: l.color, items: l.items.filter(i => !i.hidden).map(i => { let st = null; try { st = effStyle(l, i); } catch { } if (st && st.visible === false) return null; return { type: i.type, closed: i.closed, pts: i.pts, color: st?.color || l.color, width: st?.width || 1, dash: dashOf(st?.line) }; }).filter(Boolean) }));
   const legend = [];
-  if (S.settings.colorMode === 'style' && S.project.styles.length) {
-    const used = new Set(); for (const l of layers) for (const it of l.items) used.add(it.color + '|' + (it.dash || '') + '|' + it.type);
-    for (const st of S.project.styles) { if (st.visible === false) continue; const key = st.color; if ([...used].some(u => u.startsWith(key))) legend.push({ color: st.color, label: st.name || `String ${st.from}${st.to !== st.from ? '–' + st.to : ''}`, dash: dashOf(st.line) }); }
-  } else for (const l of layers) if (l.items.length) legend.push({ color: l.color, label: l.name, kind: l.items.every(i => i.type === 'points') ? 'point' : 'line' });
+  {
+    // per layer: ikut style project / style layer sendiri / warna layer polos
+    const stName = (st) => st.name || `String ${st.from}${st.to !== st.from ? '–' + st.to : ''}`;
+    const projUsed = new Set(), rest = [];
+    S.project.layers.filter(l => l.visible).forEach((Ly, k) => {
+      const l = layers.find(x => x.name === Ly.name) || { items: [] }; const list = styleListOf(Ly);
+      if (!usesStyle(Ly) || !list.length) { if (l.items.length) rest.push({ color: Ly.color, label: Ly.name, kind: l.items.every(i => i.type === 'points') ? 'point' : 'line' }); return; }
+      const used = new Set(l.items.map(it => it.color));
+      if (layerStyleSrc(Ly) === 'project') used.forEach(c => projUsed.add(c));
+      else for (const st of list) if (st.visible !== false && used.has(st.color)) rest.push({ color: st.color, label: `${stName(st)} (${Ly.name})`, dash: dashOf(st.line) });
+    });
+    for (const st of S.project.styles) if (st.visible !== false && projUsed.has(st.color)) legend.push({ color: st.color, label: stName(st), dash: dashOf(st.line) });
+    legend.push(...rest);
+  }
   const crs = S.project.crs?.zone ? `WGS 84 / UTM zona ${S.project.crs.zone}${S.project.crs.south ? 'S' : 'N'} (EPSG:${(S.project.crs.south ? 32700 : 32600) + S.project.crs.zone})` : 'Koordinat proyek (m)';
   return { layers, legend, crs, dtms: S.project.dtms.filter(d => d.visible).map(d => ({ name: d.name, pts: d.pts, tris: d.tris, color: '#94a3b8' })) };
 }
@@ -2338,13 +2348,22 @@ export async function exportVolumePDF(vr, outPath = null) {
 }
 
 // ================= STYLE =================
-export async function styleEditor() {
-  const rows = structuredClone(S.project.styles);
-  const body = () => `
-    <div class="style-top">
-      <label class="frow check"><input type="radio" name="cm" value="style" ${S.settings.colorMode === 'style' ? 'checked' : ''}> Warnai menurut style nomor string</label>
-      <label class="frow check"><input type="radio" name="cm" value="layer" ${S.settings.colorMode !== 'style' ? 'checked' : ''}> Warnai menurut layer</label>
-    </div>
+export async function styleEditor(target) {
+  // salinan kerja: style project + style tiap layer (bisa berganti target tanpa kehilangan editan)
+  const W = { project: structuredClone(S.project.styles), layers: new Map(S.project.layers.map(L => [L.id, { src: layerStyleSrc(L), rows: structuredClone(Array.isArray(L.styles) ? L.styles : []) }])) };
+  let cm = S.settings.colorMode;
+  let tgt = target != null && W.layers.has(target) ? target : 'project';
+  const cur = () => (tgt === 'project' ? { src: 'project-edit', rows: W.project } : W.layers.get(tgt));
+  const L = () => S.project.layers.find(l => l.id === tgt);
+  const srcLbl = (v) => (STYLE_SRC.find(o => o.value === v) || {}).label;
+  let rows = cur().rows;
+  const editable = () => tgt === 'project' || cur().src === 'layer';
+  const tableHtml = () => {
+    rows = cur().rows;
+    if (!editable()) return cur().src === 'color'
+      ? `<div class="style-lock"><p>Layer <b>${esc(L().name)}</b> memakai <b>warna layer polos</b> — style tidak dipakai.</p><p class="muted">Pilih "Style layer sendiri" di atas untuk membuat style khusus layer ini.</p></div>`
+      : `<div class="style-lock"><p>Layer <b>${esc(L().name)}</b> <b>ikut style project</b>. Untuk mengubah style project, pilih target "Project" di atas.</p><p class="muted">Pilih "Style layer sendiri" untuk membuat salinan yang bisa diedit hanya untuk layer ini — style project tidak berubah.</p></div>`;
+    return `
     <div class="style-tools"><button class="btn" data-x="add">+ Tambah style</button><button class="btn" data-x="auto">Buat otomatis dari string yang ada</button><button class="btn" data-x="clear">Hapus semua</button></div>
     <div class="style-table"><table class="rep"><tr><th>Dari</th><th>Sampai</th><th title="Langkah rentang (mis. 10, 99, 10)">Langkah</th><th>Nama</th><th>Warna</th><th>Garis</th><th title="Tebal garis">Tebal</th><th title="Marker di vertex garis">Marker</th><th title="Simbol untuk titik tunggal (spot height)">Simbol titik</th><th>Ukuran</th><th title="Label nomor string">No.</th><th title="Label deskripsi">Desk</th><th title="Label elevasi">Z</th><th title="Tampil">👁</th><th></th></tr>
     ${rows.map((r, i) => `<tr data-i="${i}">
@@ -2359,36 +2378,64 @@ export async function styleEditor() {
       <td><input type="checkbox" data-k="visible" ${r.visible !== false ? 'checked' : ''}></td>
       <td><button class="ib" data-del="${i}" title="Hapus">✕</button></td></tr>`).join('')}</table>
       ${rows.length ? '' : '<p class="muted">Belum ada style. Klik "Buat otomatis" atau impor file .ssi Surpac.</p>'}</div>
-    <p class="muted">Style berlaku global per nomor string: semua string bernomor sama di semua layer langsung mengikuti.</p>`;
+`;
+  };
+  const head = () => {
+    const opts = [`<option value="project" ${tgt === 'project' ? 'selected' : ''}>Project — semua layer yang ikut style project</option>`, ...S.project.layers.map(l => `<option value="${l.id}" ${tgt === l.id ? 'selected' : ''}>Layer: ${esc(l.name)} — ${srcLbl(W.layers.get(l.id).src)}</option>`)];
+    let h = `<div class="style-target"><label class="stg"><span>Edit style untuk</span><select data-t="target">${opts.join('')}</select></label>`;
+    if (tgt === 'project') {
+      h += `<div class="stg"><span>Layer yang ikut style project diwarnai</span><div class="exseg"><label class="chip ${cm === 'style' ? 'on' : ''}"><input type="radio" name="cm" value="style" ${cm === 'style' ? 'checked' : ''}> menurut style nomor string</label><label class="chip ${cm !== 'style' ? 'on' : ''}"><input type="radio" name="cm" value="layer" ${cm !== 'style' ? 'checked' : ''}> menurut warna layer</label></div></div>`;
+      const own = S.project.layers.filter(l => W.layers.get(l.id).src !== 'project');
+      h += `<p class="muted small">Style project berlaku untuk semua layer yang memilih <b>Ikut style project</b>.${own.length ? ` Tidak berlaku untuk: ${own.map(l => `<b>${esc(l.name)}</b> (${srcLbl(W.layers.get(l.id).src).toLowerCase()})`).join(', ')}.` : ''}</p>`;
+    } else {
+      const w = W.layers.get(tgt);
+      h += `<div class="stg"><span>Layer ini memakai</span><div class="exseg">${STYLE_SRC.map(o => `<button class="chip ${w.src === o.value ? 'on' : ''}" data-src="${o.value}" title="${esc(o.hint)}">${o.label}</button>`).join('')}</div></div>`;
+      if (w.src === 'layer') h += `<div class="stg"><span>&nbsp;</span><div class="exseg"><button class="chip" data-x="fromproj" title="Ganti style layer ini dengan salinan style project">Salin ulang dari project</button><button class="chip" data-x="toproj" title="Jadikan style layer ini sebagai style project (dipakai semua layer yang ikut project)">Jadikan style project</button></div></div>
+        <p class="muted small">Perubahan di sini <b>hanya untuk layer ${esc(L().name)}</b>. Style project tidak berubah.</p>`;
+    }
+    return h + '</div>';
+  };
+  const body = () => head() + tableHtml();
   const el = document.createElement('div'); el.className = 'style-editor';
   const read = () => {
+    if (!editable()) return;
     el.querySelectorAll('tr[data-i]').forEach(tr => {
-      const r = rows[+tr.dataset.i];
+      const r = rows[+tr.dataset.i]; if (!r) return;
       tr.querySelectorAll('[data-k]').forEach(inp => {
         const k = inp.dataset.k;
         r[k] = inp.type === 'checkbox' ? inp.checked : (inp.type === 'number' ? (parseFloat(inp.value) || 0) : inp.value);
       });
     });
+    const c = el.querySelector('input[name=cm]:checked'); if (c) cm = c.value;
   };
   const draw = () => { el.innerHTML = body(); };
+  el.addEventListener('change', e => {
+    if (e.target.dataset.t === 'target') { read(); tgt = e.target.value === 'project' ? 'project' : +e.target.value; draw(); return; }
+    if (e.target.name === 'cm') { cm = e.target.value; draw(); }
+  });
   el.addEventListener('click', e => {
-    const x = e.target.dataset.x, del = e.target.dataset.del;
-    if (!x && del === undefined) return;
+    const b = e.target.closest('[data-x],[data-del],[data-src]'); if (!b) return;
+    const x = b.dataset.x, del = b.dataset.del, src = b.dataset.src;
     read();
-    if (x === 'add') { const mx = rows.filter(r => !r.isDefault).reduce((m, r) => Math.max(m, r.from), 0); rows.unshift(newStyle(mx + 1, mx + 1)); }
-    if (x === 'auto') { const cur = S.project.styles; S.project.styles = rows; rows.push(...autoStyles()); S.project.styles = cur; }
-    if (x === 'clear') rows.length = 0;
-    if (del !== undefined) rows.splice(+del, 1);
+    if (src) { const w = W.layers.get(tgt); if (src === 'layer' && !w.rows.length) w.rows = W.project.length ? structuredClone(W.project) : autoStylesFor(L().items.map(i => i.sn), []); w.src = src; draw(); return; }
+    if (x === 'fromproj') { const w = W.layers.get(tgt); w.rows = structuredClone(W.project); draw(); toast('Style layer diganti salinan style project'); return; }
+    if (x === 'toproj') { W.project = structuredClone(cur().rows); draw(); toast('Style layer ini akan menjadi style project saat diterapkan'); return; }
+    const list = cur().rows;
+    if (x === 'add') { const mx = list.filter(r => !r.isDefault).reduce((m, r) => Math.max(m, r.from), 0); list.unshift(newStyle(mx + 1, mx + 1)); }
+    if (x === 'auto') { const sns = tgt === 'project' ? S.project.layers.flatMap(l => l.items.map(i => i.sn)) : L().items.map(i => i.sn); list.push(...autoStylesFor(sns, list)); }
+    if (x === 'clear') list.length = 0;
+    if (del !== undefined) list.splice(+del, 1);
     draw();
   });
   draw();
-  const ok = await message('Style string (seperti styles Surpac)', '', { wide: true, xwide: true, body: el, buttons: [{ label: 'Batal', value: false }, { label: 'Terapkan ke semua', primary: true, value: true }] });
+  const ok = await message('Style string (seperti styles Surpac)', '', { wide: true, xwide: true, body: el, buttons: [{ label: 'Batal', value: false }, { label: 'Terapkan', primary: true, value: true }] });
   if (!ok) return;
   read();
   checkpoint();
-  S.project.styles = rows;
-  const cm = el.querySelector('input[name=cm]:checked'); if (cm) S.settings.colorMode = cm.value;
-  invalidateStyles(); emit('styles'); toast('Style diterapkan ke semua string', 'ok');
+  S.project.styles = W.project;
+  for (const Ly of S.project.layers) { const w = W.layers.get(Ly.id); if (!w) continue; if (w.src === 'project') delete Ly.styleSrc; else Ly.styleSrc = w.src; if (w.rows.length) Ly.styles = w.rows; else delete Ly.styles; }
+  S.settings.colorMode = cm;
+  invalidateStyles(); emit('styles'); toast(tgt === 'project' ? 'Style project diterapkan' : `Style diterapkan (layer ${L().name})`, 'ok');
 }
 export async function importSSI(given) {
   const files = given || await openText([{ name: 'Styles Surpac', extensions: ['ssi'] }, { name: 'Style MineGeo', extensions: ['mgs', 'json'] }], false, 'Impor style');
@@ -2399,25 +2446,34 @@ export async function importSSI(given) {
     else st = parseSSI(f.text);
     const v = await form('Impor style', [
       { key: 'p', type: 'html', html: `<p>${st.length} style string terbaca dari <b>${esc(f.name)}</b>${st.some(x => x.isDefault) ? ' (termasuk style default)' : ''}${st.triStyles?.length ? `, ${st.triStyles.length} style DTM (TRIOBJECTS) diabaikan` : ''}.</p>` },
+      { key: 'to', label: 'Terapkan ke', type: 'select', value: 'project', options: [{ value: 'project', label: 'Project — semua layer yang ikut style project' }, ...(activeLayer() ? [{ value: 'layer', label: `Layer aktif saja: ${activeLayer().name} (style project tidak berubah)` }] : [])] },
       { key: 'mode', label: 'Cara', type: 'select', options: [{ value: 'replace', label: 'Ganti semua style' }, { value: 'merge', label: 'Gabungkan (style baru diprioritaskan)' }] }
     ], { okText: 'Terapkan' });
     if (!v) return;
     checkpoint();
-    S.project.styles = v.mode === 'replace' ? [...st] : [...st, ...S.project.styles.filter(x => !(x.isDefault && st.some(y => y.isDefault)))];
-    S.settings.colorMode = 'style'; invalidateStyles(); emit('styles');
-    toast(`${st.length} style diterapkan`, 'ok');
+    const merge = (old) => (v.mode === 'replace' ? [...st] : [...st, ...old.filter(x => !(x.isDefault && st.some(y => y.isDefault)))]);
+    if (v.to === 'layer' && activeLayer()) { const Ly = activeLayer(); Ly.styles = merge(Array.isArray(Ly.styles) ? Ly.styles : []); Ly.styleSrc = 'layer'; }
+    else { S.project.styles = merge(S.project.styles); S.settings.colorMode = 'style'; }
+    invalidateStyles(); emit('styles');
+    toast(`${st.length} style diterapkan ke ${v.to === 'layer' ? 'layer ' + activeLayer().name : 'project'}`, 'ok');
   } catch (e) { message('Impor style', `<p>${esc(e.message)}</p>`); }
 }
 export async function exportStyles() {
-  if (!S.project.styles.length) { toast('Belum ada style', 'warn'); return; }
-  const p = await saveText((S.project.name || 'style') + '.mgs', [{ name: 'Style MineGeo', extensions: ['mgs'] }], JSON.stringify({ app: 'MineGeo', styles: S.project.styles }, null, 1));
+  const AL = activeLayer(); let list = S.project.styles, nm = S.project.name || 'style';
+  if (AL && layerStyleSrc(AL) === 'layer' && AL.styles?.length) {
+    const v = await form('Ekspor style', [{ key: 'from', label: 'Style yang diekspor', type: 'select', value: 'project', options: [{ value: 'project', label: 'Style project' }, { value: 'layer', label: `Style layer: ${AL.name}` }] }], { okText: 'Ekspor' });
+    if (!v) return; if (v.from === 'layer') { list = AL.styles; nm = AL.name; }
+  }
+  if (!list.length) { toast('Belum ada style', 'warn'); return; }
+  const p = await saveText(nm + '.mgs', [{ name: 'Style MineGeo', extensions: ['mgs'] }], JSON.stringify({ app: 'MineGeo', styles: list }, null, 1));
   if (p) toast('Style disimpan', 'ok');
 }
 export function quickStyle(patch) {
   const a = selItems(); if (!a.length) return;
   checkpoint();
-  const sns = [...new Set(a.map(x => x.item.sn))];
-  sns.forEach(sn => setStyleForSn(sn, patch));
+  // per layer: layer dengan style sendiri → daftar layer itu; lainnya → style project (sekali per nomor string)
+  const done = new Set();
+  for (const x of a) { const own = layerStyleSrc(x.layer) === 'layer'; const key = (own ? 'L' + x.layer.id : 'P') + ':' + x.item.sn; if (done.has(key)) continue; done.add(key); setStyleForSn(x.item.sn, patch, x.layer); }
   emit('styles');
 }
 
@@ -2492,7 +2548,7 @@ export function help() {
     ['L / PL', 'Gambar garis (polyline)'], ['POL', 'Gambar polygon'], ['PO', 'Gambar titik'],
     ['E / Delete', 'Hapus objek terpilih'], ['SM1 / SM2', 'Mode pilih: per objek / per string'], ['Kotak pilih', 'Seret kiri → kanan = objek seluruhnya di dalam kotak; kanan → kiri = objek yang tersentuh'],
     ['M', 'Pindah 2 titik (dari → ke)'], ['C2', 'Salin 2 titik'], ['MXYZ', 'Geser ΔX ΔY ΔZ'], ['CO', 'Salin (tempel khusus)'],
-    ['RO / SC / MI', 'Putar / skala / cermin'], ['O', 'Offset ala Surpac: jarak + ΔZ / grade / sudut, sisi diklik, bisa berulang'],
+    ['RO / SC / MI', 'Putar / skala / cermin'], ['O / EXPAND', 'Offset / Expand string: jenjang, berm, jarak, ke elevasi, ke DTM — kemiringan dikunci (° / % / H:V), preset, klik sisi, Enter = ulangi, ketik h12 a65 b6 e120, U = batal langkah'], ['OFD', 'Offset dialog lama (jarak + ΔZ / grade / sudut, berulang)'],
     ['REC / CI / ARC / NGON / EL (Alt+1…5)', 'Bentuk ala AutoCAD: persegi panjang (2 sudut / tengah, ukuran, rotasi, radius sudut), lingkaran (pusat-R / D / 2P / 3P), busur (3 titik / pusat-awal-akhir), poligon beraturan (inscribed / circumscribed / dari sisi), elips'],
     ['LL', 'Garis dengan panjang, azimuth & grade'], ['K', 'Ketik koordinat titik'],
     ['BR', 'Break (opsi di panel kanan)'], ['BRP / BRE', 'Break di titik / antar 2 vertex (bagian 1 titik → titik mandiri)'], ['BRSEG / BRSTR', 'Pecah segmen / seluruh string menjadi titik mandiri'], ['DUP / LJ / DPT / DSP', 'Duplikat vertex: tambah titik dari ujung / titik mandiri / cabang, gandakan di tempat, salin jadi titik mandiri'], ['J', 'Join ujung garis / titik mandiri, berantai'], ['JS / JD', 'Join string sama saja / antar string berbeda'], ['MV / IV / DV', 'Pindah / sisip / hapus titik'], ['DS', 'Hapus segmen'],
@@ -2518,7 +2574,7 @@ export function help() {
     ['LSA / Ctrl+Shift+S', 'Simpan layer sebagai file baru: layer pindah ke file baru dan namanya ikut, file asli tidak diubah'],
     ['OV', 'Overlay polygon GIS dengan elevasi'], ['ORTHO / GEOREF / SAT', 'Orthophoto, georeferensi 2 titik, citra satelit online'],
     ['TXT / PY / PYDS', 'Data Studio (edit TXT lapangan) / jalankan script Python / Surpac Data Studio Python'],
-    ['STY', 'Style string'], ['GO / Ctrl+Shift+G', 'Pergi ke koordinat']
+    ['STY', 'Style string (project & per layer)'], ['STL', 'Style layer aktif saja (tidak mengubah style project)'], ['GO / Ctrl+Shift+G', 'Pergi ke koordinat']
   ];
   message('Panduan singkat MineGeo', `
   <div class="help">
@@ -3582,7 +3638,7 @@ export async function stringLabels(layerId = null) {
   body.innerHTML = `<div class="muted" style="margin-bottom:8px">Layer <b>${esc(layer.name)}</b> — pengaturan layer: ${K.filter(k => L[k]).map(k => KN[k]).join(' · ') || 'tanpa label'}. Centang label yang ditampilkan untuk tiap nomor string; string yang tidak diubah tetap mengikuti layer.</div>
     <div class="btnrow" style="margin-bottom:8px"><input class="sl-f" placeholder="Filter nomor string, mis. 1-5, 20" style="flex:1;min-width:160px"><button class="btn" data-q="only" title="Matikan semua label pada string yang tidak lolos filter">Matikan string lain</button><button class="btn" data-q="reset" title="Semua string kembali mengikuti pengaturan layer">Ikuti layer</button></div>
     <div class="sl-head sv-row" style="cursor:default"><b style="width:110px">String</b>${K.map(k => `<label class="sl-hk" title="Centang / hapus centang ${KN[k]} untuk semua string yang tampil"><input type="checkbox" data-hk="${k}"> ${KN[k]}</label>`).join('')}<span class="muted"></span></div>
-    <div class="sv-list">${list.map(r => { const e = labelsFor(layer, r.item); const st = styleForSn(r.sn); const col = (st && st.color) || layer.color || '#94a3b8';
+    <div class="sv-list">${list.map(r => { const e = labelsFor(layer, r.item); const st = styleForSn(r.sn, layer); const col = (st && st.color) || layer.color || '#94a3b8';
       return `<div class="sv-row sl-row" data-sn="${r.sn}"><i style="background:${col}"></i><b style="width:92px">String ${r.sn}</b>${K.map(k => `<label class="sl-k"><input type="checkbox" data-k="${k}" ${e[k] ? 'checked' : ''}> ${KN[k]}</label>`).join('')}<span class="muted">${r.n} segmen • ${r.pts.toLocaleString('id-ID')} titik</span></div>`; }).join('')}</div>`;
   const rowsEl = () => [...body.querySelectorAll('.sl-row')];
   const vis = () => rowsEl().filter(r => r.style.display !== 'none');

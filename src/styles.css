@@ -902,3 +902,52 @@ body.rowdrag, body.rowdrag * { cursor: grabbing !important; user-select: none !i
 .updc-more summary { cursor: pointer; color: var(--muted); }
 .updc-more td:last-child { word-break: break-all; }
 .updc-link { flex-direction: row !important; align-items: center; justify-content: space-between; border-top: 1px solid var(--border); padding-top: 8px; margin-top: 4px; }
+/* grade terkunci di kelompok Elevasi Z */
+#toolbar .zgradew { display: inline-flex; align-items: center; gap: 2px; }
+#toolbar .zgradew input { width: 54px; }
+#toolbar .zgradew i { font-style: normal; color: var(--muted); font-size: 11px; }
+/* OFFSET / EXPAND — bar kunci desain */
+.expbar { width: 640px; max-width: calc(100vw - 20px); display: flex; flex-direction: column; overflow: hidden; }
+.expbar .sphead { flex: none; display: flex; align-items: center; gap: 10px; }
+.expbar .sphead .exsrc { flex: 1; font-size: 11.5px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.expbar .sphead .exsrc b { color: var(--text); }
+.expbar .exbody { flex: 1 1 auto; min-height: 0; overflow: auto; padding: 8px 10px 10px; display: flex; flex-direction: column; gap: 8px; }
+.expbar .exrow { display: flex; flex-wrap: wrap; gap: 8px 12px; align-items: flex-end; }
+.expbar .exseg { display: inline-flex; gap: 3px; flex-wrap: wrap; }
+.expbar .exseg .chip { padding: 4px 10px; font-size: 12px; }
+.expbar > .exbody > .exrow:first-child .exseg .chip { padding: 5px 13px; font-weight: 600; }
+.expbar .exf { display: flex; flex-direction: column; gap: 3px; font-size: 11.5px; color: var(--muted); }
+.expbar .exf > span:first-child { white-space: nowrap; }
+.expbar .exf.exgrow { flex: 1; min-width: 200px; }
+.expbar .exf.exgrow select { width: 100%; }
+.expbar .exin { display: inline-flex; align-items: center; gap: 4px; }
+.expbar .exin input { width: 84px; }
+.expbar .exin i { font-style: normal; color: var(--muted); }
+.expbar .exf small { font-size: 10.5px; }
+.expbar .exslope .exseg .chip { padding: 3px 8px; }
+.expbar .exlock { font-weight: normal; font-size: 10px; }
+.expbar .exsn input { width: 90px; }
+.expbar .exc { display: inline-flex; align-items: center; gap: 5px; font-size: 12px; color: var(--text); }
+.expbar .exopts { align-items: center; }
+.expbar .exnote { margin: 0 0 4px; align-self: center; }
+.expbar .exinfo { font-size: 12px; padding: 7px 9px; border-radius: 8px; background: color-mix(in srgb, var(--accent) 9%, transparent); line-height: 1.5; }
+.expbar .exinfo .exdesc { font-weight: 600; }
+.expbar .exerr { color: #f87171; }
+.expbar .exhelp { font-size: 11px; color: var(--muted); line-height: 1.6; }
+.expbar .exhelp code { background: var(--panel-2); padding: 0 4px; border-radius: 4px; font-size: 10.5px; }
+/* style per layer */
+.qscope { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; font-size: 12px; color: var(--muted); margin: 2px 0 2px; }
+.qscope .exseg { display: inline-flex; gap: 3px; }
+.qscope .chip { padding: 3px 9px; font-size: 11.5px; }
+.qscope-note { margin: 2px 0 6px; }
+.lrow .ctag.stag { cursor: pointer; background: color-mix(in srgb, var(--accent) 18%, transparent); color: var(--text); }
+.style-editor .style-target { display: flex; flex-direction: column; gap: 8px; padding: 8px 10px; margin-bottom: 8px; border: 1px solid var(--border); border-radius: 10px; background: var(--panel-2); }
+.style-editor .stg { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; font-size: 12.5px; }
+.style-editor .stg > span:first-child { min-width: 190px; color: var(--muted); }
+.style-editor .stg select { min-width: 360px; }
+.style-editor .exseg { display: inline-flex; gap: 4px; flex-wrap: wrap; }
+.style-editor .exseg .chip { cursor: pointer; }
+.style-editor .exseg label.chip input { display: none; }
+.style-editor .style-target p { margin: 0; }
+.style-editor .style-lock { padding: 18px; border: 1px dashed var(--border); border-radius: 10px; text-align: center; }
+.style-editor .style-lock p { margin: 4px 0; }

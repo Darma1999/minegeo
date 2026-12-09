@@ -1052,6 +1052,8 @@ function onDown(e, sx, sy) {
     const push = (s2) => {
       const p = s2.p.slice(0, 3);
       if (s2.kind === 'point' && s2.ref) Object.defineProperty(p, '__ref', { value: s2.ref, enumerable: false });   // asal titik (untuk sambung ke string)
+      // grade terkunci: Z dari titik sebelumnya + grade × jarak datar (titik pertama tetap dari snap / Z konstan)
+      if (S.settings.zMode === 'grade' && (t === 'line' || t === 'poly') && tmp.length) p[2] = gradeZ(tmp[tmp.length - 1], p);
       tmp.push(p);
       if (t === 'section' && tmp.length === 2) { S.section = { A: [tmp[0][0], tmp[0][1]], B: [tmp[1][0], tmp[1][1]] }; tmp = []; emit('section'); }
       V.render(); emitDig();
@@ -1697,6 +1699,8 @@ function drawOverlay(ctx, v) {
 export { findItem };
 
 // ---------------- API untuk command line ----------------
+// Z dengan grade terkunci (S.settings.gradeLock %, negatif = turun) dari titik a ke posisi datar p
+export function gradeZ(a, p) { return (+a[2] || 0) + Math.hypot(p[0] - a[0], p[1] - a[1]) * (+S.settings.gradeLock || 0) / 100; }
 export function lastPoint() { if (S.tool === 'vmove' && mvPick) return mvPick.item.pts[mvPick.idx]; if (S.tool === 'mid') return midA ? midA.p : null; if (SH.isShapeTool(S.tool)) { const st = SH.shapeState(); return st.pts.length ? st.pts[st.pts.length - 1] : null; } return tmp.length ? tmp[tmp.length - 1] : null; }
 export function cursorWorld() {
   if (!cursorS) return null;
