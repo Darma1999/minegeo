@@ -52,12 +52,14 @@ jobs:
 
       - name: Upload installer (Artifacts)
         uses: actions/upload-artifact@v4
+        # salinan cadangan saja (installer juga ada di GitHub Release): kuota penyimpanan artifact penuh tidak boleh menggagalkan rilis
+        continue-on-error: true
         with:
           name: MineGeo-Setup-Windows
           path: |
             release/*.exe
             release/minegeo-update.json*
-          retention-days: 30
+          retention-days: 3
 
       - name: Publish GitHub Release
         uses: softprops/action-gh-release@v2

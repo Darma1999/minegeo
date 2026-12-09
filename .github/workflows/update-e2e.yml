@@ -62,8 +62,10 @@ jobs:
           Get-ChildItem e2e -Recurse -Filter *.json -Exclude job.json | Where-Object { $_.DirectoryName -notlike '*logs*' } | ForEach-Object { "== $($_.FullName)"; Get-Content $_.FullName }
       - uses: actions/upload-artifact@v4
         if: always()
+        continue-on-error: true
         with:
           name: update-e2e-logs
+          retention-days: 7
           path: |
             e2e/logs/
             e2e/**/*.json
