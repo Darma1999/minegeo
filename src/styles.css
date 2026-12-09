@@ -951,3 +951,49 @@ body.rowdrag, body.rowdrag * { cursor: grabbing !important; user-select: none !i
 .style-editor .style-target p { margin: 0; }
 .style-editor .style-lock { padding: 18px; border: 1px dashed var(--border); border-radius: 10px; text-align: center; }
 .style-editor .style-lock p { margin: 4px 0; }
+
+/* ---------- Desain jalan lengkap (roadui.js) ---------- */
+.roadpanel { width: 480px; display: flex; flex-direction: column; overflow: hidden; }
+.roadpanel .sphead { flex: none; }
+.roadpanel .rbody { flex: 1 1 auto; min-height: 0; overflow: auto; padding: 8px 10px 10px; display: flex; flex-direction: column; gap: 7px; }
+.roadpanel .rbody > * { flex: none; }
+.roadpanel .rsrc { padding: 6px 8px; border: 1px solid var(--border); border-radius: 8px; background: var(--panel); display: flex; flex-direction: column; gap: 5px; }
+.roadpanel .rsrc .row { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.roadpanel details { border: 1px solid var(--border); border-radius: 8px; background: var(--panel-2); }
+.roadpanel summary { cursor: pointer; padding: 6px 9px; font-weight: 600; user-select: none; }
+.roadpanel details[open] > summary { border-bottom: 1px solid var(--border); color: var(--accent); }
+.roadpanel details > :not(summary) { margin: 7px 9px; }
+.roadpanel .rgrid { display: grid; grid-template-columns: 1fr 1fr; gap: 6px 10px; }
+.roadpanel .rgrid.r4 { grid-template-columns: repeat(4, 1fr); }
+.roadpanel .rf { display: flex; flex-direction: column; gap: 3px; font-size: 11px; color: var(--muted); }
+.roadpanel .rf input, .roadpanel .rf select { width: 100%; color: var(--text); }
+.roadpanel .rc { display: inline-flex; align-items: center; gap: 4px; font-size: 11.5px; margin-right: 8px; cursor: pointer; }
+.roadpanel .rtab { width: 100%; border-collapse: collapse; font-size: 11.5px; }
+.roadpanel .rtab th { text-align: left; color: var(--muted); font-weight: 500; padding: 3px 4px; border-bottom: 1px solid var(--border); }
+.roadpanel .rtab td { padding: 2px 4px; border-bottom: 1px solid color-mix(in srgb, var(--border) 55%, transparent); }
+.roadpanel .rtab input { width: 100%; min-width: 0; padding: 2px 5px; }
+.roadpanel .rtab tr.bad td { color: var(--danger); }
+.roadpanel .rparams .rin { display: flex; align-items: center; gap: 4px; }
+.roadpanel .rparams .rin input { width: 90px; }
+.roadpanel .rparams .rin i { font-style: normal; color: var(--muted); }
+.rbadge { display: inline-block; font-size: 10px; padding: 1px 7px; border-radius: 999px; border: 1px solid var(--border); color: var(--muted); background: var(--panel); white-space: nowrap; }
+button.rbadge.man { cursor: pointer; color: var(--accent-2); border-color: color-mix(in srgb, var(--accent-2) 55%, transparent); background: color-mix(in srgb, var(--accent-2) 12%, transparent); }
+button.rbadge.man:hover { background: color-mix(in srgb, var(--accent-2) 25%, transparent); }
+.roadpanel .rcurves { max-height: 180px; display: block; overflow: auto; }
+.roadpanel .rsides { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.roadpanel .rside { display: flex; flex-direction: column; gap: 5px; padding: 6px; border: 1px dashed var(--border); border-radius: 7px; }
+.roadpanel .rsum { padding: 7px 9px; border-radius: 8px; border: 1px solid color-mix(in srgb, var(--accent) 40%, var(--border)); background: color-mix(in srgb, var(--accent) 7%, var(--panel)); display: flex; flex-direction: column; gap: 3px; }
+.rissues { margin: 4px 0 0; padding-left: 4px; list-style: none; display: flex; flex-direction: column; gap: 2px; color: #fb7185; font-size: 11.5px; }
+.rerr { color: var(--danger); }
+.rok { color: #34d399; font-size: 11.5px; }
+.roadpanel .rbtns { display: flex; gap: 8px; justify-content: flex-end; }
+.roadpanel .small, .road-report .small { font-size: 11px; }
+.road-report { display: flex; flex-direction: column; gap: 10px; min-width: 760px; }
+.road-report .rrep-sec { border: 1px solid var(--border); border-radius: 8px; padding: 8px; background: var(--panel-2); }
+.road-report .rsl { width: 100%; height: 18px; padding: 0; border: none; background: none; box-shadow: none; accent-color: var(--accent); }
+.road-report .rissues { max-height: 120px; overflow: auto; }
+.road-report .rsvg { width: 100%; height: auto; display: block; color: var(--text); }
+.road-report .rrep-tab { max-height: 300px; overflow: auto; border: 1px solid var(--border); border-radius: 8px; }
+.road-report .rtab { width: 100%; border-collapse: collapse; font-size: 11.5px; }
+.road-report .rtab th { position: sticky; top: 0; background: var(--panel); text-align: right; padding: 4px 6px; color: var(--muted); font-weight: 500; border-bottom: 1px solid var(--border); }
+.road-report .rtab td { text-align: right; padding: 2px 6px; border-bottom: 1px solid color-mix(in srgb, var(--border) 50%, transparent); }

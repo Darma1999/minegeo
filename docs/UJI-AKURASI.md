@@ -1,6 +1,6 @@
 # Laporan uji akurasi MineGeo
 
-Tanggal: 2026-12-09 • 404/404 uji lulus
+Tanggal: 2026-12-09 • 445/445 uji lulus
 
 Setiap uji membandingkan hasil MineGeo dengan nilai teoretis yang diketahui pasti (rumus geometri, bidang analitik, nilai referensi UTM). Koordinat uji memakai angka UTM besar (E 538.000, N 9.935.000) untuk memastikan tidak ada kehilangan presisi.
 
@@ -35,7 +35,7 @@ Setiap uji membandingkan hasil MineGeo dengan nilai teoretis yang diketahui past
 
 | Uji | Nilai seharusnya | Hasil MineGeo | Deviasi | Toleransi | Status |
 |---|---|---|---|---|---|
-| Interpolasi Z pada bidang (200 titik acak, deviasi maks) | 0 m | 5.54223333893e-13 m | 5.5e-13 | 0.000001 | ✅ lulus |
+| Interpolasi Z pada bidang (200 titik acak, deviasi maks) | 0 m | 5.68434188608e-13 m | 5.7e-13 | 0.000001 | ✅ lulus |
 | Z sepanjang breakline crest (deviasi maks) | 0 m | 0 m | 0.0e+0 | 0.000001 | ✅ lulus |
 | Sisi segitiga yang memotong breakline | 0 buah | 0 buah | 0.0e+0 | 0 | ✅ lulus |
 | Persilangan breakline beda Z terdeteksi sebagai error | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
@@ -48,7 +48,7 @@ Setiap uji membandingkan hasil MineGeo dengan nilai teoretis yang diketahui past
 | Penyederhanaan 5 cm: vertex berkurang, bentuk menyimpang < 5 cm | benar 208 → 64 | benar 208 → 64 | 0.0e+0 | 0 | ✅ lulus |
 | Batas polygon: kontur tertutup terpotong jadi 1 busur di dalam batas | benar 1 | benar 1 | 0.0e+0 | 0 | ✅ lulus |
 | Panjang busur setengah lingkaran r 20 m | 62.8318530718 m | 62.8224029779 m | 9.5e-3 | 0.5 | ✅ lulus |
-| Kontur 500 rb segitiga, 99 level < 4 dtk (0.35 dtk) | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| Kontur 500 rb segitiga, 99 level < 4 dtk (0.41 dtk) | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
 
 ## 4. Volume (metode eksak segitiga TIN)
 
@@ -578,3 +578,54 @@ Setiap uji membandingkan hasil MineGeo dengan nilai teoretis yang diketahui past
 | Edit style project tidak mengubah layer dengan style sendiri | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
 | Warna layer polos: style diabaikan | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
 | Mode warna global "layer" hanya untuk layer ikut project; style layer tetap dipakai | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+
+## 35. Desain jalan lengkap: parameter kendaraan & kecepatan, alinemen busur, superelevasi, penampang berjenjang, koridor, profil
+
+| Uji | Nilai seharusnya | Hasil MineGeo | Deviasi | Toleransi | Status |
+|---|---|---|---|---|---|
+| Lebar jalan 2 lajur = 3,5 × lebar HD785 (5,53 m) | 19.36 m | 19.36 m | 0.0e+0 | 0.006 | ✅ lulus |
+| R min memenuhi V = √(127 R (e + f)) ≥ kecepatan rencana | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| Tinggi tanggul = ½ diameter ban (2,7 m) | 1.35 m | 1.35 m | 0.0e+0 | 1e-9 | ✅ lulus |
+| Nilai manual menimpa otomatis (lebar 25, R min 60) & otomatis tetap tersimpan | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| Kecepatan lebih tinggi → R min lebih besar | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| SSD = 0,278·V·t + V²/(254(f+G)) (V 40, t 2,5, f 0,3, G 0) | 48.7973753281 m | 48.7973753281 m | 0.0e+0 | 1e-9 | ✅ lulus |
+| Panjang alinemen 90° (2 tangen 150 + busur π/2·50) | 378.53981634 m | 378.53981634 m | 0.0e+0 | 0.000001 | ✅ lulus |
+| Titik tengah busur X | 185.355339059 m | 185.355339059 m | 0.0e+0 | 0.000001 | ✅ lulus |
+| Titik tengah busur Y | 14.6446609407 m | 14.6446609407 m | 7.1e-15 | 0.000001 | ✅ lulus |
+| Alinemen kontinu & halus (tanpa patahan: Δarah per 0,5 m ≤ 0,5/R) | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| Superelevasi transisi: 2/3 di tangen | 25.8133333333 m | 25.8133333333 m | 0.0e+0 | 0.000001 | ✅ lulus |
+| Superelevasi transisi: 1/3 di busur | 12.9066666667 m | 12.9066666667 m | 0.0e+0 | 0.000001 | ✅ lulus |
+| Di tengah tikungan penampang miring satu bidang (gL = −gR, |g| = e) | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| Di tangen jauh: crossfall normal punggung (kedua sisi turun nc) | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| Laju superelevasi: R = R min → e maks; R besar → crossfall normal | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| Penampang punya parit (sisi galian), tanggul (sisi timbunan), crest/toe jenjang & daylight | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| Tinggi jenjang galian pertama | 10 m | 10 m | 0.0e+0 | 1e-9 | ✅ lulus |
+| Kemiringan lereng galian = tan 60° | 1.73205080757  | 1.73205080757  | 4.4e-16 | 1e-9 | ✅ lulus |
+| Lebar berm galian | 5 m | 5 m | 0.0e+0 | 1e-9 | ✅ lulus |
+| Daylight kanan tepat di tanah | 139.653929614 m | 139.653929614 m | 2.8e-14 | 0.000001 | ✅ lulus |
+| Daylight kiri tepat di tanah | 91.2017207643 m | 91.2017207643 m | 0.0e+0 | 0.000001 | ✅ lulus |
+| Tinggi tanggul pengaman | 1.35 m | 1.35 m | 5.8e-15 | 1e-9 | ✅ lulus |
+| Luas galian & timbunan > 0, tidak ada miss | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| Daylight tidak ketemu: berhenti di titik terakhir (tanpa spike) & ditandai | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| Feature line: CL, EOP kiri/kanan, CREST/TOE jenjang & daylight tersambung antar stasiun | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| Tanpa spike: jarak titik berurutan feature line ≤ 40 m (maks 11.5 m) | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| Volume kumulatif = total galian | 118676.101929 m³ | 118676.101929 m³ | 0.0e+0 | 1e-9 | ✅ lulus |
+| DTM desain dari feature line (CDT) terbentuk | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| Profil optimal: grade ≤ 8 % (maks 8.000 %) & ujung tetap | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| Profil optimal lebih dekat ke tanah dari grade tetap | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| Lengkung vertikal cembung: L = K·A = 100 m, elevasi di PVI = 110 − A·L/800 | 108.75 m | 108.75 m | 0.0e+0 | 1e-9 | ✅ lulus |
+| Lengkung vertikal menyinggung tangen di PVC | 107.5 m | 107.5 m | 0.0e+0 | 1e-9 | ✅ lulus |
+
+## 36. Rute jalan otomatis (Hybrid A*): titik akhir tercapai, grade, jari-jari, kontinu
+
+| Uji | Nilai seharusnya | Hasil MineGeo | Deviasi | Toleransi | Status |
+|---|---|---|---|---|---|
+| Rute sampai titik akhir (X) | 400 m | 400 m | 0.0e+0 | 0.000001 | ✅ lulus |
+| Rute sampai titik akhir (Y) | 700 m | 700 m | 0.0e+0 | 0.000001 | ✅ lulus |
+| Z akhir = Z target | 771.494147519 m | 771.494147519 m | 0.0e+0 | 0.000001 | ✅ lulus |
+| Panjang ≥ panjang minimum untuk grade (1454 ≥ 1429 m) → serpentin otomatis | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| Grade maks ≤ 12 % (11.80 %) | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| Jari-jari terkecil ≥ R switchback 15 m (15.0 m) | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| Elemen rute (garis + busur) tersambung kontinu | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| Menyambung ujung jalan lama: arah awal mengikuti jalan (90°) | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| Titik awal = akhir → pesan galat jelas | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |

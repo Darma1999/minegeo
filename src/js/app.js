@@ -25,6 +25,7 @@ import * as IMG from './imagery.js';
 import * as LE from './layoutedit.js';
 import * as LT from './layout.js';
 import * as UPD from './updateui.js';
+import * as RUI from './roadui.js';
 
 const api = window.mg || null;
 
@@ -104,7 +105,7 @@ const ICON = {
 };
 
 ICON.dtmx = I('<path d="M2 15l5-5 4 3 5-6 6 4"/><path d="M2 10l6 4 5-2 4 3 5-2" opacity=".55"/><circle cx="10.4" cy="12.6" r="1.6" fill="currentColor"/><circle cx="16.5" cy="13.4" r="1.6" fill="currentColor"/>');
-ICON.bench = I('<path d="M2 20h5v-4h4v-4h4V8h4V4h3"/><path d="M2 20l5-4M11 16l4-4M15 12l4-4" opacity=".45"/>'); ICON.road = I('<path d="M7 21L10 3M17 21L14 3"/><path d="M12 5v2M12 10v3M12 16v3"/>');
+ICON.bench = I('<path d="M2 20h5v-4h4v-4h4V8h4V4h3"/><path d="M2 20l5-4M11 16l4-4M15 12l4-4" opacity=".45"/>'); ICON.road = I('<path d="M7 21L10 3M17 21L14 3"/><path d="M12 5v2M12 10v3M12 16v3"/>'); ICON.route = I('<circle cx="5" cy="5" r="2"/><circle cx="19" cy="19" r="2"/><path d="M7 5h6a3.5 3.5 0 010 7h-2a3.5 3.5 0 000 7h6"/>');
 ICON.trim = I('<path d="M4 20L20 4"/><path d="M3 9h7" /><path d="M14 9h7" stroke-dasharray="2 2.2" opacity=".5"/><path d="M17 12l3 3M20 12l-3 3"/>');
 ICON.extend = I('<path d="M20 3v18"/><path d="M3 12h9"/><path d="M12 12h5" stroke-dasharray="2 2"/><path d="M14.5 9.5L17 12l-2.5 2.5"/><circle cx="3" cy="12" r="1.4" fill="currentColor"/>');
 ICON.ll = ICON.ruler2; ICON.overlay = I('<circle cx="9" cy="12" r="6"/><circle cx="15" cy="12" r="6"/><path d="M12 7.2a6 6 0 010 9.6" stroke-width="3" opacity=".5"/>'); ICON.attr = I('<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M3 9h18M3 14h18M9 9v11"/>'); ICON.chevUp = I('<path d="M6 15l6-6 6 6"/>'); ICON.chevDown = I('<path d="M6 9l6 6 6-6"/>');
@@ -244,7 +245,7 @@ const MENUS = [
     { h: 'Objek terpilih' },
     { label: 'Pindah dengan 2 titik (dari → ke)', cmd: 'move2' }, { label: 'Salin dengan 2 titik', cmd: 'copy2' }, { label: 'Geser ΔX ΔY ΔZ…', cmd: 'movexyz' },
     { label: 'Putar (sudut, titik pusat)…', cmd: 'rotate' }, { label: 'Putar dengan referensi (titik pusat + titik kedua → titik tujuan)…', cmd: 'rotref' }, { label: 'Skala (faktor, titik dasar)…', cmd: 'scale' }, { label: 'Cermin (garis 2 titik)…', cmd: 'mirror' },
-    { label: 'Offset / Expand string (jenjang, berm, ke elevasi, ke DTM)…', cmd: 'offset' }, { label: 'Desain lereng berjenjang (pit / timbunan)…', cmd: 'design' }, { label: 'Desain jalan…', cmd: 'design-road' }, { label: 'Rute jalan otomatis (titik awal → akhir, grade maks)…', cmd: 'route' }, { label: 'Pit / disposal dari batas & target volume…', cmd: 'tvol' },
+    { label: 'Offset / Expand string (jenjang, berm, ke elevasi, ke DTM)…', cmd: 'offset' }, { label: 'Desain lereng berjenjang (pit / timbunan)…', cmd: 'design' }, { label: 'Desain jalan (kendaraan, tikungan, superelevasi, lereng berjenjang)…', cmd: 'design-road' }, { label: 'Rute jalan otomatis — klik titik awal & akhir…', cmd: 'route' }, { label: 'Jalan sederhana (lebar & grade tetap)…', cmd: 'design-road-simple' }, { label: 'Pit / disposal dari batas & target volume…', cmd: 'tvol' },
     { h: 'Boundary & klip' },
     { label: 'Buat boundary otomatis (titik terluar / tepi DTM)…', cmd: 'bnd' }, { label: 'Klip dengan string batas terpilih…', cmd: 'clip-sel' }, { label: 'Klip manual (digitize batas)', cmd: 'tool-clip' }] },
   { label: 'DTM', items: [
@@ -452,8 +453,8 @@ async function run(cmd) {
     case 'tbcfg': { const r = $('#toolbar').getBoundingClientRect(); return toolbarMenu(Math.max(10, r.right - 540), r.bottom + 4); }
     case 'tb-all': { const v = {}; $$('#toolbar .tgroup[data-name]').forEach(g => v[g.dataset.name] = true); try { localStorage.setItem(TB_VIS_KEY, JSON.stringify(v)); } catch { } applyTbVis(); return toast('Semua kelompok toolbar ditampilkan'); }
     case 'tb-reset': { try { localStorage.removeItem(TB_VIS_KEY); } catch { } applyTbVis(); return toast('Toolbar kembali ke bawaan'); }
-    case 'route': return DUI.autoRouteDialog(); case 'tvol': return DUI.targetVolumeDialog();
-    case 'design': return DSG.openDesign('bench'); case 'design-road': return DSG.openDesign('road');
+    case 'route': return RUI.routeTool(); case 'route-old': return DUI.autoRouteDialog(); case 'tvol': return DUI.targetVolumeDialog();
+    case 'design': return DSG.openDesign('bench'); case 'design-road': return RUI.open(); case 'design-road-simple': return DSG.openDesign('road');
     case 'dig-follow': { if (!['line', 'point', 'poly'].includes(S.tool)) setTool('line'); T.toggleFollow(true); renderRight(); return; }
     case 'section-pick': {
       let list = S.sel.length === 1 ? selItems().filter(x => x.item.type === 'line' && x.item.pts.length > 1) : [];
@@ -526,7 +527,7 @@ const TOOLBAR = [
   { name: 'Pecah & gabung string', items: [{ tool: 'brk', title: 'Break: di titik / antar vertex / hapus segmen / segmen → titik / string → titik (BR, DS)' }, { tool: 'join', title: 'Join: string sama / antar string (J)' }, { tool: 'renum', title: 'Ganti nomor string (SN)' }] },
   { name: 'Trim & extend', items: [{ tool: 'trim', title: 'Trim ala AutoCAD — klik bagian garis yang dibuang, dipotong di garis batas; seret = pagar; Shift+klik = extend; Z ikut kemiringan / tetap / dari batas (TR)' }, { tool: 'extend', title: 'Extend ala AutoCAD — klik dekat ujung garis, diperpanjang sampai garis batas; seret = pagar; Shift+klik = trim; Z ikut kemiringan / tetap / dari batas (EX)' }] },
   { name: 'Modifikasi', items: [{ cmd: 'move2', icon: 'move2', title: 'Pindah 2 titik (M)' }, { cmd: 'rotate', icon: 'rotate', title: 'Putar (RO)' }, { cmd: 'scale', icon: 'scale', title: 'Skala (SC)' }, { cmd: 'mirror', icon: 'mirror', title: 'Cermin (MI)' }, { cmd: 'offset', icon: 'offset', title: 'Offset / Expand string — jenjang, berm, ke elevasi, ke DTM, kemiringan terkunci (O)' }] },
-  { name: 'Desain', items: [{ cmd: 'design', icon: 'bench', title: 'Desain lereng berjenjang — tinggi jenjang, sudut lereng, berm (DSG)' }, { cmd: 'design-road', icon: 'road', title: 'Desain jalan — lebar, grade, kemiringan melintang, lereng samping ke DTM (ROAD)' }] },
+  { name: 'Desain', items: [{ cmd: 'design', icon: 'bench', title: 'Desain lereng berjenjang — tinggi jenjang, sudut lereng, berm (DSG)' }, { cmd: 'design-road', icon: 'road', title: 'Desain jalan — kendaraan & kecepatan, tikungan, superelevasi, tanggul, lereng berjenjang ke DTM (ROAD)' }, { cmd: 'route', icon: 'route', title: 'Rute jalan otomatis — klik titik awal & akhir (ROUTE)' }] },
   { name: 'Boundary & klip', items: [{ cmd: 'bnd', icon: 'boundary', title: 'Buat boundary otomatis dari titik terluar / DTM (BND)' }, { cmd: 'clip-sel', icon: 'clipb', title: 'Klip data dengan string batas terpilih (CLIPB)' }, { tool: 'clip', title: 'Klip manual — digitize batas (CLIP)' }] },
   { name: 'Tampil / sembunyi', items: [{ cmd: 'hide', icon: 'hide', title: 'Sembunyikan objek terpilih' }, { cmd: 'isolate', icon: 'isolate', title: 'Tampilkan hanya objek terpilih' }, { cmd: 'unhide', icon: 'unhide', title: 'Tampilkan semua objek tersembunyi' }, { cmd: 'strvis', icon: 'strvis', title: 'Tampil / sembunyi per nomor string (HS)' }] },
   { name: 'DTM', items: [{ cmd: 'dtm-new', icon: 'dtm', title: 'Buat DTM dari layer (DTM)' }, { cmd: 'contour', icon: 'contour', title: 'Buat kontur dari DTM / langsung dari layer (CONT, Alt+A)' }, { tool: 'tridel', title: 'Hapus segitiga DTM — klik / seret kotak (TD)' }, { cmd: 'dtm-x', icon: 'dtmx', title: 'Garis perpotongan 2 DTM — daylight / catch line (DTMX)' }] },
@@ -1503,9 +1504,10 @@ const CMDS = [
   [['IV', 'INSPT', 'ADDPT', 'INSERTPOINT'], 'tool-vins', 'Sisip titik pada segmen'],
   [['DV', 'DELPT', 'DELETEPOINT'], 'tool-vdel', 'Hapus titik (vertex)'],
   [['DSG', 'DESAIN', 'DESIGN', 'PITDESIGN', 'BENCH'], 'design', 'Desain lereng berjenjang (pit / timbunan): tinggi jenjang, sudut lereng, lebar berm — jendela interaktif'],
-  [['ROUTE', 'RUTE', 'AUTOROAD'], 'route', 'Rute jalan otomatis dari titik awal ke akhir di atas DTM dengan grade maksimum (pilih garis awal→akhir)'],
+  [['ROUTE', 'RUTE', 'AUTOROAD'], 'route', 'Rute jalan otomatis: klik titik awal, akhir (+ titik lewat) — tikungan & switchback otomatis, bisa menyambung ke jalan lama'],
+  [['ROADS', 'JALANS'], 'design-road-simple', 'Jalan sederhana: lebar, grade & lereng tetap dari satu garis'],
   [['TVOL', 'PITVOL', 'DUMPVOL', 'TARGETVOL'], 'tvol', 'Desain pit / disposal dari polygon batas + DTM + volume target (kedalaman / tinggi dicari otomatis)'],
-  [['ROAD', 'JALAN', 'DSGR'], 'design-road', 'Desain jalan: lebar, grade, kemiringan melintang, lereng samping ke DTM'],
+  [['ROAD', 'JALAN', 'DSGR'], 'design-road', 'Desain jalan: kendaraan & kecepatan rencana → R min, superelevasi, pelebaran, tanggul, parit, lereng berjenjang, volume & penampang'],
   [['FL', 'FOLLOW', 'IKUTI'], 'dig-follow', 'Digitasi ikuti garis (edge follow) — saat menggambar garis / titik / polygon'],
   [['DS', 'DELSEG', 'DELETESEGMENT'], 'brk-del', 'Hapus segmen — opsi Break "Hapus segmen"'],
   [['DSN', 'DELSN', 'HAPUSSTR'], 'del-sn', 'Hapus string berdasarkan nomor (satu / beberapa / rentang)'],
@@ -2025,10 +2027,15 @@ function init() {
     ctx.restore();
   });
   // desain lereng & jalan (DSG)
-  DSG.DESIGN_HOOKS.autoRoute = DUI.autoRouteDialog; DSG.DESIGN_HOOKS.targetVol = DUI.targetVolumeDialog;
+  DSG.DESIGN_HOOKS.autoRoute = () => RUI.routeTool(); DSG.DESIGN_HOOKS.fullRoad = () => RUI.open(); DSG.DESIGN_HOOKS.targetVol = DUI.targetVolumeDialog;
   DSG.DESIGN_HOOKS.buildDTM = A.buildDTMFromSource; DSG.DESIGN_HOOKS.sourceSig = A.sourceSig;
   DSG.DESIGN_HOOKS.pick = async () => { const l = await T.pickStrings({ title: 'Desain — klik garis sumber (toe / crest / as jalan)', filter: it => it.type === 'line' && it.pts.length > 1, objects: false, hint: 'klik satu garis lalu Enter' }); return l && l.length ? l[l.length - 1] : null; };
   V.overlays.push((ctx, v) => DSG.drawPreview(ctx, v));
+  // desain jalan lengkap (RUI) + rute otomatis
+  Object.assign(RUI.HOOKS, { pickPoint: T.pickPoint, lastSnap: T.getLastPickSnap, cancelPick: T.cancelPPick });
+  V.overlays.push((ctx, v) => RUI.drawPreview(ctx, v));
+  let ruT = 0; on('selection', () => { if (!RUI.RW.open) return; clearTimeout(ruT); ruT = setTimeout(() => RUI.onSelection(), 120); });
+  on('changed', () => { if (RUI.RW.open) { clearTimeout(ruT); ruT = setTimeout(() => RUI.render(), 200); } });
   // offset / expand string interaktif
   Object.assign(EXU.HOOKS, { pickPoint: T.pickPoint, cancelPick: T.cancelPPick, ensureSel: A.ensureSel, setPreview: A.setPreview, clearPreview: A.clearPreview, sideOfPoint });
   on('changed', () => { if (EXU.EX.open) setTimeout(() => EXU.render(), 0); });
@@ -2111,6 +2118,6 @@ function init() {
   } else window.addEventListener('beforeunload', (e) => { if (S.dirty) { e.preventDefault(); e.returnValue = ''; } });
   LE.setViewCenterFn(() => V.toWorld(V.C));
   LE.setViewAngleFn(() => ({ az: V.az, el: V.el, ex: V.ex }));
-  window.__mg = { S, V, run, emit, A, T, EXU, IMG, LE, LT, AT, OVP, DSG, toolbarMenu, layout: () => LY, togglePanel, reorder: reorderList, effStyle, SEC: { SV: SECV, vw: () => secVW, data: () => sectionData, render: () => renderSection() } };
+  window.__mg = { S, V, run, emit, A, T, EXU, IMG, LE, LT, AT, OVP, DSG, RUI, toolbarMenu, layout: () => LY, togglePanel, reorder: reorderList, effStyle, SEC: { SV: SECV, vw: () => secVW, data: () => sectionData, render: () => renderSection() } };
 }
 window.addEventListener('DOMContentLoaded', init);

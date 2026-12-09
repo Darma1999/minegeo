@@ -165,7 +165,7 @@ export function apply() {
   toast(`${DS.tab === 'bench' ? 'Desain lereng' : 'Desain jalan'}: ${made.length} string → layer "${ly.name}"${dtm ? ' + DTM desain' : ''}`, 'ok');
   return { layer: ly, items: made, dtm };
 }
-export const DESIGN_HOOKS = { buildDTM: null, sourceSig: null, pick: null, autoRoute: null, targetVol: null };
+export const DESIGN_HOOKS = { buildDTM: null, sourceSig: null, pick: null, autoRoute: null, targetVol: null, fullRoad: null };
 
 // ---------- jendela ----------
 export function openDesign(tab) {
@@ -265,7 +265,7 @@ export function render() {
   }
   el.innerHTML = `<div class="sphead" title="Seret untuk memindah, tarik sudut kanan-bawah untuk ubah ukuran"><b>Desain lereng & jalan</b><span class="spcmd">DSG</span><button class="spx ib" data-a="close" title="Tutup (Esc)">✕</button></div>
     <div class="dsbody">
-    <div class="spchips dstabs"><button class="chip ${DS.tab === 'bench' ? 'on' : ''}" data-a="tab" data-v="bench">Lereng berjenjang</button><button class="chip ${DS.tab === 'road' ? 'on' : ''}" data-a="tab" data-v="road">Jalan</button></div>
+    <div class="spchips dstabs"><button class="chip ${DS.tab === 'bench' ? 'on' : ''}" data-a="tab" data-v="bench">Lereng berjenjang</button><button class="chip ${DS.tab === 'road' ? 'on' : ''}" data-a="tab" data-v="road">Jalan sederhana</button><button class="chip" data-a="fullroad" title="Desain jalan lengkap: kendaraan & kecepatan, tikungan, superelevasi, tanggul, lereng berjenjang (ROAD)">Desain jalan lengkap →</button></div>
     <div class="dssrc"><div>Garis sumber: ${srcTxt}</div><div class="row"><button class="btn" data-a="usesel">Pakai seleksi</button><button class="btn" data-a="pick">Pilih di peta</button>${chk('follow', 'Ikuti seleksi', DS.follow)}</div></div>
     ${body}
     <div class="dsout"><div class="muted" style="font-weight:600">Hasil</div><div class="dsgrid">
@@ -295,6 +295,7 @@ function onClick(e) {
   if (a === 'radd') { const k = t.dataset.side + 'Rows'; const R0 = DS.road[k] || []; DS.road[k] = [...R0, { ...(R0[R0.length - 1] || { h: 5, a: 45, w: 2 }) }]; return render(); }
   if (a === 'rdel') { const k = t.dataset.side + 'Rows'; DS.road[k] = (DS.road[k] || []).filter((_, i) => i !== +t.dataset.i); return render(); }
   if (a === 'balance') { const s = srcItem(); if (!s) return; const q = balanceRoadZ0(s, DS.road); if (q.err) toast(q.err, 'warn'); else { DS.road.z0 = +q.z0.toFixed(3); DS.road.balance = true; toast(`Z awal ${fmt(q.z0, 3)} m → galian ≈ timbunan`, 'ok'); } return render(); }
+  if (a === 'fullroad') { if (DESIGN_HOOKS.fullRoad) { closeDesign(); DESIGN_HOOKS.fullRoad(); } return; }
   if (a === 'autoroute') { if (DESIGN_HOOKS.autoRoute) DESIGN_HOOKS.autoRoute(); return; }
   if (a === 'targetvol') { if (DESIGN_HOOKS.targetVol) DESIGN_HOOKS.targetVol(); return; }
   if (a === 'apply') { apply(); return render(); }

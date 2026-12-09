@@ -36,6 +36,8 @@ const UPC = createRequire(import.meta.url)('../updater/core.js');
 import * as PD from '../src/js/pitdesign.js';
 import * as EXP from '../src/js/expand.js';
 import * as STY from '../src/js/styles.js';
+import * as RE from '../src/js/roadeng.js';
+import { hybridRoute } from '../src/js/roadroute.js';
 import { readFileSync as rfs } from 'fs';
 
 const R = [];
@@ -1159,6 +1161,92 @@ sec('34. Style per layer (ikut project / style layer sendiri / warna polos)');
   S.settings.colorMode = 'layer'; STY.invalidateStyles();
   checkTrue('Mode warna global "layer" hanya untuk layer ikut project; style layer tetap dipakai', STY.effStyle(LA, it).color === '#00ff00' && STY.effStyle(LB, it).color === '#00ffff');
   S.project.styles = saveS; S.settings.colorMode = saveCM; STY.invalidateStyles();
+}
+
+sec('35. Desain jalan lengkap: parameter kendaraan & kecepatan, alinemen busur, superelevasi, penampang berjenjang, koridor, profil');
+{
+  const P = RE.designParams({ vehicle: 'hd785', speed: 30, lanes: 2, surface: 'gravel' });
+  check('Lebar jalan 2 lajur = 3,5 × lebar HD785 (5,53 m)', 19.36, P.width, 0.006, 'm');
+  checkTrue('R min memenuhi V = √(127 R (e + f)) ≥ kecepatan rencana', RE.safeSpeed(P.Rmin, P.emax / 100, P.f) >= 30 - 1e-9 && P.Rmin >= 10.1);
+  check('Tinggi tanggul = ½ diameter ban (2,7 m)', 1.35, P.bund, 1e-9, 'm');
+  const Pm = RE.designParams({ vehicle: 'hd785', speed: 30 }, { width: 25, Rmin: 60 });
+  checkTrue('Nilai manual menimpa otomatis (lebar 25, R min 60) & otomatis tetap tersimpan', Pm.width === 25 && Pm.Rmin === 60 && Pm.auto.width === P.width);
+  checkTrue('Kecepatan lebih tinggi → R min lebih besar', RE.designParams({ vehicle: 'hd785', speed: 50 }).Rmin > P.Rmin);
+  check('SSD = 0,278·V·t + V²/(254(f+G)) (V 40, t 2,5, f 0,3, G 0)', 0.278 * 40 * 2.5 + 1600 / (254 * 0.3), RE.stoppingDist(40, 0, 2.5, 0.3), 1e-9, 'm');
+  // alinemen: sudut 90° dengan busur R 50
+  const AL = RE.fitAlignment([[0, 0], [200, 0], [200, 200]], 50, { Rmin: 50 });
+  check('Panjang alinemen 90° (2 tangen 150 + busur π/2·50)', 300 + Math.PI / 2 * 50, AL.length, 1e-6, 'm');
+  const m = RE.alignAt(AL, AL.curves[0].sm);
+  check('Titik tengah busur X', 150 + 50 * Math.sin(Math.PI / 4), m.x, 1e-6, 'm');
+  check('Titik tengah busur Y', 50 - 50 * Math.cos(Math.PI / 4), m.y, 1e-6, 'm');
+  let maxJump = 0, maxDh = 0; for (let s = 0.5; s <= AL.length; s += 0.5) { const a = RE.alignAt(AL, s - 0.5), b = RE.alignAt(AL, s); maxJump = Math.max(maxJump, Math.abs(Math.hypot(b.x - a.x, b.y - a.y) - 0.5)); let dh = Math.abs(b.h - a.h); if (dh > Math.PI) dh = 2 * Math.PI - dh; maxDh = Math.max(maxDh, dh); }
+  checkTrue('Alinemen kontinu & halus (tanpa patahan: Δarah per 0,5 m ≤ 0,5/R)', maxJump < 1e-4 && maxDh <= 0.5 / 50 + 1e-9);
+  const AL2 = RE.fitAlignment([[0, 0], [300, 0], [300, 300]], 60, { Rmin: 40 });
+  const SC = RE.superSchedule(AL2, RE.designParams({ vehicle: 'hd785', speed: 30 }), {}), z = SC.list[0];
+  check('Superelevasi transisi: 2/3 di tangen', z.Lr * 2 / 3, z.c.s0 - z.f0, 1e-6, 'm');
+  check('Superelevasi transisi: 1/3 di busur', z.Lr / 3, z.fIn - z.c.s0, 1e-6, 'm');
+  const sm = RE.superAt(SC, z.c.sm, 'crown');
+  checkTrue('Di tengah tikungan penampang miring satu bidang (gL = −gR, |g| = e)', Math.abs(sm.gL + sm.gR) < 1e-9 && Math.abs(Math.abs(sm.gL) - z.e) < 1e-9 && sm.wL + sm.wR > 0);
+  const sn = RE.superAt(SC, 50, 'crown'); checkTrue('Di tangen jauh: crossfall normal punggung (kedua sisi turun nc)', Math.abs(sn.gL + 0.03) < 1e-9 && Math.abs(sn.gR + 0.03) < 1e-9);
+  checkTrue('Laju superelevasi: R = R min → e maks; R besar → crossfall normal', Math.abs(RE.superRate(P.Rmin, P) - P.emax / 100) < 1e-12 && Math.abs(RE.superRate(1e5, P) - P.nc / 100) < 1e-12);
+  // penampang berjenjang: kanan naik 0,8 (galian), kiri turun 0,3 (timbunan)
+  const zg = (x, y) => y < 0 ? 100 - 0.8 * y : 100 - 0.3 * y;
+  const Tm = { W: 20, bund: 'fill', bundH: 1.35, bundM: 1.5, ditch: 'cut', ditchD: 0.5, ditchW: 1.5, cut: { rows: [{ h: 10, a: 60, w: 5 }] }, fill: { rows: [{ h: 5, a: 37, w: 4 }] }, maxD: 200 };
+  const sec = RE.buildSection({ x: 0, y: 0, h: 0, z: 100, gL: -0.03, gR: -0.03, wL: 0, wR: 0 }, Tm, zg);
+  const by = (c, side) => sec.line.filter(p => p.code === c && Math.sign(p.u) === side)[0];
+  const dO = by('DITCHO', 1), c1 = by('CREST1', 1), t2 = by('TOE2', 1), dR = by('DAY', 1), dL = by('DAY', -1), b = by('BUND', -1);
+  checkTrue('Penampang punya parit (sisi galian), tanggul (sisi timbunan), crest/toe jenjang & daylight', !!(dO && c1 && t2 && dR && dL && b));
+  check('Tinggi jenjang galian pertama', 10, c1.z - dO.z, 1e-9, 'm');
+  check('Kemiringan lereng galian = tan 60°', Math.tan(60 * Math.PI / 180), (c1.z - dO.z) / (c1.u - dO.u), 1e-9, '');
+  check('Lebar berm galian', 5, t2.u - c1.u, 1e-9, 'm');
+  check('Daylight kanan tepat di tanah', zg(0, -dR.u), dR.z, 1e-6, 'm');
+  check('Daylight kiri tepat di tanah', zg(0, -dL.u), dL.z, 1e-6, 'm');
+  check('Tinggi tanggul pengaman', 1.35, b.z - by('EOP', -1).z, 1e-9, 'm');
+  checkTrue('Luas galian & timbunan > 0, tidak ada miss', sec.cutA > 0 && sec.fillA > 0 && !sec.missL && !sec.missR);
+  const secMiss = RE.buildSection({ x: 0, y: 0, h: 0, z: 100, gL: -0.03, gR: -0.03, wL: 0, wR: 0 }, { ...Tm, maxD: 15 }, zg);
+  const lastL = secMiss.line[0], bo = secMiss.line.find(p => p.code === 'BUNDO');
+  checkTrue('Daylight tidak ketemu: berhenti di titik terakhir (tanpa spike) & ditandai', secMiss.missL && Math.abs(lastL.u - bo.u) <= 15 + 1e-6);
+  // koridor lengkap pada bidang miring
+  const zP = (x, y) => 100 + 0.05 * x + 0.1 * y;
+  const C = RE.buildCorridor({ AL, zAt: zP, P, T: { ...Tm, W: P.width, cut: { rows: [{ h: 10, a: 60, w: 5 }] }, fill: { rows: [{ h: 10, a: 37, w: 5 }] }, maxD: 150 }, profile: (s) => 100 + 0.02 * s, interval: 10 });
+  const codes = new Set(C.feats.map(f => f.code));
+  checkTrue('Feature line: CL, EOP kiri/kanan, CREST/TOE jenjang & daylight tersambung antar stasiun', ['CL', 'EOP_L', 'EOP_R', 'DAY_L', 'DAY_R'].every(c => codes.has(c)) && [...codes].some(c => /^CREST\d_/.test(c)) && [...codes].some(c => /^TOE\d_/.test(c)));
+  let spike = 0; for (const f of C.feats) for (let i = 1; i < f.pts.length; i++) spike = Math.max(spike, Math.hypot(f.pts[i][0] - f.pts[i - 1][0], f.pts[i][1] - f.pts[i - 1][1]));
+  checkTrue(`Tanpa spike: jarak titik berurutan feature line ≤ 40 m (maks ${spike.toFixed(1)} m)`, spike <= 40);
+  const last = C.stations.at(-1); check('Volume kumulatif = total galian', C.cut, last.cumCut, 1e-9, 'm³');
+  const tin = RE.corridorTIN(C.feats);
+  checkTrue('DTM desain dari feature line (CDT) terbentuk', tin.tris.length > 100);
+  // profil optimal (DP)
+  const Ss = [], zgs = []; for (let s = 0; s <= 500; s += 10) { Ss.push(s); zgs.push(100 + 20 * Math.sin(s / 60)); }
+  const Z = RE.optimizeProfile(Ss, zgs, { G: 0.08, zs: 100, ze: 110, W: 25 });
+  let gm = 0; for (let i = 1; i < Ss.length; i++) gm = Math.max(gm, Math.abs(Z[i] - Z[i - 1]) / 10);
+  checkTrue(`Profil optimal: grade ≤ 8 % (maks ${(gm * 100).toFixed(3)} %) & ujung tetap`, gm <= 0.08 + 1e-9 && Math.abs(Z[0] - 100) < 1e-9 && Math.abs(Z.at(-1) - 110) < 1e-9);
+  let devFlat = 0, devOpt = 0; Ss.forEach((s, i) => { devOpt += Math.abs(Z[i] - zgs[i]); devFlat += Math.abs(100 + s / 50 - zgs[i]); });
+  checkTrue('Profil optimal lebih dekat ke tanah dari grade tetap', devOpt < devFlat);
+  const vp = RE.vcProfile([[0, 100], [200, 110], [400, 100]], { crest: 10, sag: 10 }, 10);
+  check('Lengkung vertikal cembung: L = K·A = 100 m, elevasi di PVI = 110 − A·L/800', 110 - 10 * 100 / 800, vp.zAt(200), 1e-9, 'm');
+  check('Lengkung vertikal menyinggung tangen di PVC', 107.5, vp.zAt(150), 1e-9, 'm');
+}
+
+sec('36. Rute jalan otomatis (Hybrid A*): titik akhir tercapai, grade, jari-jari, kontinu');
+{
+  const zAt = (x, y) => (x < -800 || x > 1800 || y < -800 || y > 1800) ? null : 600 + 0.25 * y + 12 * Math.sin(x / 60) * Math.cos(y / 80);
+  const A = [0, 0], B = [400, 700];
+  const r = hybridRoute(zAt, A, B, { G: 0.12, Rmin: 30, Rsw: 15, W: 20 });
+  const e = r.pts.at(-1);
+  check('Rute sampai titik akhir (X)', B[0], e[0], 1e-6, 'm');
+  check('Rute sampai titik akhir (Y)', B[1], e[1], 1e-6, 'm');
+  check('Z akhir = Z target', zAt(...B), r.zEnd, 1e-6, 'm');
+  checkTrue(`Panjang ≥ panjang minimum untuk grade (${r.length.toFixed(0)} ≥ ${r.reqLen.toFixed(0)} m) → serpentin otomatis`, r.length >= r.reqLen - 1e-6 && r.length > r.straight);
+  checkTrue(`Grade maks ≤ 12 % (${r.gradeMax.toFixed(2)} %)`, r.gradeMax <= 12 + 1e-6);
+  checkTrue(`Jari-jari terkecil ≥ R switchback 15 m (${r.minR.toFixed(1)} m)`, r.minR >= 15 - 1e-6);
+  let gap = 0; for (let i = 1; i < r.AL.els.length; i++) { const a = RE.alignAt(r.AL, r.AL.els[i].s0 - 1e-6), b = RE.alignAt(r.AL, r.AL.els[i].s0 + 1e-6); gap = Math.max(gap, Math.hypot(a.x - b.x, a.y - b.y)); }
+  checkTrue('Elemen rute (garis + busur) tersambung kontinu', gap < 1e-3);
+  const r2 = hybridRoute(zAt, [0, 0], [500, 0], { G: 0.1, Rmin: 30, Rsw: 15, W: 20, startH: Math.PI / 2 });
+  const h0 = RE.alignAt(r2.AL, 0.01).h;
+  checkTrue('Menyambung ujung jalan lama: arah awal mengikuti jalan (90°)', Math.abs(Math.atan2(Math.sin(h0 - Math.PI / 2), Math.cos(h0 - Math.PI / 2))) < 0.02);
+  let threw = ''; try { hybridRoute(zAt, [0, 0], [0, 0], { G: 0.1, Rmin: 30 }); } catch (err) { threw = err.message; }
+  checkTrue('Titik awal = akhir → pesan galat jelas', /sama/.test(threw));
 }
 
 const pass = R.filter(r => r.ok).length;

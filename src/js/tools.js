@@ -944,7 +944,7 @@ function onDown(e, sx, sy) {
   if (isTrimTool(t)) { fence = { x0: sx, y0: sy, x1: sx, y1: sy, pending: true, mode: trimModeOf(e) }; return; }
   if (t === 'pan') { drag = { kind: 'pan', x: sx, y: sy }; return; }
   if (SH.isShapeTool(t)) { const s = snapAt(sx, sy); let p = s.p; if (s.kind === 'plane' && S.project.dtms.some(d => d.visible)) { const w = V.surfaceAt(sx, sy); if (w) p = [p[0], p[1], w[2]]; } SH.shapeClick(p); emitDig(); return; }
-  if (t === 'ppoint' && ppick) { const s = snapAt(sx, sy); let p = s.p; if (s.kind === 'plane') { const w = V.surfaceAt(sx, sy); if (w) p = w; } const r = ppick; ppick = null; S.tool = r.prevTool || 'select'; emit('tool', S.tool); V.render(); r.resolve(p.slice(0, 3)); return; }
+  if (t === 'ppoint' && ppick) { const s = snapAt(sx, sy); lastPickSnap = s; let p = s.p; if (s.kind === 'plane') { const w = V.surfaceAt(sx, sy); if (w) p = w; } const r = ppick; ppick = null; S.tool = r.prevTool || 'select'; emit('tool', S.tool); V.render(); r.resolve(p.slice(0, 3)); return; }
   if (t === 'tridel') { box = { x0: sx, y0: sy, x1: sx, y1: sy, pending: true, tri: true }; return; }
   if (t === 'pick' && pick && pick.objects) { box = { x0: sx, y0: sy, x1: sx, y1: sy, pending: true, pick: true }; return; }
   if (t === 'pick' && pick) {
@@ -1495,9 +1495,13 @@ export function pickPoint(prompt = 'Klik titik di layar', onMove = null, opts = 
   });
 }
 export const getPPick = () => ppick;
+// snap terakhir saat klik titik pada pickPoint (untuk tahu titik menempel ke ujung / segmen string mana)
+let lastPickSnap = null;
+export const getLastPickSnap = () => lastPickSnap;
+export function clearLastPickSnap() { lastPickSnap = null; }
 export function cancelPPick() { if (!ppick) return; const r = ppick; ppick = null; S.tool = r.prevTool || 'select'; emit('tool', S.tool); r.resolve(null); }
 export function feedPPickValue(v) { return feedPPick(v); }
-export function feedPPick(p) { if (!ppick) return false; const r = ppick; ppick = null; S.tool = r.prevTool || 'select'; emit('tool', S.tool); r.resolve(p); return true; }
+export function feedPPick(p) { lastPickSnap = null; if (!ppick) return false; const r = ppick; ppick = null; S.tool = r.prevTool || 'select'; emit('tool', S.tool); r.resolve(p); return true; }
 export function finishPick(ok) {
   if (!pick) return;
   const p = pick; pick = null;

@@ -206,6 +206,7 @@ export const CMD_ICON = {
   'trime-all': C('<path d="M4 3v18M10 3v18M16 3v18" stroke-width="2.2"/><path d="M2 12h20" stroke-dasharray="2 2" opacity=".55"/>'),
   'trime-sel': C('<path d="M6 3v18" stroke-width="2.4"/><path d="M14 3v18" opacity=".35"/><path d="M2 12h12" stroke-dasharray="2 2" opacity=".55"/>', B.cursor),
   route: C('<path d="M2 19l5-4 5 2 9-7" opacity=".4"/><circle cx="4" cy="5" r="2"/><circle cx="20" cy="19" r="2"/><path d="M6 5h5a3 3 0 010 6H9a3 3 0 000 6h9"/>'),
+  'design-road-simple': C('<path d="M8 21l2-18M16 21l-2-18"/><path d="M12 6v2M12 11v2M12 16v2" opacity=".6"/><path d="M3 21h18" opacity=".45"/>'),
   tvol: C('<path d="M2 8h20l-4 10H6z"/><path d="M6 13h12" stroke-dasharray="1.8 1.8" opacity=".6"/><path d="M12 2v4M10 4h4"/>'),
   'solid-new': C('<path d="M12 2.5l8 4.5v9l-8 4.5-8-4.5V7z"/><path d="M12 12l8-5M12 12v9.5M12 12L4 7"/>', B.plus),
   'solid-an': C('<path d="M10 2.5l7 4v8l-7 4-7-4v-8z"/><path d="M10 10.5l7-4M10 10.5v8M10 10.5L3 6.5"/>', B.info),
