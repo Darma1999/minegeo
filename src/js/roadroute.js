@@ -4,7 +4,7 @@
 // timbunan + belokan. Rute hanya dianggap sampai bila titik akhir tercapai DENGAN Z akhir yang bisa dicapai (grade ≤ maks),
 // jadi bila beda tinggi besar, rute otomatis memanjang / berkelok (serpentin) — tidak berhenti di tengah.
 // Hasil berupa elemen alinemen (garis + busur) yang halus, lalu profil dioptimalkan (galian / timbunan minimum).
-import { alignFromEls, mergeEls, alignAt, optimizeProfile, densify } from './roadeng.js';
+import { alignFromEls, mergeEls, alignAt, optimizeProfile, densify, smoothAlign, crossSlopes, seedField } from './roadeng.js';
 const TAU = Math.PI * 2;
 
 class Heap {
@@ -15,8 +15,15 @@ class Heap {
 }
 
 // A, B: [x, y]; o: { G (fraksi), Rmin, Rsw, W (lebar), zA, zB, startH (rad), startHs ([rad]), endH (rad, arah tiba),
-//   bbox [x0,y0,x1,y1], margin, earthW, turnW, swPen, nb, maxStates }
+//   bbox [x0,y0,x1,y1], margin, earthW, turnW, swPen, nb, maxStates, guide [[x,y]…] (garis panduan), guideW, smooth }
 export function hybridRoute(zAt, A, B, o = {}) {
+  // garis panduan terlalu ketat bisa membuat pencarian buntu (elevasi tidak bisa dicapai tanpa menjauh dari garis):
+  // coba ulang dengan panduan lebih longgar, lalu tanpa panduan
+  if (o.guide && o.guide.length >= 2 && !o._gtry) {
+    const w0 = o.guideW ?? 1.5; let err = null;
+    for (const w of [w0, w0 * 0.3, w0 * 0.1]) { try { const r = hybridRoute(zAt, A, B, { ...o, guideW: w, _gtry: 1 }); r.guideW = w; return r; } catch (e) { err = e; } }
+    try { const r = hybridRoute(zAt, A, B, { ...o, guide: null, _gtry: 1 }); r.guideW = 0; return r; } catch (e) { throw err || e; }
+  }
   const G = Math.max(0.005, o.G ?? 0.1), Rmin = Math.max(5, o.Rmin ?? 30), Rsw = Math.max(3, Math.min(Rmin, o.Rsw ?? Rmin / 2)), W = o.W ?? 20;
   const NB = o.nb || 36, dth = TAU / NB, Ls = Rmin * dth;
   // arah awal tetap (menyambung jalan lama) yang tidak jatuh tepat di kelas arah: putar bidang pencarian agar arah awal = 0
@@ -25,7 +32,7 @@ export function hybridRoute(zAt, A, B, o = {}) {
     const r = o.startH, c = Math.cos(r), sn = Math.sin(r);
     const toL = (p) => [(p[0] - A[0]) * c + (p[1] - A[1]) * sn, -(p[0] - A[0]) * sn + (p[1] - A[1]) * c];
     const toW = (p) => [A[0] + p[0] * c - p[1] * sn, A[1] + p[0] * sn + p[1] * c];
-    const res = hybridRoute((x, y) => { const w = toW([x, y]); return zAt(w[0], w[1]); }, [0, 0], toL(B), { ...o, startH: 0, endH: o.endH != null ? o.endH - r : null, bbox: undefined, _rot: true });
+    const res = hybridRoute((x, y) => { const w = toW([x, y]); return zAt(w[0], w[1]); }, [0, 0], toL(B), { ...o, startH: 0, endH: o.endH != null ? o.endH - r : null, bbox: undefined, guide: o.guide ? o.guide.map(toL) : undefined, _rot: true });
     const els = res.AL.els.map(e => { const q = { ...e }; delete q.s0; delete q.s1; if (q.t === 'L') { q.a = toW(q.a); q.b = toW(q.b); } else { q.c = toW(q.c); q.a0 += r; if (q.ts) q.ts = toW(q.ts); if (q.te) q.te = toW(q.te); } return q; });
     els[els.length - 1].t === 'L' ? (els[els.length - 1].b = [B[0], B[1]]) : 0;
     const AL = alignFromEls(els);
@@ -50,6 +57,16 @@ export function hybridRoute(zAt, A, B, o = {}) {
     const tx = fx - i, ty = fy - j, k = j * nzx + i;
     return (Zr[k] * (1 - tx) + Zr[k + 1] * tx) * (1 - ty) + (Zr[k + nzx] * (1 - tx) + Zr[k + nzx + 1] * tx) * ty;
   };
+  // garis panduan (opsional): rute dibiaskan mengikuti garis yang sudah ada (koridor ± lebar jalan bebas biaya)
+  let guideD = null;
+  if (o.guide && o.guide.length >= 2) {
+    const gx = [], gy = [];
+    for (let i = 1; i < o.guide.length; i++) { const a = o.guide[i - 1], b = o.guide[i], L = Math.hypot(b[0] - a[0], b[1] - a[1]), n = Math.max(1, Math.ceil(L / 2)); for (let k = 0; k < n; k++) { gx.push(a[0] + (b[0] - a[0]) * k / n); gy.push(a[1] + (b[1] - a[1]) * k / n); } }
+    gx.push(o.guide.at(-1)[0]); gy.push(o.guide.at(-1)[1]);
+    const nf = seedField(gx, gy, x0, y0, x1, y1, Math.max(cz, 2));
+    guideD = (x, y) => { const r = nf(x, y); return r ? r.d : 0; };
+  }
+  const guideW = o.guideW ?? 1.5, hW = o.hWeight ?? (guideD ? 1 + Math.min(0.6, guideW * 0.2) : 1);   // A* berbobot bila ada panduan (pencarian lebih cepat)
   // grid keadaan
   let cb = Ls * 0.9;
   const maxStates = o.maxStates ?? 3.2e6;
@@ -59,6 +76,7 @@ export function hybridRoute(zAt, A, B, o = {}) {
   const key = (x, y, hb) => { const i = Math.round((x - x0) / cb), j = Math.round((y - y0) / cb); if (i < 0 || j < 0 || i >= nx || j >= ny) return -1; return ((j * nx + i) * NB) + ((hb % NB) + NB) % NB; };
   // langkah: 0 lurus, ±1 busur R min, ±2.. busur lebih kecil (tikungan balik) bila R ≥ R switchback
   const P = [0, 1, -1]; for (let m = 2; m <= 4; m++) if (Rmin / m >= Rsw - 1e-9) P.push(m, -m);
+  const xoff = W / 2 + 6;
   const earthW = o.earthW ?? 1, turnW = o.turnW ?? 0.04, swPen = o.swPen ?? 0.6, chgW = o.chgW ?? 0.12;   // chgW: ganti arah belok (cegah liuk-liuk)
   const hfun = (x, y, z) => Math.max(Math.hypot(B[0] - x, B[1] - y), Math.abs(z - zB) / G);
   const heap = new Heap();
@@ -91,10 +109,15 @@ export function hybridRoute(zAt, A, B, o = {}) {
       const rem = Math.hypot(B[0] - nxp, B[1] - nyp);
       const need = Math.abs(nz - zB) - G * rem; if (need > 0) nz += Math.sign(zB - nz) * Math.min(need, G * Ls * 2 - Math.abs(nz - z));
       nz = Math.max(z - G * Ls, Math.min(z + G * Ls, nz));
-      const dep = Math.abs(zt - nz), depm = Math.abs(zm - (z + nz) / 2);
-      const c = Ls * (1 + earthW * 0.25 * ((dep + depm) / 2) * (1 + (dep + depm) / 2 / Math.max(5, W)) + turnW * Math.abs(m) + chgW * Math.abs(m - prim[k]) + (Math.abs(m) >= 2 ? swPen : 0));
+      // kedalaman galian / timbunan di as DAN di kedua sisi (kemiringan melintang): rute lebih suka menyusur kontur
+      const thm = th + (m === 0 ? 0 : m * dth / 2), ox = -Math.sin(thm) * xoff, oy = Math.cos(thm) * xoff, zdm = (z + nz) / 2;
+      const zl = zg(mx + ox, my + oy), zr = zg(mx - ox, my - oy);
+      const dep = Math.abs(zt - nz), depm = Math.abs(zm - zdm), depx = (zl === zl ? Math.abs(zl - zdm) : depm) / 2 + (zr === zr ? Math.abs(zr - zdm) : depm) / 2;
+      const de = (dep + depm) / 2 * 0.6 + depx * 0.4;
+      const gpen = guideD ? guideW * Math.max(0, guideD(mx, my) - W / 2) / W : 0;
+      const c = Ls * (1 + earthW * 0.25 * de * (1 + de / Math.max(5, W)) + turnW * Math.abs(m) + chgW * Math.abs(m - prim[k]) + (Math.abs(m) >= 2 ? swPen : 0) + gpen);
       const ng = gS[k] + c;
-      if (ng < gS[nk]) { gS[nk] = ng; par[nk] = k; sx[nk] = nxp - x0; sy[nk] = nyp - y0; szz[nk] = nz; prim[nk] = m; heap.push(ng + hfun(nxp, nyp, nz), nk); }
+      if (ng < gS[nk]) { gS[nk] = ng; par[nk] = k; sx[nk] = nxp - x0; sy[nk] = nyp - y0; szz[nk] = nz; prim[nk] = m; heap.push(ng + hW * hfun(nxp, nyp, nz), nk); }
     }
   }
   if (goal < 0) {
@@ -118,11 +141,27 @@ export function hybridRoute(zAt, A, B, o = {}) {
   const dl = Math.hypot(B[0] - lx, B[1] - ly);
   if (dl > 1e-6) els.push({ t: 'L', a: [lx, ly], b: [B[0], B[1]], len: dl });
   let AL = alignFromEls(mergeEls(fixChain(els)));
+  // haluskan: rangkaian potongan pendek → alinemen PI (busur R min / R switchback), tetap dekat jalur hasil pencarian;
+  // dipakai hanya bila panjangnya masih cukup untuk grade & seluruhnya di dalam DTM
+  let smoothed = false;
+  if (o.smooth !== false && AL.length > Rmin) {
+    const dense = []; for (let s = 0; s < AL.length; s += 1) { const p = alignAt(AL, s); dense.push([p.x, p.y]); } dense.push([B[0], B[1]]);
+    // makin kecil faktor → makin sedikit pergeseran (panjang & posisi lebih dekat jalur pencarian)
+    for (const f of [1, 0.5, 0.25]) {
+      try {
+        const mm = (o.maxMove ?? Math.max(3, Rmin * 0.35)) * f;
+        const sm = smoothAlign(dense, { Rmin, Rsw, lockStart: o.startH != null || !!(o.startHs && o.startHs.length), lockEnd: o.endH != null, maxMove: mm, tol: Math.max(0.3, Rmin * 0.08 * f) });
+        const A2 = sm.AL; let ok = A2 && A2.length >= Lreq * 1.002 && A2.curves.every(c => c.R >= Rsw * 0.99);
+        if (ok) for (let s = 0; s <= A2.length && ok; s += 4) { const p = alignAt(A2, s); if (!(zg(p.x, p.y) === zg(p.x, p.y)) && zAt(p.x, p.y) == null) ok = false; }
+        if (ok) { AL = A2; smoothed = true; break; }
+      } catch { /* coba faktor berikutnya / tetap pakai jalur mentah */ }
+    }
+  }
   // profil akhir: optimasi galian / timbunan, ujung tetap
   const iv = Math.max(2, Math.min(10, AL.length / 200));
   const S = []; for (let s = 0; s < AL.length; s += iv) S.push(s); S.push(AL.length);
   const zgS = S.map(s => { const p = alignAt(AL, s); const z = zg(p.x, p.y); return z === z ? z : (zAt(p.x, p.y) ?? zA); });
-  let Z = optimizeProfile(S, zgS, { G: G * 0.999, zs: zA, ze: zB, W, aCut: o.aCut ?? 60, aFill: o.aFill ?? 37 });
+  let Z = optimizeProfile(S, zgS, { G: G * 0.999, zs: zA, ze: zB, W, aCut: o.aCut ?? 60, aFill: o.aFill ?? 37, xs: crossSlopes(AL, S, (x, y) => { const v = zg(x, y); return v === v ? v : zAt(x, y); }, W) });
   if (!Z) { // cadangan: Z dari pencarian
     const cum = [0]; for (let i = 0; i < AL.els.length; i++) cum.push(cum[i] + AL.els[i].len);
     Z = S.map(s => zA + (zB - zA) * s / AL.length);
@@ -133,7 +172,7 @@ export function hybridRoute(zAt, A, B, o = {}) {
   for (let i = 1; i < S.length; i++) gmax = Math.max(gmax, Math.abs(Z[i] - Z[i - 1]) / Math.max(1e-9, S[i] - S[i - 1]));
   S.forEach((s, i) => { const d = zgS[i] - Z[i]; if (d > maxCut) maxCut = d; if (-d > maxFill) maxFill = -d; });
   const minR = AL.els.filter(e => e.t === 'A').reduce((m, e) => Math.min(m, e.R), Infinity);
-  return { AL, els: AL.els, pts, prof, S, Z, length: AL.length, straight: D, zStart: zA, zEnd: Z[Z.length - 1], reqLen: Lreq, gradeMax: gmax * 100, maxCut, maxFill, minR, iter, overlaps: overlapCheck(pts, W) };
+  return { AL, els: AL.els, pts, prof, S, Z, smoothed, length: AL.length, straight: D, zStart: zA, zEnd: Z[Z.length - 1], reqLen: Lreq, gradeMax: gmax * 100, maxCut, maxFill, minR, iter, overlaps: overlapCheck(pts, W) };
 }
 // pastikan ujung tiap elemen menyambung tepat ke awal elemen berikutnya (hindari celah pembulatan)
 function fixChain(els) {

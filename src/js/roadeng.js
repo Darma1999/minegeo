@@ -100,8 +100,9 @@ export function fitAlignment(PI, R, o = {}) {
     const cr = u1[0] * u2[1] - u1[1] * u2[0], dt = u1[0] * u2[0] + u1[1] * u2[1];
     const delta = Math.atan2(cr, dt);                                  // + kiri, − kanan
     if (Math.abs(delta) < 1e-4) { cv.push(null); continue; }
-    const want = (Math.abs(delta) >= swA ? Math.max(Rsw, Math.min(R, o.Rswitch ?? R)) : R);
-    cv.push({ i, delta, R: want, T: want * Math.tan(Math.abs(delta) / 2) });
+    const isSw = o.swPi ? !!o.swPi[i] : Math.abs(delta) >= swA;
+    const want = o.Rpi && o.Rpi[i] > 0 ? o.Rpi[i] : (isSw ? Math.max(Rsw, Math.min(R, o.Rswitch ?? R)) : R);
+    cv.push({ i, delta, R: want, T: want * Math.tan(Math.abs(delta) / 2), sw: isSw });
   }
   // batasi panjang tangen agar busur tidak saling tumpang: tiap segmen dibagi sebanding kebutuhan kedua ujungnya
   for (let pass = 0; pass < 4; pass++) {
@@ -127,7 +128,7 @@ export function fitAlignment(PI, R, o = {}) {
     const a0 = Math.atan2(ts[1] - ctr[1], ts[0] - ctr[0]);
     const arc = { t: 'A', c: ctr, R: c.R, a0, da: c.delta, dir, len: c.R * Math.abs(c.delta), pi: i, ts, te, delta: c.delta };
     els.push(arc);
-    curves.push({ pi: i, x: B[0], y: B[1], delta: c.delta, R: c.R, T: c.T, len: arc.len, el: els.length - 1, below: c.R < Rmin * 0.995, switchback: Math.abs(c.delta) >= swA, belowSw: c.R < Rsw * 0.995 });
+    curves.push({ pi: i, x: B[0], y: B[1], delta: c.delta, R: c.R, T: c.T, len: arc.len, el: els.length - 1, below: c.R < Rmin * 0.995, switchback: c.sw, belowSw: c.R < Rsw * 0.995 });
     cur = te;
   }
   const last = PI[n - 1];
@@ -136,6 +137,69 @@ export function fitAlignment(PI, R, o = {}) {
   for (const c of curves) { const e = els[c.el]; c.s0 = e.s0; c.s1 = e.s1; c.sm = (e.s0 + e.s1) / 2; }
   return { els, curves, length: s };
 }
+// HALUSKAN jalur rapat (mis. hasil Hybrid A* yang tersusun dari potongan pendek) menjadi alinemen PI yang rapi:
+// Douglas–Peucker → busur di tiap PI (R min; kelompok belokan searah dengan total ≥ swAngle = tikungan balik pakai R sw)
+// → PI yang busurnya tidak muat digabung dengan tetangganya (perpotongan tangen luar) / dibuang bila belokannya kecil.
+// P: [[x,y],…]; o: { Rmin, Rsw, swAngle (°), tol, lockStart (titik ke-2 dikunci → arah awal tetap), lockEnd }
+export function smoothAlign(P, o = {}) {
+  const Rmin = o.Rmin ?? 30, Rsw = Math.min(Rmin, o.Rsw ?? Rmin / 2), swA = (o.swAngle ?? 120) * D2R;
+  const tol = o.tol ?? Math.max(0.5, Rmin * 0.08), maxMove = o.maxMove ?? Math.max(3, Rmin * 0.35);
+  // jarak ke jalur asli (hash grid) — perubahan hanya diterima bila geometri baru tetap dekat jalur asli
+  const hc = Math.max(2, maxMove), H = new Map(), hk = (i, j) => i * 73856093 ^ j * 19349663;
+  P.forEach((p, i) => { if (i) { const a = P[i - 1], L = Math.hypot(p[0] - a[0], p[1] - a[1]), n = Math.max(1, Math.ceil(L / (hc / 2))); for (let k = 0; k <= n; k++) { const x = a[0] + (p[0] - a[0]) * k / n, y = a[1] + (p[1] - a[1]) * k / n, key = hk(Math.floor(x / hc), Math.floor(y / hc)); if (!H.has(key)) H.set(key, []); H.get(key).push(x, y); } } });
+  const near = (x, y) => { const i0 = Math.floor(x / hc), j0 = Math.floor(y / hc); for (let i = i0 - 1; i <= i0 + 1; i++) for (let j = j0 - 1; j <= j0 + 1; j++) { const b = H.get(hk(i, j)); if (b) for (let k = 0; k < b.length; k += 2) if (Math.hypot(b[k] - x, b[k + 1] - y) <= maxMove) return true; } return false; };
+  const segNear = (a, b) => { const L = Math.hypot(b[0] - a[0], b[1] - a[1]), n = Math.max(1, Math.ceil(L / 2)); for (let k = 0; k <= n; k++) if (!near(a[0] + (b[0] - a[0]) * k / n, a[1] + (b[1] - a[1]) * k / n)) return false; return true; };
+  const idx = simplifyIdx(P, tol);
+  let PI = idx.map(i => [P[i][0], P[i][1]]), lock = PI.map((_, i) => i === 0 || i === PI.length - 1), acc = PI.map(() => false);
+  // arah awal / akhir tetap: sisipkan titik bantu terkunci di sepanjang arah asli
+  const ins = (at, pt) => { PI.splice(at, 0, pt); lock.splice(at, 0, true); acc.splice(at, 0, false); };
+  const del = (at, k, ...rep) => { PI.splice(at, k, ...rep); lock.splice(at, k, ...rep.map(() => false)); acc.splice(at, k, ...rep.map(() => false)); };
+  if (o.lockStart && PI.length >= 2 && P.length >= 2) { const h = Math.atan2(P[1][1] - P[0][1], P[1][0] - P[0][0]), d = Math.min(8, Math.hypot(PI[1][0] - PI[0][0], PI[1][1] - PI[0][1]) / 3); ins(1, [PI[0][0] + Math.cos(h) * d, PI[0][1] + Math.sin(h) * d]); }
+  if (o.lockEnd && PI.length >= 2 && P.length >= 2) { const n = P.length, h = Math.atan2(P[n - 1][1] - P[n - 2][1], P[n - 1][0] - P[n - 2][0]), m = PI.length, d = Math.min(8, Math.hypot(PI[m - 1][0] - PI[m - 2][0], PI[m - 1][1] - PI[m - 2][1]) / 3); ins(m - 1, [PI[m - 1][0] - Math.cos(h) * d, PI[m - 1][1] - Math.sin(h) * d]); }
+  const turn = (i) => { const a = PI[i - 1], b = PI[i], c = PI[i + 1]; const u1 = Math.atan2(b[1] - a[1], b[0] - a[0]), u2 = Math.atan2(c[1] - b[1], c[0] - b[0]); let d = u2 - u1; while (d > Math.PI) d -= TAU; while (d < -Math.PI) d += TAU; return d; };
+  const segL = (i) => Math.hypot(PI[i + 1][0] - PI[i][0], PI[i + 1][1] - PI[i][1]);
+  const lineX = (a, b, c, d) => { const r = [b[0] - a[0], b[1] - a[1]], q = [d[0] - c[0], d[1] - c[1]], den = r[0] * q[1] - r[1] * q[0]; if (Math.abs(den) < 1e-12) return null; const t = ((c[0] - a[0]) * q[1] - (c[1] - a[1]) * q[0]) / den, u = ((c[0] - a[0]) * r[1] - (c[1] - a[1]) * r[0]) / den; return { p: [a[0] + t * r[0], a[1] + t * r[1]], t, u }; };
+  let AL = null, req = [];
+  for (let it = 0; it < 4000; it++) {
+    const n = PI.length;
+    // buang PI dengan belokan sangat kecil / titik ganda
+    let removed = false;
+    for (let i = 1; i < n - 1; i++) if (!lock[i] && (Math.abs(turn(i)) < 0.5 * D2R || segL(i - 1) < 1e-3)) { del(i, 1); removed = true; break; }
+    if (removed) continue;
+    // kelompok belokan searah yang berdekatan → tikungan balik bila total besar
+    const d = PI.map((_, i) => (i > 0 && i < n - 1 ? turn(i) : 0)), sw = new Array(n).fill(false), Rp = new Array(n).fill(Rmin);
+    for (let i = 1; i < n - 1;) {
+      let j = i, sum = d[i];
+      while (j + 1 < n - 1 && Math.sign(d[j + 1]) === Math.sign(d[i]) && segL(j) < Rmin * (Math.tan(Math.abs(d[j]) / 2) + Math.tan(Math.abs(d[j + 1]) / 2)) * 1.05) { j++; sum += d[j]; }
+      if (Math.abs(sum) >= swA) for (let k = i; k <= j; k++) { sw[k] = true; Rp[k] = Rsw; }
+      i = j + 1;
+    }
+    AL = fitAlignment(PI, Rmin, { Rmin, Rsw, swAngle: o.swAngle ?? 120, Rpi: Rp, swPi: sw }); req = Rp;
+    let worst = null, wr = 0.995;
+    for (const c of AL.curves) { const r = c.R / Rp[c.pi]; if (r < wr && !acc[c.pi]) { wr = r; worst = c; } }
+    if (!worst) break;
+    const i = worst.pi;
+    // tetangga pengikat: segmen yang lebih pendek relatif terhadap kebutuhan
+    const needL = i > 1 ? segL(i - 1) / Math.max(1e-6, Rp[i] * Math.tan(Math.abs(d[i]) / 2) + Rp[i - 1] * Math.tan(Math.abs(d[i - 1]) / 2)) : Infinity;
+    const needR = i < n - 2 ? segL(i) / Math.max(1e-6, Rp[i] * Math.tan(Math.abs(d[i]) / 2) + Rp[i + 1] * Math.tan(Math.abs(d[i + 1]) / 2)) : Infinity;
+    const j = needL <= needR ? i - 1 : i + 1;
+    // perbaikan hanya bila geometri tidak bergeser lebih dari maxMove; bila tidak bisa → diterima apa adanya (ditandai)
+    const canDrop = (k) => k >= 1 && k <= n - 2 && !lock[k] && segNear(PI[k - 1], PI[k + 1]);
+    let done = false;
+    if (j >= 1 && j <= n - 2 && !lock[i] && !lock[j]) {
+      const a = Math.min(i, j), b = a + 1;
+      if (Math.sign(d[a]) === Math.sign(d[b]) && Math.abs(d[a] + d[b]) < 170 * D2R) {
+        const X = lineX(PI[a - 1], PI[a], PI[b], PI[b + 1]);
+        if (X && X.t > 0 && X.u < 1 && segNear(PI[a - 1], X.p) && segNear(X.p, PI[b + 1])) { del(a, 2, X.p); done = true; }
+      }
+      if (!done) { const k = Math.abs(d[a]) <= Math.abs(d[b]) ? a : b, k2 = k === a ? b : a; if (canDrop(k)) { del(k, 1); done = true; } else if (canDrop(k2)) { del(k2, 1); done = true; } }
+    } else if (canDrop(i)) { del(i, 1); done = true; }
+    else if (canDrop(j)) { del(j, 1); done = true; }
+    if (!done) acc[i] = true;
+  }
+  return { AL, PI, req };
+}
+
 // titik pada alinemen di chainage s → { x, y, h (arah, rad), k (kelengkungan bertanda, + kiri) }
 export function alignAt(AL, s) {
   const els = AL.els; if (!els.length) return null;
@@ -184,29 +248,31 @@ export function superSchedule(AL, P, o = {}) {
 }
 // di stasiun s: { gL, gR } kemiringan melintang (+ = naik ke luar) tiap sisi, wL / wR pelebaran, e, dir
 export function superAt(SC, s, mode = 'crown') {
-  const nc = SC.nc; let best = null, bestRho = 0;
+  // tiap tikungan menyumbang perubahan kemiringan (relatif kondisi normal) & pelebaran yang kontinu terhadap s; sumbangan
+  // beberapa tikungan yang transisinya bertumpuk (tikungan berbalik / berdekatan) DIJUMLAH lalu dibatasi e maks → penampang
+  // berubah mulus (tanpa lompatan tepi jalan / kemiringan)
+  const nc = SC.nc;
+  const base = mode === 'left' ? { gL: -nc, gR: nc } : mode === 'right' ? { gL: nc, gR: -nc } : { gL: -nc, gR: -nc };
+  let dL = 0, dR = 0, wL = 0, wR = 0, eMax = 0, dir = 0, rhoMax = 0, emaxAll = nc;
   for (const z of SC.list) {
+    emaxAll = Math.max(emaxAll, z.e);
     if (s < z.fn || s > z.gn) continue;
-    // o(s): −nc … 0 … e
     const up = s <= z.fn ? -nc : s <= z.f0 ? lerp(-nc, 0, (s - z.fn) / Math.max(1e-9, z.f0 - z.fn)) : s <= z.fIn ? lerp(0, z.e, (s - z.f0) / Math.max(1e-9, z.fIn - z.f0)) : z.e;
     const dn = s >= z.gn ? -nc : s >= z.g0 ? lerp(-nc, 0, (z.gn - s) / Math.max(1e-9, z.gn - z.g0)) : s >= z.fOut ? lerp(0, z.e, (z.g0 - s) / Math.max(1e-9, z.g0 - z.fOut)) : z.e;
-    const o = Math.min(up, dn), rho = (o + nc) / Math.max(1e-9, z.e + nc);
-    if (rho > bestRho) { bestRho = rho; best = { z, o, rho }; }
+    const o = Math.min(up, dn), rho = clamp((o + nc) / Math.max(1e-9, z.e + nc), 0, 1);
+    let gIn, gOut;
+    if (mode === 'crown') { gOut = o; gIn = -Math.max(nc, o); }
+    else {
+      const pBase = (mode === 'left' ? 1 : -1) * nc, pt = z.dir > 0 ? z.e : -z.e, pp = lerp(pBase, pt, rho);
+      if (z.dir > 0) { gIn = -pp; gOut = pp; } else { gOut = -pp; gIn = pp; }
+    }
+    const gl = z.dir > 0 ? gIn : gOut, gr = z.dir > 0 ? gOut : gIn;
+    dL += gl - base.gL; dR += gr - base.gR;
+    if (z.dir > 0) wL = Math.max(wL, z.wid * rho); else wR = Math.max(wR, z.wid * rho);
+    if (rho > rhoMax) { rhoMax = rho; dir = z.dir; eMax = z.e * rho; }
   }
-  const base = mode === 'left' ? { gL: -nc, gR: nc } : mode === 'right' ? { gL: nc, gR: -nc } : { gL: -nc, gR: -nc };
-  if (!best) return { ...base, wL: 0, wR: 0, e: 0, dir: 0, rho: 0 };
-  const { z, o, rho } = best;
-  let gIn, gOut;
-  if (mode === 'crown') { gOut = o; gIn = -Math.max(nc, o); }
-  else {
-    // satu arah: bidang miring berputar dari kemiringan normal ke e (sisi dalam lebih rendah)
-    const pBase = (mode === 'left' ? 1 : -1) * nc;                     // + = naik ke kanan
-    const pt = z.dir > 0 ? z.e : -z.e;                                 // kiri: kanan lebih tinggi (+), kanan: kiri lebih tinggi (−)
-    const pp = lerp(pBase, pt, rho);
-    return { gL: -pp, gR: pp, wL: z.dir > 0 ? z.wid * rho : 0, wR: z.dir < 0 ? z.wid * rho : 0, e: z.e * rho, dir: z.dir, rho };
-  }
-  // dir +1 = tikungan kiri: sisi dalam = kiri
-  return z.dir > 0 ? { gL: gIn, gR: gOut, wL: z.wid * rho, wR: 0, e: z.e * rho, dir: 1, rho } : { gL: gOut, gR: gIn, wL: 0, wR: z.wid * rho, e: z.e * rho, dir: -1, rho };
+  if (rhoMax <= 0 && dL === 0 && dR === 0) return { ...base, wL: 0, wR: 0, e: 0, dir: 0, rho: 0 };
+  return { gL: clamp(base.gL + dL, -emaxAll, emaxAll), gR: clamp(base.gR + dR, -emaxAll, emaxAll), wL, wR, e: eMax, dir, rho: rhoMax };
 }
 
 // =====================================================================================================
@@ -247,10 +313,28 @@ export function optimizeProfile(S, zg, o = {}) {
   const dz = o.dz ?? Math.max(0.05, (zmax - zmin) / 2500);
   if (zs != null) zmin = zs - Math.ceil((zs - zmin) / dz) * dz;      // Z awal tepat di grid
   const M = Math.ceil((zmax - zmin) / dz) + 1, lev = (k) => zmin + k * dz, kOf = (z) => Math.round((z - zmin) / dz);
-  const area = (d) => (d < 0 ? wC * (W * -d + d * d / tC) : wF * (W * d + d * d / tF));
+  // luas penampang: dengan kemiringan melintang tanah (o.xs[i] = [gL, gR], naik ke luar per m) bila ada — lereng timbunan
+  // pada lereng curam yang tidak pernah bertemu tanah (tanah turun lebih curam dari lereng timbunan) mendapat penalti besar,
+  // jadi profil memilih memotong ke bukit (full bench) seperti praktik di lapangan
+  const xs = o.xs || null, maxD = o.maxD ?? 150, b = W / 2, pen = o.pen ?? 10;
+  const side = (d, g) => {
+    let cu = 0, fi = 0;
+    // badan jalan 0..b: f(u) = d − g·u
+    const f0 = d, f1 = d - g * b;
+    if (f0 >= 0 && f1 >= 0) fi += (f0 + f1) / 2 * b; else if (f0 <= 0 && f1 <= 0) cu += -(f0 + f1) / 2 * b;
+    else { const u0 = d / g; if (f0 > 0) { fi += f0 * u0 / 2; cu += -f1 * (b - u0) / 2; } else { cu += -f0 * u0 / 2; fi += f1 * (b - u0) / 2; } }
+    let px = 0;   // penalti (tidak dihitung sebagai volume, tidak ikut bobot seimbang)
+    if (f1 > 0) { const k = tF + g; let x = k > 1e-6 ? f1 / k : Infinity; if (x > maxD) { const a = (f1 + (f1 - k * maxD)) / 2 * maxD; fi += a; px += a * pen; } else fi += f1 * x / 2; }
+    else if (f1 < 0) { const k = tC - g; let x = k > 1e-6 ? -f1 / k : Infinity; if (x > maxD) { const a = (-f1) * maxD; cu += a; px += a * pen; } else cu += -f1 * x / 2; }
+    return [cu, fi, px];
+  };
+  let curI = 0;
+  const cf = xs ? (d) => { const l = side(d, xs[curI][0]), r = side(d, xs[curI][1]); return [l[0] + r[0], l[1] + r[1], l[2] + r[2]]; } : (d) => (d < 0 ? [W * -d + d * d / tC, 0, 0] : [0, W * d + d * d / tF, 0]);
+  const area = (d) => { const v = cf(d); return wC * v[0] + wF * v[1] + v[2]; };
   let cost = new Float64Array(M).fill(Infinity); const from = [];
   if (zs != null) cost[clamp(kOf(zs), 0, M - 1)] = 0; else for (let k = 0; k < M; k++) cost[k] = area(lev(k) - zg[0]) * 0.5 * ((S[1] ?? 1) - S[0]);
   for (let i = 1; i < n; i++) {
+    curI = i;
     const ds = S[i] - S[i - 1], r = Math.max(0, Math.floor(G * ds / dz + 1e-9));
     const nc = new Float64Array(M).fill(Infinity), fr = new Int32Array(M).fill(-1);
     const L = S[n - 1];
@@ -273,9 +357,29 @@ export function optimizeProfile(S, zg, o = {}) {
   const Z = new Array(n); let k = kEnd; Z[n - 1] = lev(k);
   for (let i = n - 1; i >= 1; i--) { k = from[i - 1][k]; if (k < 0) return null; Z[i - 1] = lev(k); }
   if (zs != null) Z[0] = zs; if (ze != null && Math.abs(Z[n - 1] - ze) <= dz * 1.01) Z[n - 1] = ze;
-  return gradeClip(S, Z, G, zs != null, ze != null);
+  const out = gradeClip(S, Z, G, zs != null, ze != null);
+  // perkiraan volume galian / timbunan (tanpa bobot, penalti termasuk) — dipakai untuk menyeimbangkan
+  let vc = 0, vf = 0; for (let i = 0; i < n; i++) { curI = i; const ds = ((S[Math.min(n - 1, i + 1)] - S[Math.max(0, i - 1)]) / 2), v = cf(out[i] - zg[i]); vc += v[0] * ds; vf += v[1] * ds; }
+  out.cut = vc; out.fill = vf;
+  return out;
 }
 
+// kemiringan melintang tanah di tiap stasiun (naik ke luar, per m) dari sampel di tepi jalan + 25 m
+export function crossSlopes(AL, S, zAt, W) {
+  const b = W / 2 + 25;
+  return S.map(s => {
+    const a = alignAt(AL, s), nx = -Math.sin(a.h), ny = Math.cos(a.h), z0 = zAt(a.x, a.y);
+    if (z0 == null) return [0, 0];
+    const zl = zAt(a.x + nx * b, a.y + ny * b), zr = zAt(a.x - nx * b, a.y - ny * b);
+    return [zl == null ? 0 : (zl - z0) / b, zr == null ? 0 : (zr - z0) / b];
+  });
+}
+// sudut lereng keseluruhan (dengan berm) dari baris jenjang
+export function overallAngle(rows, a0) {
+  if (!rows || !rows.length) return a0;
+  let H = 0, X = 0; for (const r of rows) { const h = +r.h > 0 ? +r.h : 10, t = Math.tan(clamp(+r.a || 45, 1, 89.9) * D2R); H += h; X += h / t + Math.max(0, +r.w || 0); }
+  return Math.atan(H / Math.max(1e-6, X)) / D2R;
+}
 // paksa grade ≤ G (dua arah), ujung yang dikunci tidak diubah
 export function gradeClip(S, Z, G, lockS = true, lockE = true) {
   const n = Z.length, z = Z.slice();
@@ -299,7 +403,7 @@ function sideSlope(start, side, cfgCut, cfgFill, gz, maxD) {
   const rows = cfg.rows && cfg.rows.length ? cfg.rows : [{ h: Infinity, a: cfg.a ?? (cut ? 60 : 37), w: 0 }];
   const pts = []; let u = start.u, z = start.z, k = 0, total = 0;
   const f = (uu, zz) => { const g = gz(uu); return g == null ? null : zz - g; };   // desain − tanah
-  const step = 0.25;
+  const step = 0.5;
   const findCross = (u0, z0, du, dzdu, len) => {
     // cari t ∈ (0, len] di mana desain memotong tanah: desain(u0 + side·t) = z0 + dzdu·t
     let tp = 0, fp = f(u0, z0); if (fp == null) return { miss: true };
@@ -341,7 +445,7 @@ function sideSlope(start, side, cfgCut, cfgFill, gz, maxD) {
   }
   return { pts, miss: true, cut };
 }
-// st: { x, y, h, z, gL, gR, wL, wR }; T: template { W, bund:'fill'|'both'|'none', bundH, bundM, ditch:'cut'|'none', ditchD, ditchW, cut, fill, maxD }
+// st: { x, y, h, z, gL, gR, wL, wR }; T: template { W, bund:'fill'|'both'|'none', bundH, bundM, ditch:'cut'|'none', ditchD, ditchW (atas), ditchB (dasar), cut, fill, maxD }
 export function buildSection(st, T, zAt) {
   const nx = -Math.sin(st.h), ny = Math.cos(st.h);                    // normal kiri
   const gz = (u) => zAt(st.x - nx * u, st.y - ny * u);                // u: + kanan, − kiri
@@ -358,8 +462,11 @@ export function buildSection(st, T, zAt) {
       pts.push({ code: 'BUND', u: eop.u + side * b, z: eop.z + T.bundH }, { code: 'BUNDO', u: eop.u + side * 2 * b, z: eop.z });
       hinge = { u: eop.u + side * 2 * b, z: eop.z };
     } else if (isCut && T.ditch === 'cut' && T.ditchD > 0) {
-      const dw = Math.max(0.2, T.ditchW || 1.5);
-      pts.push({ code: 'DITCH', u: eop.u + side * dw / 2, z: eop.z - T.ditchD }, { code: 'DITCHO', u: eop.u + side * dw, z: eop.z });
+      // parit trapesium: lebar atas dw, lebar dasar db (0 = bentuk V), kedalaman ditchD
+      const dw = Math.max(0.2, T.ditchW || 1.5), db = clamp(+T.ditchB || 0, 0, dw - 0.1), sl = (dw - db) / 2;
+      if (db > 1e-6) pts.push({ code: 'DITCH', u: eop.u + side * sl, z: eop.z - T.ditchD }, { code: 'DITCHB', u: eop.u + side * (sl + db), z: eop.z - T.ditchD });
+      else pts.push({ code: 'DITCH', u: eop.u + side * dw / 2, z: eop.z - T.ditchD });
+      pts.push({ code: 'DITCHO', u: eop.u + side * dw, z: eop.z });
       hinge = { u: eop.u + side * dw, z: eop.z };
     }
     const sl = sideSlope(hinge, side, T.cut || { a: 60 }, T.fill || { a: 37 }, gz, T.maxD ?? 150);
@@ -368,12 +475,15 @@ export function buildSection(st, T, zAt) {
   }
   // polyline penampang kiri → kanan
   const line = [...out.L.slice().reverse(), { code: 'CL', u: 0, z: st.z }, ...out.R];
-  // luas galian / timbunan (integrasi tanah vs desain di antara daylight)
-  let cutA = 0, fillA = 0; const du = 0.25;
-  const u0 = line[0].u, u1 = line[line.length - 1].u;
+  const ar = sectionAreas(line, gz);
+  return { line, cutA: ar.cutA, fillA: ar.fillA, missL: out.missL, missR: out.missR, cutL: out.cutL, cutR: out.cutR, nx, ny, gz, world: (p) => [st.x - nx * p.u, st.y - ny * p.u, p.z] };
+}
+// luas galian / timbunan (integrasi tanah vs desain di antara ujung penampang)
+export function sectionAreas(line, gz) {
+  let cutA = 0, fillA = 0; const u0 = line[0].u, u1 = line[line.length - 1].u, du = Math.max(0.25, Math.min(1, (u1 - u0) / 200));
   const desAt = (u) => { for (let i = 1; i < line.length; i++) { const a = line[i - 1], b = line[i]; if (u <= b.u + 1e-12) { const t = b.u - a.u > 1e-12 ? (u - a.u) / (b.u - a.u) : 0; return a.z + (b.z - a.z) * clamp(t, 0, 1); } } return line[line.length - 1].z; };
   for (let u = u0; u < u1 - 1e-9; u += du) { const um = Math.min(u1, u + du / 2), len = Math.min(du, u1 - u); const g = gz(um); if (g == null) continue; const d = g - desAt(um); if (d > 0) cutA += d * len; else fillA -= d * len; }
-  return { line, cutA, fillA, missL: out.missL, missR: out.missR, cutL: out.cutL, cutR: out.cutR, nx, ny, world: (p) => [st.x - nx * p.u, st.y - ny * p.u, p.z] };
+  return { cutA, fillA };
 }
 
 // =====================================================================================================
@@ -384,11 +494,11 @@ export function buildCorridor(o) {
   const { AL, zAt, P, T } = o; const prof = o.profile;
   const iv = Math.max(1, +o.interval || 5);
   const SC = superSchedule(AL, P, { superOn: o.superOn, widen: o.widen });
-  // stasiun: interval + batas elemen + rapat di busur (≤ 5° per langkah) + titik transisi superelevasi
+  // stasiun: interval + batas elemen + rapat di busur (1,5–5° per langkah, makin rapat untuk R kecil agar garis lereng di sisi luar tetap halus) + titik transisi superelevasi
   const set = new Set();
   for (let s = 0; s < AL.length; s += iv) set.add(+s.toFixed(4));
   set.add(+AL.length.toFixed(4));
-  for (const e of AL.els) { set.add(+e.s0.toFixed(4)); set.add(+e.s1.toFixed(4)); if (e.t === 'A') { const n = Math.ceil(Math.abs(e.da) / (5 * D2R)); for (let k = 1; k < n; k++) set.add(+(e.s0 + e.len * k / n).toFixed(4)); } }
+  for (const e of AL.els) { set.add(+e.s0.toFixed(4)); set.add(+e.s1.toFixed(4)); if (e.t === 'A') { const step = clamp(iv / (e.R + 40), 1.5 * D2R, 5 * D2R), n = Math.ceil(Math.abs(e.da) / step); for (let k = 1; k < n; k++) set.add(+(e.s0 + e.len * k / n).toFixed(4)); } }
   for (const z of SC.list) for (const v of [z.fn, z.f0, z.fIn, z.fOut, z.g0, z.gn]) if (v > 0 && v < AL.length) set.add(+v.toFixed(4));
   const SS = [...set].sort((a, b) => a - b).filter((s, i, a) => i === 0 || s - a[i - 1] > 0.05);
   const stations = [];
@@ -398,6 +508,9 @@ export function buildCorridor(o) {
     const sec = buildSection(st, T, zAt);
     st.sec = sec; st.zg = zAt(a.x, a.y); stations.push(st);
   }
+  // potong penampang yang masuk ke wilayah bagian jalan lain (sisi dalam tikungan tajam, kaki serpentin yang berdekatan):
+  // tiap titik lereng hanya milik stasiun yang as-nya PALING DEKAT (partisi Voronoi as jalan) → tanpa lipatan / silang
+  const VF = o.clip === false ? null : clipSections(AL, stations);
   // volume (rata-rata luas ujung) + kumulatif / mass haul
   let cut = 0, fill = 0; const swell = o.swell || 1;
   stations.forEach((st, i) => { if (i) { const p = stations[i - 1], d = st.s - p.s; cut += (p.sec.cutA + st.sec.cutA) / 2 * d; fill += (p.sec.fillA + st.sec.fillA) / 2 * d; } st.cumCut = cut; st.cumFill = fill; st.mass = cut * swell - fill; });
@@ -415,7 +528,11 @@ export function buildCorridor(o) {
   const feats = [];
   for (const [key, arr] of lines) {
     let cur = [], prevI = -2;
-    const flush = () => { if (cur.length >= 2) { const cl = key === 'CL' ? cur : cleanOpen(cur.map(q => [q[0], q[1], q[2], ''])); feats.push({ code: key, pts: cl.map(q => [q[0], q[1], q[2]]) }); } cur = []; };
+    const flush = () => {
+      const dd = []; for (const q of cur) if (!dd.length || Math.hypot(q[0] - dd[dd.length - 1][0], q[1] - dd[dd.length - 1][1]) > 0.05) dd.push(q);
+      if (dd.length >= 2) { const cl = key === 'CL' ? dd : cleanOpen(dd.map(q => [q[0], q[1], q[2], ''])); if (cl.length >= 2) { let len = 0; for (let i = 1; i < cl.length; i++) len += Math.hypot(cl[i][0] - cl[i - 1][0], cl[i][1] - cl[i - 1][1]); feats.push({ code: key, pts: cl.map(q => [q[0], q[1], q[2]]), minor: key !== 'CL' && (cl.length < 3 || len < 4) }); } }
+      cur = [];
+    };
     for (const q of arr) { const i = idx.get(q.s); if (i !== prevI + 1) flush(); cur.push(q.p); prevI = i; }
     flush();
   }
@@ -426,7 +543,94 @@ export function buildCorridor(o) {
   for (let i = 1; i < stations.length; i++) { const d = stations[i].s - stations[i - 1].s; if (d < 1e-6) continue; const g = (stations[i].z - stations[i - 1].z) / d; if (Math.abs(g) > Math.abs(gmax)) gmax = g; if (Math.abs(g) > G + 1e-4) issues.push({ kind: 'grade', s: stations[i].s, g, max: P.maxGrade }); }
   const miss = stations.filter(st => st.sec.missL || st.sec.missR);
   if (miss.length) issues.push({ kind: 'daylight', s: miss[0].s, msg: `${miss.length} stasiun: lereng samping tidak mencapai tanah dalam ${T.maxD ?? 150} m (atau keluar DTM)` });
-  return { stations, feats, cut, fill, net: cut - fill, swell, length: AL.length, SC, issues: dedupIssues(issues), gradeMax: gmax * 100 };
+  return { stations, feats, cut, fill, net: cut - fill, swell, length: AL.length, SC, issues: dedupIssues(issues), gradeMax: gmax * 100, inside: VF ? VF.inside : null };
+}
+// raster "seed terdekat" (propagasi 2 lintasan, 8 tetangga): sx, sy = koordinat seed; kembalikan fungsi nearest(x, y)
+export function seedField(sx, sy, x0, y0, x1, y1, h) {
+  const ns = sx.length, nx = Math.ceil((x1 - x0) / h) + 1, ny = Math.ceil((y1 - y0) / h) + 1;
+  const G = new Int32Array(nx * ny).fill(-1), D = new Float64Array(nx * ny).fill(Infinity);
+  const d2 = (c, k) => { const cx = x0 + (c % nx + 0.5) * h, cy = y0 + (Math.floor(c / nx) + 0.5) * h, ax = sx[k] - cx, ay = sy[k] - cy; return ax * ax + ay * ay; };
+  for (let k = 0; k < ns; k++) { const i = Math.floor((sx[k] - x0) / h), j = Math.floor((sy[k] - y0) / h); if (i < 0 || j < 0 || i >= nx || j >= ny) continue; const c = j * nx + i, v = d2(c, k); if (v < D[c]) { D[c] = v; G[c] = k; } }
+  const relax = (c, c2) => { const k = G[c2]; if (k < 0) return; const v = d2(c, k); if (v < D[c]) { D[c] = v; G[c] = k; } };
+  for (let pass = 0; pass < 2; pass++) {
+    for (let j = 0; j < ny; j++) { for (let i = 0; i < nx; i++) { const c = j * nx + i; if (i) relax(c, c - 1); if (j) { relax(c, c - nx); if (i) relax(c, c - nx - 1); if (i < nx - 1) relax(c, c - nx + 1); } } for (let i = nx - 2; i >= 0; i--) relax(j * nx + i, j * nx + i + 1); }
+    for (let j = ny - 1; j >= 0; j--) { for (let i = nx - 1; i >= 0; i--) { const c = j * nx + i; if (i < nx - 1) relax(c, c + 1); if (j < ny - 1) { relax(c, c + nx); if (i < nx - 1) relax(c, c + nx + 1); if (i) relax(c, c + nx - 1); } } for (let i = 1; i < nx; i++) relax(j * nx + i, j * nx + i - 1); }
+  }
+  // seed terdekat (cek 3×3 sel agar akurat); null di luar raster
+  return (x, y) => {
+    const i0 = Math.floor((x - x0) / h), j0 = Math.floor((y - y0) / h); if (i0 < 0 || j0 < 0 || i0 >= nx || j0 >= ny) return null;
+    let best = -1, bd = Infinity;
+    for (let j = Math.max(0, j0 - 1); j <= Math.min(ny - 1, j0 + 1); j++) for (let i = Math.max(0, i0 - 1); i <= Math.min(nx - 1, i0 + 1); i++) { const k = G[j * nx + i]; if (k < 0) continue; const v = (sx[k] - x) ** 2 + (sy[k] - y) ** 2; if (v < bd) { bd = v; best = k; } }
+    return best < 0 ? null : { k: best, d: Math.sqrt(bd) };
+  };
+}
+// medan jarak ke as jalan → seed terdekat (x, y, s, arah) untuk titik mana pun
+function clFieldOf(AL, ext) {
+  const ds = Math.max(0.5, Math.min(2, AL.length / 4000)), X = [], Y = [], Ss = [], Hh = [];
+  const add = (s) => { const a = alignAt(AL, s); X.push(a.x); Y.push(a.y); Ss.push(s); Hh.push(a.h); };
+  for (let s = 0; s < AL.length; s += ds) add(s); add(AL.length);
+  let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+  for (let i = 0; i < X.length; i++) { x0 = Math.min(x0, X[i]); x1 = Math.max(x1, X[i]); y0 = Math.min(y0, Y[i]); y1 = Math.max(y1, Y[i]); }
+  x0 -= ext; y0 -= ext; x1 += ext; y1 += ext;
+  const h = Math.max(0.75, Math.sqrt((x1 - x0) * (y1 - y0) / 2.5e6));
+  const near = seedField(X, Y, x0, y0, x1, y1, h);
+  const nearest = (x, y) => { const r = near(x, y); return r ? { d: r.d, s: Ss[r.k], x: X[r.k], y: Y[r.k], h: Hh[r.k] } : null; };
+  return { nearest, ds };
+}
+function clipSections(AL, stations) {
+  let ext = 10; for (const st of stations) for (const p of st.sec.line) ext = Math.max(ext, Math.abs(p.u) + 5);
+  const F = clFieldOf(AL, ext);
+  const bad = (st, u, x, y) => { const n = F.nearest(x, y); if (!n) return false; return n.d < Math.abs(u) - (0.4 + F.ds + 0.01 * Math.abs(u)); };
+  for (const st of stations) {
+    const sec = st.sec, L = sec.line, iC = L.findIndex(p => p.code === 'CL');
+    let changed = false;
+    for (const side of [-1, 1]) {
+      // urutan dari as ke luar
+      const idx = []; if (side < 0) for (let i = iC - 1; i >= 0; i--) idx.push(i); else for (let i = iC + 1; i < L.length; i++) idx.push(i);
+      let prev = L[iC], cutAt = -1, cutP = null;
+      for (let m = 0; m < idx.length && cutAt < 0; m++) {
+        const q = L[idx[m]], len = Math.abs(q.u - prev.u), n = Math.max(1, Math.ceil(len / 2));
+        for (let k = 1; k <= n; k++) {
+          const t = k / n, u = prev.u + (q.u - prev.u) * t, w = sec.world({ u, z: 0 });
+          if (bad(st, u, w[0], w[1])) {
+            // cari batas tepat (bisection)
+            let lo = (k - 1) / n, hi = t;
+            for (let it = 0; it < 10; it++) { const mm = (lo + hi) / 2, um = prev.u + (q.u - prev.u) * mm, wm = sec.world({ u: um, z: 0 }); if (bad(st, um, wm[0], wm[1])) hi = mm; else lo = mm; }
+            const uc = prev.u + (q.u - prev.u) * lo; cutAt = m; cutP = { code: 'DAY', u: uc, z: prev.z + (q.z - prev.z) * lo, clip: true }; break;
+          }
+        }
+        prev = q;
+      }
+      if (cutAt >= 0) {
+        // jangan memotong badan jalan / tepi jalan
+        const keep = idx.slice(0, cutAt).map(i => L[i]);
+        if (Math.abs(cutP.u) < Math.abs(L[idx[0]].u) - 1e-6) { keep.length = 0; keep.push(L[idx[0]]); cutP = { code: 'DAY', u: L[idx[0]].u, z: L[idx[0]].z, clip: true }; }
+        if (side < 0) { sec.lineL = [...keep, cutP]; sec.missL = false; sec.clipL = true; } else { sec.lineR = [...keep, cutP]; sec.missR = false; sec.clipR = true; }
+        changed = true;
+      }
+    }
+    if (changed) {
+      const left = sec.lineL || L.slice(0, iC).reverse(), right = sec.lineR || L.slice(iC + 1);
+      sec.line = [...left.slice().reverse(), L[iC], ...right]; delete sec.lineL; delete sec.lineR;
+      const ar = sectionAreas(sec.line, sec.gz); sec.cutA = ar.cutA; sec.fillA = ar.fillA;
+    }
+    st.extL = Math.abs(sec.line[0].u); st.extR = Math.abs(sec.line[sec.line.length - 1].u);
+  }
+  // domain koridor (untuk DTM): gabungan segi-empat antar stasiun berurutan (as → ujung penampang) di tiap sisi; titik
+  // diuji terhadap segi-empat di sekitar stasiun pemilik (as terdekat) → sama persis dengan garis daylight, tanpa lubang
+  const S = stations.map(st => st.s);
+  const ends = stations.map(st => { const L = st.sec.line; return { c: [st.x, st.y], l: st.sec.world(L[0]), r: st.sec.world(L[L.length - 1]) }; });
+  const inQuad = (x, y, q) => { let c = false; for (let i = 0, j = 3; i < 4; j = i++) { const a = q[i], b = q[j]; if ((a[1] > y) !== (b[1] > y) && x < (b[0] - a[0]) * (y - a[1]) / (b[1] - a[1]) + a[0]) c = !c; } return c; };
+  const inside = (x, y) => {
+    const n = F.nearest(x, y); if (!n) return false;
+    let lo = 0, hi = S.length - 1; while (hi - lo > 1) { const m = (lo + hi) >> 1; if (S[m] <= n.s) lo = m; else hi = m; }
+    for (let j = Math.max(0, lo - 3); j <= Math.min(S.length - 2, lo + 3); j++) {
+      const a = ends[j], b = ends[j + 1];
+      if (inQuad(x, y, [a.c, b.c, b.l, a.l]) || inQuad(x, y, [a.c, b.c, b.r, a.r])) return true;
+    }
+    return false;
+  };
+  return { inside, F };
 }
 // gabungkan pelanggaran grade berurutan jadi satu rentang stasiun (laporan ringkas)
 function dedupIssues(list) {
@@ -441,12 +645,15 @@ function dedupIssues(list) {
 }
 
 // DTM desain dari feature line (breakline) dibatasi poligon daylight kiri + kanan
-export function corridorTIN(feats) {
+export function corridorTIN(feats, C = null) {
   const lines = feats.filter(f => f.pts.length >= 2).map(f => ({ pts: f.pts.map(p => [p[0], p[1], p[2]]), closed: false, hard: true }));
   const dl = feats.filter(f => f.code === 'DAY_L').sort((a, b) => b.pts.length - a.pts.length)[0], dr = feats.filter(f => f.code === 'DAY_R').sort((a, b) => b.pts.length - a.pts.length)[0];
   const T = buildCDT([], lines, { ztol: 0.05 });
   let tris = T.tris;
-  if (dl && dr) {
+  if (C && C.inside) {
+    const keep = []; for (let i = 0; i < tris.length; i += 3) { const a = T.pts[tris[i]], b = T.pts[tris[i + 1]], c = T.pts[tris[i + 2]]; if (C.inside((a[0] + b[0] + c[0]) / 3, (a[1] + b[1] + c[1]) / 3)) keep.push(tris[i], tris[i + 1], tris[i + 2]); }
+    tris = keep;
+  } else if (dl && dr) {
     const poly = [...dl.pts, ...dr.pts.slice().reverse()];
     const inside = (x, y) => { let c = false; for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) { const a = poly[i], b = poly[j]; if ((a[1] > y) !== (b[1] > y) && x < (b[0] - a[0]) * (y - a[1]) / (b[1] - a[1]) + a[0]) c = !c; } return c; };
     const keep = []; for (let i = 0; i < tris.length; i += 3) { const a = T.pts[tris[i]], b = T.pts[tris[i + 1]], c = T.pts[tris[i + 2]]; if (inside((a[0] + b[0] + c[0]) / 3, (a[1] + b[1] + c[1]) / 3)) keep.push(tris[i], tris[i + 1], tris[i + 2]); }

@@ -1,3 +1,13 @@
+## MineGeo 6.5.3
+
+**Pengguna MineGeo 6.4.0:** pembaruan otomatis dari 6.4.0 tidak bisa berjalan karena bug updater di versi itu. Unduh MineGeo-Setup-6.5.3.exe dari github.com/Darma1999/minegeo-releases/releases/latest lalu pasang di folder yang sama (proyek, pengaturan dan lisensi tetap aman). Setelah itu pembaruan berikutnya otomatis.
+
+- **Desain jalan lebih rapi**: rute otomatis dirapikan menjadi tikungan busur yang halus (tidak lagi patah-patah), garis lereng di sisi dalam tikungan tajam dan di antara kaki serpentin tidak lagi saling silang, superelevasi dan pelebaran berubah mulus, dan DTM desain tidak berlubang.
+- **Profil & rute memperhitungkan kemiringan melintang tanah**, sehingga timbunan yang tidak bertemu tanah jauh berkurang.
+- **Parit trapesium**: atur kedalaman, lebar atas dan **lebar dasar** parit (isi 0 untuk parit bentuk V).
+- **Rute otomatis dari garis yang sudah ada**: pilih garis lalu jalankan `ROUTE`. Titik awal dan akhir diambil dari ujung garis, dan garis bisa dipakai sebagai panduan jalur (longgar / sedang / ketat).
+- Perhitungan desain jalan panjang sekitar 3× lebih cepat.
+
 ## MineGeo 6.5.2
 
 - **Desain jalan — jenjang datar di elevasi tetap**: di bagian Penampang ada pilihan **Elevasi jenjang**. *Ikut elevasi jalan* = tinggi jenjang dihitung dari tepi jalan (crest / toe sejajar ramp). *Elevasi tetap* = crest dan berm datar tepat di elevasi acuan ± kelipatan interval (mis. 100, 110, 120 m) di sepanjang ramp; lereng pertama dari tepi jalan setinggi sisa ke elevasi jenjang terdekat. Garis jenjang berhenti di tempat ramp memotong elevasinya, dan deskripsinya berisi elevasi (mis. "crest 110").

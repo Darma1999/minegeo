@@ -1267,6 +1267,71 @@ sec('36. Rute jalan otomatis (Hybrid A*): titik akhir tercapai, grade, jari-jari
   checkTrue('Titik awal = akhir → pesan galat jelas', /sama/.test(threw));
 }
 
+sec('37. Desain jalan: perapian alinemen rute, penampang tanpa silang, DTM tanpa lubang, parit trapesium, profil lereng melintang, garis panduan');
+{
+  // a) jalur rapat berliku-liku kecil (seperti hasil pencarian kasar) → alinemen PI dengan busur ≥ R min
+  const dense = []; for (let s = 0; s <= 600; s += 1) dense.push([s, 6 * Math.sin(s / 9) + (s > 300 ? (s - 300) * 0.8 : 0)]);
+  const sm = RE.smoothAlign(dense, { Rmin: 30, Rsw: 15 });
+  const minR = Math.min(...sm.AL.curves.map(c => c.R));
+  checkTrue(`Jalur berliku kecil → tikungan semua ≥ R min 30 m (R terkecil ${minR.toFixed(1)} m, ${sm.AL.curves.length} tikungan)`, sm.AL.curves.length > 0 && minR >= 30 * 0.995);
+  const e0 = RE.alignAt(sm.AL, 0), e1 = RE.alignAt(sm.AL, sm.AL.length);
+  checkTrue('Ujung awal & akhir tetap di titik semula', Math.hypot(e0.x - 0, e0.y - dense[0][1]) < 1e-9 && Math.hypot(e1.x - 600, e1.y - dense[600][1]) < 1e-9);
+  let dev = 0; for (let s = 0; s <= sm.AL.length; s += 2) { const a = RE.alignAt(sm.AL, s); let m = 1e9; for (const p of dense) m = Math.min(m, Math.hypot(p[0] - a.x, p[1] - a.y)); dev = Math.max(dev, m); }
+  checkTrue(`Alinemen halus tetap dekat jalur asli (simpangan maks ${dev.toFixed(2)} m ≤ 15 m)`, dev <= 15);
+  // b) superelevasi & pelebaran kontinu pada tikungan berbalik yang berdekatan
+  const P = RE.designParams({ vehicle: 'hd785', speed: 30 });
+  const ALr = RE.fitAlignment([[0, 0], [100, 0], [150, 40], [200, 0], [300, 0]], 30, { Rmin: 30 });
+  const SCr = RE.superSchedule(ALr, P, {});
+  let jump = 0; for (let s = 0; s < ALr.length; s += 0.05) { const a = RE.superAt(SCr, s), b = RE.superAt(SCr, s + 0.05); jump = Math.max(jump, Math.abs(a.gL - b.gL), Math.abs(a.gR - b.gR), Math.abs(a.wL - b.wL) / 10, Math.abs(a.wR - b.wR) / 10); }
+  checkTrue(`Kemiringan melintang & pelebaran berubah mulus di tikungan berbalik (lompatan maks ${jump.toExponential(1)} per 5 cm)`, jump < 0.005);
+  // c) tikungan tajam + serpentin: lereng tidak saling silang / masuk ke kaki jalan lain
+  const zS = (x, y) => 100 + 0.35 * y;
+  const ALs = RE.fitAlignment([[0, 0], [200, 0], [200, 60], [0, 60]], 20, { Rmin: 20, Rsw: 20 });
+  const Ts = { W: 20, bund: 'fill', bundH: 1.35, bundM: 1.5, ditch: 'cut', ditchD: 1, ditchW: 3, ditchB: 1, cut: { rows: [{ h: 10, a: 60, w: 5 }] }, fill: { rows: [{ h: 10, a: 37, w: 5 }] }, maxD: 100 };
+  const Cs = RE.buildCorridor({ AL: ALs, zAt: zS, P, T: Ts, profile: (s) => 100 + 0.08 * s, interval: 5 });
+  const cl = []; for (let s = 0; s <= ALs.length; s += 0.5) { const a = RE.alignAt(ALs, s); cl.push([a.x, a.y]); }
+  let viol = 0, tot = 0;
+  for (const st of Cs.stations) for (const p of st.sec.line) { if (p.code === 'CL') continue; const w = st.sec.world(p); let m = 1e9; for (const q of cl) m = Math.min(m, Math.hypot(q[0] - w[0], q[1] - w[1])); tot++; if (m < Math.abs(p.u) - 1.5) viol++; }
+  checkTrue(`Setiap titik lereng milik as jalan terdekatnya — tidak menyeberang ke kaki serpentin / pusat tikungan (${viol} dari ${tot} melanggar)`, viol === 0 && tot > 1000);
+  const segX = (a, b, c, d) => { const o = (p, q, r) => (q[0] - p[0]) * (r[1] - p[1]) - (q[1] - p[1]) * (r[0] - p[0]); return o(a, b, c) * o(a, b, d) < 0 && o(c, d, a) * o(c, d, b) < 0; };
+  let selfX = 0; for (const f of Cs.feats) { const P2 = f.pts; for (let i = 1; i < P2.length; i++) for (let j = i + 2; j < P2.length; j++) if (segX(P2[i - 1], P2[i], P2[j - 1], P2[j])) selfX++; }
+  checkTrue(`Feature line tanpa lipatan / silang diri (${selfX})`, selfX === 0);
+  checkTrue('Garis daylight kiri & kanan tetap menyambung utuh (1 garis per sisi)', Cs.feats.filter(f => f.code === 'DAY_L').length === 1 && Cs.feats.filter(f => f.code === 'DAY_R').length === 1);
+  // d) DTM desain menutup seluruh koridor (tanpa lubang)
+  const tin = RE.corridorTIN(Cs.feats, Cs);
+  const inTri = (x, y, a, b, c) => { const d = (b[1] - c[1]) * (a[0] - c[0]) + (c[0] - b[0]) * (a[1] - c[1]); const l1 = ((b[1] - c[1]) * (x - c[0]) + (c[0] - b[0]) * (y - c[1])) / d, l2 = ((c[1] - a[1]) * (x - c[0]) + (a[0] - c[0]) * (y - c[1])) / d; return l1 >= -1e-9 && l2 >= -1e-9 && 1 - l1 - l2 >= -1e-9; };
+  let inC = 0, cov = 0, seed = 12345; const rnd = () => (seed = (seed * 1103515245 + 12345) % 2147483648) / 2147483648;
+  for (let k = 0; k < 600; k++) { const st = Cs.stations[Math.floor(rnd() * (Cs.stations.length - 1))], L = st.sec.line; const p = L[Math.floor(rnd() * L.length)]; const u = p.u * rnd() * 0.98; const w = st.sec.world({ u, z: 0 }); inC++; for (let i = 0; i < tin.tris.length; i += 3) if (inTri(w[0], w[1], tin.pts[tin.tris[i]], tin.pts[tin.tris[i + 1]], tin.pts[tin.tris[i + 2]])) { cov++; break; } }
+  checkTrue(`DTM desain menutup koridor tanpa lubang (${cov}/${inC} titik acak di dalam penampang tertutup segitiga)`, cov / inC >= 0.99);
+  // e) parit trapesium
+  const sd = RE.buildSection({ x: 0, y: 0, h: 0, z: 100, gL: -0.03, gR: -0.03, wL: 0, wR: 0 }, Ts, (x, y) => 110 - 0.2 * y);
+  const g = (c) => sd.line.find(p => p.code === c && p.u > 0);
+  check('Lebar dasar parit', 1, g('DITCHB').u - g('DITCH').u, 1e-9, 'm');
+  check('Kedalaman parit', 1, g('EOP').z - g('DITCH').z, 1e-9, 'm');
+  check('Lebar atas parit', 3, g('DITCHO').u - g('EOP').u, 1e-9, 'm');
+  const sv = RE.buildSection({ x: 0, y: 0, h: 0, z: 100, gL: -0.03, gR: -0.03, wL: 0, wR: 0 }, { ...Ts, ditchB: 0 }, (x, y) => 110 - 0.2 * y);
+  checkTrue('Lebar dasar 0 → parit bentuk V (tanpa titik dasar kedua)', !sv.line.some(p => p.code === 'DITCHB') && sv.line.some(p => p.code === 'DITCH'));
+  // f) profil memperhitungkan kemiringan melintang: lereng bukit curam (turun 0,9 ke kiri) → jalan dipotong ke bukit, timbunan tidak menggantung
+  const zH = (x, y) => 200 + 0.9 * y;   // sisi kiri (+y) naik 0,9, sisi kanan turun 0,9 (lebih curam dari timbunan 37°)
+  const ALh = RE.fitAlignment([[0, 0], [300, 0]], 30, { Rmin: 30 });
+  const Sh = []; for (let s = 0; s <= 300; s += 10) Sh.push(s);
+  const zgh = Sh.map(s => zH(s, 0)), xsh = RE.crossSlopes(ALh, Sh, zH, 20);
+  check('Kemiringan melintang tanah terbaca (kiri naik 0,9, kanan turun 0,9)', 0.9, (xsh[5][0] - xsh[5][1]) / 2, 1e-9, '');
+  const Zn = RE.optimizeProfile(Sh, zgh, { G: 0.08, W: 20, aCut: 60, aFill: 37 }), Zx = RE.optimizeProfile(Sh, zgh, { G: 0.08, W: 20, xs: xsh, aCut: 60, aFill: 37, maxD: 60 });
+  const prf = (Z) => (s) => { const i = Math.min(Sh.length - 2, Math.floor(s / 10)), t = (s - Sh[i]) / 10; return Z[i] + (Z[i + 1] - Z[i]) * t; };
+  const Th = { ...Ts, ditch: 'none', bund: 'none', maxD: 60, cut: { a: 60 }, fill: { a: 37 } };
+  const Cn = RE.buildCorridor({ AL: ALh, zAt: zH, P, T: Th, profile: prf(Zn), interval: 10 }), Cx = RE.buildCorridor({ AL: ALh, zAt: zH, P, T: Th, profile: prf(Zx), interval: 10 });
+  const mn = Cn.stations.filter(s => s.sec.missR).length, mx = Cx.stations.filter(s => s.sec.missR).length;
+  checkTrue(`Lereng curam: profil sadar-lereng menurunkan jalan sehingga timbunan menggantung hilang (${mn} → ${mx} stasiun tanpa daylight)`, mn > 0 && mx === 0);
+  // g) rute mengikuti garis panduan
+  const zG = (x, y) => (x < -300 || x > 900 || y < -500 || y > 500) ? null : 300 + 0.02 * x;
+  const guide = [[0, 0], [300, 200], [600, 0]];
+  const r0 = hybridRoute(zG, [0, 0], [600, 0], { G: 0.1, Rmin: 30, Rsw: 15, W: 20 }), r1 = hybridRoute(zG, [0, 0], [600, 0], { G: 0.1, Rmin: 30, Rsw: 15, W: 20, guide, guideW: 6 });
+  const near = (r) => { let m = 0; for (let s = 0; s <= r.AL.length; s += 5) { const a = RE.alignAt(r.AL, s); let d = 1e9; for (let i = 1; i < guide.length; i++) { const p = guide[i - 1], q = guide[i], dx = q[0] - p[0], dy = q[1] - p[1], t = Math.max(0, Math.min(1, ((a.x - p[0]) * dx + (a.y - p[1]) * dy) / (dx * dx + dy * dy))); d = Math.min(d, Math.hypot(a.x - p[0] - t * dx, a.y - p[1] - t * dy)); } m = Math.max(m, d); } return m; };
+  checkTrue(`Rute dengan garis panduan mengikuti garis (jarak maks ${near(r1).toFixed(1)} m vs tanpa panduan ${near(r0).toFixed(1)} m)`, near(r1) < 25 && near(r0) > 100);
+  checkTrue('Rute hasil Hybrid A* dirapikan (alinemen PI, busur ≥ R min)', r1.smoothed && r1.AL.curves.every(c => c.R >= 15 * 0.99));
+}
+
 const pass = R.filter(r => r.ok).length;
 const fmtN = (v) => typeof v === 'number' ? (Math.abs(v) >= 1e6 ? v.toFixed(3) : +v.toPrecision(12)).toString() : String(v);
 let md = `# Laporan uji akurasi MineGeo\n\nTanggal: ${new Date().toISOString().slice(0, 10)} • ${pass}/${R.length} uji lulus\n\n`;

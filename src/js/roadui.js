@@ -18,7 +18,7 @@ export const RW = {
   man: { ...(L0.man || {}) },
   cfg: { interval: 5, tol: 0.25, mode: 'crown', superOn: true, widen: true, profMode: 'string', grade: 8, zs: '', zeMode: 'string', swell: 1.2,
     cutBench: true, fillBench: true, cutRows: [{ h: 10, a: 60, w: 5 }], fillRows: [{ h: 10, a: 37, w: 5 }], cutA: 60, fillA: 37, maxD: 150,
-    bund: 'fill', ditch: 'cut', ditchD: 0.5, ditchW: 1.5, dtm: '', benchMode: 'rel', benchRef: 0, benchHc: 10, benchHf: 10, benchMinH: 1, ...(L0.cfg || {}) },
+    bund: 'fill', ditch: 'cut', ditchD: 1, ditchW: 3, ditchB: 1, dtm: '', benchMode: 'rel', benchRef: 0, benchHc: 10, benchHf: 10, benchMinH: 1, ...(L0.cfg || {}) },
   out: { layer: 'new', name: 'Desain jalan', dtm: true, sn: { cl: 11, eop: 10, bund: 13, ditch: 14, crest: 15, toe: 16, day: 12 }, ...(L0.out || {}) }
 };
 export const HOOKS = { pickPoint: null, lastSnap: null, cancelPick: null };
@@ -66,10 +66,11 @@ export function compute() {
     const iv = Math.max(5, +c.interval || 5), Ss = []; for (let s = 0; s < AL.length; s += iv) Ss.push(s); Ss.push(AL.length);
     const zg = Ss.map(s => { const a = RE.alignAt(AL, s); return zAt(a.x, a.y) ?? src.at(s); });
     const ze = c.zeMode === 'string' ? src.at(AL.length) : null;
-    const opt = { G, zs, ze, W: P.width, aCut: c.cutBench ? c.cutRows[0]?.a ?? 60 : c.cutA, aFill: c.fillBench ? c.fillRows[0]?.a ?? 37 : c.fillA };
+    // sudut lereng keseluruhan (dengan berm) + kemiringan melintang tanah → profil menghindari timbunan yang tidak bertemu tanah
+    const opt = { G, zs, ze, W: P.width, aCut: c.cutBench ? RE.overallAngle(c.cutRows, 60) : c.cutA, aFill: c.fillBench ? RE.overallAngle(c.fillRows, 37) : c.fillA, xs: RE.crossSlopes(AL, Ss, zAt, P.width), maxD: Math.max(5, +c.maxD || 150) };
     let Z = RE.optimizeProfile(Ss, zg, opt);
     if (Z && c.profMode === 'balance') {
-      const vol = (Zx) => { let cu = 0, fi = 0; Zx.forEach((z, i) => { const dd = z - zg[i], ds = i ? Ss[i] - Ss[i - 1] : 0; if (dd < 0) cu += -dd * P.width * ds; else fi += dd * P.width * ds; }); return cu * (+c.swell || 1) - fi; };
+      const vol = (Zx) => Zx.cut * (+c.swell || 1) - Zx.fill;
       let lo = -0.9, hi = 0.9; for (let k = 0; k < 14; k++) { const m = (lo + hi) / 2, Zm = RE.optimizeProfile(Ss, zg, { ...opt, wCut: 1 + m, wFill: 1 - m, dz: 0.1 }); if (!Zm) break; Z = Zm; if (vol(Zm) > 0) lo = m; else hi = m; }
     }
     if (!Z) { RW.err = `Profil tidak bisa dibuat: beda tinggi terlalu besar untuk grade ${P.maxGrade} % pada panjang ${fmt(AL.length, 0)} m`; Z = RE.gradeClip(Ss, Ss.map(s => src.at(s)), G, true, false); }
@@ -80,7 +81,7 @@ export function compute() {
     const vp = RE.vcProfile(RE.profileVPI(Sx, Zx, 0.05), K, Lvc); prof = vp.zAt; profInfo = `ikut Z string • ${vp.vc.length} lengkung vertikal`;
   }
   const T = {
-    W: P.width, bund: c.bund, bundH: P.bund, bundM: 1.5, ditch: c.ditch, ditchD: +c.ditchD || 0, ditchW: +c.ditchW || 1.5, maxD: Math.max(5, +c.maxD || 150),
+    W: P.width, bund: c.bund, bundH: P.bund, bundM: 1.5, ditch: c.ditch, ditchD: +c.ditchD || 0, ditchW: +c.ditchW || 1.5, ditchB: Math.max(0, +c.ditchB || 0), maxD: Math.max(5, +c.maxD || 150),
     cut: c.cutBench ? { rows: c.cutRows.filter(r => +r.h > 0 || c.benchMode === 'abs') } : { a: +c.cutA || 60 }, fill: c.fillBench ? { rows: c.fillRows.filter(r => +r.h > 0 || c.benchMode === 'abs') } : { a: +c.fillA || 37 }
   };
   // jenjang datar di elevasi tetap (ref + n·interval) atau relatif terhadap tepi jalan (ΔZ tetap)
@@ -102,7 +103,7 @@ const CODE = (code) => {
   if (m) { const r = CODE(m[1]); return [r[0], r[1] + ' ' + m[2]]; }      // jenjang elevasi tetap: "crest 110"
   const c = code.replace(/_(L|R)$/, ''); const o = RW.out.sn;
   if (c === 'CL') return [o.cl, 'as']; if (c === 'EOP') return [o.eop, 'tepi']; if (c === 'BUND') return [o.bund, 'tanggul']; if (c === 'BUNDO') return [o.bund, 'kaki tanggul'];
-  if (c === 'DITCH') return [o.ditch, 'parit']; if (c === 'DITCHO') return [o.ditch, 'tepi parit']; if (c === 'DAY') return [o.day, 'daylight'];
+  if (c === 'DITCH' || c === 'DITCHB') return [o.ditch, 'dasar parit']; if (c === 'DITCHO') return [o.ditch, 'tepi parit']; if (c === 'DAY') return [o.day, 'daylight'];
   if (/^CREST/.test(c)) return [o.crest, 'crest']; if (/^TOE/.test(c)) return [o.toe, 'toe']; return [o.cl, c.toLowerCase()];
 };
 export function apply() {
@@ -112,9 +113,9 @@ export function apply() {
   checkpoint();
   if (!ly) { ly = addLayer(RW.out.name || 'Desain jalan'); ly.road = { inp: structuredClone(RW.inp), man: structuredClone(RW.man), cfg: structuredClone(RW.cfg) }; }
   const made = [];
-  for (const f of r.C.feats) { const [sn, desc] = CODE(f.code); made.push(addItem(ly, { type: 'line', sn: +sn || 1, closed: false, pts: f.pts.map(p => [p[0], p[1], p[2], desc]) })); }
+  for (const f of r.C.feats) { if (f.minor) continue; /* potongan sangat pendek hanya untuk DTM */ const [sn, desc] = CODE(f.code); made.push(addItem(ly, { type: 'line', sn: +sn || 1, closed: false, pts: f.pts.map(p => [p[0], p[1], p[2], desc]) })); }
   let dtm = null;
-  if (RW.out.dtm) { try { const T = RE.corridorTIN(r.C.feats); if (T.tris.length) dtm = addDTM(`DTM ${ly.name}`, T.pts, T.tris); } catch (e) { toast('DTM desain gagal: ' + e.message, 'warn'); } }
+  if (RW.out.dtm) { try { const T = RE.corridorTIN(r.C.feats, r.C); if (T.tris.length) dtm = addDTM(`DTM ${ly.name}`, T.pts, T.tris); } catch (e) { toast('DTM desain gagal: ' + e.message, 'warn'); } }
   S.activeLayerId = ly.id; setSel(made.map(item => ({ layer: ly, item })));
   emit('changed'); emit('selection');
   const C = r.C;
@@ -207,7 +208,7 @@ export function render() {
       <div class="rgrid">
         <label class="rf">Tanggul pengaman ${sel('cfg.bund', c.bund, [['fill', 'Di sisi timbunan (tepi jurang)'], ['both', 'Kedua sisi'], ['none', 'Tidak ada']])}</label>
         <label class="rf">Parit ${sel('cfg.ditch', c.ditch, [['cut', 'Di sisi galian'], ['none', 'Tidak ada']])}</label>
-        ${c.ditch === 'cut' ? `<label class="rf">Kedalaman parit (m) ${num('cfg.ditchD', c.ditchD)}</label><label class="rf">Lebar parit (m) ${num('cfg.ditchW', c.ditchW)}</label>` : ''}
+        ${c.ditch === 'cut' ? `<label class="rf">Kedalaman parit (m) ${num('cfg.ditchD', c.ditchD)}</label><label class="rf" title="Lebar bukaan parit di permukaan jalan">Lebar atas parit (m) ${num('cfg.ditchW', c.ditchW)}</label><label class="rf" title="Lebar dasar parit (trapesium); 0 = bentuk V">Lebar dasar parit (m) ${num('cfg.ditchB', c.ditchB)}</label>` : ''}
         <label class="rf">DTM tanah ${sel('cfg.dtm', c.dtm, [['', ds.length ? 'DTM tampil pertama' : '— belum ada DTM —'], ...ds.map(d => [d.id, d.name])])}</label>
         <label class="rf">Jarak cari daylight maks (m) ${num('cfg.maxD', c.maxD)}</label>
       </div>
@@ -339,6 +340,25 @@ function connInfo(snap, p) {
 }
 export async function routeTool() {
   const d = curDTM(); if (!d) { toast('Butuh DTM topografi untuk rute otomatis', 'warn'); return null; }
+  // garis terpilih → rute dari garis yang sudah ada (ujung garis = awal / akhir, garis bisa jadi panduan koridor)
+  const sl = selItems().filter(x => x.item.type === 'line' && !x.item.closed && x.item.pts.length >= 2 && !x.layer.road);
+  if (sl.length) {
+    const L = sl[sl.length - 1], P0 = L.item.pts, n = P0.length;
+    let len = 0; for (let i = 1; i < n; i++) len += Math.hypot(P0[i][0] - P0[i - 1][0], P0[i][1] - P0[i - 1][1]);
+    const hasZ = P0.some(p => Math.abs(+p[2] || 0) > 1e-6);
+    const v = await form('Rute otomatis dari garis', [
+      { key: 'h', type: 'html', html: `<p>Garis terpilih: <b>string ${L.item.sn}</b> — ${n} titik, panjang ${fmt(len, 1)} m, layer ${esc(L.layer.name)}</p>` },
+      { key: 'src', label: 'Sumber rute', type: 'select', value: n > 2 ? 'guide' : 'ends', options: [{ value: 'guide', label: 'Ikuti garis — garis jadi panduan koridor, awal & akhir = ujung garis' }, { value: 'ends', label: 'Ujung garis saja — awal & akhir dari garis, jalur dicari bebas' }, { value: 'click', label: 'Abaikan garis — klik titik di peta' }] },
+      { key: 'rev', label: 'Balik arah (mulai dari ujung akhir garis)', type: 'checkbox', value: false },
+      { key: 'zsrc', label: 'Z titik awal & akhir', type: 'select', value: hasZ ? 'line' : 'dtm', options: [{ value: 'dtm', label: 'Dari DTM (permukaan tanah)' }, { value: 'line', label: 'Dari Z garis' }] }
+    ], { okText: 'Lanjut', wide: true });
+    if (!v) return null;
+    if (v.src !== 'click') {
+      const pts = P0.map(p => [+p[0], +p[1], +p[2] || 0]); if (v.rev) pts.reverse();
+      const zl = v.zsrc === 'line';
+      return runRoute({ p: pts[0], snap: null, z: zl ? pts[0][2] : null }, { p: pts[n - 1], snap: null, z: zl ? pts[n - 1][2] : null }, [], d, null, { guide: v.src === 'guide' ? pts : null, srcName: `string ${L.item.sn}` });
+    }
+  }
   const pick = async (prompt) => { const p = await HOOKS.pickPoint(prompt, null, { onEnter: () => ({ finish: true }) }); if (!p || p.finish) return p; return { p, snap: HOOKS.lastSnap ? HOOKS.lastSnap() : null }; };
   const A = await pick('RUTE  klik titik AWAL — snap ke ujung as jalan lama = menyambung (Z & arah ikut)'); if (!A || A.finish) return null;
   const B = await pick('RUTE  klik titik AKHIR — snap ke ujung as jalan lain = menyambung'); if (!B || B.finish) return null;
@@ -346,19 +366,20 @@ export async function routeTool() {
   for (;;) { const v = await pick(`RUTE  klik titik LEWAT (opsional, ${vias.length} dipilih) • Enter = lanjut`); if (!v || v.finish) break; vias.push(v); }
   return runRoute(A, B, vias, d);
 }
-export async function runRoute(A, B, vias = [], d = curDTM(), preset = null) {
+export async function runRoute(A, B, vias = [], d = curDTM(), preset = null, extra = {}) {
   const ix = tinIndexOf(d), zAt = (x, y) => ix.zAt(x, y);
   const cA = connInfo(A.snap, A.p), cB = connInfo(B.snap, B.p);
   const P = RE.designParams(RW.inp, RW.man);
-  const zA = cA ? cA.z : (zAt(A.p[0], A.p[1]) ?? A.p[2]), zB = cB ? cB.z : (zAt(B.p[0], B.p[1]) ?? B.p[2]);
+  const zA = cA ? cA.z : A.z != null ? A.z : (zAt(A.p[0], A.p[1]) ?? A.p[2]), zB = cB ? cB.z : B.z != null ? B.z : (zAt(B.p[0], B.p[1]) ?? B.p[2]);
   const D = Math.hypot(B.p[0] - A.p[0], B.p[1] - A.p[1]);
   const v = preset || await form('Rute jalan otomatis', [
-    { key: 'h', type: 'html', html: `<p>Awal: <b>${fmt(A.p[0], 2)}, ${fmt(A.p[1], 2)}</b> Z ${fmt(zA, 2)}${cA ? ` <span class="rbadge">${cA.type === 'end' ? 'menyambung ujung jalan' : 'simpang dari jalan'} (string ${cA.item.sn})</span>` : ' (Z dari DTM)'}<br>Akhir: <b>${fmt(B.p[0], 2)}, ${fmt(B.p[1], 2)}</b> Z ${fmt(zB, 2)}${cB ? ` <span class="rbadge">menyambung string ${cB.item.sn}</span>` : ' (Z dari DTM)'}${vias.length ? `<br>${vias.length} titik lewat` : ''}</p>
+    { key: 'h', type: 'html', html: `<p>Awal: <b>${fmt(A.p[0], 2)}, ${fmt(A.p[1], 2)}</b> Z ${fmt(zA, 2)}${cA ? ` <span class="rbadge">${cA.type === 'end' ? 'menyambung ujung jalan' : 'simpang dari jalan'} (string ${cA.item.sn})</span>` : A.z != null ? ' (Z dari garis)' : ' (Z dari DTM)'}<br>Akhir: <b>${fmt(B.p[0], 2)}, ${fmt(B.p[1], 2)}</b> Z ${fmt(zB, 2)}${cB ? ` <span class="rbadge">menyambung string ${cB.item.sn}</span>` : B.z != null ? ' (Z dari garis)' : ' (Z dari DTM)'}${vias.length ? `<br>${vias.length} titik lewat` : ''}</p>
       <p class="muted">Jarak lurus ${fmt(D, 1)} m • beda tinggi ${fmt(zB - zA, 2)} m • panjang minimum pada grade ${fmt(P.maxGrade, 1)} %: <b>${fmt(Math.abs(zB - zA) / (P.maxGrade / 100), 0)} m</b>${Math.abs(zB - zA) / (P.maxGrade / 100) > D ? ' → rute akan berkelok (serpentin) agar sampai' : ''}</p>` },
     { key: 'G', label: 'Grade maksimum (%)', type: 'number', value: P.maxGrade },
     { key: 'Rmin', label: 'Jari-jari tikungan min (m) — dari kecepatan & kendaraan', type: 'number', value: P.Rmin },
     { key: 'Rsw', label: 'Jari-jari tikungan balik / switchback (m)', type: 'number', value: P.Rsw },
     { key: 'avoid', label: 'Hindari galian / timbunan', type: 'select', value: 'mid', options: [{ value: 'low', label: 'Sedikit — rute lebih pendek' }, { value: 'mid', label: 'Sedang (disarankan)' }, { value: 'high', label: 'Kuat — ikut kontur, rute lebih panjang' }] },
+    ...(extra.guide ? [{ key: 'guideW', label: `Seberapa ketat mengikuti garis panduan (${esc(extra.srcName || 'garis')})`, type: 'select', value: 'mid', options: [{ value: 'low', label: 'Longgar — boleh menjauh demi galian / timbunan kecil' }, { value: 'mid', label: 'Sedang (disarankan)' }, { value: 'high', label: 'Ketat — sedekat mungkin dengan garis' }] }] : []),
     { key: 'margin', label: 'Lebar koridor pencarian (m, 0 = otomatis)', type: 'number', value: 0 },
     ...(cA && cA.type === 'end' ? [{ key: 'merge', label: `Gabungkan dengan as jalan lama (string ${cA.item.sn}) jadi satu string`, type: 'checkbox', value: false }] : []),
     { key: 'open', label: 'Lanjutkan ke panel Desain jalan', type: 'checkbox', value: true }
@@ -377,7 +398,7 @@ export async function runRoute(A, B, vias = [], d = curDTM(), preset = null) {
     for (let i = 0; i < pts.length - 1; i++) {
       const last = i === pts.length - 2;
       const zEnd = last ? zB : (zAt(pts[i + 1][0], pts[i + 1][1]) ?? pts[i + 1][2]);
-      const r = hybridRoute(zAt, pts[i], pts[i + 1], { G, Rmin, Rsw, W: P.width, zA: zCur, zB: zEnd, startH, startHs: i === 0 ? startHs : null, endH: last && cB && cB.type === 'end' ? cB.out + Math.PI : null, bbox: bb, margin: +v.margin > 0 ? +v.margin : undefined, earthW });
+      const r = hybridRoute(zAt, pts[i], pts[i + 1], { G, Rmin, Rsw, W: P.width, zA: zCur, zB: zEnd, startH, startHs: i === 0 ? startHs : null, endH: last && cB && cB.type === 'end' ? cB.out + Math.PI : null, bbox: bb, guide: extra.guide || null, guideW: v.guideW === 'low' ? 0.5 : v.guideW === 'high' ? 6 : 1.5, margin: +v.margin > 0 ? +v.margin : undefined, earthW });
       els.push(...r.AL.els.map(e => { const o = { ...e }; delete o.s0; delete o.s1; return o; }));
       const endA = RE.alignAt(r.AL, r.AL.length); startH = endA.h; zCur = r.zEnd; totalIter += r.iter;
       info = info ? { ...r, length: info.length + r.length, gradeMax: Math.max(info.gradeMax, r.gradeMax), maxCut: Math.max(info.maxCut, r.maxCut), maxFill: Math.max(info.maxFill, r.maxFill), minR: Math.min(info.minR, r.minR), overlaps: [...info.overlaps, ...r.overlaps] } : r;
@@ -387,7 +408,7 @@ export async function runRoute(A, B, vias = [], d = curDTM(), preset = null) {
   const AL = RE.alignFromEls(RE.mergeEls(els));
   const iv = Math.max(2, Math.min(10, AL.length / 300)); const Ss = []; for (let s = 0; s < AL.length; s += iv) Ss.push(s); Ss.push(AL.length);
   const zg = Ss.map(s => { const a = RE.alignAt(AL, s); return zAt(a.x, a.y) ?? zA; });
-  let Z = RE.optimizeProfile(Ss, zg, { G: G * 0.999, zs: zA, ze: zB, W: P.width }) || RE.gradeClip(Ss, Ss.map((s) => zA + (zB - zA) * s / AL.length), G, true, true);
+  let Z = RE.optimizeProfile(Ss, zg, { G: G * 0.999, zs: zA, ze: zB, W: P.width, xs: RE.crossSlopes(AL, Ss, zAt, P.width) }) || RE.gradeClip(Ss, Ss.map((s) => zA + (zB - zA) * s / AL.length), G, true, true);
   const prof = (s) => { let i = 1; while (i < Ss.length - 1 && Ss[i] < s) i++; const t = Ss[i] > Ss[i - 1] ? (s - Ss[i - 1]) / (Ss[i] - Ss[i - 1]) : 0; return Z[i - 1] + (Z[i] - Z[i - 1]) * Math.max(0, Math.min(1, t)); };
   const dens = RE.densify(AL, prof, 5);
   dens[0][0] = A.p[0]; dens[0][1] = A.p[1]; dens[dens.length - 1][0] = B.p[0]; dens[dens.length - 1][1] = B.p[1];   // ujung tepat di titik klik
@@ -406,7 +427,7 @@ export async function runRoute(A, B, vias = [], d = curDTM(), preset = null) {
   }
   S.activeLayerId = ly.id; setSel([{ layer: ly, item: it }]); emit('changed'); emit('selection'); emit('zoom-sel');
   let gmax = 0; for (let i = 1; i < Ss.length; i++) gmax = Math.max(gmax, Math.abs(Z[i] - Z[i - 1]) / Math.max(1e-9, Ss[i] - Ss[i - 1]));
-  const msg = `Rute ${fmt(AL.length, 1)} m (lurus ${fmt(D, 1)} m) • Z ${fmt(Z[0], 2)} → ${fmt(Z[Z.length - 1], 2)} (target ${fmt(zB, 2)}) • grade maks ${fmt(gmax * 100, 2)} % • R terkecil ${fmt(isFinite(info.minR) ? info.minR : 0, 1)} m${info.overlaps.length ? ' • ⚠ ada bagian jalan yang berdekatan (cek tumpang tindih badan jalan)' : ''}`;
+  const msg = `Rute ${fmt(AL.length, 1)} m (lurus ${fmt(D, 1)} m) • Z ${fmt(Z[0], 2)} → ${fmt(Z[Z.length - 1], 2)} (target ${fmt(zB, 2)}) • grade maks ${fmt(gmax * 100, 2)} % • R terkecil ${fmt(isFinite(info.minR) ? info.minR : 0, 1)} m${info.overlaps.length ? ' • ⚠ ada bagian jalan yang berdekatan (cek tumpang tindih badan jalan)' : ''}${extra.guide ? (info.guideW === 0 ? ' • ⚠ garis panduan tidak bisa diikuti dengan grade ini — rute dicari bebas' : ' • mengikuti garis panduan') : ''}`;
   toast(msg, 'ok'); emitLog('Rute otomatis: ' + msg);
   if (v.open !== false) { RW.src = { layer: ly, item: it }; RW.cfg.profMode = 'string'; RW.cfg.zs = ''; save(); open(); }
   return { layer: ly, item: it, AL, Z, Ss, info, iter: totalIter };
