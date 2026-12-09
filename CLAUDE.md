@@ -35,6 +35,7 @@ npm run dist                # bundle + electron-builder NSIS installer (Windows 
 - Real Windows test: `.github/workflows/update-e2e.yml` + `tests/e2e/update-e2e.ps1` (uses env `MINEGEO_UPDATE_SELFTEST` / `MINEGEO_UPDATE_FEED`, which only run the updater, no main window).
 - Windows pitfalls already solved (keep them): the helper is started in two stages (a plain child PowerShell runs `Start-Process` for the real helper) because libuv puts non-detached children in a kill-on-close job object while `detached` (no console) makes PowerShell 5.1 not run; `PSModulePath` is stripped from the env (PS7 module paths break 5.1); native tools (`reg.exe`, `robocopy`) go through `Invoke-Native` (stderr is not an error, exit code decides); electron-builder's uninstall key has no `InstallLocation`, the folder comes from `UninstallString`.
 - Release notes for the next version go in `build/release-notes.md`.
+- Never release while `Uji E2E Pembaruan (Windows)` is red: v6.4.0 shipped a broken updater (helper never ran), and installed 6.4.0 copies can only be updated by running the installer manually once. Since v6.5.1 the Update Center offers Pasang Manual / Unduh Manual / Buka Log (`upd:manual`, `upd:openLog`) when install fails.
 
 ### Renderer core (read these first)
 - `state.js` — the single global state `S` (`S.project.layers[].items[]`, `S.project.dtms`, `S.sel`, `S.tool`, `S.settings`), a tiny event bus (`on`/`emit`), undo/redo, project save/load.

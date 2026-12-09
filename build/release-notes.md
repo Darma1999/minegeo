@@ -1,5 +1,8 @@
-## MineGeo 6.6.0
+## MineGeo 6.5.1
 
+**Penting untuk pengguna MineGeo 6.4.0:** pembaruan otomatis dari versi 6.4.0 selalu gagal ("Updater helper tidak merespons") karena bug pada updater bawaan versi 6.4.0 itu sendiri. Bug ini sudah diperbaiki sejak 6.4.1, tetapi versi 6.4.0 tetap memakai updater lamanya. Solusinya, pasang versi baru **sekali secara manual**: unduh MineGeo-Setup-6.5.1.exe dari github.com/Darma1999/minegeo-releases/releases/latest (atau jalankan installer yang sudah terunduh di folder %LOCALAPPDATA%\MineGeo-Updater\downloads), lalu pasang di folder yang sama. Proyek, pengaturan dan lisensi tetap aman. Setelah itu pembaruan berikutnya berjalan otomatis.
+
+- **Jalur cadangan pembaruan**: bila pemasangan otomatis gagal, Software Update Center kini menawarkan **Pasang Manual** (installer yang sudah terverifikasi dijalankan seperti biasa), **Unduh Manual** dan **Buka Log**.
 - **Desain jalan baru** (`ROAD`): pilih kendaraan rencana dan kecepatan maksimum, lalu lebar jalan, jari-jari tikungan minimum, superelevasi, crossfall dan tinggi tanggul terisi otomatis (tetap bisa diubah manual). Tikungan dibuat busur yang halus, ada superelevasi dengan transisi, pelebaran di tikungan, tanggul pengaman, parit, serta lereng berjenjang galian / timbunan yang crest dan toe-nya ikut menjadi string. Profil bisa mengikuti garis, dioptimalkan (galian/timbunan paling kecil) atau diseimbangkan. Ada laporan per stasiun dengan penampang, dan DTM desain dibuat otomatis.
 - **Rute jalan otomatis baru** (`ROUTE`): cukup klik titik awal dan akhir (boleh tambah titik lewat). Rute berkelok sendiri bila beda tinggi besar, dan titik akhir beserta elevasinya pasti tercapai. Klik ujung jalan lama untuk menyambung (elevasi dan arah meneruskan), atau gabungkan menjadi satu string.
 - Jalan sederhana versi lama tetap tersedia lewat `ROADS`.

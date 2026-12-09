@@ -52,7 +52,7 @@ function render(s) {
     case 'ready': btns = s.canInstall ? btn('install', 'Pasang &amp; Mulai Ulang', 1) + btn('close', 'Nanti') + btn('cancel', 'Hapus Paket') : btn('cancel', 'Hapus Paket'); break;
     case 'failed':
       btns = s.errorPhase === 'download' ? btn('download', 'Coba Lagi', 1) + btn('cancel', 'Batal') : s.errorPhase === 'verify' ? btn('download', 'Unduh Ulang', 1) + btn('check', 'Periksa Pembaruan')
-        : s.errorPhase === 'install' && L ? btn('download', 'Coba Lagi', 1) + btn('check', 'Periksa Pembaruan') : btn('check', 'Coba Lagi', 1); break;
+        : s.errorPhase === 'install' && L ? (s.hasPackage ? btn('install', 'Coba Lagi', 1) : btn('download', 'Coba Lagi', 1)) + btn('manual', s.hasPackage ? 'Pasang Manual (installer biasa)' : 'Unduh Manual') + btn('log', 'Buka Log') : btn('check', 'Coba Lagi', 1); break;
     case 'checking': case 'verifying': case 'installing': case 'restarting': btns = ''; break;
     default: btns = btn('check', 'Periksa Pembaruan', 1);
   }
@@ -71,6 +71,7 @@ function render(s) {
       ${L ? `<tr><td>Paket</td><td>${esc(L.name)} • ${fmtBytes(L.size)} • Windows ${esc(s.arch)}</td></tr>` : ''}
     </table>
     ${s.state === 'failed' ? `<div class="updc-err">✖ Gagal ${esc(PHASE[s.errorPhase] || '')}: ${esc(s.error)}</div>` : ''}
+    ${s.state === 'failed' && s.errorPhase === 'install' ? `<div class="muted small updc-manual">Cara lain: <b>${s.hasPackage ? 'Pasang Manual' : 'Unduh Manual'}</b> ${s.hasPackage ? 'menjalankan installer yang sudah diunduh &amp; terverifikasi seperti biasa (wizard), MineGeo ditutup dulu' : `membuka halaman unduhan (${esc(s.releasesPage || '')})`}. Pasang di folder yang sama — proyek, pengaturan &amp; lisensi tetap aman.</div>` : ''}
     ${showBar ? `<div class="updc-bar"><i style="width:${Math.max(0, Math.min(100, p.percent || 0)).toFixed(1)}%"></i></div>
       <div class="updc-prog"><b>${nf(p.percent || 0, 1)} %</b> • ${fmtBytes(p.transferred)} dari ${fmtBytes(p.total)}${s.state === 'downloading' ? ` • ${fmtSpeed(p.speed)} • sisa ${fmtEta(p.eta)}` : ''}</div>` : ''}
     ${s.state === 'downloading' ? '<div class="muted small">Unduhan tetap berjalan di latar belakang bila jendela ini ditutup — Anda bisa terus bekerja.</div>' : ''}
@@ -102,6 +103,8 @@ async function act(a, el) {
     else if (a === 'auto') render(await U.set({ autoCheck: el.checked }));
     else if (a === 'close') closeDlg();
     else if (a === 'install') await installFlow();
+    else if (a === 'manual') await manualFlow();
+    else if (a === 'log') await U.openLog();
   } catch (e) { toast(String(e.message || e), 'error'); }
 }
 async function installFlow() {
@@ -116,6 +119,19 @@ async function installFlow() {
   if (confirmSave && !(await confirmSave())) { toast('Pemasangan dibatalkan — pekerjaan belum disimpan'); return; }
   const r = await U.install();
   if (!r || !r.ok) toast('Pemasangan tidak dapat dimulai: ' + ((r && r.error) || 'kesalahan tidak dikenal'), 'error');
+}
+async function manualFlow() {
+  const s = last; if (!s) return;
+  if (s.hasPackage) {
+    const ok = await message('Pasang manual', `<p>Installer MineGeo <b>${esc(s.latest ? s.latest.version : '')}</b> yang sudah diunduh &amp; terverifikasi akan dijalankan seperti biasa, lalu MineGeo ditutup.</p>
+      <ul><li>Ikuti wizard installer; pilih folder instalasi yang sama (bawaan).</li><li>Proyek, pengaturan &amp; lisensi tidak diubah.</li><li>Bila Windows meminta izin administrator (UAC), pilih <b>Yes</b>.</li></ul>`,
+      { buttons: [{ label: 'Batal', value: null }, { label: 'Simpan & Jalankan Installer', primary: true, value: true }] });
+    if (!ok) return;
+    if (confirmSave && !(await confirmSave())) { toast('Dibatalkan — pekerjaan belum disimpan'); return; }
+  }
+  const r = await U.manual();
+  if (!r || !r.ok) toast('Pasang manual gagal: ' + ((r && r.error) || 'kesalahan tidak dikenal'), 'error');
+  else if (r.mode === 'browser') toast('Halaman unduhan dibuka di browser — unduh MineGeo-Setup lalu jalankan.');
 }
 function closeDlg() { const m = dlgBody && dlgBody.closest('.modal-back'); if (m) m.querySelector('.x')?.click(); }
 

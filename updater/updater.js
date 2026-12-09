@@ -11,7 +11,7 @@
 //   updater       : %LOCALAPPDATA%\MineGeo-Updater (unduhan, helper, cadangan rollback, cadangan konfigurasi, log)
 //   data pengguna : %APPDATA%\MineGeo (app.getPath('userData')) — tidak pernah disentuh installer; dicadangkan dulu
 'use strict';
-const { app, net, ipcMain, BrowserWindow } = require('electron');
+const { app, net, ipcMain, BrowserWindow, shell } = require('electron');
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
@@ -56,7 +56,8 @@ function status() {
     lastCheck: P.lastCheck, autoCheck: P.autoCheck, source: FEED_OVERRIDE ? FEED_OVERRIDE : `GitHub Release (stabil) — github.com/${REPO}`,
     arch: process.arch, platform: process.platform, packaged: app.isPackaged, canInstall: process.platform === 'win32' && app.isPackaged,
     folders: { app: installDir(), userData: app.getPath('userData'), updater: D },
-    lastResult: P.lastResult && !P.lastResult.reported ? P.lastResult : null, notice: st.notice
+    lastResult: P.lastResult && !P.lastResult.reported ? P.lastResult : null, notice: st.notice,
+    hasPackage: !!(P.ready && P.ready.path && fs.existsSync(P.ready.path)), releasesPage: releasesPage()
   };
 }
 let lastSend = 0, sendTimer = null;
@@ -322,6 +323,32 @@ async function install() {
   }
 }
 
+// ---------- pasang manual (cadangan bila updater helper gagal) ----------
+// Menjalankan installer yang sudah terverifikasi secara biasa (wizard NSIS, bukan senyap) lalu menutup MineGeo.
+// Bila paket belum / tidak lagi ada, buka halaman unduhan rilis di browser.
+const releasesPage = () => `https://github.com/${REPO}/releases/latest`;
+async function manualInstall() {
+  try {
+    const R = P.ready;
+    if (R && fs.existsSync(R.path)) {
+      const h = await C.hashFile(R.path);
+      if (h.sha256 !== R.sha256) { try { fs.unlinkSync(R.path); } catch { } P.ready = null; save(); throw new Error('Paket berubah sejak diverifikasi (SHA-256 tidak cocok) — dihapus, unduh ulang'); }
+      log(`pasang manual: jalankan ${R.path}`);
+      if (process.platform !== 'win32') { shell.showItemInFolder(R.path); return { ok: true, mode: 'folder', path: R.path }; }
+      const err = await shell.openPath(R.path);
+      if (err) throw new Error('Installer tidak dapat dibuka: ' + err);
+      setTimeout(() => { if (quitFn) quitFn(); else app.exit(0); }, 1500);
+      return { ok: true, mode: 'installer', path: R.path };
+    }
+    log('pasang manual: paket tidak ada, buka halaman unduhan');
+    await shell.openExternal(releasesPage());
+    return { ok: true, mode: 'browser', url: releasesPage() };
+  } catch (e) {
+    log('pasang manual gagal: ' + e.message);
+    return { ok: false, error: e.message };
+  }
+}
+
 // ---------- saat aplikasi mulai: catat hasil pembaruan sebelumnya ----------
 function finalize(s) {
   const job = P.job; if (!job) return;
@@ -406,6 +433,8 @@ function init({ quit } = {}) {
   ipcMain.handle('upd:pause', () => { pause(); return status(); });
   ipcMain.handle('upd:cancel', () => { cancel(); return status(); });
   ipcMain.handle('upd:install', () => install());
+  ipcMain.handle('upd:manual', () => manualInstall());
+  ipcMain.handle('upd:openLog', () => shell.openPath(fs.existsSync(F.log) ? F.log : D));
   ipcMain.handle('upd:later', () => { P.snoozeUntil = Date.now() + 24 * 3600 * 1000; save(); return status(); });
   ipcMain.handle('upd:set', (_e, o = {}) => { if ('autoCheck' in o) P.autoCheck = !!o.autoCheck; save(); return status(); });
   ipcMain.handle('upd:ack', () => { if (P.lastResult) { P.lastResult.reported = true; save(); } if (['success'].includes(st.state)) st.state = 'idle'; return status(); });

@@ -44,6 +44,8 @@ contextBridge.exposeInMainWorld('mg', {
     pause: () => ipcRenderer.invoke('upd:pause'),
     cancel: () => ipcRenderer.invoke('upd:cancel'),
     install: () => ipcRenderer.invoke('upd:install'),
+    manual: () => ipcRenderer.invoke('upd:manual'),
+    openLog: () => ipcRenderer.invoke('upd:openLog'),
     later: () => ipcRenderer.invoke('upd:later'),
     set: (o) => ipcRenderer.invoke('upd:set', o),
     ack: () => ipcRenderer.invoke('upd:ack'),
