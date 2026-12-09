@@ -9,6 +9,7 @@
 - **Rute otomatis dari garis yang sudah ada**: pilih garis lalu jalankan `ROUTE`. Titik awal dan akhir diambil dari ujung garis, dan garis bisa dipakai sebagai panduan jalur (longgar / sedang / ketat).
 - **Luruskan lekukan kecil**: belokan-belokan kecil pada rute (yang sulit dibentuk di lapangan) diganti garis lurus dengan tikungan busur hanya di belokan yang benar-benar perlu. Rute otomatis memakai tingkat *Kuat* (bisa dipilih di dialog rute), dan di panel desain jalan ada pilihan Tidak / Sedikit / Sedang / Kuat. Pada data uji 3,6 km jumlah tikungan turun dari 137 menjadi 36.
 - **Parit dan tanggul menerus**: di peralihan galian ↔ timbunan parit / tanggul tidak lagi berhenti mendadak; ujungnya meruncing dan menyambung ke tepi jalan. Bagian lereng yang pendek-pendek (berkedip galian/timbunan) disatukan, dan lubang kecil di permukaan desain ditutup.
+- **Timbunan tidak lagi menggantung**: di lereng yang lebih curam dari lereng timbunan, profil jalan otomatis memilih masuk penuh ke bukit (galian). Bila timbunan tetap diperlukan, lereng dibuat menerus tanpa berm; bila tanah masih lebih curam, dibuat **dinding penahan / timbunan batu** (sudut bisa diatur, default 70°) sampai tanah. Lokasinya muncul sebagai string "dinding penahan", ditandai di pratinjau dan di laporan, dan stasiunnya disebut di daftar peringatan. Pengaturan baru di bagian Penampang: **Tinggi timbunan maks** (default 30 m) dan **Sudut dinding penahan** (isi 0 untuk mematikan).
 - Perhitungan desain jalan panjang sekitar 3× lebih cepat.
 
 ## MineGeo 6.5.2

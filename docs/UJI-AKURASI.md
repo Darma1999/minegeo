@@ -1,6 +1,6 @@
 # Laporan uji akurasi MineGeo
 
-Tanggal: 2026-12-09 • 472/472 uji lulus
+Tanggal: 2026-12-09 • 485/485 uji lulus
 
 Setiap uji membandingkan hasil MineGeo dengan nilai teoretis yang diketahui pasti (rumus geometri, bidang analitik, nilai referensi UTM). Koordinat uji memakai angka UTM besar (E 538.000, N 9.935.000) untuk memastikan tidak ada kehilangan presisi.
 
@@ -35,7 +35,7 @@ Setiap uji membandingkan hasil MineGeo dengan nilai teoretis yang diketahui past
 
 | Uji | Nilai seharusnya | Hasil MineGeo | Deviasi | Toleransi | Status |
 |---|---|---|---|---|---|
-| Interpolasi Z pada bidang (200 titik acak, deviasi maks) | 0 m | 5.54223333893e-13 m | 5.5e-13 | 0.000001 | ✅ lulus |
+| Interpolasi Z pada bidang (200 titik acak, deviasi maks) | 0 m | 5.68434188608e-13 m | 5.7e-13 | 0.000001 | ✅ lulus |
 | Z sepanjang breakline crest (deviasi maks) | 0 m | 0 m | 0.0e+0 | 0.000001 | ✅ lulus |
 | Sisi segitiga yang memotong breakline | 0 buah | 0 buah | 0.0e+0 | 0 | ✅ lulus |
 | Persilangan breakline beda Z terdeteksi sebagai error | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
@@ -48,7 +48,7 @@ Setiap uji membandingkan hasil MineGeo dengan nilai teoretis yang diketahui past
 | Penyederhanaan 5 cm: vertex berkurang, bentuk menyimpang < 5 cm | benar 208 → 64 | benar 208 → 64 | 0.0e+0 | 0 | ✅ lulus |
 | Batas polygon: kontur tertutup terpotong jadi 1 busur di dalam batas | benar 1 | benar 1 | 0.0e+0 | 0 | ✅ lulus |
 | Panjang busur setengah lingkaran r 20 m | 62.8318530718 m | 62.8224029779 m | 9.5e-3 | 0.5 | ✅ lulus |
-| Kontur 500 rb segitiga, 99 level < 4 dtk (0.60 dtk) | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| Kontur 500 rb segitiga, 99 level < 4 dtk (0.40 dtk) | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
 
 ## 4. Volume (metode eksak segitiga TIN)
 
@@ -647,7 +647,7 @@ Setiap uji membandingkan hasil MineGeo dengan nilai teoretis yang diketahui past
 | Pelurusan: ujung awal & akhir tetap | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
 | Pelurusan "tidak": alinemen tetap mengikuti lekukan | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
 | Kemiringan melintang & pelebaran berubah mulus di tikungan berbalik (lompatan maks 1.4e-4 per 5 cm) | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
-| Setiap titik lereng milik as jalan terdekatnya — tidak menyeberang ke kaki serpentin / pusat tikungan (0 dari 1534 melanggar) | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| Setiap titik lereng milik as jalan terdekatnya — tidak menyeberang ke kaki serpentin / pusat tikungan (0 dari 1281 melanggar) | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
 | Feature line tanpa lipatan / silang diri (0) | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
 | Garis daylight menyambung utuh (1 garis tertutup mengelilingi koridor) | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
 | Titik daylight tepat di tanah (selisih maks 0.000 m) | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
@@ -661,3 +661,21 @@ Setiap uji membandingkan hasil MineGeo dengan nilai teoretis yang diketahui past
 | Lereng curam: profil sadar-lereng menurunkan jalan sehingga timbunan menggantung hilang (31 → 0 stasiun tanpa daylight) | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
 | Rute dengan garis panduan mengikuti garis (jarak maks 12.4 m vs tanpa panduan 166.4 m) | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
 | Rute hasil Hybrid A* dirapikan (alinemen PI, busur ≥ R min) | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+
+## 38. Desain jalan: lereng timbunan pada tanah curam — tanpa berm / dinding penahan, selalu menyentuh tanah
+
+| Uji | Nilai seharusnya | Hasil MineGeo | Deviasi | Toleransi | Status |
+|---|---|---|---|---|---|
+| Tanah 33°: lereng berjenjang tidak bertemu tanah (tanpa cadangan → ditandai miss) | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| Tanah 33°: cadangan lereng tanpa berm 37° menyentuh tanah (flat, daylight 33.6 m) | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| Tanah 33°: kemiringan lereng tanpa berm = tan 37° | 0.753554050103  | 0.753554050103  | 1.1e-16 | 0.000001 | ✅ lulus |
+| Tanah 50°: dinding penahan sampai tanah (wall, tinggi 25.5 m) | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| Tanah 50°: kemiringan dinding = tan 70° | 2.74747741945  | 2.74747741945  | 4.4e-16 | 0.000001 | ✅ lulus |
+| Sudut dinding 0 → tidak ada dinding, lereng tetap ditandai tidak bertemu tanah | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| Tinggi timbunan maks 30 m: timbunan 109 m (tanpa batas) → 12.1 m (wall), tetap menyentuh tanah | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| Lereng curam bergelombang: 81 penampang dinding, 0 tanpa daylight, 0 deretan pendek terapit dinding | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| Peringatan dinding penahan menyebut stasiun | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| Garis puncak dinding penahan dibuat (1 string) | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| DTM desain dengan dinding penahan terbentuk, tanpa breakline bersilangan di sisi dinding (2146 segitiga) | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| Daerah desain berhenti di dekat daylight (0 titik di luar jangkauan masih di dalam) | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| Lereng 40°: profil memilih jalan masuk penuh ke bukit (0 penampang perlu dinding / tanpa berm) | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |

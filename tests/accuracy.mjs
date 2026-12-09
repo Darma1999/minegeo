@@ -1203,7 +1203,7 @@ sec('35. Desain jalan lengkap: parameter kendaraan & kecepatan, alinemen busur, 
   check('Daylight kiri tepat di tanah', zg(0, -dL.u), dL.z, 1e-6, 'm');
   check('Tinggi tanggul pengaman', 1.35, b.z - by('EOP', -1).z, 1e-9, 'm');
   checkTrue('Luas galian & timbunan > 0, tidak ada miss', sec.cutA > 0 && sec.fillA > 0 && !sec.missL && !sec.missR);
-  const secMiss = RE.buildSection({ x: 0, y: 0, h: 0, z: 100, gL: -0.03, gR: -0.03, wL: 0, wR: 0 }, { ...Tm, maxD: 15 }, zg);
+  const secMiss = RE.buildSection({ x: 0, y: 0, h: 0, z: 100, gL: -0.03, gR: -0.03, wL: 0, wR: 0 }, { ...Tm, maxD: 15, fallback: false }, zg);
   const lastL = secMiss.line[0], bo = secMiss.line.find(p => p.code === 'BUNDO');
   checkTrue('Daylight tidak ketemu: berhenti di titik terakhir (tanpa spike) & ditandai', secMiss.missL && Math.abs(lastL.u - bo.u) <= 15 + 1e-6);
   // jenjang datar di elevasi tetap (ref + n·H) — tidak ikut naik turun jalan
@@ -1333,7 +1333,7 @@ sec('37. Desain jalan: perapian alinemen rute, penampang tanpa silang, DTM tanpa
   check('Kemiringan melintang tanah terbaca (kiri naik 0,9, kanan turun 0,9)', 0.9, (xsh[5][0] - xsh[5][1]) / 2, 1e-9, '');
   const Zn = RE.optimizeProfile(Sh, zgh, { G: 0.08, W: 20, aCut: 60, aFill: 37 }), Zx = RE.optimizeProfile(Sh, zgh, { G: 0.08, W: 20, xs: xsh, aCut: 60, aFill: 37, maxD: 60 });
   const prf = (Z) => (s) => { const i = Math.min(Sh.length - 2, Math.floor(s / 10)), t = (s - Sh[i]) / 10; return Z[i] + (Z[i + 1] - Z[i]) * t; };
-  const Th = { ...Ts, ditch: 'none', bund: 'none', maxD: 60, cut: { a: 60 }, fill: { a: 37 } };
+  const Th = { ...Ts, ditch: 'none', bund: 'none', maxD: 60, cut: { a: 60 }, fill: { a: 37 }, fallback: false };
   const Cn = RE.buildCorridor({ AL: ALh, zAt: zH, P, T: Th, profile: prf(Zn), interval: 10 }), Cx = RE.buildCorridor({ AL: ALh, zAt: zH, P, T: Th, profile: prf(Zx), interval: 10 });
   const mn = Cn.stations.filter(s => s.sec.missR).length, mx = Cx.stations.filter(s => s.sec.missR).length;
   checkTrue(`Lereng curam: profil sadar-lereng menurunkan jalan sehingga timbunan menggantung hilang (${mn} → ${mx} stasiun tanpa daylight)`, mn > 0 && mx === 0);
@@ -1344,6 +1344,58 @@ sec('37. Desain jalan: perapian alinemen rute, penampang tanpa silang, DTM tanpa
   const near = (r) => { let m = 0; for (let s = 0; s <= r.AL.length; s += 5) { const a = RE.alignAt(r.AL, s); let d = 1e9; for (let i = 1; i < guide.length; i++) { const p = guide[i - 1], q = guide[i], dx = q[0] - p[0], dy = q[1] - p[1], t = Math.max(0, Math.min(1, ((a.x - p[0]) * dx + (a.y - p[1]) * dy) / (dx * dx + dy * dy))); d = Math.min(d, Math.hypot(a.x - p[0] - t * dx, a.y - p[1] - t * dy)); } m = Math.max(m, d); } return m; };
   checkTrue(`Rute dengan garis panduan mengikuti garis (jarak maks ${near(r1).toFixed(1)} m vs tanpa panduan ${near(r0).toFixed(1)} m)`, near(r1) < 25 && near(r0) > 100);
   checkTrue('Rute hasil Hybrid A* dirapikan (alinemen PI, busur ≥ R min)', r1.smoothed && r1.AL.curves.every(c => c.R >= 15 * 0.99));
+}
+
+sec('38. Desain jalan: lereng timbunan pada tanah curam — tanpa berm / dinding penahan, selalu menyentuh tanah');
+{
+  const P = RE.designParams({ vehicle: 'hd785', speed: 30 });
+  const T0 = { W: 20, bund: 'fill', bundH: 1.35, bundM: 1.5, ditch: 'cut', ditchD: 1, ditchW: 3, ditchB: 1, cut: { rows: [{ h: 10, a: 60, w: 5 }] }, fill: { rows: [{ h: 10, a: 37, w: 5 }] }, maxD: 150 };
+  const st = (z) => ({ x: 0, y: 0, h: 0, z, gL: -0.03, gR: -0.03, wL: 0, wR: 0 });
+  const side = (sec, sd) => { const L = sec.line, i = L.findIndex(p => p.code === 'CL'); return sd === 'L' ? L.slice(0, i).reverse() : L.slice(i + 1); };
+  const onGround = (sec, sd, zg) => { const e = side(sec, sd).at(-1); return e.code === 'DAY' && Math.abs(zg(0, -e.u) - e.z) < 0.02; };
+  // a) tanah turun 33° ke kanan (lebih curam dari lereng berjenjang ±29°, lebih landai dari 37°) → lereng menerus tanpa berm
+  const g33 = Math.tan(33 * Math.PI / 180), z33 = (x, y) => 100 + g33 * y;   // kanan (y < 0) turun
+  const z33h = 100 - g33 * 14 + 2 + 0.3, s33 = RE.buildSection(st(z33h), T0, z33), s33n = RE.buildSection(st(z33h), { ...T0, fallback: false }, z33);   // engsel (kaki tanggul) 2 m di atas tanah
+  checkTrue('Tanah 33°: lereng berjenjang tidak bertemu tanah (tanpa cadangan → ditandai miss)', s33n.missR);
+  checkTrue(`Tanah 33°: cadangan lereng tanpa berm 37° menyentuh tanah (${s33.fbR}, daylight ${side(s33, 'R').at(-1).u.toFixed(1)} m)`, s33.fbR === 'flat' && !s33.missR && onGround(s33, 'R', z33));
+  const sf = side(s33, 'R'), bo = sf.find(p => p.code === 'BUNDO'), dy = sf.at(-1);
+  check('Tanah 33°: kemiringan lereng tanpa berm = tan 37°', Math.tan(37 * Math.PI / 180), (bo.z - dy.z) / (dy.u - bo.u), 1e-6, '');
+  // b) tanah turun 50° (lebih curam dari 37°) → dinding penahan 70° sampai tanah
+  const g50 = Math.tan(50 * Math.PI / 180), z50 = (x, y) => 100 + g50 * y;
+  const s50 = RE.buildSection(st(98), T0, z50);
+  const w = side(s50, 'R'), wb = w.find(p => p.code === 'BUNDO'), wd = w.at(-1);
+  checkTrue(`Tanah 50°: dinding penahan sampai tanah (${s50.fbR}, tinggi ${(wb.z - wd.z).toFixed(1)} m)`, s50.fbR === 'wall' && !s50.missR && onGround(s50, 'R', z50));
+  check('Tanah 50°: kemiringan dinding = tan 70°', Math.tan(70 * Math.PI / 180), (wb.z - wd.z) / (wd.u - wb.u), 1e-6, '');
+  const s50o = RE.buildSection(st(98), { ...T0, wallFill: 0 }, z50);
+  checkTrue('Sudut dinding 0 → tidak ada dinding, lereng tetap ditandai tidak bertemu tanah', s50o.missR && !s50o.fbR);
+  // c) timbunan sangat tinggi (tanah 27°, hampir sejajar lereng berjenjang) → dibatasi tinggi timbunan maks
+  const g28 = Math.tan(27 * Math.PI / 180), z28 = (x, y) => 100 + g28 * y;
+  const s28a = RE.buildSection(st(103), { ...T0, fillMaxH: 0, maxD: 400 }, z28), s28b = RE.buildSection(st(103), { ...T0, maxD: 400 }, z28);
+  const hA = side(s28a, 'R').find(p => p.code === 'BUNDO').z - side(s28a, 'R').at(-1).z, hB = side(s28b, 'R').find(p => p.code === 'BUNDO').z - side(s28b, 'R').at(-1).z;
+  checkTrue(`Tinggi timbunan maks 30 m: timbunan ${hA.toFixed(0)} m (tanpa batas) → ${hB.toFixed(1)} m (${s28b.fbR}), tetap menyentuh tanah`, hA > 30 && hB <= 30 + 1e-6 && onGround(s28b, 'R', z28));
+  // d) koridor pada lereng bergelombang: semua penampang menyentuh tanah, tidak ada "lidah" timbunan sempit di antara dinding
+  const zW = (x, y) => 300 + y * Math.tan((44 + 10 * Math.sin(x / 23)) * Math.PI / 180) * (y < 0 ? 1 : 0.6);
+  const ALw = RE.fitAlignment([[0, 0], [400, 0]], 30, { Rmin: 30 });
+  const Cw = RE.buildCorridor({ AL: ALw, zAt: zW, P, T: T0, profile: (s) => 301 + s * 0.0, interval: 5 });
+  const missW = Cw.stations.filter(s => s.sec.missR).length, walls = Cw.stations.filter(s => s.sec.fbR === 'wall').length;
+  let isolated = 0; const Wf = Cw.stations.map(s => s.sec.fbR === 'wall');
+  for (let i = 1; i < Wf.length - 1; i++) if (!Wf[i] && Wf[i - 1]) { let j = i; while (j + 1 < Wf.length && !Wf[j + 1]) j++; if (j + 1 < Wf.length && j - i + 1 <= 3 && Cw.stations[j].s - Cw.stations[i].s < 20) isolated++; i = j; }
+  checkTrue(`Lereng curam bergelombang: ${walls} penampang dinding, ${missW} tanpa daylight, ${isolated} deretan pendek terapit dinding`, walls > 0 && missW === 0 && isolated === 0);
+  checkTrue('Peringatan dinding penahan menyebut stasiun', Cw.issues.some(x => x.kind === 'wall' && /sta \d/.test(x.msg)));
+  const wf = Cw.feats.filter(f => /^WALL/.test(f.code));
+  checkTrue(`Garis puncak dinding penahan dibuat (${wf.length} string)`, wf.length > 0 && wf.every(f => f.pts.length >= 2));
+  const Tw = RE.corridorTIN(Cw.feats, Cw);
+  checkTrue(`DTM desain dengan dinding penahan terbentuk, tanpa breakline bersilangan di sisi dinding (${Tw.tris.length / 3} segitiga)`, Tw.tris.length > 0 && !(Tw.errors || []).some(e => e.y < 0));
+  // e) daerah desain tidak menjulur jauh melewati daylight penampangnya sendiri
+  let far = 0; for (const s of Cw.stations) { const e = side(s.sec, 'R').at(-1), d = Math.abs(e.u) + Math.max(4, 0.2 * Math.abs(e.u)) + 6; const ww = s.sec.world({ u: d, z: 0 }); if (Cw.inside(ww[0], ww[1])) far++; }
+  checkTrue(`Daerah desain berhenti di dekat daylight (${far} titik di luar jangkauan masih di dalam)`, far === 0);
+  // f) profil optimal memperhitungkan zona engsel (tepi + tanggul): jalan masuk ke bukit di lereng 40°
+  const g40 = Math.tan(40 * Math.PI / 180), z40 = (x, y) => 500 + g40 * y;
+  const AL4 = RE.fitAlignment([[0, 0], [300, 0]], 30, { Rmin: 30 }), S4 = []; for (let s = 0; s <= 300; s += 10) S4.push(s);
+  const Z4 = RE.optimizeProfile(S4, S4.map(() => 500), { G: 0.08, W: P.width, xs: RE.crossSlopes(AL4, S4, z40, P.width), aCut: RE.overallAngle([{ h: 10, a: 60, w: 5 }], 60), aFill: RE.overallAngle([{ h: 10, a: 37, w: 5 }], 37), maxD: 300 });
+  const C4 = RE.buildCorridor({ AL: AL4, zAt: z40, P, T: { ...T0, maxD: 300 }, profile: (s) => { const i = Math.min(S4.length - 2, Math.floor(s / 10)), t = (s - S4[i]) / 10; return Z4[i] + (Z4[i + 1] - Z4[i]) * t; }, interval: 10 });
+  const fb4 = C4.stations.filter(s => s.sec.fbR || s.sec.missR).length;
+  checkTrue(`Lereng 40°: profil memilih jalan masuk penuh ke bukit (${fb4} penampang perlu dinding / tanpa berm)`, fb4 === 0);
 }
 
 const pass = R.filter(r => r.ok).length;

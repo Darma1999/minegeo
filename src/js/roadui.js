@@ -18,7 +18,7 @@ export const RW = {
   man: { ...(L0.man || {}) },
   cfg: { interval: 5, tol: 0.25, mode: 'crown', superOn: true, widen: true, profMode: 'string', grade: 8, zs: '', zeMode: 'string', swell: 1.2,
     cutBench: true, fillBench: true, cutRows: [{ h: 10, a: 60, w: 5 }], fillRows: [{ h: 10, a: 37, w: 5 }], cutA: 60, fillA: 37, maxD: 150,
-    bund: 'fill', ditch: 'cut', ditchD: 1, ditchW: 3, ditchB: 1, dtm: '', straighten: 'off', benchMode: 'rel', benchRef: 0, benchHc: 10, benchHf: 10, benchMinH: 1, ...(L0.cfg || {}) },
+    bund: 'fill', ditch: 'cut', ditchD: 1, ditchW: 3, ditchB: 1, dtm: '', straighten: 'off', benchMode: 'rel', benchRef: 0, benchHc: 10, benchHf: 10, benchMinH: 1, fillMaxH: 30, wallA: 70, ...(L0.cfg || {}) },
   out: { layer: 'new', name: 'Desain jalan', dtm: true, final: true, sn: { cl: 11, eop: 10, bund: 13, ditch: 14, crest: 15, toe: 16, day: 12 }, ...(L0.out || {}) }
 };
 export const HOOKS = { pickPoint: null, lastSnap: null, cancelPick: null };
@@ -101,6 +101,7 @@ export function compute() {
   }
   const T = {
     W: P.width, bund: c.bund, bundH: P.bund, bundM: 1.5, ditch: c.ditch, ditchD: +c.ditchD || 0, ditchW: +c.ditchW || 1.5, ditchB: Math.max(0, +c.ditchB || 0), maxD: Math.max(5, +c.maxD || 150),
+    fillMaxH: Math.max(0, +c.fillMaxH || 0), wallFill: Math.max(0, Math.min(89, +c.wallA || 0)),
     cut: c.cutBench ? { rows: c.cutRows.filter(r => +r.h > 0 || c.benchMode === 'abs') } : { a: +c.cutA || 60 }, fill: c.fillBench ? { rows: c.fillRows.filter(r => +r.h > 0 || c.benchMode === 'abs') } : { a: +c.fillA || 37 }
   };
   // jenjang datar di elevasi tetap (ref + n·interval) atau relatif terhadap tepi jalan (ΔZ tetap)
@@ -122,7 +123,7 @@ const CODE = (code) => {
   if (m) { const r = CODE(m[1]); return [r[0], r[1] + ' ' + m[2]]; }      // jenjang elevasi tetap: "crest 110"
   const c = code.replace(/_(L|R)$/, ''); const o = RW.out.sn;
   if (c === 'CL') return [o.cl, 'as']; if (c === 'EOP') return [o.eop, 'tepi']; if (c === 'BUND') return [o.bund, 'tanggul']; if (c === 'BUNDO') return [o.bund, 'kaki tanggul'];
-  if (c === 'DITCH' || c === 'DITCHB') return [o.ditch, 'dasar parit']; if (c === 'DITCHO') return [o.ditch, 'tepi parit']; if (c === 'DAY') return [o.day, 'daylight'];
+  if (c === 'DITCH' || c === 'DITCHB') return [o.ditch, 'dasar parit']; if (c === 'DITCHO') return [o.ditch, 'tepi parit']; if (c === 'DAY') return [o.day, 'daylight']; if (c === 'WALL') return [o.bund, 'dinding penahan'];
   if (/^CREST/.test(c)) return [o.crest, 'crest']; if (/^TOE/.test(c)) return [o.toe, 'toe']; return [o.cl, c.toLowerCase()];
 };
 export function apply() {
@@ -233,6 +234,8 @@ export function render() {
         ${c.ditch === 'cut' ? `<label class="rf">Kedalaman parit (m) ${num('cfg.ditchD', c.ditchD)}</label><label class="rf" title="Lebar bukaan parit di permukaan jalan">Lebar atas parit (m) ${num('cfg.ditchW', c.ditchW)}</label><label class="rf" title="Lebar dasar parit (trapesium); 0 = bentuk V">Lebar dasar parit (m) ${num('cfg.ditchB', c.ditchB)}</label>` : ''}
         <label class="rf">DTM tanah ${sel('cfg.dtm', c.dtm, [['', ds.length ? 'DTM tampil pertama' : '— belum ada DTM —'], ...ds.map(d => [d.id, d.name])])}</label>
         <label class="rf">Jarak cari daylight maks (m) ${num('cfg.maxD', c.maxD)}</label>
+        <label class="rf" title="Timbunan yang lebih tinggi dari ini (tanah hampir sejajar lereng) diganti lereng tanpa berm / dinding penahan. 0 = tanpa batas">Tinggi timbunan maks (m) ${num('cfg.fillMaxH', c.fillMaxH)}</label>
+        <label class="rf" title="Bila lereng timbunan tidak bisa bertemu tanah (tanah lebih curam dari lereng): dinding penahan / timbunan batu dengan sudut ini sampai tanah. 0 = tidak (lereng dibiarkan menggantung)">Sudut dinding penahan (°) ${num('cfg.wallA', c.wallA)}</label>
       </div>
       <div class="rgrid rbmode">
         <label class="rf">Elevasi jenjang ${sel('cfg.benchMode', c.benchMode, [['rel', 'Ikut elevasi jalan (ΔZ tetap dari tepi jalan)'], ['abs', 'Elevasi tetap — jenjang datar (ref + n × interval)']])}</label>
@@ -307,6 +310,7 @@ export function drawPreview(ctx, v) {
   for (const cv of R.AL.curves) if (cv.below && !cv.switchback) { const P = []; for (let s = cv.s0; s <= cv.s1; s += Math.max(0.5, (cv.s1 - cv.s0) / 20)) { const a = RE.alignAt(R.AL, s); P.push([a.x, a.y, R.prof(s)]); } line(P, '#ef4444', 5); }
   ctx.setLineDash([]); ctx.fillStyle = '#ef4444';
   for (const st of R.C.stations) if (st.sec.missL || st.sec.missR) { const q = v.project([st.x, st.y, st.z]); ctx.beginPath(); ctx.arc(q[0], q[1], 3.5, 0, Math.PI * 2); ctx.fill(); }
+  { const f0 = ctx.fillStyle; ctx.fillStyle = '#a78bfa'; for (const st of R.C.stations) if ((st.sec.fbL === 'wall' || st.sec.fbR === 'wall') && !(st.sec.missL || st.sec.missR)) { const q = v.project([st.x, st.y, st.z]); ctx.beginPath(); ctx.arc(q[0], q[1], 2.5, 0, Math.PI * 2); ctx.fill(); } ctx.fillStyle = f0; }
   ctx.restore();
 }
 
@@ -333,7 +337,7 @@ export async function report() {
       <text x="${w - 8}" y="14" text-anchor="end" font-size="9" fill="currentColor">Sta ${fmt(s.s, 2)} • Z desain ${fmt(s.z, 2)} • tanah ${fmt(s.zg, 2)} • e ${fmt(s.e * 100, 1)} %</text>
       <text x="8" y="${h - 3}" font-size="8.5" fill="currentColor">galian ${fmt(s.sec.cutA, 2)} m² • timbunan ${fmt(s.sec.fillA, 2)} m² (VE ×${fmt((h - 30) / (z1 - z0) / sx, 1)})</text></svg>`;
   };
-  const rows = st.filter((s, i) => i % Math.max(1, Math.ceil(st.length / 400)) === 0).map(s => `<tr><td>${fmt(s.s, 2)}</td><td>${fmt(s.z, 2)}</td><td>${s.zg == null ? '-' : fmt(s.zg, 2)}</td><td>${fmt(s.gL * 100, 1)} / ${fmt(s.gR * 100, 1)}</td><td>${fmt(s.sec.cutA, 2)}</td><td>${fmt(s.sec.fillA, 2)}</td><td>${fmt(s.cumCut, 0)}</td><td>${fmt(s.cumFill, 0)}</td><td>${fmt(s.mass, 0)}</td><td>${s.sec.missL || s.sec.missR ? '⚠' : ''}</td></tr>`).join('');
+  const rows = st.filter((s, i) => i % Math.max(1, Math.ceil(st.length / 400)) === 0).map(s => `<tr><td>${fmt(s.s, 2)}</td><td>${fmt(s.z, 2)}</td><td>${s.zg == null ? '-' : fmt(s.zg, 2)}</td><td>${fmt(s.gL * 100, 1)} / ${fmt(s.gR * 100, 1)}</td><td>${fmt(s.sec.cutA, 2)}</td><td>${fmt(s.sec.fillA, 2)}</td><td>${fmt(s.cumCut, 0)}</td><td>${fmt(s.cumFill, 0)}</td><td>${fmt(s.mass, 0)}</td><td>${s.sec.missL || s.sec.missR ? '⚠' : ''}${s.sec.fbL === 'wall' || s.sec.fbR === 'wall' ? ' dinding' : s.sec.fbL === 'flat' || s.sec.fbR === 'flat' ? ' tanpa berm' : ''}</td></tr>`).join('');
   const draw = () => {
     el.innerHTML = `<div class="rrep-top"><div><b>Panjang</b> ${fmt(R.AL.length, 2)} m • <b>tikungan</b> ${R.AL.curves.length} • <b>galian</b> ${fmt(C.cut, 0)} m³ • <b>timbunan</b> ${fmt(C.fill, 0)} m³ • <b>grade maks</b> ${fmt(Math.abs(C.gradeMax), 2)} %</div>
       <div class="muted small">Kendaraan: ${esc(P.veh.name)} • ${fmt(P.V, 0)} km/jam • lebar ${fmt(P.width, 2)} m • R min ${fmt(P.Rmin, 1)} m • superelevasi maks ${fmt(P.emax, 1)} % • crossfall ${fmt(P.nc, 1)} %</div></div>
