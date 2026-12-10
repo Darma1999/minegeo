@@ -358,7 +358,7 @@ export function volumeGrid(top, base, opts = {}) {
   while ((W / cell) * (H / cell) > 6e6) cell *= 1.5;
   const nx = Math.ceil(W / cell), ny = Math.ceil(H / cell);
   const ca = cell * cell;
-  let cut = 0, fill = 0, area = 0, areaCut = 0, areaFill = 0, n = 0;
+  let cut = 0, fill = 0, area = 0, areaCut = 0, areaFill = 0, areaCommon = 0, n = 0;
   let maxUp = 0, maxDown = 0;
   for (let j = 0; j < ny; j++) {
     const y = bb[1] + (j + 0.5) * cell;
@@ -368,12 +368,13 @@ export function volumeGrid(top, base, opts = {}) {
       const zt = top.zAt(x, y); if (zt == null) continue;
       const zb = typeof base === 'number' ? base : base.zAt(x, y); if (zb == null) continue;
       const d = zt - zb; n++; area += ca;
-      if (d > 0) { cut += d * ca; areaCut += ca; if (d > maxUp) maxUp = d; }
-      else if (d < 0) { fill += -d * ca; areaFill += ca; if (-d > maxDown) maxDown = -d; }
+      if (Math.abs(d) <= ZERO_TOL) areaCommon += ca;
+      else if (d > 0) { cut += d * ca; areaCut += ca; if (d > maxUp) maxUp = d; }
+      else { fill += -d * ca; areaFill += ca; if (-d > maxDown) maxDown = -d; }
     }
   }
   if (!n) throw new Error('Tidak ada sel yang valid – permukaan tidak tumpang tindih / di luar batas');
-  return { cut, fill, net: cut - fill, area, areaCut, areaFill, cell, cells: n, maxUp, maxDown };
+  return { cut, fill, net: cut - fill, area, areaCut, areaFill, areaCommon, cell, cells: n, maxUp, maxDown };
 }
 
 // ---------- penampang ----------
@@ -557,6 +558,9 @@ export function triangulatePolygon(poly) {
   return out;
 }
 
+// Batas tebal nol (m): hanya untuk sisa pembulatan angka komputer (orde 1e-12 m) pada segitiga yang sama di kedua DTM,
+// jauh di bawah ketelitian ukur apa pun — bukan toleransi lapangan. Sama dengan yang dipakai cutFillOutputs.
+export const ZERO_TOL = 1e-6;
 // top: dtm, base: dtm | number ; boundaries: [{name, pts}] (opsional)
 export function volumeExact(top, base, boundaries = null, opts = {}) {
   const bbTop = bboxOf(top.pts);
@@ -571,7 +575,9 @@ export function volumeExact(top, base, boundaries = null, opts = {}) {
   }) : null;
   // Luas plan (proyeksi horizontal) dan luas permukaan miring (3D) dihitung bersamaan: dalam satu sel
   // perpotongan kedua permukaan berupa bidang, sehingga luas miring = luas plan × √(1 + gx² + gy²) — eksak.
-  const AK = ['cut', 'fill', 'area', 'areaCut', 'areaFill', 'area3dTop', 'area3dBase', 'areaCut3dTop', 'areaFill3dTop', 'areaCut3dBase', 'areaFill3dBase'];
+  // Luas tidak berubah (areaCommon): potongan yang tebalnya nol di semua titik sudutnya (|Z1 − Z2| ≤ ZERO_TOL, mis. segitiga
+  // identik di kedua DTM). Tidak masuk cut maupun fill, sehingga luas cut + fill + tidak berubah = luas total (tanpa dihitung ganda).
+  const AK = ['cut', 'fill', 'area', 'areaCut', 'areaFill', 'areaCommon', 'area3dTop', 'area3dBase', 'areaCut3dTop', 'areaFill3dTop', 'areaCut3dBase', 'areaFill3dBase', 'areaCommon3dTop', 'areaCommon3dBase'];
   const mk = () => { const o = { maxCut: 0, maxFill: 0 }; for (const k of AK) o[k] = 0; return o; };
   const parts = bnds ? bnds.map(() => mk()) : [mk()];
   // kumpulkan potongan area cut / fill (untuk batas polygon & solid) bila diminta
@@ -581,6 +587,8 @@ export function volumeExact(top, base, boundaries = null, opts = {}) {
     const ft = Math.sqrt(1 + tp[0] * tp[0] + tp[1] * tp[1]), fb = bp ? Math.sqrt(1 + bp[0] * bp[0] + bp[1] * bp[1]) : 1;
     const [A0] = areaCentroid(poly); if (A0 <= 0) return;
     R.area += A0; R.area3dTop += A0 * ft; R.area3dBase += A0 * fb;
+    // tebal nol di semua sudut → bidang berimpit di seluruh potongan (bidang linear): bukan cut, bukan fill
+    if (poly.every(p => Math.abs(a * p[0] + b * p[1] + c) <= ZERO_TOL)) { R.areaCommon += A0; R.areaCommon3dTop += A0 * ft; R.areaCommon3dBase += A0 * fb; return; }
     const pos = halfPlane(poly, a, b, c, 1);
     if (pos.length > 2) { const [Ap, cx, cy] = areaCentroid(pos); if (Ap > 0) { R.cut += Ap * (a * cx + b * cy + c); R.areaCut += Ap; R.areaCut3dTop += Ap * ft; R.areaCut3dBase += Ap * fb; if (col) col.cut.push({ poly: pos, tp, bp }); } }
     const neg = halfPlane(poly, a, b, c, -1);

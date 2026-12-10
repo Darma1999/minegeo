@@ -15,6 +15,8 @@
   - galian tinggi dan galian yang menembus punggungan.
 
   Temuan diurutkan dari yang paling penting dan ditandai di peta. Tersedia dua perbaikan, keduanya dijalankan hanya setelah Anda setuju: **Buat rute ulang sesuai rekomendasi** (rute lama tetap ada dan hasilnya dibandingkan berdampingan) dan **Pakai nilai otomatis kendaraan**.
+- **Perbaikan luas pada laporan volume DTM vs DTM.** Area yang tidak berubah di antara dua survei (segitiga yang sama di kedua DTM) sebelumnya ikut dihitung ke luas cut **dan** luas fill sekaligus, sehingga luas cut + fill lebih besar dari luas total. Volume tidak terpengaruh. Kini area itu dilaporkan sendiri sebagai **luas tidak berubah (Z1 = Z2)**, dan luas cut + fill + tidak berubah = luas total.
+- **Info selisih hasil dengan Surpac**: tombol baru di dialog dan jendela hasil volume yang menjelaskan kenapa luas MineGeo bisa sedikit berbeda dengan Surpac (aturan internal Surpac), plus catatan kecil di kaki laporan CSV / TXT / PDF.
 - Metode: lereng galian dicek dengan bidang runtuh lingkaran (Bishop disederhanakan) dan planar (Culmann); timbunan dengan lereng tak hingga. Lebar berm batuan minimal mengikuti Modified Ritchie (0,2 × tinggi jenjang + 4,5 m). Hasilnya perkiraan awal dan tidak menggantikan kajian geoteknik.
 
 ## MineGeo 6.5.3

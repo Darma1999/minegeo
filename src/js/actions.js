@@ -1837,7 +1837,7 @@ export async function volume(stockpile = false, preset = null) {
     { key: 'drape', label: 'Ambil elevasi batas dari DTM (drape) — disarankan', type: 'checkbox', value: true },
     { key: 'dens', label: 'Densitas / SG (ton/m³), 0 = abaikan', type: 'number', value: 0, step: 'any' },
     { key: 'dec', label: 'Desimal hasil', type: 'number', value: S.settings.prec.vol ?? 3, min: 0, max: 6 },
-    ...cfOutFields()
+    ...cfOutFields(), surpacBtnField()
   ] : [
     { key: 'top', label: 'Permukaan 1 (atas / terbaru, mis. topo aktual)', type: 'select', options: dtmOptions() },
     { key: 'mode', label: 'Dibandingkan dengan', type: 'select', value: S.project.dtms.length > 1 ? 'dtm' : 'elev', options: [{ value: 'dtm', label: 'DTM lain' }, { value: 'elev', label: 'Bidang elevasi datar' }] },
@@ -1846,7 +1846,7 @@ export async function volume(stockpile = false, preset = null) {
     { key: 'bnd', label: 'Batas perhitungan', type: 'select', value: selKey, options: bopts, hint: 'Batas tertutup boleh cekung (non-convex). Setiap segmen batas dilaporkan terpisah.' },
     { key: 'dens', label: 'Densitas / SG (ton/m³), 0 = abaikan', type: 'number', value: 0, step: 'any' },
     { key: 'dec', label: 'Desimal hasil (tampilan & laporan; hitungan internal tanpa pembulatan)', type: 'number', value: S.settings.prec.vol ?? 3, min: 0, max: 6 },
-    ...cfOutFields()
+    ...cfOutFields(), surpacBtnField()
   ];
   const v = preset || await form(stockpile ? 'Volume stockpile (eksak)' : 'Volume cut / fill antar permukaan (eksak)', fields, { okText: 'Hitung', wide: true });
   if (!v) return;
@@ -2191,6 +2191,21 @@ export async function plotSections(secs, o, preset = null) {
 
 // ---------- laporan volume ----------
 export const VOLUME_METHOD = 'Eksak TIN–TIN: segitiga kedua permukaan dipotong satu sama lain (overlay), tiap sel dipotong di garis nol (Z1 = Z2) sehingga cut & fill dipisah tepat; volume = Σ luas × tebal rata-rata (prisma), batas dipotong secara geometris.';
+// Catatan perbandingan dengan Surpac (hasil audit data stockpile Des 2026: volume sama, luas berbeda karena aturan internal Surpac)
+export const SURPAC_NOTE = 'Catatan perbandingan dengan Surpac: volume MineGeo dan Surpac sama (selisih hanya pembulatan); luas cut / fill bisa sedikit berbeda karena aturan internal Surpac — (1) titik batas yang saling berdekatan (beberapa cm) dirapatkan / dibuang sebelum dihitung; (2) potongan yang sangat tipis (≲ 1 mm) tidak dipisah tepat di garis nol, sebagian dimasukkan ke cut; (3) sebagian luas tanah tidak berubah (Common Area) ikut dimasukkan ke cut. MineGeo memakai batas apa adanya, memisah cut / fill tepat di garis nol (Z1 = Z2) dan melaporkan luas tidak berubah tersendiri, sehingga luas cut + fill + tidak berubah = luas total. Surpac menulis Net = fill − cut (tanda terbalik dari MineGeo).';
+export function surpacInfoHTML() {
+  return `<div class="surpac-info">
+  <p><b>Kenapa angka MineGeo bisa sedikit berbeda dengan Surpac?</b> Pada data dan DTM yang sama, <b>volume</b> cut / fill MineGeo dan Surpac sama — selisihnya hanya pembulatan angka (contoh uji stockpile: 37.876,185 vs 37.876,244 m³ = 0,0002 %). Yang bisa berbeda adalah <b>luas</b>, karena Surpac memakai beberapa aturan internal yang tidak dipakai MineGeo:</p>
+  <table class="rep"><tr><th>Aturan</th><th>Surpac</th><th>MineGeo</th></tr>
+  <tr><td>Garis batas</td><td>Titik batas yang saling berdekatan (± 0,3–4,5 cm) dirapatkan / dibuang, sebagian bergeser beberapa mm, sebelum dihitung.</td><td>Batas dipakai apa adanya, dipotong geometris.</td></tr>
+  <tr><td>Potongan sangat tipis</td><td>Potongan dengan tebal ≲ 1 mm tidak dipisah tepat di garis nol; sebagian dimasukkan ke cut walaupun permukaan 1 di bawah acuan. Garis cut / fill keluaran Surpac di tempat ini juga sering putus.</td><td>Dipisah tepat di garis nol Z1 = Z2 (fill tetap fill, cut tetap cut).</td></tr>
+  <tr><td>Tanah tidak berubah</td><td>Dilaporkan sebagai <i>Common Area</i>, tetapi sebagian ikut masuk luas cut.</td><td>Dilaporkan tersendiri sebagai <b>luas tidak berubah</b> (Z1 = Z2): luas cut + fill + tidak berubah = luas total.</td></tr>
+  <tr><td>Tanda volume bersih</td><td>Net = fill − cut.</td><td>Bersih = cut − fill (angka sama, tanda terbalik).</td></tr></table>
+  <p class="muted small">Potongan yang selisihnya ditentukan aturan-aturan di atas tebalnya di bawah 1 mm, jauh di bawah ketelitian ukur lapangan, sehingga pengaruhnya pada volume praktis nol. Untuk membandingkan, pakai luas plan (proyeksi horizontal) dan batas yang sama.</p></div>`;
+}
+export function surpacInfo() { return message('Info selisih hasil dengan Surpac', surpacInfoHTML(), { wide: true }); }
+if (typeof document !== 'undefined') document.addEventListener('click', (e) => { const b = e.target?.closest?.('[data-surpac-info]'); if (b) { e.preventDefault(); e.stopPropagation(); surpacInfo(); } }, true);
+const surpacBtnField = () => ({ key: 'h_surpac', type: 'html', html: '<button type="button" class="btn small" data-surpac-info>ⓘ Info selisih hasil dengan Surpac</button>' });
 export function volumeRows(vr) {
   const d = vr.dec ?? 3, t = vr.tot, n = (x) => fmt(x, d);
   const has3d = t.area3dTop !== undefined;
@@ -2206,7 +2221,8 @@ export function volumeRows(vr) {
     ...(vr.dens > 0 ? [['Densitas', fmt(vr.dens, 3) + ' t/m³'], ['Tonase cut', n(t.cut * vr.dens) + ' t'], ['Tonase fill', n(t.fill * vr.dens) + ' t'], ['Tonase bersih', n(t.net * vr.dens) + ' t']] : []),
     ['Luas plan total', n(t.area) + ' m² (' + fmt(t.area / 10000, Math.max(4, d)) + ' ha)'],
     ...(t.areaCut !== undefined ? [['Luas plan CUT', n(t.areaCut) + ' m²'], ['Luas plan FILL', n(t.areaFill) + ' m²']] : []),
-    ...(has3d ? [['Luas permukaan miring CUT (pada P1 / P2)', `${n(t.areaCut3dTop)} / ${n(t.areaCut3dBase)} m²`], ['Luas permukaan miring FILL (pada P1 / P2)', `${n(t.areaFill3dTop)} / ${n(t.areaFill3dBase)} m²`], ['Luas permukaan miring total (P1 / P2)', `${n(t.area3dTop)} / ${n(t.area3dBase)} m²`]] : []),
+    ...(t.areaCommon !== undefined ? [['Luas plan tidak berubah (Z1 = Z2)', n(t.areaCommon) + ' m²']] : []),
+    ...(has3d ? [['Luas permukaan miring CUT (pada P1 / P2)', `${n(t.areaCut3dTop)} / ${n(t.areaCut3dBase)} m²`], ['Luas permukaan miring FILL (pada P1 / P2)', `${n(t.areaFill3dTop)} / ${n(t.areaFill3dBase)} m²`], ...(t.areaCommon3dTop !== undefined ? [['Luas permukaan miring tidak berubah (P1 / P2)', `${n(t.areaCommon3dTop)} / ${n(t.areaCommon3dBase)} m²`]] : []), ['Luas permukaan miring total (P1 / P2)', `${n(t.area3dTop)} / ${n(t.area3dBase)} m²`]] : []),
     ['Tebal cut maks.', n(t.maxCut) + ' m'], ...(t.maxFill !== undefined ? [['Tebal fill maks.', n(t.maxFill) + ' m']] : [])
   ];
   return rows;
@@ -2216,10 +2232,10 @@ export function volumeCSV(vr) {
   const head = volumeRows(vr).map(r => `${q(r[0])},${q(r[1])}`).join('\r\n');
   const num = (x) => (x ?? 0).toFixed(d);
   const tab = ['', q('Rincian (angka murni, desimal ' + d + ')'),
-    ['Batas', 'Cut m3', 'Fill m3', 'Bersih m3', 'Luas plan m2', 'Luas plan cut m2', 'Luas plan fill m2', 'Luas miring cut P1 m2', 'Luas miring fill P1 m2'].map(q).join(','),
-    ...(vr.parts && vr.parts.length ? vr.parts : []).map(p => [q(p.name), num(p.cut), num(p.fill), num(p.net), num(p.area), num(p.areaCut), num(p.areaFill), num(p.areaCut3dTop), num(p.areaFill3dTop)].join(',')),
-    [q('TOTAL'), num(t.cut), num(t.fill), num(t.net), num(t.area), num(t.areaCut), num(t.areaFill), num(t.areaCut3dTop), num(t.areaFill3dTop)].join(',')];
-  return '﻿' + head + '\r\n' + tab.join('\r\n') + '\r\n';
+    ['Batas', 'Cut m3', 'Fill m3', 'Bersih m3', 'Luas plan m2', 'Luas plan cut m2', 'Luas plan fill m2', 'Luas plan tidak berubah m2', 'Luas miring cut P1 m2', 'Luas miring fill P1 m2'].map(q).join(','),
+    ...(vr.parts && vr.parts.length ? vr.parts : []).map(p => [q(p.name), num(p.cut), num(p.fill), num(p.net), num(p.area), num(p.areaCut), num(p.areaFill), num(p.areaCommon), num(p.areaCut3dTop), num(p.areaFill3dTop)].join(',')),
+    [q('TOTAL'), num(t.cut), num(t.fill), num(t.net), num(t.area), num(t.areaCut), num(t.areaFill), num(t.areaCommon), num(t.areaCut3dTop), num(t.areaFill3dTop)].join(',')];
+  return '﻿' + head + '\r\n' + tab.join('\r\n') + '\r\n\r\n' + q(SURPAC_NOTE) + '\r\n';
 }
 export function volumeTXT(vr) {
   const rows = volumeRows(vr); const w = Math.max(...rows.map(r => r[0].length)) + 2;
@@ -2230,13 +2246,13 @@ export function volumeTXT(vr) {
     const d = vr.dec ?? 3; t += `\r\n  Per segmen batas\r\n  ${'Batas'.padEnd(18)}${'Cut m3'.padStart(16)}${'Fill m3'.padStart(16)}${'Bersih m3'.padStart(16)}${'Luas m2'.padStart(16)}\r\n`;
     t += vr.parts.map(p => '  ' + String(p.name).slice(0, 17).padEnd(18) + [p.cut, p.fill, p.net, p.area].map(x => (x ?? 0).toFixed(d).padStart(16)).join('')).join('\r\n') + '\r\n';
   }
-  t += `\r\n  Metode: ${VOLUME_METHOD}\r\n${line}\r\n`;
+  t += `\r\n  Metode: ${VOLUME_METHOD}\r\n\r\n  ${SURPAC_NOTE}\r\n${line}\r\n`;
   return t;
 }
 export function volumeHTML(vr) {
   const rows = volumeRows(vr); const d = vr.dec ?? 3;
   const big = (lbl, v, col) => `<div class="k"><div class="l">${esc(lbl)}</div><div class="v" style="color:${col}">${fmt(v, d)}<small> m³</small></div></div>`;
-  const parts = vr.parts && vr.parts.length > 1 ? `<h2>Per segmen batas</h2><table class="g"><tr><th>Batas</th><th>Cut (m³)</th><th>Fill (m³)</th><th>Bersih (m³)</th><th>Luas plan (m²)</th><th>Luas cut (m²)</th><th>Luas fill (m²)</th></tr>${vr.parts.map(p => `<tr><td>${esc(p.name)}</td>${[p.cut, p.fill, p.net, p.area, p.areaCut, p.areaFill].map(x => `<td class="n">${x === undefined ? '-' : fmt(x, d)}</td>`).join('')}</tr>`).join('')}</table>` : '';
+  const parts = vr.parts && vr.parts.length > 1 ? `<h2>Per segmen batas</h2><table class="g"><tr><th>Batas</th><th>Cut (m³)</th><th>Fill (m³)</th><th>Bersih (m³)</th><th>Luas plan (m²)</th><th>Luas cut (m²)</th><th>Luas fill (m²)</th><th>Luas tidak berubah (m²)</th></tr>${vr.parts.map(p => `<tr><td>${esc(p.name)}</td>${[p.cut, p.fill, p.net, p.area, p.areaCut, p.areaFill, p.areaCommon].map(x => `<td class="n">${x === undefined ? '-' : fmt(x, d)}</td>`).join('')}</tr>`).join('')}</table>` : '';
   return `<!DOCTYPE html><html><head><meta charset="utf-8"><title>${esc(vr.title)}</title><style>
   @page { size: A4; margin: 14mm; } body { font: 10.5pt 'Segoe UI', Arial, sans-serif; color: #0f172a; margin: 0; }
   .hd { display:flex; justify-content:space-between; align-items:flex-end; border-bottom: 2.5px solid #0e7490; padding-bottom: 6px; margin-bottom: 12px; }
@@ -2245,12 +2261,14 @@ export function volumeHTML(vr) {
   table { border-collapse: collapse; width: 100%; } td, th { padding: 4px 8px; border-bottom: 1px solid #e2e8f0; text-align:left; vertical-align: top; } th { background:#f1f5f9; font-size:9pt; } .n { text-align:right; font-variant-numeric: tabular-nums; }
   table.kv td:first-child { width: 42%; color:#334155; } h2 { font-size: 11.5pt; color:#0e7490; margin: 16px 0 6px; } .note { font-size: 8.5pt; color:#475569; margin-top: 14px; border-top:1px solid #e2e8f0; padding-top: 6px; } .sig { display:flex; justify-content:space-between; margin-top: 36px; font-size: 9.5pt; } .sig div { width: 40%; border-top: 1px solid #94a3b8; padding-top: 4px; text-align:center; }
   .sig2 { display:flex; justify-content:space-between; margin-top: 18px; font-size: 9.5pt; } .sig2 > div { width: 40%; text-align:center; } .sig2 .nm { height: 46px; display:flex; align-items:flex-end; justify-content:center; font-weight:600; padding-bottom: 3px; } .sig2 .ln { border-top: 1px solid #94a3b8; padding-top: 4px; color:#334155; }
+  .foot { font-size: 7pt; color:#64748b; margin-top: 22px; border-top:1px solid #e2e8f0; padding-top: 4px; line-height: 1.35; }
   </style></head><body>
   <div class="hd"><div><h1>Laporan ${esc(vr.title)}</h1><div>${esc(S.project.name || '')}</div></div><div class="m">${vr.author ? `Dibuat oleh: <b>${esc(vr.author)}</b><br>` : ''}Dibuat dengan MineGeo<br>${esc(vr.date || new Date().toLocaleString('id-ID'))}</div></div>
   <div class="ks">${big(vr.stockpile ? 'Volume stockpile' : 'Cut', vr.tot.cut, '#b91c1c')}${big(vr.stockpile ? 'Di bawah dasar' : 'Fill', vr.tot.fill, '#1d4ed8')}${big('Bersih (cut − fill)', vr.tot.net, '#0f172a')}</div>
   <table class="kv">${rows.map(r => `<tr><td>${esc(r[0])}</td><td>${esc(r[1])}</td></tr>`).join('')}</table>${parts}
   <div class="note"><b>Metode.</b> ${esc(VOLUME_METHOD)} Luas plan = proyeksi horizontal; luas miring = luas pada bidang segitiga permukaan. Angka ditampilkan ${d} desimal; pembulatan hanya pada tahap pelaporan.</div>
   <div class="sig2"><div><div class="nm">${esc(vr.author || '')}</div><div class="ln">Dihitung oleh</div></div><div><div class="nm">${esc(vr.checker || '')}</div><div class="ln">Diperiksa oleh</div></div></div>
+  <div class="foot">${esc(SURPAC_NOTE)}</div>
   </body></html>`;
 }
 // ---- keluaran hasil cut / fill: polygon batas area & solid 3D ----
@@ -2302,14 +2320,14 @@ async function showVolume(vr) {
   let extra = '';
   const d = vr.dec ?? 3;
   if (vr.parts && vr.parts.length > 1) {
-    extra = `<h4>Per segmen batas</h4><table class="rep"><tr><th>Batas</th><th>Cut (m³)</th><th>Fill (m³)</th><th>Bersih (m³)</th><th>Luas plan (m²)</th><th>Luas cut (m²)</th><th>Luas fill (m²)</th></tr>` +
-      vr.parts.map(p => `<tr><td>${esc(p.name)}</td><td>${fmt(p.cut, d)}</td><td>${fmt(p.fill, d)}</td><td>${fmt(p.net, d)}</td><td>${fmt(p.area, d)}</td><td>${p.areaCut === undefined ? '-' : fmt(p.areaCut, d)}</td><td>${p.areaFill === undefined ? '-' : fmt(p.areaFill, d)}</td></tr>`).join('') + '</table>';
+    extra = `<h4>Per segmen batas</h4><table class="rep"><tr><th>Batas</th><th>Cut (m³)</th><th>Fill (m³)</th><th>Bersih (m³)</th><th>Luas plan (m²)</th><th>Luas cut (m²)</th><th>Luas fill (m²)</th><th>Luas tidak berubah (m²)</th></tr>` +
+      vr.parts.map(p => `<tr><td>${esc(p.name)}</td><td>${fmt(p.cut, d)}</td><td>${fmt(p.fill, d)}</td><td>${fmt(p.net, d)}</td><td>${fmt(p.area, d)}</td><td>${p.areaCut === undefined ? '-' : fmt(p.areaCut, d)}</td><td>${p.areaFill === undefined ? '-' : fmt(p.areaFill, d)}</td><td>${p.areaCommon === undefined ? '-' : fmt(p.areaCommon, d)}</td></tr>`).join('') + '</table>';
   }
-  extra += `<p class="muted small">${esc(VOLUME_METHOD)} Waktu hitung ${(vr.ms / 1000).toFixed(2)} dtk. Bandingkan luas cut / fill dengan Surpac memakai baris <b>luas plan</b> maupun <b>luas permukaan miring</b> — keduanya dilaporkan agar jelas definisi luas mana yang dipakai.</p>`;
+  extra += `<p class="muted small">${esc(VOLUME_METHOD)} Waktu hitung ${(vr.ms / 1000).toFixed(2)} dtk. Bandingkan luas cut / fill dengan Surpac memakai baris <b>luas plan</b> maupun <b>luas permukaan miring</b> — keduanya dilaporkan agar jelas definisi luas mana yang dipakai. Luas tidak berubah (Z1 = Z2) dilaporkan terpisah: luas cut + fill + tidak berubah = luas total.</p><p class="muted small">Membandingkan dengan Surpac? Lihat tombol <b>Info Surpac</b>.</p>`;
   const html = report(vr.title, rows, extra);
   for (;;) {
     const outBtns = vr.pieces ? [...(!vr.made?.layer ? [{ label: 'Polygon batas cut/fill', value: 'opoly' }] : []), ...(!vr.made?.solids?.length ? [{ label: 'Solid cut/fill 3D', value: 'osolid' }] : [])] : [];
-    const res = await message(vr.title, html, { wide: true, buttons: [...outBtns, { label: 'CSV', value: 'csv' }, { label: 'TXT', value: 'txt' }, { label: 'PDF', value: 'pdf' }, { label: 'Tutup', primary: true, value: true }] });
+    const res = await message(vr.title, html, { wide: true, buttons: [...outBtns, { label: 'ⓘ Info Surpac', onClick: () => { surpacInfo(); } }, { label: 'CSV', value: 'csv' }, { label: 'TXT', value: 'txt' }, { label: 'PDF', value: 'pdf' }, { label: 'Tutup', primary: true, value: true }] });
     if (res === 'opoly') { makeCutFillOutputs(vr, { poly: true, solid: false }); continue; }
     if (res === 'osolid') { makeCutFillOutputs(vr, { poly: false, solid: true }); continue; }
     if ((res === 'csv' || res === 'txt' || res === 'pdf') && !(await askVolumeAuthor(vr))) continue;
@@ -2556,7 +2574,7 @@ export function help() {
     ['ID (LI, AREA, SLOPE)', 'Identifikasi koordinat, objek, panjang, luas, kemiringan % dan °'], ['DI', 'Ukur jarak, azimuth, kemiringan'],
     ['SEC', 'Penampang'], ['Z', 'Zoom semua'], ['P / T', 'Tampilan plan / top (huruf lalu Spasi)'], ['PAN', 'Pan'], ['Ctrl+H / Ctrl+Shift+H / Ctrl+G', 'Sembunyikan objek terpilih / isolasi / tampilkan semua'], ['BND', 'Boundary otomatis dari titik terluar atau tepi DTM'], ['CLIPB', 'Klip dengan string batas terpilih'], ['3DO', 'Orbit (pusat = tengah layar)'],
     ['PLAN, FRONT, BACK, LEFT, RIGHT, ISO', 'Arah pandang'], ['U / REDO', 'Undo / redo'], ['OS / F3', 'Object snap'],
-    ['DTM, CONT (Alt+A), VOL, STOCK', 'DTM, kontur (mayor/minor, label, batas, auto-update), volume, stockpile'], ['TD / LONGTRI', 'Hapus segitiga DTM (klik / kotak) / segitiga panjang di tepi'],
+    ['DTM, CONT (Alt+A), VOL, STOCK', 'DTM, kontur (mayor/minor, label, batas, auto-update), volume (luas cut / fill / tidak berubah; tombol ⓘ info selisih dengan Surpac), stockpile'], ['TD / LONGTRI', 'Hapus segitiga DTM (klik / kotak) / segitiga panjang di tepi'],
     ['DTMSAVE / DTMOPEN', 'Simpan / buka DTM Surpac (.dtm + .str)'], ['DTMX', 'Perpotongan 2 DTM → garis daylight & batas cut/fill'],
     ['DWG / DXFIN / SHP', 'Impor AutoCAD DWG / DXF (garis, polyline, busur, teks, blok, 3DFACE → DTM) dan Shapefile (atribut → nomor string, deskripsi, elevasi). File juga bisa diseret ke jendela'],
     ['KML / GEOJSON / LANDXML', 'Impor Google Earth KML & GeoJSON (lintang/bujur → UTM) dan permukaan LandXML (TIN)'],

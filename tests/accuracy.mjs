@@ -1526,6 +1526,38 @@ sec('41. Tinjauan desain jalan tambang: kelandaian, jari-jari, lebar, tanggul, j
   checkTrue('Putusan: ada pelanggaran → tidak ok', !A15.verdict.ok && /pelanggaran/.test(A15.verdict.text));
 }
 
+sec('42. Luas tidak berubah (Z1 = Z2) pada volume DTM vs DTM: tidak dihitung ganda ke cut & fill');
+{
+  // grid 11×11 jarak 10 m di koordinat UTM besar; P1 naik 2 m di x ≥ 70, turun 1 m di x ≤ 20, sisanya sama persis
+  const X0 = 536000, Y0 = 9850000, pts1 = [], pts2 = [], tris1 = [], tris2 = [];
+  for (let j = 0; j <= 10; j++) for (let i = 0; i <= 10; i++) { const x = i * 10, z = 100 + 0.37 * i - 0.21 * j; pts2.push([X0 + x, Y0 + j * 10, z]); pts1.push([X0 + x, Y0 + j * 10, z + (x >= 70 ? 2 : x <= 20 ? -1 : 0)]); }
+  const id = (i, j) => j * 11 + i;
+  for (let j = 0; j < 10; j++) for (let i = 0; i < 10; i++) {
+    const a = id(i, j), b = id(i + 1, j), c = id(i + 1, j + 1), d = id(i, j + 1);
+    tris1.push(a, b, c, a, c, d);
+    tris2.push(b, c, a, c, d, a);   // segitiga sama, urutan titik berbeda → sisa pembulatan berbeda
+  }
+  const T1 = { pts: pts1, tris: tris1 }, T2 = { pts: pts2, tris: tris2 };
+  const r = G.volumeExact(T1, T2).total;
+  check('Luas tidak berubah (x 30–60 m)', 3000, r.areaCommon, 1e-6, 'm²');
+  check('Luas CUT (x 60–100 m)', 4000, r.areaCut, 1e-6, 'm²');
+  check('Luas FILL (x 0–30 m)', 3000, r.areaFill, 1e-6, 'm²');
+  check('Cut + fill + tidak berubah = luas total', r.area, r.areaCut + r.areaFill + r.areaCommon, 1e-6, 'm²');
+  check('Volume cut tidak berubah oleh pemisahan luas', 2 * 100 * 30 + 0.5 * 2 * 100 * 10, r.cut, 1e-6, 'm³');
+  check('Volume fill tidak berubah oleh pemisahan luas', 1 * 100 * 20 + 0.5 * 1 * 100 * 10, r.fill, 1e-6, 'm³');
+  check('Luas miring tidak berubah (P1 = P2)', r.areaCommon3dTop, r.areaCommon3dBase, 1e-6, 'm²');
+  const bnd = [[X0 + 5, Y0 + 5], [X0 + 95, Y0 + 5], [X0 + 95, Y0 + 95], [X0 + 5, Y0 + 95]];
+  const rb = G.volumeExact(T1, T2, [{ name: 'B', pts: bnd }]).total;
+  check('Dengan batas: luas tidak berubah', 30 * 90, rb.areaCommon, 1e-6, 'm²');
+  check('Dengan batas: cut + fill + tidak berubah = luas', rb.area, rb.areaCut + rb.areaFill + rb.areaCommon, 1e-6, 'm²');
+  const ident = G.volumeExact(T2, { pts: pts2, tris: tris1 }).total;
+  check('DTM identik: semua luas tidak berubah', 10000, ident.areaCommon, 1e-6, 'm²');
+  checkTrue('DTM identik: luas cut = fill = 0, volume 0', ident.areaCut === 0 && ident.areaFill === 0 && ident.cut === 0 && ident.fill === 0);
+  const tinIdx = (D) => new G.TinIndex(D);
+  const g = G.volumeGrid(tinIdx(T1), tinIdx(T2), { cell: 1 });
+  check('Metode grid: cut + fill + tidak berubah = luas', g.area, g.areaCut + g.areaFill + g.areaCommon, 1e-6, 'm²');
+}
+
 const pass = R.filter(r => r.ok).length;
 const fmtN = (v) => typeof v === 'number' ? (Math.abs(v) >= 1e6 ? v.toFixed(3) : +v.toPrecision(12)).toString() : String(v);
 let md = `# Laporan uji akurasi MineGeo\n\nTanggal: ${new Date().toISOString().slice(0, 10)} • ${pass}/${R.length} uji lulus\n\n`;

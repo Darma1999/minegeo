@@ -1,6 +1,6 @@
 # Laporan uji akurasi MineGeo
 
-Tanggal: 2026-12-10 • 529/529 uji lulus
+Tanggal: 2026-12-10 • 541/541 uji lulus
 
 Setiap uji membandingkan hasil MineGeo dengan nilai teoretis yang diketahui pasti (rumus geometri, bidang analitik, nilai referensi UTM). Koordinat uji memakai angka UTM besar (E 538.000, N 9.935.000) untuk memastikan tidak ada kehilangan presisi.
 
@@ -35,7 +35,7 @@ Setiap uji membandingkan hasil MineGeo dengan nilai teoretis yang diketahui past
 
 | Uji | Nilai seharusnya | Hasil MineGeo | Deviasi | Toleransi | Status |
 |---|---|---|---|---|---|
-| Interpolasi Z pada bidang (200 titik acak, deviasi maks) | 0 m | 5.82645043323e-13 m | 5.8e-13 | 0.000001 | ✅ lulus |
+| Interpolasi Z pada bidang (200 titik acak, deviasi maks) | 0 m | 5.54223333893e-13 m | 5.5e-13 | 0.000001 | ✅ lulus |
 | Z sepanjang breakline crest (deviasi maks) | 0 m | 0 m | 0.0e+0 | 0.000001 | ✅ lulus |
 | Sisi segitiga yang memotong breakline | 0 buah | 0 buah | 0.0e+0 | 0 | ✅ lulus |
 | Persilangan breakline beda Z terdeteksi sebagai error | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
@@ -48,7 +48,7 @@ Setiap uji membandingkan hasil MineGeo dengan nilai teoretis yang diketahui past
 | Penyederhanaan 5 cm: vertex berkurang, bentuk menyimpang < 5 cm | benar 208 → 64 | benar 208 → 64 | 0.0e+0 | 0 | ✅ lulus |
 | Batas polygon: kontur tertutup terpotong jadi 1 busur di dalam batas | benar 1 | benar 1 | 0.0e+0 | 0 | ✅ lulus |
 | Panjang busur setengah lingkaran r 20 m | 62.8318530718 m | 62.8224029779 m | 9.5e-3 | 0.5 | ✅ lulus |
-| Kontur 500 rb segitiga, 99 level < 4 dtk (0.39 dtk) | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| Kontur 500 rb segitiga, 99 level < 4 dtk (0.42 dtk) | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
 
 ## 4. Volume (metode eksak segitiga TIN)
 
@@ -738,3 +738,20 @@ Setiap uji membandingkan hasil MineGeo dengan nilai teoretis yang diketahui past
 | Kaki terpisah 250 m → tidak ada temuan jarak antar kaki | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
 | Tikungan R 40 m dengan galian sisi dalam, 50 km/jam (SSD 98 m) → peringatan jarak pandang | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
 | Putusan: ada pelanggaran → tidak ok | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+
+## 42. Luas tidak berubah (Z1 = Z2) pada volume DTM vs DTM: tidak dihitung ganda ke cut & fill
+
+| Uji | Nilai seharusnya | Hasil MineGeo | Deviasi | Toleransi | Status |
+|---|---|---|---|---|---|
+| Luas tidak berubah (x 30–60 m) | 3000 m² | 3000 m² | 0.0e+0 | 0.000001 | ✅ lulus |
+| Luas CUT (x 60–100 m) | 4000 m² | 4000 m² | 0.0e+0 | 0.000001 | ✅ lulus |
+| Luas FILL (x 0–30 m) | 3000 m² | 3000 m² | 0.0e+0 | 0.000001 | ✅ lulus |
+| Cut + fill + tidak berubah = luas total | 10000 m² | 10000 m² | 0.0e+0 | 0.000001 | ✅ lulus |
+| Volume cut tidak berubah oleh pemisahan luas | 7000 m³ | 7000 m³ | 1.8e-12 | 0.000001 | ✅ lulus |
+| Volume fill tidak berubah oleh pemisahan luas | 2500 m³ | 2500 m³ | 0.0e+0 | 0.000001 | ✅ lulus |
+| Luas miring tidak berubah (P1 = P2) | 3002.71377257 m² | 3002.71377257 m² | 0.0e+0 | 0.000001 | ✅ lulus |
+| Dengan batas: luas tidak berubah | 2700 m² | 2700 m² | 0.0e+0 | 0.000001 | ✅ lulus |
+| Dengan batas: cut + fill + tidak berubah = luas | 8100 m² | 8100 m² | 0.0e+0 | 0.000001 | ✅ lulus |
+| DTM identik: semua luas tidak berubah | 10000 m² | 10000 m² | 0.0e+0 | 0.000001 | ✅ lulus |
+| DTM identik: luas cut = fill = 0, volume 0 | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| Metode grid: cut + fill + tidak berubah = luas | 10000 m² | 10000 m² | 0.0e+0 | 0.000001 | ✅ lulus |
