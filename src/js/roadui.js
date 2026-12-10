@@ -20,7 +20,8 @@ export const RW = {
   cfg: { interval: 5, tol: 0.25, mode: 'crown', superOn: true, widen: true, profMode: 'string', grade: 8, zs: '', zeMode: 'string', swell: 1.2,
     cutBench: true, fillBench: true, cutRows: [{ h: 10, a: 60, w: 5 }], fillRows: [{ h: 10, a: 37, w: 5 }], cutA: 60, fillA: 37, maxD: 150,
     bund: 'fill', ditch: 'cut', ditchD: 1, ditchW: 3, ditchB: 1, dtm: '', straighten: 'off', benchMode: 'rel', benchRef: 0, benchHc: 10, benchHf: 10, benchMinH: 1, fillMaxH: 30, wallA: 70, autoFix: false, ...(L0.cfg || {}),
-    ew: { ...EW.EW_DEF, factor: '', ...((L0.cfg || {}).ew || {}) } },
+    ew: { ...EW.EW_DEF, factor: '', ...((L0.cfg || {}).ew || {}) },
+    rec: { cutMat: 'hardsoil', ...EW.MAT_CUT.hardsoil, fillMat: 'compact', phiF: EW.MAT_FILL.compact.phi, hc: 10, hf: 10, Ht: '', ...((L0.cfg || {}).rec || {}) } },
   out: { layer: 'new', name: 'Desain jalan', dtm: true, final: true, zones: true, sn: { cl: 11, eop: 10, bund: 13, ditch: 14, crest: 15, toe: 16, day: 12 }, ...(L0.out || {}) }
 };
 export const HOOKS = { pickPoint: null, lastSnap: null, cancelPick: null };
@@ -276,6 +277,7 @@ export function render() {
         <label class="rf" title="Bila sisa tinggi dari tepi jalan ke elevasi jenjang terdekat lebih kecil dari ini, lereng pertama langsung ke elevasi jenjang berikutnya">Tinggi min lereng pertama (m) ${num('cfg.benchMinH', c.benchMinH)}</label>` : ''}
       </div>
       <p class="muted small">${c.benchMode === 'abs' ? `Crest / berm tepat di elevasi ${fmt(+c.benchRef || 0, 1)} ± n × interval di semua stasiun (garis datar, berhenti di tempat ramp memotong elevasi itu). Lereng pertama dari tepi jalan setinggi sisa ke elevasi jenjang terdekat.` : 'Tinggi jenjang dihitung dari tepi jalan, jadi crest / toe ikut naik-turun sejajar jalan (ramp).'}</p>
+      <div class="rrec"><button class="btn" data-a="slopeRec">Rekomendasi lereng…</button><span class="muted small">sudut batter, tinggi jenjang & lebar berm ideal dari material dan FK target — dihitung sebelum generate</span></div>
       <div class="rsides"><div class="rside"><b>Lereng GALIAN</b> ${chk('cfg.cutBench', c.cutBench, 'berjenjang')}${c.cutBench ? rowsTab('cut', c.cutRows, c.benchMode === 'abs') : `<label class="rf">Sudut (°) ${num('cfg.cutA', c.cutA)}</label>`}</div>
       <div class="rside"><b>Lereng TIMBUNAN</b> ${chk('cfg.fillBench', c.fillBench, 'berjenjang')}${c.fillBench ? rowsTab('fill', c.fillRows, c.benchMode === 'abs') : `<label class="rf">Sudut (°) ${num('cfg.fillA', c.fillA)}</label>`}</div></div>
     </details>
@@ -347,6 +349,7 @@ async function onClick(e) {
   else if (a === 'apply') { if (await gateApply()) apply(); }
   else if (a === 'report') report();
   else if (a === 'ewreport') ewReport();
+  else if (a === 'slopeRec') slopeRec();
   else if (a === 'route') routeTool();
 }
 
@@ -421,7 +424,8 @@ function ewSummary(R) {
   return `<div class="rew"><div class="${A.verdict.ok ? 'rok' : 'rerr'}"><b>${A.verdict.ok ? '✓' : '✗'} ${esc(A.verdict.text)}</b></div>
     <div class="small">Material: ${st} (galian ${fmt(b.cut, 0)} m³ × ${fmt(b.factor, 2)} : timbunan ${fmt(b.fillBuild, 0)} m³${b.fillBad > 1 ? `, <span class="rerr">${fmt(b.fillBad, 0)} m³ menggantung</span>` : ''})${A.opt.haul === 'none' ? ` • dozer ≤ ${fmt(A.opt.push, 0)} m: dipakai ${fmt(L.usedSame + L.usedPush, 0)}, buang samping ${fmt(L.waste, 0)}${L.wasteNoSite > 1 ? `, <span class="rerr">tanpa tempat ${fmt(L.wasteNoSite, 0)}</span>` : ''} m³` : ` • angkut rata-rata ±${fmt(b.avgHaul, 0)} m`}</div>
     <div class="small">Lereng samping: seimbang ${fmt(A.classes.bal, 0)} m • galian penuh ${fmt(A.classes.bench, 0)} m • wajib angkut ${fmt(A.classes.haul, 0)} m • FK batter ${fmt(A.fsSingle, 2)} / keseluruhan ${fmt(A.fsOverall, 2)}</div>
-    ${chips ? `<div class="rzones">${chips}</div>` : ''}</div>`;
+    ${chips ? `<div class="rzones">${chips}</div>` : ''}
+    ${A.fsSingle < A.opt.fsSingle || A.fsOverall < A.opt.fsMin ? `<div class="small rwarn">⚠ Lereng timbunan di bawah FK target — <button class="chip" data-a="slopeRec">Rekomendasi lereng…</button></div>` : ''}</div>`;
 }
 async function askAutoFix() {
   const v = await message('Izinkan perbaikan otomatis?', `<p>Bila diizinkan, MineGeo <b>mengubah lereng dari parameter Anda</b> di penampang yang lerengnya tidak bisa bertemu tanah:</p>
@@ -527,6 +531,88 @@ export async function ewReport() {
     }
   });
   await message('Analisa earthwork & geoteknik', '', { wide: true, xwide: true, body: el, buttons: [{ label: 'Tutup', primary: true, value: true }] });
+}
+
+// ---------- REKOMENDASI GEOMETRI LERENG (sebelum generate) ----------
+const MATSEL = (obj, v) => Object.entries(obj).map(([k, m]) => `<option value="${k}" ${k === v ? 'selected' : ''}>${esc(m.name)}</option>`).join('') + `<option value="custom" ${v === 'custom' ? 'selected' : ''}>Kustom (data uji lab)</option>`;
+const fsCls = (v, t) => (v >= t ? 'rok' : v >= t * 0.92 ? 'rwarn' : 'rerr');
+export async function slopeRec() {
+  const c = RW.cfg, q = { ...c.rec }, E = { ...c.ew };
+  const R = RW.res, HtDesign = R && R.ew ? Math.max(0, ...R.ew.rows.map(r => r.cutH || 0)) : 0;
+  const el = document.createElement('div'); el.className = 'road-report rec-report';
+  const inp = (k, v, x = '') => `<input type="number" step="any" data-q="${k}" value="${v ?? ''}" ${x}>`;
+  el.innerHTML = `<div class="rgrid2">
+    <div class="rrep-sec"><b>Material GALIAN</b>
+      <label class="rf">Jenis <select data-q="cutMat">${MATSEL(EW.MAT_CUT, q.cutMat)}</select></label>
+      <div class="rgrid"><label class="rf">Kohesi c (kPa) ${inp('c', q.c)}</label><label class="rf">φ (°) ${inp('phi', q.phi)}</label><label class="rf">γ (kN/m³) ${inp('gamma', q.gamma)}</label>
+      <label class="rf" title="Sudut batter maksimum yang lazim dibentuk (kendali struktur batuan tidak dimodelkan)">Batter maks (°) ${inp('amax', q.amax)}</label>
+      <label class="rf">Tinggi jenjang (m) ${inp('hc', q.hc)}</label>
+      <label class="rf" title="Tinggi lereng galian keseluruhan untuk cek FK keseluruhan. Kosong = dari desain saat ini">Tinggi galian total (m) ${inp('Ht', q.Ht, `placeholder="${HtDesign ? fmt(HtDesign, 1) + ' (desain)' : '30'}"`)}</label></div>
+      <label class="rc"><input type="checkbox" data-q="rock" ${q.rock ? 'checked' : ''}> batuan (berm min Modified Ritchie 0,2·H + 4,5 m)</label></div>
+    <div class="rrep-sec"><b>Material TIMBUNAN</b>
+      <label class="rf">Jenis <select data-q="fillMat">${MATSEL(EW.MAT_FILL, q.fillMat)}</select></label>
+      <div class="rgrid"><label class="rf">φ (°) ${inp('phiF', q.phiF)}</label><label class="rf">Tinggi jenjang (m) ${inp('hf', q.hf)}</label></div>
+      <b style="margin-top:6px">Kriteria</b>
+      <div class="rgrid"><label class="rf">Kondisi air <select data-e="water"><option value="dry" ${E.water === 'dry' ? 'selected' : ''}>Kering / terdrainase</option><option value="sat" ${E.water === 'sat' ? 'selected' : ''}>Jenuh / rembesan</option></select></label>
+      <label class="rf">FK min lereng tunggal <input type="number" step="any" data-e="fsSingle" value="${E.fsSingle}"></label><label class="rf">FK min keseluruhan <input type="number" step="any" data-e="fsMin" value="${E.fsMin}"></label></div></div></div>
+    <div class="rec-out"></div>
+    <p class="muted small">Dasar: FK lereng tunggal ≥ 1,1 dan keseluruhan ≥ 1,3 (statis) sesuai praktik kajian lereng tambang menurut Kepmen ESDM 1827 K/30/MEM/2018 (desain final juga perlu FK dinamis & probabilitas kelongsoran). Galian: minimum dari bidang runtuh lingkaran (Bishop disederhanakan, grid pusat) dan planar (Culmann); timbunan tanpa kohesi: lereng tak hingga FK = k·tan φ / tan β. Berm batuan ≥ Modified Ritchie 0,2·H + 4,5 m; berm tanah ≥ 3 m. Material tipikal hanya perkiraan awal — ganti dengan hasil uji laboratorium; lereng batuan berkekar perlu analisis kinematik.</p>`;
+  const out = el.querySelector('.rec-out'); let rc = null, rf = null;
+  const calc = () => {
+    const m = { c: +q.c || 0, phi: +q.phi || 0, gamma: +q.gamma || 18, amax: +q.amax || 70, rock: !!q.rock };
+    const Ht = +q.Ht > 0 ? +q.Ht : (HtDesign || 30), o = { water: E.water, fsSingle: +E.fsSingle || 1.1, fsMin: +E.fsMin || 1.3 };
+    rc = EW.recommendCut(m, { ...o, h: +q.hc || 10, Ht }); rf = EW.recommendFill(+q.phiF || 33, { ...o, h: +q.hf || 10 });
+    const yc = c.cutBench ? EW.checkCut(c.cutRows, m, { ...o, Ht }) : (() => { const a = +c.cutA || 60, f = EW.fsCut(Ht, a, m, E.water); return { h: Ht, a, w: 0, overall: a, fsSingle: f, fsOverall: f }; })();
+    const yf = c.fillBench ? EW.checkFill(c.fillRows, +q.phiF || 33, o) : (() => { const a = +c.fillA || 37, f = EW.fsInfinite(+q.phiF || 33, a, EW.waterK(E.water)); return { h: 0, a, w: 0, overall: a, fsSingle: f, fsOverall: f }; })();
+    const col = (x, ok = true) => (ok && x ? [fmt(x.h, 1), fmt(x.a, 1) + '°', fmt(x.w, 1), fmt(x.overall, 1) + '°', `<span class="${fsCls(x.fsSingle, o.fsSingle)}">${fmt(x.fsSingle, 2)}</span>`, `<span class="${fsCls(x.fsOverall, o.fsMin)}">${fmt(x.fsOverall, 2)}</span>`] : ['–', '–', '–', '–', '–', '–']);
+    const A1 = col(yc), A2 = col(rc, rc.ok), B1 = col(yf), B2 = col(rf);
+    const lab = ['Tinggi jenjang (m)', 'Sudut batter', 'Lebar berm (m)', 'Sudut keseluruhan', `FK lereng tunggal (≥ ${fmt(o.fsSingle, 2)})`, `FK keseluruhan (≥ ${fmt(o.fsMin, 2)})${Ht ? ` — galian ${fmt(Ht, 0)} m` : ''}`];
+    const opts = [5, 8, 10, 12, 15].map(h => { const r = EW.recommendCut(m, { ...o, h, Ht: Math.max(h, Ht) }); return r.ok ? `<tr><td>${h}</td><td>${fmt(r.a, 1)}°</td><td>${fmt(r.w, 1)}</td><td>${fmt(r.overall, 1)}°</td><td>${fmt(r.fsSingle, 2)}</td><td>${fmt(r.fsOverall, 2)}</td></tr>` : `<tr><td>${h}</td><td colspan="5" class="rerr">tidak memenuhi</td></tr>`; }).join('');
+    const notes = [];
+    if (!rc.ok) notes.push(`<li class="rerr">✗ Galian: ${esc(rc.msg)}</li>`);
+    else if (yc.fsSingle < o.fsSingle || yc.fsOverall < o.fsMin) notes.push(`<li class="rwarn">⚠ Parameter galian Anda (${fmt(yc.a, 1)}° / berm ${fmt(yc.w, 1)} m) di bawah FK target pada material ini — rekomendasi ${fmt(rc.a, 1)}° / berm ${fmt(rc.w, 1)} m.</li>`);
+    else notes.push(`<li class="rok">✓ Parameter galian Anda memenuhi FK target pada material ini.</li>`);
+    if (yf.fsSingle < o.fsSingle || yf.fsOverall < o.fsMin) notes.push(`<li class="rwarn">⚠ Parameter timbunan Anda (${fmt(yf.a, 1)}° / berm ${fmt(yf.w, 1)} m) di bawah FK target untuk φ ${fmt(+q.phiF, 0)}° — rekomendasi ${fmt(rf.a, 1)}° / berm ${fmt(rf.w, 1)} m.</li>`);
+    else notes.push(`<li class="rok">✓ Parameter timbunan Anda memenuhi FK target untuk φ ${fmt(+q.phiF, 0)}°.</li>`);
+    notes.push(`<li class="muted">ℹ Timbunan hanya stabil di atas tanah asli yang lebih landai dari ±${fmt(rf.groundMax, 1)}° (FK alas ≥ ${fmt(o.fsMin, 2)}); lebih curam → galian penuh / geser rute / struktur penahan. Tanah asli > 20 % dibuat undakan kunci, humus dibuang, timbunan dipadatkan per lapis ±30–50 cm.</li>`);
+    // dampak ke desain saat ini: timbunan dengan sudut keseluruhan rekomendasi tidak bertemu tanah bila tanah lebih curam
+    if (R && R.ew) { const L = R.ew.rows.reduce((a, r) => a + (r.fill && r.gAng >= rf.overall - 0.5 ? r.ds : 0), 0), L0 = R.ew.rows.reduce((a, r) => a + (r.fill && r.gAng >= yf.overall - 0.5 ? r.ds : 0), 0);
+      rf.steepLen = L; if (L > 1) notes.push(`<li class="rwarn">⚠ Pada rute saat ini ${fmt(L, 0)} m jalan bertimbunan berada di tanah lebih curam dari ${fmt(rf.overall, 1)}° (parameter Anda: ${fmt(L0, 0)} m di tanah lebih curam dari ${fmt(yf.overall, 1)}°). Di sana timbunan yang stabil <b>tidak akan bertemu tanah</b> — lereng lebih landai justru memperpanjang timbunan. Solusinya galian penuh (profil "Tanpa timbunan"), geser rute ke lereng landai, atau struktur penahan; jangan mencuramkan timbunan di bawah FK.</li>`); }
+    if (HtDesign > 30) notes.push(`<li class="rwarn">⚠ Desain saat ini punya lereng galian setinggi ${fmt(HtDesign, 0)} m — sudut keseluruhan galian dibatasi tinggi ini; lebih baik kurangi tinggi galian (geser rute) dan lakukan kajian geoteknik.</li>`);
+    out.innerHTML = `<table class="rtab"><tr><th></th><th>Galian — Anda</th><th>Galian — Rekomendasi</th><th>Timbunan — Anda</th><th>Timbunan — Rekomendasi</th></tr>
+      ${lab.map((L, i) => `<tr><td>${L}</td><td>${A1[i]}</td><td><b>${A2[i]}</b></td><td>${B1[i]}</td><td><b>${B2[i]}</b></td></tr>`).join('')}</table>
+      <ul class="rfind">${notes.join('')}</ul>
+      <details><summary class="small">Pilihan tinggi jenjang galian (material & tinggi galian yang sama)</summary><table class="rtab"><tr><th>Tinggi jenjang (m)</th><th>Batter</th><th>Berm (m)</th><th>Keseluruhan</th><th>FK tunggal</th><th>FK keseluruhan</th></tr>${opts}</table></details>`;
+  };
+  let tm = 0; const later = () => { clearTimeout(tm); tm = setTimeout(calc, 120); };
+  el.addEventListener('change', (e) => {
+    const t = e.target;
+    if (t.dataset.q === 'cutMat') { q.cutMat = t.value; if (EW.MAT_CUT[t.value]) { Object.assign(q, EW.MAT_CUT[t.value]); for (const k of ['c', 'phi', 'gamma', 'amax']) el.querySelector(`[data-q="${k}"]`).value = q[k]; el.querySelector('[data-q="rock"]').checked = q.rock; } calc(); return; }
+    if (t.dataset.q === 'fillMat') { q.fillMat = t.value; if (EW.MAT_FILL[t.value]) { q.phiF = EW.MAT_FILL[t.value].phi; el.querySelector('[data-q="phiF"]').value = q.phiF; } calc(); return; }
+    if (t.dataset.q === 'rock') { q.rock = t.checked; calc(); return; }
+    if (t.dataset.e === 'water') { E.water = t.value; calc(); }
+  });
+  el.addEventListener('input', (e) => {
+    const t = e.target;
+    if (t.dataset.q && t.type === 'number') { q[t.dataset.q] = t.value === '' ? '' : +t.value; if (['c', 'phi', 'gamma', 'amax'].includes(t.dataset.q)) { q.cutMat = 'custom'; el.querySelector('[data-q="cutMat"]').value = 'custom'; } if (t.dataset.q === 'phiF') { q.fillMat = 'custom'; el.querySelector('[data-q="fillMat"]').value = 'custom'; } later(); }
+    if (t.dataset.e && t.type === 'number') { E[t.dataset.e] = +t.value; later(); }
+  });
+  calc();
+  const v = await message('Rekomendasi geometri lereng', '', { wide: true, xwide: true, body: el, buttons: [{ label: 'Tutup', value: 'close' }, { label: 'Pakai rekomendasi…', primary: true, value: 'use' }] });
+  // simpan pilihan material & kriteria (bukan parameter desain)
+  c.rec = { ...q }; c.ew.water = E.water; c.ew.fsSingle = +E.fsSingle || 1.1; c.ew.fsMin = +E.fsMin || 1.3; save();
+  if (v !== 'use') { render(); return; }
+  if (!rc || !rc.ok) { await message('Rekomendasi galian tidak tersedia', `<p>${esc(rc ? rc.msg : '')}</p><p>Hanya rekomendasi timbunan yang bisa dipakai — ubah material / tinggi jenjang galian dulu bila ingin keduanya.</p>`, { buttons: [{ label: 'OK', primary: true, value: true }] }); }
+  const ch = [];
+  if (rc && rc.ok) ch.push(`Lereng galian: ${c.cutBench ? c.cutRows.map(r => `${r.h} m / ${r.a}° / berm ${r.w} m`).join(', ') : `tunggal ${c.cutA}°`} → <b>${rc.h} m / ${rc.a}° / berm ${rc.w} m</b> (keseluruhan ${fmt(rc.overall, 1)}°)`);
+  ch.push(`Lereng timbunan: ${c.fillBench ? c.fillRows.map(r => `${r.h} m / ${r.a}° / berm ${r.w} m`).join(', ') : `tunggal ${c.fillA}°`} → <b>${rf.h} m / ${rf.a}° / berm ${rf.w} m</b> (keseluruhan ${fmt(rf.overall, 1)}°)`);
+  if ((+c.ew.phi) !== (+q.phiF)) ch.push(`φ timbunan untuk analisa: ${c.ew.phi}° → ${q.phiF}°`);
+  if (rf.steepLen > 1) ch.push(`<span class="rwarn">⚠ ${fmt(rf.steepLen, 0)} m jalan bertimbunan ada di tanah lebih curam dari ${fmt(rf.overall, 1)}° — di sana timbunan akan menggantung lebih panjang; analisa akan menandainya.</span>`);
+  const ok = await message('Pakai rekomendasi lereng?', `<p>Parameter yang akan diubah:</p><ul>${ch.map(x => `<li>${x}</li>`).join('')}</ul><p class="muted small">Parameter lain (kendaraan, lebar, grade, profil, tanggul, parit, elevasi jenjang) tetap. Jalan belum dibuat — periksa ringkasan & analisa, lalu tekan "Buat jalan".</p>`, { buttons: [{ label: 'Batal', value: false }, { label: 'Pakai', primary: true, value: true }] });
+  if (ok !== true) { render(); return; }
+  if (rc && rc.ok) { c.cutBench = true; c.cutRows = [{ h: rc.h, a: rc.a, w: rc.w }]; }
+  c.fillBench = true; c.fillRows = [{ h: rf.h, a: rf.a, w: rf.w }]; c.ew.phi = +q.phiF;
+  save(); RW.res = null; render(); toast('Rekomendasi lereng dipakai', 'ok');
 }
 
 // ---------- RUTE OTOMATIS interaktif ----------

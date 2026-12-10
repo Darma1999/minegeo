@@ -1455,6 +1455,32 @@ sec('39. Analisa earthwork & geoteknik jalan: kelas lereng, FK timbunan, neraca 
   checkTrue(`Kelandaian maks terlalu kecil → stasiun tidak layak dilaporkan (${NFb.bad.length})`, NFb.bad.length > 0);
 }
 
+sec('40. Rekomendasi geometri lereng galian & timbunan (Bishop disederhanakan, lereng tak hingga, Modified Ritchie)');
+{
+  check('Bishop: c = 0, φ 35°, lereng 2H:1V ≈ lereng tak hingga tan35/tan26,57', Math.tan(35 * Math.PI / 180) / 0.5, EW.fsBishop(10, Math.atan(0.5) * 180 / Math.PI, { c: 0, phi: 35, gamma: 18 }), 0.05, '');
+  check('Bishop: φ = 0, β 60°, c 20 kPa, γ 18, H 10 m vs grafik Taylor (Ns 0,191)', 20 / (0.191 * 18 * 10), EW.fsBishop(10, 60, { c: 20, phi: 0, gamma: 18 }), 0.06, '');
+  const rf = EW.recommendFill(35, { h: 10 });
+  checkTrue(`Timbunan φ35°: batter ${rf.a}° (FK ${rf.fsSingle.toFixed(2)} ≥ 1,1), berm ${rf.w} m, keseluruhan ${rf.overall.toFixed(1)}° (FK ${rf.fsOverall.toFixed(2)} ≥ 1,3)`, rf.fsSingle >= 1.1 && rf.fsOverall >= 1.3 && rf.w >= 3 && rf.a === 32);
+  const rfs = EW.recommendFill(35, { h: 10, water: 'sat' });
+  checkTrue(`Timbunan jenuh lebih landai (${rfs.a}° < ${rf.a}°)`, rfs.a < rf.a && rfs.fsSingle >= 1.1);
+  let allOk = true, msgs = [];
+  for (const [k, m] of Object.entries(EW.MAT_CUT)) {
+    const r = EW.recommendCut(m, { h: 10, Ht: 40 });
+    const ok = r.ok && r.fsSingle >= 1.1 - 1e-9 && r.fsOverall >= 1.3 - 0.02 && r.w >= EW.bermMin(10, m.rock) - 1e-9 && r.a <= m.amax;
+    if (!ok) allOk = false; msgs.push(`${k} ${r.a}°/${r.w} m/${r.overall?.toFixed(1)}°`);
+  }
+  checkTrue(`Galian 5 material, jenjang 10 m, tinggi 40 m: FK tunggal ≥ 1,1, keseluruhan ≥ 1,3, berm ≥ minimum (${msgs.join('; ')})`, allOk);
+  check('Berm minimum batuan = Modified Ritchie 0,2·H + 4,5', 0.2 * 15 + 4.5, EW.bermMin(15, true), 1e-12, 'm');
+  const h40 = EW.recommendCut(EW.MAT_CUT.hardsoil, { h: 10, Ht: 40 }), h100 = EW.recommendCut(EW.MAT_CUT.hardsoil, { h: 10, Ht: 100 });
+  checkTrue(`Galian makin tinggi → sudut keseluruhan tidak makin curam (40 m ${h40.overall.toFixed(1)}° → 100 m ${h100.overall.toFixed(1)}°)`, h100.overall <= h40.overall + 1e-9);
+  const hs = EW.recommendCut(EW.MAT_CUT.hardsoil, { h: 10, Ht: 40, water: 'sat' });
+  checkTrue(`Galian jenuh lebih landai (keseluruhan ${hs.overall.toFixed(1)}° < ${h40.overall.toFixed(1)}°)`, hs.overall < h40.overall);
+  const bad = EW.recommendCut({ c: 1, phi: 3, gamma: 18, amax: 45, rock: false }, { h: 10, Ht: 30 });
+  checkTrue('Material sangat lemah → tidak ada rekomendasi, pesan alasan', !bad.ok && /tidak/.test(bad.msg));
+  const cc = EW.checkCut([{ h: 10, a: 60, w: 5 }], EW.MAT_CUT.softsoil, { Ht: 40 });
+  checkTrue(`Parameter galian 60°/5 m di tanah lunak dinilai tidak aman (FK tunggal ${cc.fsSingle.toFixed(2)})`, cc.fsSingle < 1.1);
+}
+
 const pass = R.filter(r => r.ok).length;
 const fmtN = (v) => typeof v === 'number' ? (Math.abs(v) >= 1e6 ? v.toFixed(3) : +v.toPrecision(12)).toString() : String(v);
 let md = `# Laporan uji akurasi MineGeo\n\nTanggal: ${new Date().toISOString().slice(0, 10)} • ${pass}/${R.length} uji lulus\n\n`;

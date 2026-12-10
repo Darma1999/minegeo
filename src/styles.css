@@ -1015,3 +1015,10 @@ button.rbadge.man:hover { background: color-mix(in srgb, var(--accent-2) 25%, tr
 .roadpanel .rauto.on { border-color: color-mix(in srgb, #fbbf24 60%, var(--border)); background: color-mix(in srgb, #fbbf24 6%, transparent); }
 .roadpanel .rauto .rc { display: flex; align-items: flex-start; gap: 6px; margin: 0; }
 .roadpanel .rauto .rc input { margin-top: 2px; }
+.roadpanel .rrec { display: flex; align-items: center; gap: 8px; margin: 4px 9px 6px; flex-wrap: wrap; }
+.rec-report .rrep-sec { display: flex; flex-direction: column; gap: 5px; }
+.rec-report .rtab td:not(:first-child), .rec-report .rtab th:not(:first-child) { text-align: center; }
+.rec-report .rgrid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px 8px; }
+.rec-report .rf { display: flex; flex-direction: column; gap: 3px; font-size: 11.5px; color: var(--muted); }
+.rec-report .rf input, .rec-report .rf select { width: 100%; box-sizing: border-box; }
+.rec-report .rrep-sec > .rf { max-width: 100%; }

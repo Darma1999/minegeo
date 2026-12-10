@@ -201,3 +201,102 @@ export function noFillProfile(Ss, gzAt, o) {
   for (let i = 1; i < n; i++) if (!isFinite(Z[i])) Z[i] = Z[i - 1];
   return { Z, bad, U, lo };
 }
+
+// ======================= REKOMENDASI GEOMETRI LERENG (sebelum generate) =======================
+// Material tipikal untuk perkiraan awal — GANTI dengan hasil uji laboratorium / kajian geoteknik bila ada.
+//   c (kPa), φ (°), γ (kN/m³), amax = sudut batter maksimum yang lazim dibentuk alat (kendali struktur batuan tidak dimodelkan)
+export const MAT_CUT = {
+  softsoil: { name: 'Tanah lunak / lempung lunak', c: 10, phi: 18, gamma: 17, amax: 45, rock: false },
+  hardsoil: { name: 'Tanah keras / lempung kaku / laterit', c: 25, phi: 25, gamma: 18.5, amax: 55, rock: false },
+  xw: { name: 'Batuan sangat lapuk (saprolit)', c: 40, phi: 30, gamma: 20, amax: 60, rock: true },
+  mw: { name: 'Batuan lapuk sedang', c: 100, phi: 33, gamma: 22, amax: 70, rock: true },
+  fresh: { name: 'Batuan segar / keras', c: 300, phi: 38, gamma: 25, amax: 80, rock: true }
+};
+export const MAT_FILL = {
+  loose: { name: 'Tanah lepas (didorong, tidak dipadatkan)', phi: 30 },
+  compact: { name: 'Tanah dipadatkan per lapis', phi: 33 },
+  rock: { name: 'Batuan / waste batuan lepas', phi: 37 },
+  rockc: { name: 'Timbunan batu dipadatkan (rockfill)', phi: 40 }
+};
+// FK bidang runtuh planar melalui kaki lereng (Culmann), minimum terhadap sudut bidang θ.
+// k mengurangi suku gesek (jenuh ≈ γ'/γsat). Penyaringan, bukan metode irisan.
+export function fsCulmann(H, beta, m, k = 1) {
+  if (!(H > 0) || !(beta > 0)) return Infinity;
+  const b = beta * D2R, tp = Math.tan(m.phi * D2R) * k; let fs = Infinity;
+  for (let t = 0.5; t < beta - 0.25; t += 0.25) {
+    const th = t * D2R, W = 0.5 * m.gamma * H * H * (1 / Math.tan(th) - 1 / Math.tan(b)); if (W <= 1e-9) continue;
+    const f = (m.c * H / Math.sin(th) + W * Math.cos(th) * tp) / (W * Math.sin(th)); if (f < fs) fs = f;
+  }
+  return fs;
+}
+// FK lereng homogen dengan bidang runtuh LINGKARAN — metode Bishop disederhanakan, pencarian grid pusat lingkaran
+// (lingkaran melalui kaki lereng & sedikit di depan kaki). Fondasi datar dari material yang sama, permukaan atas datar.
+// Air: ru (rasio tekanan pori) 0 kering, 0,5 jenuh. Penyaringan untuk material c–φ; struktur batuan tidak dimodelkan.
+export function fsBishop(H, beta, m, ru = 0) {
+  if (!(H > 0) || !(beta > 0)) return Infinity;
+  const tb = Math.tan(beta * D2R), xc = H / tb, tp = Math.tan(m.phi * D2R), c = m.c, g = m.gamma;
+  const surf = (x) => (x <= 0 ? 0 : x >= xc ? H : x * tb);
+  let best = Infinity;
+  const X0 = -0.6 * H, X1 = xc + 0.6 * H, Y0 = 0.3 * H, Y1 = 2.5 * H + xc * 0.6, NX = 14, NY = 12;
+  for (let i = 0; i <= NX; i++) for (let j = 0; j <= NY; j++) {
+    const ox = X0 + (X1 - X0) * i / NX, oy = Y0 + (Y1 - Y0) * j / NY, r0 = Math.hypot(ox, oy);
+    for (const ex of [0, 0.15 * H, 0.35 * H]) {                    // keluar di kaki atau di depan kaki
+      const R = ex === 0 ? r0 : Math.hypot(ox + ex, oy); if (oy - R > -1e-9) continue;   // dasar lingkaran harus di bawah permukaan
+      const xa = ox - Math.sqrt(Math.max(0, R * R - oy * oy));                         // perpotongan dengan y = 0 di depan
+      // titik masuk: cari x terbesar di mana lingkaran (bagian bawah) memotong permukaan
+      let xb = null; const yc = (x) => oy - Math.sqrt(Math.max(0, R * R - (x - ox) * (x - ox)));
+      for (let x = ox + R - 1e-6; x > xa; x -= Math.max(0.05, R / 200)) { if (yc(x) <= surf(x) && Math.abs(x - ox) < R) { xb = x; break; } }
+      if (xb == null || xb - xa < 0.2 * H) continue;
+      const n = 30, bw = (xb - xa) / n; let num0 = 0, den = 0; const sl = [];
+      for (let q = 0; q < n; q++) {
+        const xm = xa + (q + 0.5) * bw, yb = yc(xm), hgt = surf(xm) - yb; if (hgt <= 0) continue;
+        const al = Math.asin(Math.max(-1, Math.min(1, (xm - ox) / R))), W = g * hgt * bw;
+        sl.push([W, al, hgt]); den += W * Math.sin(al);
+      }
+      if (den <= 1e-9) continue;
+      let F = 1.5;
+      for (let it = 0; it < 30; it++) {
+        num0 = 0;
+        for (const [W, al, hgt] of sl) { const u = ru * g * hgt, ma = Math.cos(al) * (1 + Math.tan(al) * tp / F); num0 += (c * bw + Math.max(0, W - u * bw) * tp) / Math.max(0.2, ma); }
+        const Fn = num0 / den; if (Math.abs(Fn - F) < 1e-4) { F = Fn; break; } F = Fn;
+      }
+      if (F > 0 && F < best) best = F;
+    }
+  }
+  return best;
+}
+export const ruOf = (w) => (w === 'sat' ? 0.5 : 0);
+// FK galian yang dipakai rekomendasi: minimum lingkaran (Bishop) dan bidang planar (Culmann)
+export const fsCut = (H, beta, m, water) => Math.min(fsBishop(H, beta, m, ruOf(water)), fsCulmann(H, beta, m, waterK(water)));
+// sudut maksimum (kelipatan 0,5°) dengan FK ≥ target untuk tinggi H; null bila sudut 5° pun tidak memenuhi
+export function maxBetaCut(H, m, fs, water) {
+  const hi = m.amax ?? 80; if (fsCut(H, 5, m, water) < fs) return null;
+  if (fsCut(H, hi, m, water) >= fs) return hi;
+  let lo = 5, up = hi; for (let i = 0; i < 14; i++) { const mid = (lo + up) / 2; if (fsCut(H, mid, m, water) >= fs) lo = mid; else up = mid; }
+  return Math.floor(lo * 2) / 2;
+}
+const ceil05 = (v) => Math.ceil(v * 2 - 1e-9) / 2, floor05 = (v) => Math.floor(v * 2 + 1e-9) / 2;
+export const overallFrom = (h, a, w) => Math.atan(h / (h / Math.tan(a * D2R) + w)) / D2R;
+// lebar berm minimum: batuan → Modified Ritchie (0,2·H + 4,5 m, tangkapan runtuhan); tanah → 3 m (perawatan / drainase)
+export const bermMin = (h, rock) => (rock ? 0.2 * h + 4.5 : 3);
+// rekomendasi galian: jenjang h dengan FK tunggal, lereng keseluruhan setinggi Ht dengan FK keseluruhan
+export function recommendCut(m, o = {}) {
+  const wt = o.water, h = +o.h > 0 ? +o.h : 10, Ht = Math.max(h, +o.Ht || h), fs1 = o.fsSingle ?? 1.1, fs2 = o.fsMin ?? 1.3;
+  const a1 = maxBetaCut(h, m, fs1, wt); if (a1 == null) return { ok: false, h, Ht, msg: `Material ini tidak stabil pada jenjang ${h} m bahkan dengan sudut 5° — kecilkan tinggi jenjang atau perbaiki material (drainase / perkuatan).` };
+  const ao = Ht > h ? maxBetaCut(Ht, m, fs2, wt) : Math.min(a1, maxBetaCut(h, m, fs2, wt) ?? a1);
+  if (ao == null) return { ok: false, h, Ht, a: a1, msg: `Lereng galian setinggi ${Math.round(Ht)} m tidak bisa mencapai FK ${fs2} pada material ini — kurangi tinggi galian (geser / turunkan rute) atau perlu kajian geoteknik & perkuatan.` };
+  const aOv = Math.min(ao, a1), need = h / Math.tan(aOv * D2R) - h / Math.tan(a1 * D2R);
+  const w = ceil05(Math.max(bermMin(h, m.rock), need)), ov = overallFrom(h, a1, w);
+  return { ok: true, h, Ht, a: a1, w, overall: ov, aOvMax: ao, fsSingle: fsCut(h, a1, m, wt), fsOverall: fsCut(Ht, ov, m, wt), wMin: bermMin(h, m.rock) };
+}
+// rekomendasi timbunan (tanpa kohesi): batter = atan(k·tanφ/FK tunggal), keseluruhan = atan(k·tanφ/FK keseluruhan)
+export function recommendFill(phi, o = {}) {
+  const k = waterK(o.water), h = +o.h > 0 ? +o.h : 10, fs1 = o.fsSingle ?? 1.1, fs2 = o.fsMin ?? 1.3;
+  const a1 = floor05(maxAngleFor(phi, fs1, k)), ao = maxAngleFor(phi, fs2, k);
+  const need = ao >= a1 ? 0 : h / Math.tan(ao * D2R) - h / Math.tan(a1 * D2R);
+  const w = ceil05(Math.max(3, need)), ov = overallFrom(h, a1, w);
+  return { ok: true, h, a: a1, w, overall: ov, aOvMax: ao, fsSingle: fsInfinite(phi, a1, k), fsOverall: fsInfinite(phi, ov, k), groundMax: ao };
+}
+// nilai parameter pengguna saat ini (untuk pembanding)
+export function checkCut(rows, m, o = {}) { const r = rows[0] || { h: 10, a: 60, w: 5 }, h = +r.h || 10, a = +r.a || 60, w = +r.w || 0, ov = overallFrom(h, a, w), Ht = Math.max(h, +o.Ht || h); return { h, a, w, overall: ov, fsSingle: fsCut(h, a, m, o.water), fsOverall: fsCut(Ht, ov, m, o.water), Ht }; }
+export function checkFill(rows, phi, o = {}) { const k = waterK(o.water), r = rows[0] || { h: 10, a: 37, w: 5 }, h = +r.h || 10, a = +r.a || 37, w = +r.w || 0, ov = overallFrom(h, a, w); return { h, a, w, overall: ov, fsSingle: fsInfinite(phi, a, k), fsOverall: fsInfinite(phi, ov, k) }; }

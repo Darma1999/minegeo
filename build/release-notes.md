@@ -1,3 +1,13 @@
+## MineGeo 6.5.4
+
+- **Rekomendasi geometri lereng sebelum generate** (tombol **Rekomendasi lereng…** di bagian Penampang panel desain jalan):
+  - pilih material galian dan timbunan dari daftar tipikal, atau isi sendiri hasil uji lab (kohesi, sudut geser dalam, berat isi);
+  - atur kondisi air dan FK target (default 1,1 lereng tunggal dan 1,3 keseluruhan);
+  - MineGeo menghitung sudut batter, lebar berm dan sudut keseluruhan yang ideal untuk lereng galian dan timbunan, lalu membandingkannya dengan parameter Anda beserta nilai FK masing-masing;
+  - ada pilihan tinggi jenjang 5–15 m, dan peringatan bila rute saat ini melewati tanah yang terlalu curam untuk timbunan yang stabil;
+  - rekomendasi hanya dipakai setelah Anda menyetujui daftar perubahannya.
+- Metode: lereng galian dicek dengan bidang runtuh lingkaran (Bishop disederhanakan) dan planar (Culmann); timbunan dengan lereng tak hingga. Lebar berm batuan minimal mengikuti Modified Ritchie (0,2 × tinggi jenjang + 4,5 m). Hasilnya perkiraan awal dan tidak menggantikan kajian geoteknik.
+
 ## MineGeo 6.5.3
 
 **Pengguna MineGeo 6.4.0:** pembaruan otomatis dari 6.4.0 tidak bisa berjalan karena bug updater di versi itu. Unduh MineGeo-Setup-6.5.3.exe dari github.com/Darma1999/minegeo-releases/releases/latest lalu pasang di folder yang sama (proyek, pengaturan dan lisensi tetap aman). Setelah itu pembaruan berikutnya otomatis.

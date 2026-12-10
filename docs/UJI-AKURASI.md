@@ -1,6 +1,6 @@
 # Laporan uji akurasi MineGeo
 
-Tanggal: 2026-12-10 • 506/506 uji lulus
+Tanggal: 2026-12-10 • 516/516 uji lulus
 
 Setiap uji membandingkan hasil MineGeo dengan nilai teoretis yang diketahui pasti (rumus geometri, bidang analitik, nilai referensi UTM). Koordinat uji memakai angka UTM besar (E 538.000, N 9.935.000) untuk memastikan tidak ada kehilangan presisi.
 
@@ -48,7 +48,7 @@ Setiap uji membandingkan hasil MineGeo dengan nilai teoretis yang diketahui past
 | Penyederhanaan 5 cm: vertex berkurang, bentuk menyimpang < 5 cm | benar 208 → 64 | benar 208 → 64 | 0.0e+0 | 0 | ✅ lulus |
 | Batas polygon: kontur tertutup terpotong jadi 1 busur di dalam batas | benar 1 | benar 1 | 0.0e+0 | 0 | ✅ lulus |
 | Panjang busur setengah lingkaran r 20 m | 62.8318530718 m | 62.8224029779 m | 9.5e-3 | 0.5 | ✅ lulus |
-| Kontur 500 rb segitiga, 99 level < 4 dtk (0.38 dtk) | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| Kontur 500 rb segitiga, 99 level < 4 dtk (0.36 dtk) | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
 
 ## 4. Volume (metode eksak segitiga TIN)
 
@@ -705,3 +705,18 @@ Setiap uji membandingkan hasil MineGeo dengan nilai teoretis yang diketahui past
 | Jarak dorong 20 m: tempat buang di 45 m tidak terjangkau → zona "tanpa tempat buang" | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
 | Profil tanpa timbunan: tidak layak hanya dekat ujung terkunci (27 stasiun, sta 35 / 210), luas timbunan sta 100–200 0.00 m² | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
 | Kelandaian maks terlalu kecil → stasiun tidak layak dilaporkan (61) | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+
+## 40. Rekomendasi geometri lereng galian & timbunan (Bishop disederhanakan, lereng tak hingga, Modified Ritchie)
+
+| Uji | Nilai seharusnya | Hasil MineGeo | Deviasi | Toleransi | Status |
+|---|---|---|---|---|---|
+| Bishop: c = 0, φ 35°, lereng 2H:1V ≈ lereng tak hingga tan35/tan26,57 | 1.40041507642  | 1.41366318702  | 1.3e-2 | 0.05 | ✅ lulus |
+| Bishop: φ = 0, β 60°, c 20 kPa, γ 18, H 10 m vs grafik Taylor (Ns 0,191) | 0.581733566027  | 0.54794448952  | 3.4e-2 | 0.06 | ✅ lulus |
+| Timbunan φ35°: batter 32° (FK 1.12 ≥ 1,1), berm 3 m, keseluruhan 27.8° (FK 1.33 ≥ 1,3) | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| Timbunan jenuh lebih landai (17.5° < 32°) | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| Galian 5 material, jenjang 10 m, tinggi 40 m: FK tunggal ≥ 1,1, keseluruhan ≥ 1,3, berm ≥ minimum (softsoil 35°/17.5 m/17.5°; hardsoil 55°/10.5 m/29.7°; xw 60°/6.5 m/39.2°; mw 70°/6.5 m/44.6°; fresh 80°/6.5 m/50.4°) | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| Berm minimum batuan = Modified Ritchie 0,2·H + 4,5 | 7.5 m | 7.5 m | 0.0e+0 | 1e-12 | ✅ lulus |
+| Galian makin tinggi → sudut keseluruhan tidak makin curam (40 m 29.7° → 100 m 24.4°) | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| Galian jenuh lebih landai (keseluruhan 14.9° < 29.7°) | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| Material sangat lemah → tidak ada rekomendasi, pesan alasan | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| Parameter galian 60°/5 m di tanah lunak dinilai tidak aman (FK tunggal 0.74) | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
