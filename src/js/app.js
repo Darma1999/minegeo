@@ -13,6 +13,8 @@ import { sideOfPoint } from './modify.js';
 import { CMD_ICON } from './cmdicons.js';
 import * as AT from './attrtable.js';
 import * as SOL from './solidui.js';
+import * as TE from './triedit.js';
+import { cleanDuplicates } from './cleanupui.js';
 import * as DUI from './designui.js';
 import { tinIndexOf } from './view.js';
 import { bboxOf } from './geom.js';
@@ -91,6 +93,8 @@ const ICON = {
   mirror: I('<path d="M12 3v18" stroke-dasharray="2 2"/><path d="M9 7L3 17h6zM15 7l6 10h-6z"/>'),
   offset: I('<path d="M3 15l6-8 5 4 7-8"/><path d="M3 21l6-8 5 4 7-8" opacity=".55"/>'),
   move2: I('<path d="M12 2v20M2 12h20M9 5l3-3 3 3M9 19l3 3 3-3M5 9l-3 3 3 3M19 9l3 3-3 3"/>'),
+  triadd: I('<path d="M3 20L12 4l9 16z" stroke-dasharray="2.6 2"/><circle cx="3" cy="20" r="1.6" fill="currentColor" stroke="none"/><circle cx="12" cy="4" r="1.6" fill="currentColor" stroke="none"/><circle cx="21" cy="20" r="1.6" fill="currentColor" stroke="none"/><path d="M12 11v6M9 14h6"/>'),
+  triflip: I('<path d="M3 19L12 4l9 15z"/><path d="M8.5 13.5a4 4 0 017 0"/><path d="M15.5 13.5l.2-2.6-2.5.8"/>'),
   tridel: I('<path d="M3 20L12 4l9 16z"/><path d="M12 4v16M7.5 12h9" opacity=".5"/><path d="M16 15l5 5M21 15l-5 5"/>'),
   table: I('<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M3 10h18M9 10v10M15 10v10"/>'),
   image: I('<rect x="3" y="4" width="18" height="16" rx="2"/><circle cx="9" cy="10" r="2"/><path d="M21 17l-5-5-9 8"/>'),
@@ -234,6 +238,8 @@ const MENUS = [
     { label: 'Break di titik', cmd: 'brk-point' }, { label: 'Break antar 2 vertex (→ titik mandiri)', cmd: 'brk-edge' },
     { label: 'Break segmen → titik mandiri', cmd: 'brk-segment' }, { label: 'Break string → titik mandiri', cmd: 'brk-string' },
     { label: 'Gabungkan objek terpilih (ujung terdekat)', cmd: 'join-sel' }, { label: 'Join string sama', cmd: 'join-same' }, { label: 'Join antar string berbeda', cmd: 'join-any' }, { label: 'Hapus segmen (Break → Hapus segmen)', cmd: 'brk-del' }, { label: 'Hapus string berdasarkan nomor…', cmd: 'del-sn' },
+    { h: 'Bersihkan' },
+    { label: 'Hapus objek duplikat / titik bertumpuk (OVERKILL)…', cmd: 'clean-dup' },
     { h: 'Trim & extend (ala AutoCAD)' },
     { label: 'Trim — potong garis di garis batas', cmd: 'tool-trim' }, { label: 'Extend — perpanjang garis sampai garis batas', cmd: 'tool-extend' },
     { label: 'Trim / extend: Z ikut kemiringan garis', cmd: 'trimz-follow' }, { label: 'Trim / extend: Z tetap (tidak ikut kemiringan)', cmd: 'trimz-keep' }, { label: 'Trim / extend: Z dari garis batas', cmd: 'trimz-edge' },
@@ -251,14 +257,27 @@ const MENUS = [
   { label: 'DTM', items: [
     { h: 'Buat & edit' },
     { label: 'Buat DTM (TIN + breakline) dari layer…', cmd: 'dtm-new' }, { label: 'Potong DTM dengan polygon batas…', cmd: 'dtm-clip' },
-    { label: 'Hapus segitiga (klik / kotak)', cmd: 'tool-tridel' }, { label: 'Hapus segitiga panjang / tipis…', cmd: 'dtm-longtri' },
     { label: 'Daftar error breakline…', cmd: 'dtm-errors' }, { label: 'Hapus tanda error breakline', cmd: 'dtm-errclear' },
-    { h: 'Solid 3D' },
-    { label: 'Buat solid 3D (ekstrusi polygon / loft)…', cmd: 'solid-new' }, { label: 'Analisa solid (volume, tonase, per jenjang, validasi)…', cmd: 'solid-an' },
+    { h: 'Edit segitiga (DTM & solid)' },
+    { label: 'Hapus segitiga (klik / kotak)', cmd: 'tool-tridel' }, { label: 'Tambah segitiga — klik 3 titik', cmd: 'tool-triadd' }, { label: 'Balik arah segitiga — klik', cmd: 'tool-triflip' }, { label: 'Hapus segitiga panjang / tipis…', cmd: 'dtm-longtri' },
     { h: 'File Surpac' },
     { label: 'Simpan DTM (.dtm + .str)', cmd: 'dtm-save' }, { label: 'Simpan DTM sebagai…', cmd: 'dtm-saveas' }, { label: 'Buka DTM Surpac…', cmd: 'imp-dtm' },
     { h: 'Turunan' },
     { label: 'Buat kontur…', cmd: 'contour' }, { label: 'Ubah / perbarui kontur (layer aktif)…', cmd: 'contour-edit' }, { label: 'Gaya & label kontur — real time (layer aktif)…', cmd: 'contour-style' }, { label: 'Boundary dari tepi DTM…', cmd: 'bnd' }, { label: 'Garis perpotongan 2 DTM (daylight)…', cmd: 'dtm-x' }, { label: 'Info DTM', cmd: 'dtm-info' }] },
+  { label: 'Solid', items: [
+    { h: 'Buat solid' },
+    { label: 'Solid di antara 2 permukaan / 2 situasi (atau DTM ke elevasi)…', cmd: 'solid-2dtm' },
+    { label: 'Solid dari polygon — ekstrusi / loft antar polygon…', cmd: 'solid-new' },
+    { h: 'Edit segitiga' },
+    { label: 'Tambah segitiga — klik 3 titik (tutup lubang manual)', cmd: 'tool-triadd' }, { label: 'Balik arah segitiga — klik', cmd: 'tool-triflip' }, { label: 'Hapus segitiga (klik / kotak)', cmd: 'tool-tridel' },
+    { h: 'Periksa & perbaiki' },
+    { label: 'Periksa solid & tandai tepi terbuka di peta…', cmd: 'solid-check' }, { label: 'Perbaiki solid otomatis (titik kembar, arah normal, tutup lubang)…', cmd: 'solid-repair' },
+    { h: 'Gabung & pisah' },
+    { label: 'Gabung beberapa solid menjadi satu…', cmd: 'solid-merge' }, { label: 'Pisah solid per bagian terpisah…', cmd: 'solid-split' },
+    { h: 'Laporan & identifikasi' },
+    { label: 'Laporan volume solid (volume, tonase, per jenjang, validasi)…', cmd: 'solid-an' }, { label: 'Identifikasi solid — klik solid di peta', cmd: 'tool-identify' },
+    { h: 'Tampilan' },
+    { label: 'Solid padat & jelas (atas / samping / bawah beda nada + garis tepi)', cmd: 'solid-look-solid' }, { label: 'Solid tembus pandang (x-ray)', cmd: 'solid-look-xray' }] },
   { label: 'Analisis', items: [
     { h: 'Volume' },
     { label: 'Volume cut / fill (eksak)…', cmd: 'vol' }, { label: 'Volume stockpile (eksak)…', cmd: 'vol-sp' },
@@ -386,6 +405,7 @@ const SAFE_TOOLS = new Set(['select', 'pan', 'orbit', 'identify', 'measure']);
 const SAFE_WHILE_DIALOG = (c) => /^(v-|lbl-|pnl-|pin-|selm-)/.test(c) || ['fit', 'grid', 'vtx', 'hide', 'unhide', 'isolate', 'theme'].includes(c) || (c.startsWith('tool-') && SAFE_TOOLS.has(c.slice(5)));
 export { SAFE_WHILE_DIALOG };
 async function run(cmd) {
+  if (typeof cmd === 'string' && cmd.startsWith('solid-an:')) return SOL.analyzeSolid(+cmd.slice(9));
   if (isModalOpen() && !SAFE_WHILE_DIALOG(cmd)) { toast('Selesaikan atau tutup dialog yang terbuka dulu — saat dialog terbuka hanya navigasi, tampilan, pilih, identifikasi & ukur yang bisa dipakai', 'warn'); return; }
   switch (cmd) {
     case 'new': return A.newProject();
@@ -402,6 +422,14 @@ async function run(cmd) {
     case 'import': return A.importAny();
     case 'solid-new': return SOL.createSolid();
     case 'solid-an': return SOL.analyzeSolid();
+    case 'solid-2dtm': return SOL.solidBetweenDialog();
+    case 'solid-check': return SOL.checkSolids();
+    case 'solid-repair': return SOL.repairSolids();
+    case 'solid-merge': return SOL.mergeSolids();
+    case 'solid-split': return SOL.splitSolid();
+    case 'solid-look-solid': return SOL.solidLook('solid');
+    case 'solid-look-xray': return SOL.solidLook('xray');
+    case 'clean-dup': return cleanDuplicates();
     case 'imp-str': return A.importSTR(); case 'imp-dxf': return A.importDXF(); case 'imp-dwg': return A.importDWG(); case 'imp-shp': return A.importSHP();
     case 'imp-csv': return A.importCSV(); case 'imp-gpx': return A.importGPX(); case 'imp-ssi': return A.importSSI();
     case 'imp-kml': return A.importKML(); case 'imp-geojson': return A.importGeoJSON(); case 'imp-landxml': return A.importLandXML();
@@ -531,6 +559,7 @@ const TOOLBAR = [
   { name: 'Boundary & klip', items: [{ cmd: 'bnd', icon: 'boundary', title: 'Buat boundary otomatis dari titik terluar / DTM (BND)' }, { cmd: 'clip-sel', icon: 'clipb', title: 'Klip data dengan string batas terpilih (CLIPB)' }, { tool: 'clip', title: 'Klip manual — digitize batas (CLIP)' }] },
   { name: 'Tampil / sembunyi', items: [{ cmd: 'hide', icon: 'hide', title: 'Sembunyikan objek terpilih' }, { cmd: 'isolate', icon: 'isolate', title: 'Tampilkan hanya objek terpilih' }, { cmd: 'unhide', icon: 'unhide', title: 'Tampilkan semua objek tersembunyi' }, { cmd: 'strvis', icon: 'strvis', title: 'Tampil / sembunyi per nomor string (HS)' }] },
   { name: 'DTM', items: [{ cmd: 'dtm-new', icon: 'dtm', title: 'Buat DTM dari layer (DTM)' }, { cmd: 'contour', icon: 'contour', title: 'Buat kontur dari DTM / langsung dari layer (CONT, Alt+A)' }, { tool: 'tridel', title: 'Hapus segitiga DTM — klik / seret kotak (TD)' }, { cmd: 'dtm-x', icon: 'dtmx', title: 'Garis perpotongan 2 DTM — daylight / catch line (DTMX)' }] },
+  { name: 'Solid', items: [{ cmd: 'solid-2dtm', title: 'Solid di antara 2 permukaan / 2 situasi (SOLID2) — Shift+klik = solid dari polygon (SOLID)', shift: 'solid-new' }, { tool: 'triadd', title: 'Tambah segitiga — klik 3 titik solid / DTM (TA)' }, { cmd: 'solid-repair', title: 'Periksa & perbaiki solid otomatis (SOLFIX) — Shift+klik = periksa & tandai tepi terbuka (SOLCHK)', shift: 'solid-check' }, { cmd: 'solid-an', title: 'Laporan volume solid (SOLIDA)' }] },
   { name: 'Analisis', items: [{ cmd: 'vol', icon: 'vol', title: 'Volume cut / fill (VOL)' }, { tool: 'identify', title: 'Identifikasi: koordinat, objek, panjang, luas, slope (ID)' }, { tool: 'measure', title: 'Ukur jarak, azimuth & kemiringan (DI)' }, { tool: 'section', title: 'Penampang (SEC)' }, { cmd: 'xsec', icon: 'xsec', title: 'Penampang dari garis terpilih — banyak penampang berurutan, gaya, sinkron peta, plot ke layer (XSEC)' }] },
   { name: 'GIS & citra', items: [{ cmd: 'overlay', icon: 'overlay', title: 'Overlay vektor ala QGIS — Intersection / Union / Clip / Difference / Symmetrical Difference (OV)' }, { cmd: 'attr', icon: 'attr', title: 'Tabel atribut layer aktif — edit, kolom, kalkulator, pilih ekspresi (ATTR)' }, { cmd: 'photo', icon: 'camera', title: 'Foto udara: overlay desain di foto drone, jendela terpisah (FOTO)' }, { cmd: 'ortho', icon: 'image', title: 'Muat orthophoto / citra (ORTHO)' }] }
 ];
@@ -574,7 +603,7 @@ function buildToolbar() {
       const sk = KEYS[it.tool ? 'tool-' + it.tool : it.cmd];
       const ttl = `${G.name} — ${it.title}${sk ? '   [' + sk + ']' : ''}`;
       if (it.tool) { const b = btn(g, ICON[it.tool], ttl, () => runUI('tool-' + it.tool)); b.dataset.tool = it.tool; if (SAFE_TOOLS.has(it.tool)) b.dataset.safe = '1'; }
-      else btn(g, ICON[it.icon], ttl, (e) => runUI(e && e.shiftKey && it.shift ? it.shift : it.cmd));
+      else btn(g, ICON[it.icon] || CMD_ICON[it.cmd], ttl, (e) => runUI(e && e.shiftKey && it.shift ? it.shift : it.cmd));
     }
   }
   const syncDig = () => { $('#digSn').value = S.settings.digSn || ''; $('#digDesc').value = S.settings.digDesc || ''; };
@@ -1187,11 +1216,18 @@ function renderRight() {
         if (f.vertex) html += `<h4>Titik #${f.vertex.idx}</h4><table class="rep"><tr><td>X</td><td>${fC(f.vertex.p[0])}</td></tr><tr><td>Y</td><td>${fC(f.vertex.p[1])}</td></tr><tr><td>Z</td><td>${fC(f.vertex.p[2])}</td></tr>${f.vertex.desc ? `<tr><td>Deskripsi</td><td>${esc(f.vertex.desc)}</td></tr>` : ''}</table>`;
         if (f.seg) { const g = f.seg; html += `<h4>Segmen ${g.from} → ${g.to}</h4><table class="rep"><tr><td>Jarak datar</td><td>${fD(g.d)} m</td></tr><tr><td>Jarak miring</td><td>${fD(g.d3)} m</td></tr><tr><td>Beda tinggi ΔZ</td><td>${fD(g.dz)} m</td></tr><tr><td>Kemiringan</td><td><b>${fmt(g.pct, 2)} %</b> &nbsp; <b>${fmt(g.deg, 2)}°</b></td></tr><tr><td>Rasio (1 : n)</td><td>${Math.abs(g.dz) > 1e-9 ? '1 : ' + fmt(g.d / Math.abs(g.dz), 2) : '—'}</td></tr><tr><td>Azimuth</td><td>${fAz(g.az)}</td></tr></table>`; }
       }
+      if (f.solid) {
+        const so = f.solid, st = so.st, dn = so.density;
+        html += `<h4>Solid</h4><table class="rep"><tr><td>Nama</td><td><b>${esc(so.name)}</b></td></tr><tr><td>Volume</td><td><b>${fmt(st.volume, 3)} m³</b></td></tr>${dn ? `<tr><td>Tonase (ρ ${fmt(dn, 2)})</td><td><b>${fmt(st.volume * dn, 2)} t</b></td></tr>` : ''}
+          <tr><td>Luas permukaan / plan</td><td>${fA(st.surfaceArea)} / ${fA(st.planArea)} m²</td></tr><tr><td>Z min / maks</td><td>${fC(st.bbox[2])} / ${fC(st.bbox[5])} (tebal ${fD(st.bbox[5] - st.bbox[2])} m)</td></tr>
+          ${so.between ? `<tr><td>Dibuat dari</td><td>${esc(so.between.a)} vs ${esc(so.between.b)}</td></tr>` : ''}<tr><td>Segitiga</td><td>${st.nTris.toLocaleString('id-ID')}</td></tr><tr><td>Status</td><td>${SOL.validHTML(st)}</td></tr></table>
+          <div class="btnrow"><button class="btn" data-a="solid-an:${so.id}">Laporan lengkap…</button></div>`;
+      }
       if (f.dtms.length) {
         html += `<h4>Permukaan (DTM)</h4><table class="rep small"><tr><th>DTM</th><th>Z</th><th>Slope %</th><th>Slope °</th><th>Arah turun</th></tr>` +
           f.dtms.map(d => `<tr><td>${esc(d.name)}</td><td>${fD(d.z)}</td><td>${d.slope ? fmt(d.slope.pct, 2) : '—'}</td><td>${d.slope ? fmt(d.slope.deg, 2) : '—'}</td><td>${d.slope && !d.slope.flat ? fAz(d.slope.dipDir) : 'datar'}</td></tr>`).join('') + `</table>`;
         if (f.dtms.length > 1) html += `<p class="muted">Selisih ${esc(f.dtms[0].name)} − ${esc(f.dtms[1].name)}: <b>${fD(f.dtms[0].z - f.dtms[1].z)} m</b></p>`;
-      } else if (S.project.dtms.some(d => d.visible)) html += `<p class="muted">Posisi di luar DTM.</p>`;
+      } else if (!f.solid && S.project.dtms.some(d => d.visible && !d.solid)) html += `<p class="muted">Posisi di luar DTM.</p>`;
     }
   } else if (S.tool === 'vmove') {
     const o = T.mvOpt(), pk = T.getMvPick(); const P = pk ? pk.item.pts[pk.idx] : null;
@@ -1238,6 +1274,13 @@ function renderRight() {
       <h4>Garis batas</h4><div class="optlist">${eo.map(([v, l, d]) => `<button class="optbtn ${o.edges === v ? 'on' : ''}" data-trim="trime-${v}"><b>${l}</b><small>${d}${v === 'sel' ? ` — sekarang <b>${nSel}</b> objek terpilih` : ''}</small></button>`).join('')}</div>
       <div class="btnrow"><button class="btn ${isT ? 'primary' : ''}" data-a="tool-trim">Trim (TR)</button><button class="btn ${isT ? '' : 'primary'}" data-a="tool-extend">Extend (EX)</button></div>
       <p class="muted">Seret <b>garis pagar</b> melintasi beberapa garis = ${isT ? 'trim' : 'extend'} semuanya sekaligus • <b>Shift</b>+klik = ${isT ? 'extend' : 'trim'} • ketik <b>Z</b> = ganti aturan Z, <b>B</b> = ganti sumber batas • Ctrl+Z = undo • Esc / klik kanan = selesai. Perpotongan dihitung di bidang XY (plan).</p>`;
+  } else if (S.tool === 'triadd') {
+    const pk = TE.picks();
+    html += `<h3>Tambah segitiga (TA)</h3><p class="muted">Klik 3 titik (vertex) solid / DTM untuk membuat segitiga. Setelah itu tiap klik membuat segitiga baru dengan titik <b>pertama</b> dan titik terakhir — klik berurutan di sekeliling lubang untuk menutupnya. Arah segitiga otomatis mengikuti segitiga tetangga.</p>
+      <table class="rep"><tr><td>Titik terpilih</td><td><b>${pk.length} / 3</b>${pk.length ? ` — ${esc(pk[0].dtm.name)}` : ''}</td></tr></table>
+      <div class="btnrow"><button class="btn" data-a="solid-check">Periksa solid…</button><button class="btn" data-a="solid-repair">Perbaiki otomatis…</button></div><p class="muted small">Esc / klik kanan = selesai • Ctrl+Z = batal per segitiga.</p>`;
+  } else if (S.tool === 'triflip') {
+    html += `<h3>Balik arah segitiga (TF)</h3><p class="muted">Klik segitiga solid / DTM untuk membalik arah normalnya (sisi luar ↔ dalam). Untuk membetulkan semua sekaligus pakai <b>Perbaiki solid</b>.</p><div class="btnrow"><button class="btn" data-a="solid-repair">Perbaiki otomatis…</button></div>`;
   } else if (S.tool === 'tridel') {
     html += `<h3>Hapus segitiga DTM</h3><p class="muted">Klik segitiga untuk menghapus satu, atau seret kotak untuk menghapus semua segitiga yang titik beratnya di dalam kotak. Ctrl+Z untuk membatalkan.</p><div class="btnrow"><button class="btn" data-a="dtm-longtri">Hapus segitiga panjang / tipis…</button></div>`;
   } else if (['line', 'point', 'poly', 'clip'].includes(S.tool) && digInfo) {
@@ -1426,6 +1469,7 @@ on('mvpick', () => renderRight());
 on('shape-preview', () => V.render());
 on('measure', () => renderRight());
 on('identify', () => renderRight());
+on('triedit', () => renderRight());
 on('dtm-errors', () => { V.hlError = null; V.render(); renderRight(); });
 on('zoom-error', (n) => {
   const e = (S.dtmErrors || []).find(x => x.n === n); if (!e) return;
@@ -1546,7 +1590,15 @@ const CMDS = [
   [['CONT', 'CONTOUR', 'KONTUR', 'CTR'], 'contour', 'Buat kontur dari DTM / layer'],
   [['CONTE', 'EDITCONT'], 'contour-edit', 'Ubah / perbarui kontur layer aktif'],
   [['CONTS', 'CTSTYLE', 'GAYAKONTUR'], 'contour-style', 'Gaya & label kontur real time (penghalusan, tebal, label mayor/minor)'],
-  [['TD', 'TRIDEL', 'DELTRI'], 'tool-tridel', 'Hapus segitiga DTM (klik / kotak)'],
+  [['TD', 'TRIDEL', 'DELTRI'], 'tool-tridel', 'Hapus segitiga DTM / solid (klik / kotak)'],
+  [['TA', 'TRIADD', 'ADDTRI'], 'tool-triadd', 'Tambah segitiga: klik 3 titik solid / DTM (lanjut: klik berurutan di sekeliling lubang)'],
+  [['TF', 'TRIFLIP', 'FLIPTRI'], 'tool-triflip', 'Balik arah segitiga solid / DTM (klik)'],
+  [['SOLID2', 'SOL2', 'SOLDTM', 'SOLIDB'], 'solid-2dtm', 'Solid di antara 2 permukaan / 2 situasi (atau DTM ke elevasi)'],
+  [['SOLCHK', 'CEKSOLID'], 'solid-check', 'Periksa solid: tertutup rapat?, tandai sisi terbuka / bercabang di peta'],
+  [['SOLFIX', 'FIXSOLID'], 'solid-repair', 'Perbaiki solid: titik kembar, arah normal, tutup lubang'],
+  [['SOLMERGE', 'SOLJOIN'], 'solid-merge', 'Gabung beberapa solid menjadi satu'],
+  [['SOLSPLIT'], 'solid-split', 'Pisah solid per bagian terpisah'],
+  [['OVERKILL', 'DUPDEL', 'HAPUSDUP'], 'clean-dup', 'Hapus objek duplikat / titik mandiri yang menumpuk di string'],
   [['LONGTRI', 'TRILONG'], 'dtm-longtri', 'Hapus segitiga panjang / tipis di tepi DTM'],
   [['DTMSAVE', 'SDTM', 'SAVEDTM'], 'dtm-save', 'Simpan DTM ke Surpac (.dtm + .str)'],
   [['DTMOPEN', 'ODTM', 'LOADDTM'], 'imp-dtm', 'Buka DTM Surpac (.dtm + .str)'],
@@ -1620,7 +1672,7 @@ const PROMPT = {
   select: 'Pilih objek:', pan: 'PAN  seret untuk menggeser:', orbit: '3DORBIT  seret kiri = putar, kanan = zoom:',
   point: 'POINT  tentukan titik (klik / x,y,z / @dx,dy):', line: 'LINE  tentukan titik berikut [C=tutup  U=batal titik]:', poly: 'POLYGON  tentukan titik berikut [U=batal titik]:',
   clip: 'CLIP  digitize batas, Enter untuk selesai:', pick: 'PILIH BATAS  klik polygon tertutup, Enter = selesai, Esc = batal:', measure: 'DIST  tentukan titik:', section: 'SECTION  tentukan titik A lalu B:', identify: 'ID  tentukan titik / objek:',
-  ppoint: 'TITIK  klik / ketik x,y,z atau @dx,dy [Esc batal]:', tridel: 'TRIDEL  klik segitiga / seret kotak:', vmove: 'MOVEPT  seret vertex:', vins: 'INSPT  klik pada segmen:', vdel: 'DELPT  klik vertex:', vdup: 'DUP  klik vertex:', mid: 'MIDPOINT  pilih titik pertama (A) [klik / x,y,z]:', sdel: 'DELSEG  klik segmen:', brk: 'BREAK  klik vertex / segmen:', join: 'JOIN  klik ujung string pertama lalu kedua:', renum: 'RENUM  klik string:',
+  ppoint: 'TITIK  klik / ketik x,y,z atau @dx,dy [Esc batal]:', tridel: 'TRIDEL  klik segitiga / seret kotak:', triadd: 'TRIADD  klik titik solid / DTM (3 titik = segitiga) [Esc selesai]:', triflip: 'TRIFLIP  klik segitiga yang dibalik:', vmove: 'MOVEPT  seret vertex:', vins: 'INSPT  klik pada segmen:', vdel: 'DELPT  klik vertex:', vdup: 'DUP  klik vertex:', mid: 'MIDPOINT  pilih titik pertama (A) [klik / x,y,z]:', sdel: 'DELSEG  klik segmen:', brk: 'BREAK  klik vertex / segmen:', join: 'JOIN  klik ujung string pertama lalu kedua:', renum: 'RENUM  klik string:',
   trim: 'TRIM  klik bagian garis yang dibuang / seret pagar [Shift = extend, Z = aturan Z, B = batas]:', extend: 'EXTEND  klik dekat ujung garis / seret pagar [Shift = trim, Z = aturan Z, B = batas]:'
 };
 let lastCmd = null;
@@ -2001,7 +2053,7 @@ function init() {
     el.querySelector('.t').textContent = `${d.file}: ${d.stage}`; el.querySelector('i').style.width = Math.max(2, Math.min(100, d.pct || 0)) + '%';
     clearTimeout(el._t); if ((d.pct || 0) >= 100) el._t = setTimeout(() => el.remove(), 900); else el._t = setTimeout(() => el.remove(), 120000);
   });
-  T.initTools(V);
+  T.initTools(V); TE.init(V);
   // pratinjau langsung perintah modifikasi (geser, putar, skala, cermin, pindah 2 titik, offset)
   on('preview', () => V.render());
   on('ov-preview', () => V.render());
@@ -2034,6 +2086,7 @@ function init() {
   // desain jalan lengkap (RUI) + rute otomatis
   Object.assign(RUI.HOOKS, { pickPoint: T.pickPoint, lastSnap: T.getLastPickSnap, cancelPick: T.cancelPPick });
   V.overlays.push((ctx, v) => RUI.drawPreview(ctx, v));
+  V.overlays.push((ctx, v) => TE.drawPreview(ctx, v));
   let ruT = 0; on('selection', () => { if (!RUI.RW.open) return; clearTimeout(ruT); ruT = setTimeout(() => RUI.onSelection(), 120); });
   on('changed', () => { if (RUI.RW.open) { clearTimeout(ruT); ruT = setTimeout(() => RUI.render(), 200); } });
   // offset / expand string interaktif

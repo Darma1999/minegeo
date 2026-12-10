@@ -27,6 +27,7 @@ import * as PL from '../src/js/plot.js';
 import * as TR from '../src/js/trim.js';
 import { compileQuery, parseSnRange } from '../src/js/tsearch.js';
 import * as SO from '../src/js/solid.js';
+import * as CL from '../src/js/cleanup.js';
 import * as RD from '../src/js/roaddesign.js';
 import { createRequire } from 'module';
 import os from 'os';
@@ -1556,6 +1557,82 @@ sec('42. Luas tidak berubah (Z1 = Z2) pada volume DTM vs DTM: tidak dihitung gan
   const tinIdx = (D) => new G.TinIndex(D);
   const g = G.volumeGrid(tinIdx(T1), tinIdx(T2), { cell: 1 });
   check('Metode grid: cut + fill + tidak berubah = luas', g.area, g.areaCut + g.areaFill + g.areaCommon, 1e-6, 'm²');
+}
+
+sec('43. Solid: perbaikan (titik kembar, arah normal, lubang), pisah / gabung, solid di antara 2 permukaan');
+{
+  const C = [[0, 0, 0], [10, 0, 0], [10, 10, 0], [0, 10, 0], [0, 0, 10], [10, 0, 10], [10, 10, 10], [0, 10, 10]];
+  const F = [[0, 2, 1], [0, 3, 2], [4, 5, 6], [4, 6, 7], [0, 1, 5], [0, 5, 4], [1, 2, 6], [1, 6, 5], [2, 3, 7], [2, 7, 6], [3, 0, 4], [3, 4, 7]];
+  const soupP = [], soupT = []; for (const f of F) for (const v of f) { soupT.push(soupP.length); soupP.push(C[v].slice()); }
+  checkTrue('Kubus "sup segitiga" (titik tidak dibagi) terdeteksi tidak tertutup', !SO.solidStats(soupP, soupT).closed);
+  const w = SO.weldMesh(soupP, soupT);
+  check('Weld: 36 titik → 8 titik', 8, w.pts.length, 0, 'titik');
+  checkTrue('Weld: kubus tertutup rapat', SO.solidStats(w.pts, w.tris).closed);
+  const T = w.tris.slice(); for (const f of [0, 4, 7]) { const x = T[3 * f + 1]; T[3 * f + 1] = T[3 * f + 2]; T[3 * f + 2] = x; }
+  const broken = T.slice(0, 6).concat(T.slice(12));   // 3 segitiga terbalik + tutup atas hilang
+  const r = SO.repairSolid(w.pts, broken);
+  checkTrue('Perbaiki: tertutup rapat kembali', r.stats.closed);
+  check('Perbaiki: volume kubus', 1000, r.stats.volume, 1e-9, 'm³');
+  check('Perbaiki: 1 lubang ditutup', 1, r.log.holes, 0, 'lubang');
+  checkTrue('Perbaiki: volume bertanda positif (normal ke luar)', r.stats.signedVolume > 0);
+  const inv = SO.repairSolid(w.pts, SO.flipSolid(w.tris));
+  check('Solid terbalik dibalik otomatis', 1000, inv.stats.signedVolume, 1e-9, 'm³');
+  const dbl = SO.weldMesh(w.pts, w.tris.concat(w.tris.slice(0, 3)));
+  check('Segitiga kembar dibuang', 12, dbl.tris.length / 3, 0, 'segitiga');
+  const two = SO.mergeMeshes([w, { pts: w.pts.map(p => [p[0] + 20, p[1], p[2]]), tris: w.tris }]);
+  const cs = SO.meshComponents(two.pts, two.tris);
+  check('Gabung 2 kubus lalu pisah: 2 bagian', 2, cs.length, 0, 'bagian');
+  check('Gabung: volume total', 2000, SO.solidStats(two.pts, two.tris).volume, 1e-9, 'm³');
+  check('Tepi terbuka: 1 cincin 4 titik', 4, (SO.openEdgeLoops(w.pts, broken)[0] || { pts: [] }).pts.length, 0, 'titik');
+  // 2 permukaan (grid 11×11): A naik 2 m di x ≥ 70, turun 1 m di x ≤ 20
+  const pa = [], pb = [], tt = [];
+  for (let j = 0; j <= 10; j++) for (let i = 0; i <= 10; i++) { const x = i * 10, z = 100 + 0.3 * i; pb.push([5000 + x, 9000 + j * 10, z]); pa.push([5000 + x, 9000 + j * 10, z + (x >= 70 ? 2 : x <= 20 ? -1 : 0)]); }
+  for (let j = 0; j < 10; j++) for (let i = 0; i < 10; i++) { const a = j * 11 + i; tt.push(a, a + 1, a + 12, a, a + 12, a + 11); }
+  const sb = SO.solidBetween({ pts: pa, tris: tt }, { pts: pb, tris: tt });
+  check('Solid antara 2 DTM: bagian A di atas B', 7000, sb.above.stats.volume, 1e-6, 'm³');
+  check('Solid antara 2 DTM: bagian B di atas A', 2500, sb.below.stats.volume, 1e-6, 'm³');
+  checkTrue('Solid antara 2 DTM: keduanya tertutup rapat', sb.above.stats.closed && sb.below.stats.closed);
+  const bnd = [[5005, 9005], [5095, 9005], [5095, 9095], [5005, 9095]];
+  const sbb = SO.solidBetween({ pts: pa, tris: tt }, { pts: pb, tris: tt }, { boundary: bnd });
+  check('Dengan batas: volume atas = volume eksak', sbb.volume.cut, sbb.above.stats.volume, 1e-6, 'm³');
+  const se = SO.solidBetween({ pts: pb, tris: tt }, 90);
+  check('Solid DTM ke elevasi 90 (prisma miring)', 100 * 100 * (10 + 1.5), se.above.stats.volume, 1e-6, 'm³');
+  checkTrue('Solid DTM ke elevasi: tertutup, tidak ada bagian bawah', se.above.stats.closed && !se.below);
+}
+
+sec('44. Hapus objek duplikat / bertumpuk pada layer');
+{
+  let id = 1; const L = (pts, o = {}) => ({ id: id++, type: 'line', sn: o.sn ?? 1, closed: !!o.closed, pts: pts.map(p => [...p]) });
+  const P = (pts, o = {}) => ({ id: id++, type: 'points', sn: o.sn ?? 1, pts: pts.map(p => [...p]) });
+  const a = [[0, 0, 10], [10, 0, 10], [10, 10, 11]];
+  const poly = [[0, 0, 5], [5, 0, 5], [5, 5, 5], [0, 5, 5]];
+  const ly = { id: 100, items: [
+    L(a), L(a.slice().reverse()), L([[0, 0, 10], [10, 0, 10.5], [10, 10, 11]]),
+    L(poly, { closed: true }), L([poly[2], poly[3], poly[0], poly[1]], { closed: true }),
+    P(a), P([[0, 0, 10.0004]]), P([[50, 50, 0], [50, 50, 0], [60, 60, 0]]),
+    L([[0, 20, 0], [5, 20, 0], [5, 20, 0], [9, 20, 0]])
+  ] };
+  const plan = CL.findDuplicates([ly], {});
+  check('Garis kembar (terbalik & polygon diputar) ditemukan', 2, plan.counts.lines, 0, 'objek');
+  check('Titik mandiri di vertex garis', 4, plan.counts.ptsOnLines, 0, 'titik');
+  check('Titik mandiri kembar', 1, plan.counts.dupPts, 0, 'titik');
+  check('Vertex berurutan kembar', 1, plan.counts.vertices, 0, 'titik');
+  const res = CL.applyCleanup([ly], plan);
+  check('Objek terhapus seluruhnya (2 garis + 2 objek titik)', 4, res.removedItems, 0, 'objek');
+  check('Sisa objek di layer', 5, ly.items.length, 0, 'objek');
+  checkTrue('Garis beda Z (10,5) tidak dianggap kembar', ly.items.some(it => it.type === 'line' && it.pts[1][2] === 10.5));
+  checkTrue('Titik unik (60,60) tetap ada', ly.items.some(it => it.type === 'points' && it.pts.some(p => p[0] === 60)));
+  check('Vertex dobel dibuang (4 → 3 titik)', 3, ly.items[ly.items.length - 1].pts.length, 0, 'titik');
+  const p2 = CL.findDuplicates([ly], {});
+  check('Dijalankan ulang: tidak ada duplikat tersisa', 0, p2.total, 0, 'item');
+  const ly2 = { id: 200, items: [L(a), P([[0, 0, 10.5]])] };
+  check('Opsi Z: beda Z 0,5 m bukan duplikat', 0, CL.findDuplicates([ly2], {}).counts.ptsOnLines, 0, 'titik');
+  check('Opsi tanpa Z: dianggap duplikat', 1, CL.findDuplicates([ly2], { useZ: false }).counts.ptsOnLines, 0, 'titik');
+  const ly3 = { id: 300, items: [L(a, { sn: 1 }), L(a, { sn: 2 })] };
+  check('Opsi nomor string sama: beda nomor tidak dihapus', 0, CL.findDuplicates([ly3], { sameSn: true }).counts.lines, 0, 'objek');
+  const lyA = { id: 400, items: [L(a)] }, lyB = { id: 401, items: [L(a)] };
+  check('Per layer: antar layer tidak dibandingkan', 0, CL.findDuplicates([lyA, lyB], {}).counts.lines, 0, 'objek');
+  check('Antar layer: ditemukan', 1, CL.findDuplicates([lyA, lyB], { crossLayer: true }).counts.lines, 0, 'objek');
 }
 
 const pass = R.filter(r => r.ok).length;

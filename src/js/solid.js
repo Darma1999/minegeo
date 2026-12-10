@@ -12,8 +12,12 @@
 //  volumeBelow(pts, tris, h)        → volume bagian solid di bawah elevasi h (tepat, teorema divergensi)
 //  benchTable(pts, tris, o)         → volume & tonase per jenjang (bench) dari elevasi acuan dan tinggi jenjang
 //  flipSolid(tris)                  → balik arah normal (bila volume negatif)
+//  weldMesh / orientMesh / fillHoles / repairSolid → perbaikan solid (titik kembar, segitiga ganda, arah normal, lubang)
+//  meshComponents / mergeMeshes     → pisah solid per bagian terpisah / gabung beberapa solid
+//  openEdgeLoops                    → rangkaian sisi terbuka (untuk ditandai di peta)
+//  solidBetween(A, B, o)            → solid di antara 2 permukaan (2 situasi / DTM vs elevasi): bagian A di atas B & B di atas A
 import { buildCDT } from './cdt.js';
-import { TinIndex, pointInPoly } from './geom.js';
+import { TinIndex, pointInPoly, volumeExact, cutFillOutputs } from './geom.js';
 
 const area2 = (P) => { let a = 0; for (let i = 0; i < P.length; i++) { const p = P[i], q = P[(i + 1) % P.length]; a += p[0] * q[1] - q[0] * p[1]; } return a; };
 const clean = (ring) => {
@@ -163,6 +167,9 @@ export function loftSolid(rings, o = {}) {
 
 export function flipSolid(tris) { const t = tris.slice(); for (let i = 0; i < t.length; i += 3) { const x = t[i + 1]; t[i + 1] = t[i + 2]; t[i + 2] = x; } return t; }
 
+// statistik solid dengan cache (kunci = larik segitiga; objek DTM diganti setiap kali diedit)
+const _stc = new WeakMap();
+export function statsCached(d) { let r = _stc.get(d.tris); if (!r) { r = solidStats(d.pts, d.tris); _stc.set(d.tris, r); } return r; }
 export function solidStats(pts, tris) {
   const o = pts[0] || [0, 0, 0];
   let V = 0, Ar = 0, Ap = 0, cx = 0, cy = 0, cz = 0;
@@ -186,7 +193,7 @@ export function solidStats(pts, tris) {
   return {
     volume: Va, signedVolume: V, inverted: V < 0, surfaceArea: Ar, planArea: Ap,
     bbox: [x0, y0, z0, x1, y1, z1], centroid: Va > 1e-12 ? [o[0] + cx / V, o[1] + cy / V, o[2] + cz / V] : [(x0 + x1) / 2, (y0 + y1) / 2, (z0 + z1) / 2],
-    closed: open === 0 && nonManifold === 0 && flipped === 0, openEdges: open, nonManifold, flippedEdges: flipped, degenerate: degen,
+    closed: open === 0 && nonManifold === 0 && flipped === 0, watertight: open === 0 && flipped === 0, openEdges: open, nonManifold, flippedEdges: flipped, degenerate: degen,
     nTris: tris.length / 3, nPts: pts.length, sign: sgn
   };
 }
@@ -227,4 +234,188 @@ export function benchTable(pts, tris, o = {}) {
   }
   const total = rows.reduce((s, r) => s + r.volume, 0);
   return { rows, total, tonnes: dens ? total * dens : null, bench: bh, ref };
+}
+
+// ================= PERBAIKAN & EDIT SOLID =================
+// Titik yang berimpit (≤ tol) disatukan; segitiga yang titiknya sama (merosot) dibuang; segitiga kembar
+// (tiga titik sama) dibuang satu — bila arahnya berlawanan keduanya dibuang (dinding dalam di antara dua bagian).
+export function weldMesh(pts, tris, tol = 1e-6) {
+  const map = new Map(), P = [], idx = new Int32Array(pts.length);
+  const q = (v) => Math.round(v / tol);
+  for (let i = 0; i < pts.length; i++) {
+    const p = pts[i], k = q(p[0]) + ',' + q(p[1]) + ',' + q(+p[2] || 0);
+    let j = map.get(k); if (j === undefined) { j = P.length; P.push([+p[0], +p[1], +p[2] || 0]); map.set(k, j); }
+    idx[i] = j;
+  }
+  const T = [], seen = new Map(); let degenerate = 0, duplicate = 0, internal = 0;
+  for (let i = 0; i + 2 < tris.length; i += 3) {
+    const a = idx[tris[i]], b = idx[tris[i + 1]], c = idx[tris[i + 2]];
+    if (a === b || b === c || a === c) { degenerate++; continue; }
+    const key = [a, b, c].sort((x, y) => x - y).join(',');
+    // arah: rotasi siklik dengan indeks terkecil di depan
+    const m = Math.min(a, b, c), rot = m === a ? [a, b, c] : m === b ? [b, c, a] : [c, a, b];
+    const prev = seen.get(key);
+    if (prev) {
+      if (prev.dir[1] === rot[1]) { duplicate++; continue; }   // kembar searah
+      prev.dead = true; internal++; continue;                    // berlawanan: dinding dalam
+    }
+    const rec = { at: T.length, dir: rot, dead: false }; seen.set(key, rec); T.push(a, b, c);
+  }
+  let out = T;
+  if (internal) { const dead = new Set(); for (const r of seen.values()) if (r.dead) dead.add(r.at); out = []; for (let i = 0; i < T.length; i += 3) if (!dead.has(i)) out.push(T[i], T[i + 1], T[i + 2]); }
+  // buang titik yang tidak dipakai
+  const used = new Int32Array(P.length).fill(-1), P2 = [], T2 = new Array(out.length);
+  for (let i = 0; i < out.length; i++) { const v = out[i]; if (used[v] < 0) { used[v] = P2.length; P2.push(P[v]); } T2[i] = used[v]; }
+  return { pts: P2, tris: T2, merged: pts.length - P.length, degenerate, duplicate, internal: internal * 2 };
+}
+const edgeKey = (a, b) => a < b ? a * 4294967296 + b : b * 4294967296 + a;
+// tetangga per sisi: Map sisi → [indeks segitiga]
+function edgeFaces(tris) {
+  const E = new Map();
+  for (let f = 0; f < tris.length / 3; f++) for (let k = 0; k < 3; k++) {
+    const a = tris[3 * f + k], b = tris[3 * f + (k + 1) % 3], key = edgeKey(a, b);
+    const L = E.get(key); if (L) L.push(f); else E.set(key, [f]);
+  }
+  return E;
+}
+// bagian terhubung (lewat sisi bersama) → daftar indeks segitiga per bagian
+function faceGroups(tris, E = edgeFaces(tris)) {
+  const nF = tris.length / 3, comp = new Int32Array(nF).fill(-1), groups = [];
+  for (let s = 0; s < nF; s++) {
+    if (comp[s] >= 0) continue; const g = [s]; comp[s] = groups.length;
+    for (let h = 0; h < g.length; h++) { const f = g[h]; for (let k = 0; k < 3; k++) { const L = E.get(edgeKey(tris[3 * f + k], tris[3 * f + (k + 1) % 3])); for (const n of L) if (comp[n] < 0) { comp[n] = groups.length; g.push(n); } } }
+    groups.push(g);
+  }
+  return groups;
+}
+// arah normal konsisten antar segitiga bertetangga, lalu tiap bagian tertutup dibalik bila volumenya negatif (normal ke dalam)
+export function orientMesh(pts, tris) {
+  const T = tris.slice(), nF = T.length / 3, E = edgeFaces(T);
+  const done = new Uint8Array(nF); let flipped = 0;
+  const hasDir = (f, a, b) => { for (let k = 0; k < 3; k++) if (T[3 * f + k] === a && T[3 * f + (k + 1) % 3] === b) return true; return false; };
+  const flip = (f) => { const x = T[3 * f + 1]; T[3 * f + 1] = T[3 * f + 2]; T[3 * f + 2] = x; };
+  for (let s = 0; s < nF; s++) {
+    if (done[s]) continue; done[s] = 1; const Q = [s];
+    for (let h = 0; h < Q.length; h++) {
+      const f = Q[h];
+      for (let k = 0; k < 3; k++) {
+        const a = T[3 * f + k], b = T[3 * f + (k + 1) % 3], L = E.get(edgeKey(a, b));
+        if (L.length !== 2) continue;   // sisi tepi / bercabang: tidak dipakai untuk merambat
+        const n = L[0] === f ? L[1] : L[0]; if (done[n]) continue;
+        if (hasDir(n, a, b)) { flip(n); flipped++; }   // tetangga harus memakai sisi a→b dengan arah b→a
+        done[n] = 1; Q.push(n);
+      }
+    }
+  }
+  let inverted = 0;
+  for (const g of faceGroups(T, E)) {
+    const o = pts[T[3 * g[0]]]; let V = 0;
+    for (const f of g) { const a = pts[T[3 * f]], b = pts[T[3 * f + 1]], c = pts[T[3 * f + 2]]; const ax = a[0] - o[0], ay = a[1] - o[1], az = a[2] - o[2], bx = b[0] - o[0], by = b[1] - o[1], bz = b[2] - o[2], cx = c[0] - o[0], cy = c[1] - o[1], cz = c[2] - o[2]; V += ax * (by * cz - bz * cy) - ay * (bx * cz - bz * cx) + az * (bx * cy - by * cx); }
+    if (V < 0) { for (const f of g) flip(f); inverted++; flipped += g.length; }
+  }
+  return { tris: T, flipped, inverted };
+}
+// sisi terbuka berarah (milik satu segitiga saja) dirangkai menjadi cincin; lubang = cincin dengan arah dibalik
+function boundaryLoops(tris) {
+  const cnt = new Map();
+  for (let i = 0; i < tris.length; i += 3) for (let k = 0; k < 3; k++) { const key = edgeKey(tris[i + k], tris[i + (k + 1) % 3]); cnt.set(key, (cnt.get(key) || 0) + 1); }
+  const out = new Map();
+  for (let i = 0; i < tris.length; i += 3) for (let k = 0; k < 3; k++) {
+    const a = tris[i + k], b = tris[i + (k + 1) % 3];
+    if (cnt.get(edgeKey(a, b)) !== 1) continue;
+    const L = out.get(a); if (L) L.push(b); else out.set(a, [b]);
+  }
+  const loops = [];
+  for (const start of [...out.keys()]) {
+    while ((out.get(start) || []).length) {
+      const path = [start], pos = new Map([[start, 0]]); let v = start, guard = 0;
+      while (guard++ < 1e7) {
+        const L = out.get(v); if (!L || !L.length) break;   // ujung buntu (rantai terbuka)
+        const w = L.pop();
+        if (pos.has(w)) {   // cincin tertutup: potong dari jalur
+          const k = pos.get(w); const loop = path.slice(k); if (loop.length >= 3) loops.push(loop);
+          for (const x of path.slice(k + 1)) pos.delete(x);
+          path.length = k + 1; v = w;
+          if (path.length === 1 && !(out.get(v) || []).length) break;
+          continue;
+        }
+        pos.set(w, path.length); path.push(w); v = w;
+      }
+    }
+  }
+  return loops;
+}
+// sisi terbuka (milik 1 segitiga) & sisi bercabang (> 2 segitiga) dirangkai menjadi polyline untuk ditandai di peta
+export function openEdgeLoops(pts, tris, kind = 'open') {
+  const cnt = new Map();
+  for (let i = 0; i < tris.length; i += 3) for (let k = 0; k < 3; k++) { const a = tris[i + k], b = tris[i + (k + 1) % 3], key = edgeKey(a, b); const e = cnt.get(key); if (e) e.n++; else cnt.set(key, { a, b, n: 1 }); }
+  const adj = new Map(), add = (a, b) => { const L = adj.get(a); if (L) L.push(b); else adj.set(a, [b]); };
+  for (const e of cnt.values()) if (kind === 'open' ? e.n === 1 : e.n > 2) { add(e.a, e.b); add(e.b, e.a); }
+  const used = new Set(), lines = [], ek = (a, b) => edgeKey(a, b);
+  const walk = (s) => { const L = [s]; let v = s; for (;;) { const nx = (adj.get(v) || []).find(w => !used.has(ek(v, w))); if (nx === undefined) break; used.add(ek(v, nx)); L.push(nx); v = nx; if (nx === s) break; } return L; };
+  // mulai dari ujung rantai (derajat ganjil) dulu, lalu cincin
+  for (const [v, L] of adj) if (L.length % 2 === 1) while ((adj.get(v) || []).some(w => !used.has(ek(v, w)))) lines.push(walk(v));
+  for (const v of adj.keys()) while ((adj.get(v) || []).some(w => !used.has(ek(v, w)))) lines.push(walk(v));
+  return lines.filter(L => L.length > 1).map(L => ({ closed: L.length > 2 && L[0] === L[L.length - 1], pts: (L.length > 2 && L[0] === L[L.length - 1] ? L.slice(0, -1) : L).map(i => pts[i].slice(0, 3)) }));
+}
+// tutup lubang: tiap cincin sisi terbuka diproyeksikan ke bidang rata-ratanya (normal Newell) lalu ditriangulasi
+export function fillHoles(pts, tris, o = {}) {
+  const loops = boundaryLoops(tris), add = []; let holes = 0, skipped = 0;
+  const maxN = o.maxEdges > 0 ? o.maxEdges : Infinity;
+  for (const L0 of loops) {
+    if (L0.length > maxN) { skipped++; continue; }
+    const L = L0.slice().reverse();   // segitiga penutup memakai sisi berlawanan arah
+    let nx = 0, ny = 0, nz = 0;
+    for (let i = 0; i < L.length; i++) { const p = pts[L[i]], q = pts[L[(i + 1) % L.length]]; nx += (p[1] - q[1]) * (p[2] + q[2]); ny += (p[2] - q[2]) * (p[0] + q[0]); nz += (p[0] - q[0]) * (p[1] + q[1]); }
+    const nl = Math.hypot(nx, ny, nz); if (nl < 1e-12) { skipped++; continue; }
+    nx /= nl; ny /= nl; nz /= nl;
+    // basis u, v pada bidang dengan u × v = n
+    let ux, uy, uz; if (Math.abs(nz) < 0.9) { ux = -ny; uy = nx; uz = 0; } else { ux = 0; uy = -nz; uz = ny; }
+    const ul = Math.hypot(ux, uy, uz); ux /= ul; uy /= ul; uz /= ul;
+    const vx = ny * uz - nz * uy, vy = nz * ux - nx * uz, vz = nx * uy - ny * ux;
+    const P2 = L.map(i => { const p = pts[i]; return [p[0] * ux + p[1] * uy + p[2] * uz, p[0] * vx + p[1] * vy + p[2] * vz]; });
+    const o0 = P2[0]; const Q = P2.map(p => [p[0] - o0[0], p[1] - o0[1]]);
+    const t = earIdx(Q);
+    for (let k = 0; k < t.length; k++) add.push(L[t[k]]);
+    holes++;
+  }
+  return { tris: tris.concat(add), holes, added: add.length / 3, skipped };
+}
+// perbaikan lengkap: satukan titik kembar → buang segitiga rusak / kembar → samakan arah normal → tutup lubang → cek ulang
+export function repairSolid(pts, tris, o = {}) {
+  const w = weldMesh(pts, tris, o.tol > 0 ? o.tol : 1e-6);
+  let T = orientMesh(w.pts, w.tris).tris;
+  let h = { holes: 0, added: 0, skipped: 0 };
+  if (o.fill !== false) { h = fillHoles(w.pts, T, { maxEdges: o.maxEdges }); T = orientMesh(w.pts, h.tris).tris; }
+  const st = solidStats(w.pts, T);
+  return { pts: w.pts, tris: T, stats: st, log: { merged: w.merged, degenerate: w.degenerate, duplicate: w.duplicate, internal: w.internal, holes: h.holes, capTris: h.added, holesSkipped: h.skipped } };
+}
+// pisah per bagian terhubung (mis. beberapa badan bijih dalam satu file)
+export function meshComponents(pts, tris) {
+  const groups = faceGroups(tris);
+  return groups.map(g => {
+    const map = new Map(), P = [], T = [];
+    for (const f of g) for (let k = 0; k < 3; k++) { const v = tris[3 * f + k]; let j = map.get(v); if (j === undefined) { j = P.length; P.push(pts[v].slice(0, 3)); map.set(v, j); } T.push(j); }
+    return { pts: P, tris: T };
+  }).sort((a, b) => b.tris.length - a.tris.length);
+}
+export function mergeMeshes(list) {
+  const P = [], T = [];
+  for (const m of list) { const off = P.length; for (const p of m.pts) P.push(p.slice(0, 3)); for (const v of m.tris) T.push(v + off); }
+  return { pts: P, tris: T };
+}
+// solid di antara 2 permukaan: bagian A di atas B ("atas", = cut A terhadap B) dan bagian B di atas A ("bawah", = fill).
+// B boleh angka (bidang elevasi). boundary opsional (polygon [[x,y]]). Dinding tegak di batas luar, sisi atas = permukaan
+// yang lebih tinggi, sisi bawah = yang lebih rendah; garis nol (A = B) dijahit sehingga solid tertutup rapat.
+export function solidBetween(A, B, o = {}) {
+  const bnd = o.boundary && o.boundary.length > 2 ? [{ name: 'batas', pts: o.boundary }] : null;
+  const r = volumeExact(A, B, bnd, { collect: true });
+  const out = { volume: r.total, above: null, below: null };
+  for (const [k, kind] of [['above', 'cut'], ['below', 'fill']]) {
+    const so = cutFillOutputs(r.pieces, kind).solid;
+    if (!so.tris.length) continue;
+    const rp = repairSolid(so.pts, so.tris, { fill: true });
+    out[k] = { pts: rp.pts, tris: rp.tris, stats: rp.stats, log: rp.log };
+  }
+  return out;
 }

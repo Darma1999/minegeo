@@ -4,7 +4,7 @@ import { openUpdateCenter } from './updateui.js';
 import { S, emit, addLayer, addItem, addDTM, getLayer, getDTM, activeLayer, checkpoint, serialize, loadProject, resetProject, selected, selItems, setSel, undo, redo, extent, newId, setLocked, isLocked } from './state.js';
 import * as E from './edit.js';
 import { parseSSI, newStyle, autoStyles, autoStylesFor, invalidateStyles, setStyleForSn, LINE_TYPES, MARKERS, effStyle, labelsFor, setStrLabel, styleForSn, layerStyleSrc, styleListOf, makeLayerStyles, STYLE_SRC, usesStyle } from './styles.js';
-import { dtmStyle, PALETTES, DTM_DEFAULT } from './dtmstyle.js';
+import { dtmStyle, PALETTES, DTM_DEFAULT, solidStyle } from './dtmstyle.js';
 import { fC, fD, fA } from './prec.js';
 import { buildCDT, filterTris, compact, clipDTMExact } from './cdt.js';
 import { layerSig, markClean, isDirty, dirtyLayers, FORMATS } from './layerfile.js';
@@ -1809,7 +1809,7 @@ export function updateContourLayer(id) {
 }
 
 // ================= VOLUME (EKSAK, METODE SEGITIGA TIN) =================
-function boundaryChoices() {
+export function boundaryChoices() {
   const opts = [{ value: '', label: '(tanpa batas — seluruh area tumpang)' }];
   const sel = selItems().filter(x => x.item.type === 'line' && x.item.closed);
   if (sel.length) opts.push({ value: 'sel', label: `String tertutup terpilih (${sel.length} batas)` });
@@ -1820,7 +1820,7 @@ function boundaryChoices() {
   }
   return opts;
 }
-function resolveBoundaries(key) {
+export function resolveBoundaries(key) {
   if (!key) return null;
   if (key === 'sel') return selItems().filter(x => x.item.type === 'line' && x.item.closed).map((x, k) => ({ name: `${x.layer.name} / str ${x.item.sn} seg ${x.layer.items.indexOf(x.item) + 1}`, pts: x.item.pts }));
   const [, l, sn] = key.split(':'); const ly = getLayer(+l);
@@ -2304,7 +2304,7 @@ export function makeCutFillOutputs(vr, o = { poly: true, solid: true }) {
     for (const [k, col] of [['cut', '#ef4444'], ['fill', '#3b82f6']]) {
       const so = R[k].solid; if (!so.tris.length || Math.abs(meshVolume(so.pts, so.tris)) < 1e-6) continue;
       const d = addDTM(`Solid ${k.toUpperCase()} — ${tag}`, so.pts, so.tris);
-      d.solid = k; d.style = { ...DTM_DEFAULT, color: 'single', single: col, shade: true, flat: true, opacity: 0.8, edges: false };
+      d.solid = k; d.style = solidStyle(col);
       out.vol[k] = Math.abs(meshVolume(so.pts, so.tris)); out.solids.push(d);
     }
   }
@@ -2574,7 +2574,7 @@ export function help() {
     ['ID (LI, AREA, SLOPE)', 'Identifikasi koordinat, objek, panjang, luas, kemiringan % dan °'], ['DI', 'Ukur jarak, azimuth, kemiringan'],
     ['SEC', 'Penampang'], ['Z', 'Zoom semua'], ['P / T', 'Tampilan plan / top (huruf lalu Spasi)'], ['PAN', 'Pan'], ['Ctrl+H / Ctrl+Shift+H / Ctrl+G', 'Sembunyikan objek terpilih / isolasi / tampilkan semua'], ['BND', 'Boundary otomatis dari titik terluar atau tepi DTM'], ['CLIPB', 'Klip dengan string batas terpilih'], ['3DO', 'Orbit (pusat = tengah layar)'],
     ['PLAN, FRONT, BACK, LEFT, RIGHT, ISO', 'Arah pandang'], ['U / REDO', 'Undo / redo'], ['OS / F3', 'Object snap'],
-    ['DTM, CONT (Alt+A), VOL, STOCK', 'DTM, kontur (mayor/minor, label, batas, auto-update), volume (luas cut / fill / tidak berubah; tombol ⓘ info selisih dengan Surpac), stockpile'], ['TD / LONGTRI', 'Hapus segitiga DTM (klik / kotak) / segitiga panjang di tepi'],
+    ['DTM, CONT (Alt+A), VOL, STOCK', 'DTM, kontur (mayor/minor, label, batas, auto-update), volume (luas cut / fill / tidak berubah; tombol ⓘ info selisih dengan Surpac), stockpile'], ['TD / LONGTRI', 'Hapus segitiga DTM (klik / kotak) / segitiga panjang di tepi'], ['TA / TF', 'Tambah segitiga (klik 3 titik solid / DTM, lanjut berurutan di sekeliling lubang) / balik arah segitiga'], ['SOLID2, SOLID, SOLIDA', 'Menu Solid: solid di antara 2 permukaan / 2 situasi atau DTM ke elevasi, solid dari polygon (ekstrusi / loft), laporan volume & tonase per jenjang'], ['SOLCHK, SOLFIX, SOLMERGE, SOLSPLIT', 'Periksa solid (tandai sisi terbuka di peta), perbaiki otomatis (titik kembar, arah normal, tutup lubang), gabung / pisah solid'], ['OVERKILL', 'Hapus objek duplikat: string kembar, titik mandiri yang menumpuk di vertex string, titik kembar, titik dobel'],
     ['DTMSAVE / DTMOPEN', 'Simpan / buka DTM Surpac (.dtm + .str)'], ['DTMX', 'Perpotongan 2 DTM → garis daylight & batas cut/fill'],
     ['DWG / DXFIN / SHP', 'Impor AutoCAD DWG / DXF (garis, polyline, busur, teks, blok, 3DFACE → DTM) dan Shapefile (atribut → nomor string, deskripsi, elevasi). File juga bisa diseret ke jendela'],
     ['KML / GEOJSON / LANDXML', 'Impor Google Earth KML & GeoJSON (lintang/bujur → UTM) dan permukaan LandXML (TIN)'],
@@ -2665,11 +2665,12 @@ export async function dtmStyleDialog(id) {
   const v = await form(`Tampilan DTM — ${d.name}`, [
     { key: 'color', label: 'Pewarnaan permukaan', type: 'select', value: st.color, options: [
       { value: 'single', label: 'Satu warna (padat seperti Surpac)' }, { value: 'band', label: 'Per level elevasi (band / interval)' },
-      { value: 'elev', label: 'Gradasi elevasi' }, { value: 'slope', label: 'Kemiringan (slope, derajat)' }] },
+      { value: 'elev', label: 'Gradasi elevasi' }, { value: 'slope', label: 'Kemiringan (slope, derajat)' }, { value: 'faces', label: 'Per sisi — atas / samping / bawah beda nada (untuk solid)' }] },
     { key: 'palette', label: 'Palet warna', type: 'select', value: st.palette, options: pal, show: v => v.color === 'band' || v.color === 'elev' },
     { key: 'interval', label: 'Interval level (m), 0 = otomatis', type: 'number', value: st.interval, step: 'any', show: v => v.color === 'band' },
     { key: 'slopeClasses', label: 'Batas kelas kemiringan (derajat, pisahkan koma)', value: (st.slopeClasses || DTM_DEFAULT.slopeClasses).join(', '), show: v => v.color === 'slope', hint: 'Contoh: 5, 10, 15, 20, 30, 45, 60' },
-    { key: 'single', label: 'Warna permukaan', type: 'color', value: st.single, show: v => v.color === 'single' },
+    { key: 'single', label: 'Warna permukaan', type: 'color', value: st.single, show: v => v.color === 'single' || v.color === 'faces' },
+    { key: 'outline', label: 'Garis tepi bentuk (sudut antar segitiga > 25°)', type: 'checkbox', value: !!st.outline },
     { key: 'faces', label: 'Tampilkan permukaan (isi segitiga)', type: 'checkbox', value: st.faces !== false },
     { key: 'shading', label: 'Shading (bayangan cahaya)', type: 'select', value: !st.shade ? 'none' : st.flat === false ? 'smooth' : 'flat', options: [
       { value: 'flat', label: 'Faceted per segitiga — tegas seperti Surpac' }, { value: 'smooth', label: 'Halus' }, { value: 'none', label: 'Tanpa shading (warna rata)' }] },
@@ -2684,7 +2685,7 @@ export async function dtmStyleDialog(id) {
   const classes = String(v.slopeClasses || '').split(/[,; ]+/).map(Number).filter(x => isFinite(x) && x > 0).sort((a, b) => a - b);
   const patch = { color: v.color, palette: v.palette || st.palette, interval: v.interval > 0 ? v.interval : 0, single: v.single || st.single,
     faces: v.faces, shade: v.shading !== 'none', flat: v.shading === 'flat', opacity: Math.max(0.05, Math.min(1, v.opacity || 1)), edges: v.edges, edgeColor: v.edgeColor || st.edgeColor,
-    edgeOpacity: Math.max(0.05, Math.min(1, v.edgeOpacity || 0.55)), slopeClasses: classes.length ? classes : st.slopeClasses };
+    edgeOpacity: Math.max(0.05, Math.min(1, v.edgeOpacity || 0.55)), outline: !!v.outline, slopeClasses: classes.length ? classes : st.slopeClasses };
   if (d.source && v.auto !== undefined) d.source.auto = v.auto;
   const targets = v.all ? S.project.dtms : [d];
   targets.forEach(x => { x.style = { ...dtmStyle(x), ...patch }; });

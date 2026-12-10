@@ -5,7 +5,7 @@
 import { S, emit, extent } from './state.js';
 import * as IMG from './imagery.js';
 import { effStyle, layerStyleSrc, styleListOf, usesStyle } from './styles.js';
-import { dtmStyle, paletteColor, slopeDeg } from './dtmstyle.js';
+import { dtmStyle, paletteColor, slopeDeg, faceColor } from './dtmstyle.js';
 import { toast, form, message, esc, holdModal } from './ui.js';
 import { PAPERS, niceIv, parseQPT } from './plot.js';
 
@@ -276,6 +276,7 @@ export function dtmColorer(d, ds) {
     const cols = Array.from({ length: nc }, (_, k) => paletteColor(ds.slopePalette || 'slope', nc === 1 ? 0 : k / (nc - 1)));
     return { fn: (A, B, C) => { const sd = slopeDeg(A, B, C); let k = cls.findIndex(v => sd < v); if (k < 0) k = cls.length; return cols[k]; }, slope: cols.map((c, k) => ({ c, a: k ? cls[k - 1] : 0, b: cls[k] })) };
   }
+  if (ds.color === 'faces') { const c = hexRGB(ds.single); return { fn: (A, B, C) => faceColor(c, A, B, C), single: c }; }
   const c = hexRGB(ds.single); return { fn: () => c, single: c };
 }
 const LIGHT = (() => { const v = [-0.45, 0.55, 0.7]; const n = Math.hypot(...v); return v.map(x => x / n); })();

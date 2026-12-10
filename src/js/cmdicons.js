@@ -211,5 +211,13 @@ export const CMD_ICON = {
   'solid-new': C('<path d="M12 2.5l8 4.5v9l-8 4.5-8-4.5V7z"/><path d="M12 12l8-5M12 12v9.5M12 12L4 7"/>', B.plus),
   'solid-an': C('<path d="M10 2.5l7 4v8l-7 4-7-4v-8z"/><path d="M10 10.5l7-4M10 10.5v8M10 10.5L3 6.5"/>', B.info),
   'styles-layer': C(G.layer, B.brush),
+  'solid-2dtm': C('<path d="M2 7l5-3 5 2 5-3 5 2" /><path d="M2 17l5-2 5 2 5-2 5 1"/><path d="M2 7v10M22 5v13" /><path d="M7 4v11M12 6v11M17 3v12" opacity=".45"/>'),
+  'solid-check': C('<path d="M9 2.5l6.5 3.6v7.3L9 17l-6.5-3.6V6.1z"/><path d="M9 9.8l6.5-3.7M9 9.8V17M9 9.8L2.5 6.1"/>', B.check),
+  'solid-repair': C('<path d="M9 2.5l6.5 3.6v7.3L9 17l-6.5-3.6V6.1z"/><path d="M9 9.8l6.5-3.7M9 9.8V17M9 9.8L2.5 6.1"/>', B.pen),
+  'solid-merge': C('<rect x="2" y="6" width="8" height="8" rx="1"/><rect x="8" y="9" width="8" height="8" rx="1" opacity=".55"/>', B.plus),
+  'solid-split': C('<rect x="2" y="3" width="7" height="7" rx="1"/><rect x="11" y="9" width="7" height="7" rx="1"/><path d="M9.5 10.5l1.5-1.5" stroke-dasharray="1.5 1.5"/>', B.x),
+  'solid-look-solid': C('<path d="M12 2.5l8.5 4.7v9.6L12 21.5l-8.5-4.7V7.2z" fill="currentColor" opacity=".35"/><path d="M12 2.5l8.5 4.7v9.6L12 21.5l-8.5-4.7V7.2zM12 12l8.5-4.8M12 12v9.5M12 12L3.5 7.2"/>'),
+  'solid-look-xray': C('<path d="M12 2.5l8.5 4.7v9.6L12 21.5l-8.5-4.7V7.2z" stroke-dasharray="2.2 1.8"/><path d="M12 12l8.5-4.8M12 12v9.5M12 12L3.5 7.2" opacity=".45"/>'),
+  'clean-dup': C('<path d="M3 15l4-7 4 4 4-7"/><path d="M5 17l4-7 4 4 4-7" opacity=".4"/><circle cx="7" cy="8" r="1.4" fill="currentColor" stroke="none"/><circle cx="11" cy="12" r="1.4" fill="currentColor" stroke="none"/>', B.eraser),
 
 };

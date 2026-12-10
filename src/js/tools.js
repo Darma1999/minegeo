@@ -8,6 +8,8 @@ import { effStyle } from './styles.js';
 import { form, toast, fmt } from './ui.js';
 import * as SH from './shapes.js';
 import * as TR from './trim.js';
+import * as TE from './triedit.js';
+import { statsCached } from './solid.js';
 
 let V = null;
 let tmp = [];             // titik sementara (digitize / ukur / penampang / klip)
@@ -51,6 +53,8 @@ export const TOOL_INFO = {
   section: 'Penampang: klik titik A lalu B',
   ppoint: 'Klik titik (snap titik/garis/permukaan berlaku) atau ketik koordinat di baris perintah • Esc = batal',
   tridel: 'Hapus segitiga DTM: klik segitiga, atau seret kotak untuk menghapus banyak segitiga • Ctrl+Z = undo',
+  triadd: 'Tambah segitiga (TA): klik 3 titik (vertex) solid / DTM → segitiga baru; klik berikutnya membentuk segitiga dengan titik pertama & terakhir — klik berurutan di sekeliling lubang • Esc / klik kanan = selesai • Ctrl+Z = undo',
+  triflip: 'Balik arah segitiga (TF): klik segitiga solid / DTM untuk membalik arah normalnya • Ctrl+Z = undo',
   pick: 'Klik polygon tertutup untuk dipilih / batal pilih • Enter / Spasi / klik kanan = selesai • Esc = batal',
   mid: 'Titik tengah (MID): klik titik pertama A lalu titik kedua B (snap vertex / titik / garis) — titik baru dibuat tepat di tengah A–B (X, Y, Z rata-rata) di layer aktif • Backspace = pilih ulang A • Esc = batal / keluar • Enter = selesai',
   identify: 'Identifikasi (ID): klik objek / permukaan — koordinat, string, panjang, luas, kemiringan segmen & permukaan (% dan derajat)',
@@ -134,6 +138,7 @@ export function setTool(t) {
   const wasShape = SH.isShapeTool(S.tool);
   if (cand) cancelCandidate(); hoverPin = null; odrag = null; mvPick = null;
   trimReset(); fence = null; trimHover = null;
+  if (t !== 'triadd' && TE.hasTemp()) TE.cancel();
   S.tool = t; tmp = []; joinFirst = null; box = null; lasso = null; cont = null; stackPick = null; hoverV = null; midA = null; follow = null; if (t !== 'identify') idInfo = null;
   if (SH.isShapeTool(t)) SH.beginShape(t); else if (wasShape) SH.endShape();
   emit('tool', t); V.render();
@@ -946,6 +951,8 @@ function onDown(e, sx, sy) {
   if (SH.isShapeTool(t)) { const s = snapAt(sx, sy); let p = s.p; if (s.kind === 'plane' && S.project.dtms.some(d => d.visible)) { const w = V.surfaceAt(sx, sy); if (w) p = [p[0], p[1], w[2]]; } SH.shapeClick(p); emitDig(); return; }
   if (t === 'ppoint' && ppick) { const s = snapAt(sx, sy); lastPickSnap = s; let p = s.p; if (s.kind === 'plane') { const w = V.surfaceAt(sx, sy); if (w) p = w; } const r = ppick; ppick = null; S.tool = r.prevTool || 'select'; emit('tool', S.tool); V.render(); r.resolve(p.slice(0, 3)); return; }
   if (t === 'tridel') { box = { x0: sx, y0: sy, x1: sx, y1: sy, pending: true, tri: true }; return; }
+  if (t === 'triadd') { TE.clickAdd(sx, sy); return; }
+  if (t === 'triflip') { TE.clickFlip(sx, sy); return; }
   if (t === 'pick' && pick && pick.objects) { box = { x0: sx, y0: sy, x1: sx, y1: sy, pending: true, pick: true }; return; }
   if (t === 'pick' && pick) {
     const hit = findAnyItem(sx, sy, 10, pick.filter);
@@ -1302,6 +1309,8 @@ function onRight(e, sx, sy) {
   if (t === 'join') { joinFirst = null; V.render(); return; }
   if (t === 'mid') { if (!midBack()) setTool('select'); return; }
   if (isTrimTool(t)) { setTool('select'); return; }
+  if (t === 'triadd') { if (!TE.cancel()) setTool('select'); return; }
+  if (t === 'triflip' || t === 'tridel') { setTool('select'); return; }
 }
 async function joinClick(sx, sy) {
   const hit = await pickJoinCandidate(sx, sy, joinFirst);
@@ -1542,8 +1551,9 @@ export function identifyAt(sx, sy) {
       info.seg = { from: Math.min(i, j) + 1, to: Math.max(i, j) + 1, ...segInfo(A, B) };
     }
   }
+  { const h = V.pickTriangle(sx, sy); if (h && h.dtm.solid) { const st = statsCached(h.dtm); info.solid = { id: h.dtm.id, name: h.dtm.name, density: +h.dtm.density || 0, st, between: h.dtm.between || null }; } }
   for (const d of S.project.dtms) {
-    if (!d.visible) continue;
+    if (!d.visible || d.solid) continue;
     const idx = tinIndexOf(d);
     const tri = idx.locate(p[0], p[1]);
     if (!tri) continue;
@@ -1733,5 +1743,5 @@ export function addPointWorld(p, hasZ = true) {
 }
 export function digCount() { return tmp.length; }
 // ada operasi yang sedang berjalan pada alat aktif? (dipakai Esc: Esc pertama batalkan operasi, Esc berikutnya kembali ke Pilih)
-export function hasTemp() { return !!(fence || mvPick || tmp.length || joinFirst || midA || cont || drag || odrag || box || lasso || (SH.isShapeTool(S.tool) && SH.shapeCount())); }
-export function cancelOp() { const had = hasTemp(); if (drag && drag.moved) { /* seret vertex sedang berjalan: biarkan selesai saat dilepas */ } fence = null; trimHover = null; tmp = []; joinFirst = null; midA = null; cont = null; follow = null; odrag = null; box = null; lasso = null; if (mvPick) { mvPick = null; emit('mvpick', null); } if (SH.isShapeTool(S.tool)) SH.resetShape(); emitDig(); emit('mid'); V.render(); return had; }
+export function hasTemp() { return !!(TE.hasTemp() || fence || mvPick || tmp.length || joinFirst || midA || cont || drag || odrag || box || lasso || (SH.isShapeTool(S.tool) && SH.shapeCount())); }
+export function cancelOp() { const had = hasTemp(); TE.cancel(); if (drag && drag.moved) { /* seret vertex sedang berjalan: biarkan selesai saat dilepas */ } fence = null; trimHover = null; tmp = []; joinFirst = null; midA = null; cont = null; follow = null; odrag = null; box = null; lasso = null; if (mvPick) { mvPick = null; emit('mvpick', null); } if (SH.isShapeTool(S.tool)) SH.resetShape(); emitDig(); emit('mid'); V.render(); return had; }

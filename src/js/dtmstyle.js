@@ -25,6 +25,20 @@ export const DTM_DEFAULT = {
   edges: false, edgeColor: '#1e293b', edgeOpacity: 0.7,
   slopeClasses: [5, 10, 15, 20, 30, 45, 60], slopePalette: 'slope'
 };
+// tampilan solid: padat, sisi atas / samping / bawah dibedakan nada warnanya + garis tepi tegas
+export const SOLID_STYLE = { ...DTM_DEFAULT, color: 'faces', shade: true, flat: true, opacity: 1, edges: false, outline: true, outlineColor: '#0b1220' };
+export const solidStyle = (color) => ({ ...SOLID_STYLE, single: color || '#f59e0b' });
+// nada warna per arah normal segitiga (normal mengikuti urutan titik; solid = normal ke luar)
+export const FACE_TONE = { top: 1, wall: 0.72, bottom: 0.46 };
+export function faceColor(rgb, A, B, C) {
+  const ux = B[0] - A[0], uy = B[1] - A[1], uz = B[2] - A[2], vx = C[0] - A[0], vy = C[1] - A[1], vz = C[2] - A[2];
+  const nx = uy * vz - uz * vy, ny = uz * vx - ux * vz, nz = ux * vy - uy * vx, L = Math.hypot(nx, ny, nz) || 1, c = nz / L;
+  const k = c > 0.35 ? FACE_TONE.top : c < -0.35 ? FACE_TONE.bottom : FACE_TONE.wall;
+  // sisi bawah sedikit digeser ke biru-abu supaya beda jelas dari sisi atas walau terkena cahaya
+  if (k === FACE_TONE.bottom) return [Math.round(rgb[0] * k * 0.9 + 18), Math.round(rgb[1] * k * 0.95 + 20), Math.round(rgb[2] * k + 34)];
+  return [Math.round(rgb[0] * k), Math.round(rgb[1] * k), Math.round(rgb[2] * k)];
+}
+export const hexToRgb = (h) => { const x = String(h || '#8fa3b8').replace('#', ''); const v = x.length === 3 ? x.split('').map(c => c + c).join('') : x.padEnd(6, '0'); return [parseInt(v.slice(0, 2), 16), parseInt(v.slice(2, 4), 16), parseInt(v.slice(4, 6), 16)]; };
 export function dtmStyle(d) {
   if (!d.style) {
     const s = { ...DTM_DEFAULT };

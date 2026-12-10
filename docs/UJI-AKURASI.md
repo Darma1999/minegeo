@@ -1,6 +1,6 @@
 # Laporan uji akurasi MineGeo
 
-Tanggal: 2026-12-10 • 541/541 uji lulus
+Tanggal: 2026-12-10 • 574/574 uji lulus
 
 Setiap uji membandingkan hasil MineGeo dengan nilai teoretis yang diketahui pasti (rumus geometri, bidang analitik, nilai referensi UTM). Koordinat uji memakai angka UTM besar (E 538.000, N 9.935.000) untuk memastikan tidak ada kehilangan presisi.
 
@@ -35,7 +35,7 @@ Setiap uji membandingkan hasil MineGeo dengan nilai teoretis yang diketahui past
 
 | Uji | Nilai seharusnya | Hasil MineGeo | Deviasi | Toleransi | Status |
 |---|---|---|---|---|---|
-| Interpolasi Z pada bidang (200 titik acak, deviasi maks) | 0 m | 5.54223333893e-13 m | 5.5e-13 | 0.000001 | ✅ lulus |
+| Interpolasi Z pada bidang (200 titik acak, deviasi maks) | 0 m | 5.82645043323e-13 m | 5.8e-13 | 0.000001 | ✅ lulus |
 | Z sepanjang breakline crest (deviasi maks) | 0 m | 0 m | 0.0e+0 | 0.000001 | ✅ lulus |
 | Sisi segitiga yang memotong breakline | 0 buah | 0 buah | 0.0e+0 | 0 | ✅ lulus |
 | Persilangan breakline beda Z terdeteksi sebagai error | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
@@ -48,7 +48,7 @@ Setiap uji membandingkan hasil MineGeo dengan nilai teoretis yang diketahui past
 | Penyederhanaan 5 cm: vertex berkurang, bentuk menyimpang < 5 cm | benar 208 → 64 | benar 208 → 64 | 0.0e+0 | 0 | ✅ lulus |
 | Batas polygon: kontur tertutup terpotong jadi 1 busur di dalam batas | benar 1 | benar 1 | 0.0e+0 | 0 | ✅ lulus |
 | Panjang busur setengah lingkaran r 20 m | 62.8318530718 m | 62.8224029779 m | 9.5e-3 | 0.5 | ✅ lulus |
-| Kontur 500 rb segitiga, 99 level < 4 dtk (0.42 dtk) | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| Kontur 500 rb segitiga, 99 level < 4 dtk (0.41 dtk) | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
 
 ## 4. Volume (metode eksak segitiga TIN)
 
@@ -755,3 +755,46 @@ Setiap uji membandingkan hasil MineGeo dengan nilai teoretis yang diketahui past
 | DTM identik: semua luas tidak berubah | 10000 m² | 10000 m² | 0.0e+0 | 0.000001 | ✅ lulus |
 | DTM identik: luas cut = fill = 0, volume 0 | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
 | Metode grid: cut + fill + tidak berubah = luas | 10000 m² | 10000 m² | 0.0e+0 | 0.000001 | ✅ lulus |
+
+## 43. Solid: perbaikan (titik kembar, arah normal, lubang), pisah / gabung, solid di antara 2 permukaan
+
+| Uji | Nilai seharusnya | Hasil MineGeo | Deviasi | Toleransi | Status |
+|---|---|---|---|---|---|
+| Kubus "sup segitiga" (titik tidak dibagi) terdeteksi tidak tertutup | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| Weld: 36 titik → 8 titik | 8 titik | 8 titik | 0.0e+0 | 0 | ✅ lulus |
+| Weld: kubus tertutup rapat | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| Perbaiki: tertutup rapat kembali | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| Perbaiki: volume kubus | 1000 m³ | 1000 m³ | 1.1e-13 | 1e-9 | ✅ lulus |
+| Perbaiki: 1 lubang ditutup | 1 lubang | 1 lubang | 0.0e+0 | 0 | ✅ lulus |
+| Perbaiki: volume bertanda positif (normal ke luar) | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| Solid terbalik dibalik otomatis | 1000 m³ | 1000 m³ | 1.1e-13 | 1e-9 | ✅ lulus |
+| Segitiga kembar dibuang | 12 segitiga | 12 segitiga | 0.0e+0 | 0 | ✅ lulus |
+| Gabung 2 kubus lalu pisah: 2 bagian | 2 bagian | 2 bagian | 0.0e+0 | 0 | ✅ lulus |
+| Gabung: volume total | 2000 m³ | 2000 m³ | 6.8e-13 | 1e-9 | ✅ lulus |
+| Tepi terbuka: 1 cincin 4 titik | 4 titik | 4 titik | 0.0e+0 | 0 | ✅ lulus |
+| Solid antara 2 DTM: bagian A di atas B | 7000 m³ | 7000 m³ | 2.7e-12 | 0.000001 | ✅ lulus |
+| Solid antara 2 DTM: bagian B di atas A | 2500 m³ | 2500 m³ | 4.5e-13 | 0.000001 | ✅ lulus |
+| Solid antara 2 DTM: keduanya tertutup rapat | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| Dengan batas: volume atas = volume eksak | 5400 m³ | 5400 m³ | 3.6e-12 | 0.000001 | ✅ lulus |
+| Solid DTM ke elevasi 90 (prisma miring) | 115000 m³ | 115000 m³ | 1.6e-10 | 0.000001 | ✅ lulus |
+| Solid DTM ke elevasi: tertutup, tidak ada bagian bawah | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+
+## 44. Hapus objek duplikat / bertumpuk pada layer
+
+| Uji | Nilai seharusnya | Hasil MineGeo | Deviasi | Toleransi | Status |
+|---|---|---|---|---|---|
+| Garis kembar (terbalik & polygon diputar) ditemukan | 2 objek | 2 objek | 0.0e+0 | 0 | ✅ lulus |
+| Titik mandiri di vertex garis | 4 titik | 4 titik | 0.0e+0 | 0 | ✅ lulus |
+| Titik mandiri kembar | 1 titik | 1 titik | 0.0e+0 | 0 | ✅ lulus |
+| Vertex berurutan kembar | 1 titik | 1 titik | 0.0e+0 | 0 | ✅ lulus |
+| Objek terhapus seluruhnya (2 garis + 2 objek titik) | 4 objek | 4 objek | 0.0e+0 | 0 | ✅ lulus |
+| Sisa objek di layer | 5 objek | 5 objek | 0.0e+0 | 0 | ✅ lulus |
+| Garis beda Z (10,5) tidak dianggap kembar | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| Titik unik (60,60) tetap ada | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| Vertex dobel dibuang (4 → 3 titik) | 3 titik | 3 titik | 0.0e+0 | 0 | ✅ lulus |
+| Dijalankan ulang: tidak ada duplikat tersisa | 0 item | 0 item | 0.0e+0 | 0 | ✅ lulus |
+| Opsi Z: beda Z 0,5 m bukan duplikat | 0 titik | 0 titik | 0.0e+0 | 0 | ✅ lulus |
+| Opsi tanpa Z: dianggap duplikat | 1 titik | 1 titik | 0.0e+0 | 0 | ✅ lulus |
+| Opsi nomor string sama: beda nomor tidak dihapus | 0 objek | 0 objek | 0.0e+0 | 0 | ✅ lulus |
+| Per layer: antar layer tidak dibandingkan | 0 objek | 0 objek | 0.0e+0 | 0 | ✅ lulus |
+| Antar layer: ditemukan | 1 objek | 1 objek | 0.0e+0 | 0 | ✅ lulus |

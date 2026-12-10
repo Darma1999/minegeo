@@ -17,6 +17,13 @@
   Temuan diurutkan dari yang paling penting dan ditandai di peta. Tersedia dua perbaikan, keduanya dijalankan hanya setelah Anda setuju: **Buat rute ulang sesuai rekomendasi** (rute lama tetap ada dan hasilnya dibandingkan berdampingan) dan **Pakai nilai otomatis kendaraan**.
 - **Perbaikan luas pada laporan volume DTM vs DTM.** Area yang tidak berubah di antara dua survei (segitiga yang sama di kedua DTM) sebelumnya ikut dihitung ke luas cut **dan** luas fill sekaligus, sehingga luas cut + fill lebih besar dari luas total. Volume tidak terpengaruh. Kini area itu dilaporkan sendiri sebagai **luas tidak berubah (Z1 = Z2)**, dan luas cut + fill + tidak berubah = luas total.
 - **Info selisih hasil dengan Surpac**: tombol baru di dialog dan jendela hasil volume yang menjelaskan kenapa luas MineGeo bisa sedikit berbeda dengan Surpac (aturan internal Surpac), plus catatan kecil di kaki laporan CSV / TXT / PDF.
+- **Menu Solid baru** — semua fitur solid dikelompokkan dalam satu menu (dan kelompok toolbar *Solid*):
+  - **Solid di antara 2 permukaan / 2 situasi**: topo lama vs topo baru, topo vs desain, stockpile vs dasar, atau satu DTM ke elevasi datar. Bagian "P1 di atas P2" dan "P1 di bawah P2" bisa dibuat terpisah. Volume solid sama persis dengan volume eksak, dan solid tertutup rapat.
+  - **Edit segitiga**: tambah segitiga dengan klik 3 titik (lanjut berurutan di sekeliling lubang untuk menutupnya), balik arah segitiga, hapus segitiga.
+  - **Periksa & perbaiki**: cek solid tertutup rapat, tandai sisi terbuka / bercabang di peta, perbaikan otomatis (titik kembar, segitiga rusak, arah normal, tutup lubang).
+  - **Gabung & pisah solid**, **laporan volume** (volume, tonase, luas, per jenjang, CSV), dan **identifikasi**: klik solid untuk melihat volume, tonase, luas dan statusnya.
+  - **Tampilan lebih jelas**: solid kini padat, sisi atas, samping dan bawah beda nada warna, dengan garis tepi. Tersedia juga pilihan tembus pandang (x-ray).
+- **Hapus objek duplikat / titik bertumpuk** (Titik & String → Bersihkan, perintah `OVERKILL`): titik mandiri yang menumpuk di vertex string, titik kembar, string kembar dan titik dobel. Jumlahnya ditampilkan dulu sebelum dihapus, dan bisa dibatalkan dengan Ctrl+Z.
 - Metode: lereng galian dicek dengan bidang runtuh lingkaran (Bishop disederhanakan) dan planar (Culmann); timbunan dengan lereng tak hingga. Lebar berm batuan minimal mengikuti Modified Ritchie (0,2 × tinggi jenjang + 4,5 m). Hasilnya perkiraan awal dan tidak menggantikan kajian geoteknik.
 
 ## MineGeo 6.5.3

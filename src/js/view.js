@@ -6,7 +6,7 @@ import { rampColor, bboxOf, TinIndex } from './geom.js';
 import { LineSegments2 } from 'three/examples/jsm/lines/LineSegments2.js';
 import { LineSegmentsGeometry } from 'three/examples/jsm/lines/LineSegmentsGeometry.js';
 import { LineMaterial } from 'three/examples/jsm/lines/LineMaterial.js';
-import { dtmStyle, paletteColor, slopeDeg } from './dtmstyle.js';
+import { dtmStyle, paletteColor, slopeDeg, faceColor, hexToRgb } from './dtmstyle.js';
 import { getCanvas, getDetail, uvOf, footprint } from './imagery.js';
 const fmtN = (v) => (+v.toFixed(3)).toLocaleString('id-ID');
 const pct = (deg) => Math.round(Math.tan(deg * Math.PI / 180) * 100) + '%';
@@ -427,6 +427,17 @@ export class GView {
         for (let i = 0; i < col.length; i += 3) { const c = new THREE.Color().setRGB(col[i], col[i + 1], col[i + 2], THREE.SRGBColorSpace); col[i] = c.r; col[i + 1] = c.g; col[i + 2] = c.b; }
         const items = []; for (let k = 0; k < nc; k++) { const c = cols[k]; items.push({ c: `rgb(${c[0]},${c[1]},${c[2]})`, label: k === 0 ? `< ${cls[0]}°  (${pct(cls[0])})` : k === cls.length ? `≥ ${cls[k - 1]}°  (${pct(cls[k - 1])})` : `${cls[k - 1]}° – ${cls[k]}°  (${pct(cls[k - 1])}–${pct(cls[k])})` }); }
         this.legends.push({ name: d.name, kind: 'band', items: items.reverse(), unit: 'Kemiringan' });
+      } else if (ds.color === 'faces') {
+        // per sisi: atas / samping / bawah beda nada (solid terlihat padat & jelas bentuknya)
+        geom = g.toNonIndexed(); geom.computeVertexNormals();
+        const base = hexToRgb(ds.single || '#f59e0b'), col = new Float32Array(geom.attributes.position.count * 3), tc = new THREE.Color();
+        for (let t = 0; t < d.tris.length; t += 3) {
+          const c = faceColor(base, d.pts[d.tris[t]], d.pts[d.tris[t + 1]], d.pts[d.tris[t + 2]]);
+          tc.setRGB(Math.min(255, c[0]) / 255, Math.min(255, c[1]) / 255, Math.min(255, c[2]) / 255, THREE.SRGBColorSpace);
+          for (let j = 0; j < 3; j++) col.set([tc.r, tc.g, tc.b], (t + j) * 3);
+        }
+        geom.setAttribute('color', new THREE.BufferAttribute(col, 3));
+        mat = new M({ ...matOpts, vertexColors: true });
       } else {
         if (flat) { geom = g.toNonIndexed(); geom.computeVertexNormals(); }
         mat = new M({ ...matOpts, color: new THREE.Color(ds.single || '#8fa3b8') });
@@ -435,6 +446,11 @@ export class GView {
       mesh.visible = ds.faces !== false;
       mesh.userData.dtm = d;
       this.dtmG.add(mesh); this.dtmMeshes.push(mesh);
+      if (ds.outline && ds.faces !== false) {
+        // garis tepi bentuk (sudut antar segitiga > 25°): batas atas / samping / bawah solid tegas terlihat
+        const og = new THREE.LineSegments(new THREE.EdgesGeometry(g, 25), new THREE.LineBasicMaterial({ color: ds.outlineColor || '#0b1220', transparent: true, opacity: op < 1 ? 0.55 : 0.85, depthWrite: false }));
+        og.renderOrder = 0.5; this.dtmG.add(og);
+      }
       if (ds.edges) {
         const eo = Math.max(0.05, Math.min(1, ds.edgeOpacity ?? 0.6));
         this.dtmG.add(new THREE.LineSegments(new THREE.WireframeGeometry(g), new THREE.LineBasicMaterial({ color: ds.edgeColor || '#0b1220', transparent: eo < 1, opacity: eo })));
