@@ -7,6 +7,7 @@ import { floatPanel, toast, esc, fmt, form, message } from './ui.js';
 import { tinIndexOf } from './view.js';
 import * as RE from './roadeng.js';
 import * as EW from './earthwork.js';
+import * as RV from './roadreview.js';
 import { hybridRoute } from './roadroute.js';
 
 const LS = 'mg-road';
@@ -21,6 +22,7 @@ export const RW = {
     cutBench: true, fillBench: true, cutRows: [{ h: 10, a: 60, w: 5 }], fillRows: [{ h: 10, a: 37, w: 5 }], cutA: 60, fillA: 37, maxD: 150,
     bund: 'fill', ditch: 'cut', ditchD: 1, ditchW: 3, ditchB: 1, dtm: '', straighten: 'off', benchMode: 'rel', benchRef: 0, benchHc: 10, benchHf: 10, benchMinH: 1, fillMaxH: 30, wallA: 70, autoFix: false, ...(L0.cfg || {}),
     ew: { ...EW.EW_DEF, factor: '', ...((L0.cfg || {}).ew || {}) },
+    rv: { ...RV.RV_DEF, ...((L0.cfg || {}).rv || {}) },
     rec: { cutMat: 'hardsoil', ...EW.MAT_CUT.hardsoil, fillMat: 'compact', phiF: EW.MAT_FILL.compact.phi, hc: 10, hf: 10, Ht: '', ...((L0.cfg || {}).rec || {}) } },
   out: { layer: 'new', name: 'Desain jalan', dtm: true, final: true, zones: true, sn: { cl: 11, eop: 10, bund: 13, ditch: 14, crest: 15, toe: 16, day: 12 }, ...(L0.out || {}) }
 };
@@ -133,7 +135,8 @@ function compute0(ovr) {
   try { C = RE.buildCorridor({ AL, zAt, P, T, profile: prof, interval: c.interval, mode: c.mode, superOn: c.superOn, widen: c.widen, swell: +c.swell || 1 }); }
   catch (e) { RW.err = 'Koridor gagal: ' + e.message; return null; }
   let ew = null; try { ew = EW.analyzeEarthwork(C, T, ewOpts(c), +c.swell || 1); } catch (e) { console.warn('analisa earthwork', e); }
-  const res = { P, AL, C, prof, profInfo, T, zAt, dtm: d, ew, noFillBad, cfg: c };
+  let rv = null; try { rv = RV.reviewRoad({ P, AL, C, prof, T, ew, cfg: c }, c.rv || {}); } catch (e) { console.warn('tinjauan desain', e); }
+  const res = { P, AL, C, prof, profInfo, T, zAt, dtm: d, ew, rv, noFillBad, cfg: c };
   RW.res = res;
   return res;
 }
@@ -161,11 +164,12 @@ export function apply() {
   if (RW.out.final && r.C.inside && r.dtm) { try { const M = RE.mergedTIN(r.C.feats, r.C, r.dtm); if (M.tris.length) fin = addDTM(`DTM akhir ${ly.name} (topo + desain)`, M.pts, M.tris); } catch (e) { toast('DTM akhir gagal: ' + e.message, 'warn'); } }
   // zona tidak sesuai + tempat buang → layer analisa terpisah (string desain tetap bersih)
   let zl = null;
-  if (RW.out.zones && r.ew && (r.ew.zones.length || r.ew.local.site.some(Boolean))) {
+  if (RW.out.zones && r.ew && (r.ew.zones.length || r.ew.local.site.some(Boolean) || (r.rv && r.rv.zones.length))) {
     zl = addLayer(`Analisa — ${ly.name}`);
     // tiap jenis zona digeser sejajar as (−12 … +12 m) supaya zona yang bertumpuk tetap terlihat berdampingan
     const KO = Object.keys(ZONE), cl = (i0, i1, u) => { const P = []; for (let i = i0; i <= i1; i++) { const q = r.C.stations[i]; P.push([q.x - q.sec.nx * u, q.y - q.sec.ny * u, q.z]); } return P; };
     for (const z of r.ew.zones) { const sn = ZONE[z.kind]?.sn || 90, u = (KO.indexOf(z.kind) - (KO.length - 1) / 2) * 4; for (const run of z.runs) { const P = run.i1 > run.i0 ? cl(run.i0, run.i1, u) : cl(Math.max(0, run.i0 - 1), Math.min(r.C.stations.length - 1, run.i0 + 1), u); addItem(zl, { type: 'line', sn, closed: false, style: { color: ZONE[z.kind]?.col || '#94a3b8', width: z.level === 'error' ? 4 : 3 }, pts: P.map(p => [p[0], p[1], p[2], `${z.label} (sta ${fmt(run.s0, 0)}–${fmt(run.s1, 0)})`]) }); } }
+    if (r.rv) { const KR = Object.keys(RZONE); for (const z of r.rv.zones) { const u = -(KR.indexOf(z.kind) + 2) * 4; for (const run of z.runs) { const P = run.i1 > run.i0 ? cl(run.i0, run.i1, u) : cl(Math.max(0, run.i0 - 1), Math.min(r.C.stations.length - 1, run.i0 + 1), u); addItem(zl, { type: 'line', sn: RZONE[z.kind]?.sn || 80, closed: false, style: { color: RZONE[z.kind]?.col || '#f43f5e', width: z.level === 'error' ? 4 : 3, line: 'dash' }, pts: P.map(p => [p[0], p[1], p[2], `${z.label} (sta ${fmt(run.s0, 0)}–${fmt(run.s1, 0)})`]) }); } } }
     const L = r.ew.local, sp = []; L.site.forEach((q, i) => { if (q && q.d <= r.ew.opt.push + 1e-6 && L.rem[i] > 0.5) sp.push([q.x, q.y, q.z, `tempat buang ±${fmt(L.rem[i], 0)} m³ (sta ${fmt(r.C.stations[i].s, 0)}, ${fmt(q.d, 0)} m dari as)`]); });
     if (sp.length) addItem(zl, { type: 'points', sn: 98, closed: false, style: { color: '#c4b5fd', marker: 'square' }, pts: sp });
   }
@@ -216,7 +220,7 @@ export function render() {
       <div>Galian <b>${fmt(C.cut, 0)} m³</b> • timbunan <b>${fmt(C.fill, 0)} m³</b> • netto ${fmt(C.cut * (+c.swell || 1) - C.fill, 0)} m³ (swell ${fmt(+c.swell || 1, 2)})</div>
       <div class="muted small">${C.stations.length} stasiun • profil ${esc(R.profInfo)}${RW.straightInfo ? ' • ' + esc(RW.straightInfo) : ''} • ${ms.toFixed(0)} ms</div>
       ${C.issues.length ? `<ul class="rissues">${C.issues.slice(0, 6).map(x => `<li>⚠ ${esc(x.msg)}</li>`).join('')}${C.issues.length > 6 ? `<li class="muted">… ${C.issues.length - 6} lainnya (lihat laporan)</li>` : ''}</ul>` : '<div class="rok">✓ Semua tikungan, grade dan lereng memenuhi parameter</div>'}
-      ${R.ew ? ewSummary(R) : ''}</div>`;
+      ${R.rv ? rvSummary(R) : ''}${R.ew ? ewSummary(R) : ''}</div>`;
   } else summary = `<div class="rsum"><span class="rerr">${esc(RW.err)}</span></div>`;
   const curvesTab = R && R.AL.curves.length ? `<table class="rtab rcurves"><tr><th>#</th><th>Sta</th><th>Δ (°)</th><th>R (m)</th><th>e (%)</th><th>Aman</th></tr>${R.AL.curves.slice(0, 80).map((cv, i) => { const z = R.C.SC.list[i]; const v = RE.safeSpeed(cv.R, (z ? z.e : P.nc / 100), P.f); return `<tr class="${cv.below && !cv.switchback ? 'bad' : ''}"><td>${i + 1}${cv.switchback ? ' ↩' : ''}</td><td>${fmt(cv.s0, 1)}</td><td>${fmt(Math.abs(cv.delta) * 180 / Math.PI, 1)}</td><td>${fmt(cv.R, 1)}</td><td>${fmt((z ? z.e : 0) * 100, 1)}</td><td>${fmt(v, 0)} km/j</td></tr>`; }).join('')}</table>` : '<p class="muted small">Belum ada tikungan.</p>';
   el.innerHTML = `<div class="sphead"><b>Desain jalan</b><span class="muted small">ROAD</span><span class="grow"></span><button class="spx ib" data-a="close" title="Tutup (Esc)">✕</button></div>
@@ -281,6 +285,20 @@ export function render() {
       <div class="rsides"><div class="rside"><b>Lereng GALIAN</b> ${chk('cfg.cutBench', c.cutBench, 'berjenjang')}${c.cutBench ? rowsTab('cut', c.cutRows, c.benchMode === 'abs') : `<label class="rf">Sudut (°) ${num('cfg.cutA', c.cutA)}</label>`}</div>
       <div class="rside"><b>Lereng TIMBUNAN</b> ${chk('cfg.fillBench', c.fillBench, 'berjenjang')}${c.fillBench ? rowsTab('fill', c.fillRows, c.benchMode === 'abs') : `<label class="rf">Sudut (°) ${num('cfg.fillA', c.fillA)}</label>`}</div></div>
     </details>
+    <details data-sec="rv" ${openSec.rv ? 'open' : ''}><summary>Tinjauan desain (kaidah jalan tambang)</summary>
+      <div class="rgrid">
+        <label class="rf" title="Kepmen ESDM 1827: kelandaian jalan tambang ≤ 12 %">Batas kelandaian regulasi (%) ${num('rv.gLaw', c.rv.gLaw)}</label>
+        <label class="rf" title="Batas internal perusahaan, umumnya 8–10 %">Batas kelandaian perusahaan (%) ${num('rv.gCo', c.rv.gCo)}</label>
+        <label class="rf">Landai menerus: kelandaian > (%) ${num('rv.gLong', c.rv.gLong)}</label>
+        <label class="rf">… sepanjang ≥ (m) ${num('rv.lLong', c.rv.lLong)}</label>
+        <label class="rf">Crossfall min (%) ${num('rv.cfMin', c.rv.cfMin)}</label>
+        <label class="rf">Crossfall maks (%) ${num('rv.cfMax', c.rv.cfMax)}</label>
+        <label class="rf">Superelevasi maks (%) ${num('rv.eMax', c.rv.eMax)}</label>
+        <label class="rf">Tinggi galian ditandai (m) ${num('rv.cutH', c.rv.cutH)}</label>
+        <label class="rf" title="Ruang tambahan antar kaki tikungan balik untuk berm penangkap runtuhan">Berm penangkap antar kaki (m) ${num('rv.legGap', c.rv.legGap)}</label>
+      </div>
+      <p class="muted small">R min, lebar, tanggul dinilai terhadap nilai otomatis kendaraan rencana (bukan isian manual). Tinjauan tidak mengubah desain.</p>
+    </details>
     <details data-sec="ew" ${openSec.ew ? 'open' : ''}><summary>Analisa earthwork & geoteknik</summary>
       <div class="rgrid">
         <label class="rf" title="Tanpa alat angkut: material hanya didorong dozer (imbang di tempat). Dengan alat angkut: mass haul, buangan ke disposal / borrow">Alat angkut material ${sel('ew.haul', E.haul, [['none', 'Tidak ada — dozer saja (timbun ke lokasi terdekat)'], ['truck', 'Ada — truk / ADT (mass haul)']])}</label>
@@ -308,7 +326,7 @@ export function render() {
       ${chk('out.zones', RW.out.zones, 'Buat string zona tidak sesuai + titik tempat buang (layer analisa terpisah)')}
     </details>
     ${summary}
-    <div class="rbtns"><button class="btn" data-a="ewreport" ${R && R.ew ? '' : 'disabled'}>Analisa earthwork…</button><button class="btn" data-a="report" ${R ? '' : 'disabled'}>Laporan & penampang…</button><button class="btn primary" data-a="apply" ${R ? '' : 'disabled'}>Buat jalan</button></div>
+    <div class="rbtns"><button class="btn" data-a="rvreport" ${R && R.rv ? '' : 'disabled'}>Tinjauan desain…</button><button class="btn" data-a="ewreport" ${R && R.ew ? '' : 'disabled'}>Analisa earthwork…</button><button class="btn" data-a="report" ${R ? '' : 'disabled'}>Laporan & penampang…</button><button class="btn primary" data-a="apply" ${R ? '' : 'disabled'}>Buat jalan</button></div>
   </div>`;
   const bd = el.querySelector('.rbody'); if (bd) bd.scrollTop = sc;
   if (foc) { const i = el.querySelector(`[data-k="${foc}"],[data-row="${foc}"]`); if (i) { i.focus(); try { const n = String(i.value).length; i.setSelectionRange?.(n, n); } catch { } } }
@@ -322,6 +340,7 @@ function setPath(k, v) {
   else if (a === 'veh') RW.inp.veh = { ...RW.inp.veh, [b]: +v };
   else if (a === 'man') { if (v === '' || v == null) delete RW.man[b]; else RW.man[b] = +v; }
   else if (a === 'cfg') RW.cfg[b] = v;
+  else if (a === 'rv') RW.cfg.rv[b] = v === '' ? RV.RV_DEF[b] : +v;
   else if (a === 'ew') RW.cfg.ew[b] = (b === 'haul' || b === 'water') ? v : v === '' ? (b === 'factor' ? '' : EW.EW_DEF[b]) : +v;
   else if (a === 'out') RW.out[b] = v;
   else if (a === 'sn') RW.out.sn[b] = +v;
@@ -350,11 +369,16 @@ async function onClick(e) {
   else if (a === 'report') report();
   else if (a === 'ewreport') ewReport();
   else if (a === 'slopeRec') slopeRec();
+  else if (a === 'rvreport') rvReport();
   else if (a === 'route') routeTool();
 }
 
 // ---------- pratinjau di peta ----------
 const COL = (code) => { const c = code.replace(/_(L|R)$/, ''); return c === 'CL' ? ['#38bdf8', 1.6, [7, 5]] : c === 'EOP' ? ['#60a5fa', 2.2] : /^BUND/.test(c) ? ['#f59e0b', 1.6] : /^DITCH/.test(c) ? ['#14b8a6', 1.4] : /^CREST/.test(c) ? ['#f97316', 1.6] : /^TOE/.test(c) ? ['#22c55e', 1.6] : c === 'DAY' ? ['#eab308', 1.8] : ['#a3a3a3', 1]; };
+export const RZONE = {
+  grade12: { col: '#f43f5e', sn: 81 }, gradeco: { col: '#fb923c', sn: 82 }, gradelong: { col: '#facc15', sn: 83 }, radius: { col: '#e11d48', sn: 84 },
+  lebarkt: { col: '#22d3ee', sn: 85 }, kaki: { col: '#dc2626', sn: 86 }, pandang: { col: '#2dd4bf', sn: 87 }, galian: { col: '#a3a3a3', sn: 88 }, punggung: { col: '#78716c', sn: 89 }
+};
 export const ZONE = {
   gantung: { col: '#ef4444', sn: 91 }, fk1: { col: '#f97316', sn: 92 }, fk2: { col: '#fbbf24', sn: 93 }, angkut: { col: '#e879f9', sn: 94 },
   buang: { col: '#a78bfa', sn: 95 }, kurang: { col: '#38bdf8', sn: 96 }, dinding: { col: '#94a3b8', sn: 97 }
@@ -372,6 +396,7 @@ export function drawPreview(ctx, v) {
   if (R.ew) {
     ctx.globalAlpha = 0.55;
     for (const kd of ['dinding', 'kurang', 'buang', 'angkut', 'fk2', 'fk1', 'gantung']) { const z = R.ew.zones.find(q => q.kind === kd); if (!z) continue; const u = (Object.keys(ZONE).indexOf(kd) - 3) * 3; for (const run of z.runs) { const P = []; for (let i = Math.max(0, run.i0 - (run.i0 === run.i1 ? 1 : 0)); i <= Math.min(R.C.stations.length - 1, run.i1 + (run.i0 === run.i1 ? 1 : 0)); i++) { const q = R.C.stations[i]; P.push([q.x - q.sec.nx * u, q.y - q.sec.ny * u, q.z]); } line(P, ZONE[kd].col, kd === 'gantung' || kd === 'fk1' ? 7 : 5); } }
+    if (R.rv) { const KO = Object.keys(RZONE); for (const z of R.rv.zones) { const u = -(KO.indexOf(z.kind) + 2) * 3; for (const run of z.runs) { const P = []; for (let i = Math.max(0, run.i0 - (run.i0 === run.i1 ? 1 : 0)); i <= Math.min(R.C.stations.length - 1, run.i1 + (run.i0 === run.i1 ? 1 : 0)); i++) { const q = R.C.stations[i]; P.push([q.x - q.sec.nx * u, q.y - q.sec.ny * u, q.z]); } ctx.setLineDash([8, 4]); line(P, RZONE[z.kind]?.col || '#f43f5e', z.level === 'error' ? 6 : 4); ctx.setLineDash([]); } } }
     ctx.globalAlpha = 0.9; ctx.fillStyle = '#a78bfa';
     R.ew.local.site.forEach((q, i) => { if (!q || q.d > R.ew.opt.push + 1e-6 || R.ew.local.rem[i] <= 0.5 || i % 3) return; const p = v.project([q.x, q.y, q.z]); ctx.beginPath(); ctx.rect(p[0] - 2, p[1] - 2, 4, 4); ctx.fill(); });
     ctx.globalAlpha = 1;
@@ -439,10 +464,11 @@ async function askAutoFix() {
 // persetujuan sebelum membuat jalan bila ada masalah / perubahan otomatis
 async function gateApply() {
   const R = RW.res || compute(); if (!R || !R.ew) return true;
-  const A = R.ew, bad = A.findings.filter(f => f.level === 'error' || f.level === 'warn');
+  const A = R.ew, bad = [...(R.rv ? R.rv.findings.filter(f => f.level === 'error' || f.level === 'warn') : []), ...A.findings.filter(f => f.level === 'error' || f.level === 'warn')];
   const autoN = R.C.stations.filter(s => s.sec.fbL || s.sec.fbR).length;
   if (!bad.length && A.verdict.ok && !autoN && !(R.noFillBad && R.noFillBad.length)) return true;
-  const v = await message('Periksa sebelum membuat jalan', `<div class="${A.verdict.ok ? 'rok' : 'rerr'}"><b>${esc(A.verdict.text)}</b></div>
+  // (temuan tinjauan desain + analisa earthwork digabung)
+  const v = await message('Periksa sebelum membuat jalan', `${R.rv ? `<div class="${R.rv.verdict.ok ? 'rok' : 'rerr'}"><b>Tinjauan desain: ${esc(R.rv.verdict.text)}</b></div>` : ''}<div class="${A.verdict.ok ? 'rok' : 'rerr'}"><b>${esc(A.verdict.text)}</b></div>
     ${autoN ? `<p class="rwarn">⚠ Perbaikan otomatis mengubah lereng di ${autoN} penampang dari parameter Anda.</p>` : ''}
     ${R.noFillBad && R.noFillBad.length ? `<p class="rwarn">⚠ Profil tanpa timbunan tidak bisa dipenuhi di ${R.noFillBad.length} titik (kelandaian / ujung terkunci) — di sana tetap ada timbunan.</p>` : ''}
     <ul class="rfind">${bad.map(f => `<li class="${LV[f.level][1]}">${LV[f.level][0]} ${esc(f.msg)}</li>`).join('')}</ul>
@@ -531,6 +557,72 @@ export async function ewReport() {
     }
   });
   await message('Analisa earthwork & geoteknik', '', { wide: true, xwide: true, body: el, buttons: [{ label: 'Tutup', primary: true, value: true }] });
+}
+
+// ---------- TINJAUAN DESAIN JALAN: ringkasan, laporan, perbaikan (dengan persetujuan) ----------
+function rvSummary(R) {
+  const V = R.rv, chips = V.zones.map(z => `<span class="rzone dash" style="--zc:${RZONE[z.kind]?.col || '#f43f5e'}" title="${esc(z.label)} — sta ${esc(EW.fmtRuns(z.runs, 10))}">${esc(z.label.split(' (')[0])} ${fmt(z.length, 0)} m</span>`).join('');
+  return `<div class="rew"><div class="${V.verdict.ok ? 'rok' : 'rerr'}"><b>${V.verdict.ok ? '✓' : '✗'} Tinjauan desain: ${esc(V.verdict.text)}</b></div>
+    <div class="small">Kelandaian maks ${fmt(V.gMax, 2)} % • R terkecil ${fmt(Math.min(Infinity, ...(R.AL.curves || []).map(c => c.R)), 1)} m (perlu ${fmt(R.P.auto.Rmin, 0)} / balik ${fmt(R.P.auto.Rsw, 0)}) • lebar ${fmt(R.P.width, 2)} m • tanggul ${fmt(R.P.bund, 2)} m</div>
+    ${chips ? `<div class="rzones">${chips}</div>` : ''}${V.fixes.length ? `<div class="small"><button class="chip" data-a="rvreport">Lihat rekomendasi perbaikan…</button></div>` : ''}</div>`;
+}
+const rvMetrics = (R) => { if (!R) return null; const V = R.rv, A = R.ew, kaki = V ? V.zones.find(z => z.kind === 'kaki') : null;
+  return { L: R.C.length, g: V ? V.gMax : 0, rmin: Math.min(Infinity, ...(R.AL.curves || []).map(c => c.R)), curves: (R.AL.curves || []).length, kaki: kaki ? kaki.length : 0, cutH: A ? Math.max(0, ...A.rows.map(r => r.cutH)) : 0, cut: A ? A.bal.cut : R.C.cut, fill: A ? A.bal.fillBuild : R.C.fill, hang: A ? A.bal.fillBad : 0, err: V ? V.findings.filter(f => f.level === 'error').length : 0, warn: V ? V.findings.filter(f => f.level === 'warn').length : 0, vt: V ? V.verdict.text : '' }; };
+export async function rvReport() {
+  const R = RW.res || compute(); if (!R || !R.rv) { toast(RW.err || 'Belum ada desain', 'warn'); return; }
+  const V = R.rv, P = R.P;
+  const ord = { error: 0, warn: 1, info: 2, ok: 3 }, fs = [...V.findings].sort((a, b) => ord[a.level] - ord[b.level]);
+  const el = document.createElement('div'); el.className = 'road-report rv-report';
+  el.innerHTML = `<div class="rew big"><div class="${V.verdict.ok ? 'rok' : 'rerr'}"><b>${V.verdict.ok ? '✓' : '✗'} ${esc(V.verdict.text)}</b></div>
+      <div class="muted small">Kendaraan rencana ${esc(P.veh?.name || '')} (lebar ${fmt(P.veh?.width || 0, 2)} m, ban ${fmt(P.veh?.tyre || 0, 2)} m) • ${P.lanes === 2 ? '2 lajur' : '1 lajur'} • ${fmt(P.V, 0)} km/jam • jarak pandang henti ${fmt(P.ssd, 0)} m • batas kelandaian ${fmt(V.opt.gLaw, 0)} % (Kepmen ESDM 1827) / ${fmt(V.opt.gCo, 0)} % (perusahaan)</div></div>
+    <div><b>Temuan (urut prioritas)</b><ul class="rfind">${fs.map(f => `<li class="${LV[f.level][1]}">${LV[f.level][0]} ${esc(f.msg)}</li>`).join('')}</ul></div>
+    <div><b>Parameter vs kebutuhan kendaraan</b><table class="rtab"><tr><th>Parameter</th><th>Desain</th><th>Kebutuhan / kaidah</th></tr>
+      <tr><td>Kelandaian maks</td><td>${fmt(V.gMax, 2)} %</td><td>≤ ${fmt(V.opt.gCo, 0)} % (perusahaan), ≤ ${fmt(V.opt.gLaw, 0)} % (regulasi)</td></tr>
+      <tr><td>Jari-jari tikungan terkecil</td><td>${fmt(Math.min(Infinity, ...(R.AL.curves || []).map(c => c.R)), 1)} m</td><td>≥ ${fmt(P.auto.Rmin, 0)} m (tikungan balik ≥ ${fmt(P.auto.Rsw, 0)} m)</td></tr>
+      <tr><td>Lebar jalan lurus</td><td>${fmt(P.width, 2)} m</td><td>≥ ${fmt(P.auto.width, 2)} m (${P.lanes === 2 ? '3,5' : '2'} × lebar truk)</td></tr>
+      <tr><td>Lebar di tikungan</td><td>${fmt(P.width, 2)} m + pelebaran</td><td>≥ ${fmt(P.cornerWidth, 2)} m</td></tr>
+      <tr><td>Crossfall</td><td>${fmt(P.nc, 1)} %</td><td>${fmt(V.opt.cfMin, 0)}–${fmt(V.opt.cfMax, 0)} %</td></tr>
+      <tr><td>Superelevasi maks</td><td>${fmt(P.emax, 1)} %</td><td>≤ ${fmt(V.opt.eMax, 0)} %</td></tr>
+      <tr><td>Tinggi tanggul pengaman</td><td>${RW.cfg.bund === 'none' ? 'tidak ada' : fmt(P.bund, 2) + ' m'}</td><td>≥ ${fmt((P.veh?.tyre || 0) / 2, 2)} m (½ diameter ban)</td></tr></table></div>
+    ${V.zones.length ? `<div><b>Zona</b><div class="rrep-tab"><table class="rtab"><tr><th>Zona</th><th>Status</th><th>Panjang</th><th style="text-align:left">Stasiun</th></tr>${V.zones.map(z => `<tr><td><span class="rzone dash" style="--zc:${RZONE[z.kind]?.col}">${esc(z.label)}</span></td><td class="${LV[z.level][1]}">${z.level === 'error' ? 'pelanggaran' : z.level === 'warn' ? 'perhatian' : 'info'}</td><td>${fmt(z.length, 0)} m</td><td class="small" style="text-align:left">${esc(EW.fmtRuns(z.runs, 40))}</td></tr>`).join('')}</table></div></div>` : ''}
+    ${V.fixes.length ? `<div class="rrep-sec"><b>Rekomendasi perbaikan</b><ul class="rfind">${V.fixes.map(f => `<li>➜ ${esc(f.text)} <button class="chip" data-fix="${f.id}">${f.id === 'reroute' ? 'Buat rute ulang…' : 'Pakai nilai otomatis…'}</button></li>`).join('')}</ul><div class="rcmp"></div></div>` : ''}
+    <p class="muted small">Kaidah: kelandaian ≤ 12 % (Kepmen ESDM 1827), lebar 2 lajur 3,5× / 1 lajur 2× lebar truk, tikungan ±4× / 2,5×, tanggul ≥ ½ diameter ban, jarak pandang henti dari kecepatan & kelandaian. Jarak antar kaki = ruang lereng pada sudut keseluruhan + berm penangkap. Semua perbaikan hanya dijalankan setelah Anda setuju; rute lama tidak dihapus.</p>`;
+  el.addEventListener('click', async (e) => {
+    const bt = e.target.closest('button[data-fix]'); if (!bt) return;
+    if (bt.dataset.fix === 'auto') {
+      const keys = Object.keys(RW.man).filter(k => RW.man[k] !== '' && RW.man[k] != null);
+      const ok = await message('Pakai nilai otomatis kendaraan?', `<p>Isian manual berikut akan dihapus dan diganti nilai otomatis dari kendaraan rencana:</p><ul>${keys.map(k => `<li>${esc(k)}: ${esc(String(RW.man[k]))} → ${esc(String(P.auto[k] ?? 'otomatis'))}</li>`).join('') || '<li>(tidak ada isian manual)</li>'}</ul>${RW.cfg.bund === 'none' ? '<p>Tanggul pengaman: tidak ada → <b>di sisi timbunan</b>.</p>' : ''}`, { buttons: [{ label: 'Batal', value: false }, { label: 'Pakai', primary: true, value: true }] });
+      if (ok !== true) return;
+      RW.man = {}; if (RW.cfg.bund === 'none') RW.cfg.bund = 'fill'; save(); render(); toast('Nilai otomatis kendaraan dipakai', 'ok');
+      el.querySelector('.rcmp').innerHTML = '<span class="rok">✓ Dipakai — ringkasan & analisa di panel sudah diperbarui.</span>';
+      return;
+    }
+    if (bt.dataset.fix === 'reroute') {
+      if (!srcOk()) { toast('Garis as jalan tidak ditemukan', 'warn'); return; }
+      const it = RW.src.item, p0 = it.pts[0], p1 = it.pts[it.pts.length - 1], o = V.opt;
+      const ok = await message('Buat rute ulang sesuai rekomendasi?', `<p>Rute baru dicari antara titik awal & akhir yang sama:</p><ul>
+        <li>Awal ${fmt(p0[0], 2)}, ${fmt(p0[1], 2)} Z ${fmt(p0[2], 2)} → akhir ${fmt(p1[0], 2)}, ${fmt(p1[1], 2)} Z ${fmt(p1[2], 2)}</li>
+        <li>Kelandaian maks <b>${fmt(o.gCo, 0)} %</b>, R min <b>${fmt(P.auto.Rmin, 0)} m</b>, tikungan balik <b>${fmt(P.auto.Rsw, 0)} m</b></li>
+        <li>Hindari galian / timbunan: <b>kuat</b> (ikut kontur, memutari punggungan), lekukan kecil diluruskan</li></ul>
+        <p class="muted small">Rute baru dibuat di layer baru; rute lama tetap ada. Panel desain pindah ke rute baru, lalu hasilnya dibandingkan dengan rute lama.</p>`, { buttons: [{ label: 'Batal', value: false }, { label: 'Buat rute ulang', primary: true, value: true }] });
+      if (ok !== true) return;
+      const before = rvMetrics(R);
+      el.querySelector('.rcmp').innerHTML = '<span class="muted">Mencari rute… (bisa beberapa puluh detik)</span>';
+      await new Promise(r => setTimeout(r, 30));
+      const rr = await runRoute({ p: [p0[0], p0[1], p0[2]], z: p0[2], snap: null }, { p: [p1[0], p1[1], p1[2]], z: p1[2], snap: null }, [], undefined, { G: o.gCo, Rmin: P.auto.Rmin, Rsw: P.auto.Rsw, straight: 'high', avoid: 'high', margin: 0, open: true });
+      if (!rr) { el.querySelector('.rcmp').innerHTML = `<span class="rerr">✗ Rute ulang tidak ditemukan dengan batasan ini — ${esc(RW.err || 'coba perlebar koridor atau tambah titik lewat')}</span>`; return; }
+      RW.cfg.zeMode = 'string'; const R2 = compute(); render(); const after = rvMetrics(R2);
+      const row = (lab, a, b, f = (v) => fmt(v, 0), better = 'low') => { const ba = a == null || b == null ? '' : (better === 'low' ? (b < a - 1e-9 ? 'rok' : b > a + 1e-9 ? 'rerr' : '') : ''); return `<tr><td>${lab}</td><td>${a == null ? '–' : f(a)}</td><td class="${ba}">${b == null ? '–' : f(b)}</td></tr>`; };
+      el.querySelector('.rcmp').innerHTML = `<b>Perbandingan rute lama vs rute baru</b><table class="rtab"><tr><th></th><th>Rute lama</th><th>Rute baru</th></tr>
+        ${row('Panjang (m)', before.L, after?.L, (v) => fmt(v, 0), 'none')}${row('Kelandaian maks (%)', before.g, after?.g, (v) => fmt(v, 2))}
+        <tr><td>R terkecil (m)</td><td>${fmt(before.rmin, 1)}</td><td class="${after && after.rmin > before.rmin ? 'rok' : ''}">${after ? fmt(after.rmin, 1) : '–'}</td></tr>
+        ${row('Kaki terlalu dekat (m)', before.kaki, after?.kaki)}${row('Lereng galian maks (m)', before.cutH, after?.cutH, (v) => fmt(v, 1))}
+        ${row('Galian (m³)', before.cut, after?.cut)}${row('Timbunan bisa dibangun (m³)', before.fill, after?.fill, (v) => fmt(v, 0), 'none')}${row('Timbunan menggantung (m³)', before.hang, after?.hang)}
+        ${row('Pelanggaran kaidah', before.err, after?.err)}${row('Perhatian', before.warn, after?.warn)}</table>
+        <p class="small">${after ? esc(after.vt) : esc(RW.err || '')} — rute lama tetap ada di layernya; hapus bila rute baru dipakai.</p>`;
+    }
+  });
+  await message('Tinjauan desain jalan tambang', '', { wide: true, xwide: true, body: el, buttons: [{ label: 'Tutup', primary: true, value: true }] });
 }
 
 // ---------- REKOMENDASI GEOMETRI LERENG (sebelum generate) ----------

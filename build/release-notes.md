@@ -6,6 +6,15 @@
   - MineGeo menghitung sudut batter, lebar berm dan sudut keseluruhan yang ideal untuk lereng galian dan timbunan, lalu membandingkannya dengan parameter Anda beserta nilai FK masing-masing;
   - ada pilihan tinggi jenjang 5–15 m, dan peringatan bila rute saat ini melewati tanah yang terlalu curam untuk timbunan yang stabil;
   - rekomendasi hanya dipakai setelah Anda menyetujui daftar perubahannya.
+- **Tinjauan desain jalan tambang** (tombol **Tinjauan desain…**, ringkasannya selalu tampil di panel). Desain diperiksa terhadap kaidah jalan tambang:
+  - kelandaian maksimal 12 % (Kepmen ESDM 1827) dan batas perusahaan (default 10 %), termasuk landai curam yang terlalu panjang;
+  - jari-jari tikungan dan tikungan balik sesuai kendaraan rencana;
+  - lebar jalan lurus dan di tikungan, crossfall, superelevasi, dan tinggi tanggul pengaman;
+  - jarak antar kaki tikungan balik, supaya lereng dan batu runtuh dari jalan atas tidak menimpa jalan bawah;
+  - jarak pandang henti di tikungan yang terhalang lereng galian;
+  - galian tinggi dan galian yang menembus punggungan.
+
+  Temuan diurutkan dari yang paling penting dan ditandai di peta. Tersedia dua perbaikan, keduanya dijalankan hanya setelah Anda setuju: **Buat rute ulang sesuai rekomendasi** (rute lama tetap ada dan hasilnya dibandingkan berdampingan) dan **Pakai nilai otomatis kendaraan**.
 - Metode: lereng galian dicek dengan bidang runtuh lingkaran (Bishop disederhanakan) dan planar (Culmann); timbunan dengan lereng tak hingga. Lebar berm batuan minimal mengikuti Modified Ritchie (0,2 × tinggi jenjang + 4,5 m). Hasilnya perkiraan awal dan tidak menggantikan kajian geoteknik.
 
 ## MineGeo 6.5.3

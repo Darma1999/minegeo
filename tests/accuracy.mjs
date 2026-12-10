@@ -38,6 +38,7 @@ import * as EXP from '../src/js/expand.js';
 import * as STY from '../src/js/styles.js';
 import * as RE from '../src/js/roadeng.js';
 import * as EW from '../src/js/earthwork.js';
+import * as RV from '../src/js/roadreview.js';
 import { hybridRoute } from '../src/js/roadroute.js';
 import { readFileSync as rfs } from 'fs';
 
@@ -1479,6 +1480,50 @@ sec('40. Rekomendasi geometri lereng galian & timbunan (Bishop disederhanakan, l
   checkTrue('Material sangat lemah → tidak ada rekomendasi, pesan alasan', !bad.ok && /tidak/.test(bad.msg));
   const cc = EW.checkCut([{ h: 10, a: 60, w: 5 }], EW.MAT_CUT.softsoil, { Ht: 40 });
   checkTrue(`Parameter galian 60°/5 m di tanah lunak dinilai tidak aman (FK tunggal ${cc.fsSingle.toFixed(2)})`, cc.fsSingle < 1.1);
+}
+
+sec('41. Tinjauan desain jalan tambang: kelandaian, jari-jari, lebar, tanggul, jarak antar kaki, jarak pandang');
+{
+  const T2 = { W: 0, bund: 'fill', bundH: 1.35, bundM: 1.5, ditch: 'cut', ditchD: 1, ditchW: 3, ditchB: 1, cut: { rows: [{ h: 10, a: 60, w: 5 }] }, fill: { rows: [{ h: 10, a: 37, w: 5 }] }, maxD: 150 };
+  const mkR = (AL, zAt, prof, man = {}, inp = { vehicle: 'hd785', speed: 30 }, cfg = { bund: 'fill' }) => {
+    const P = RE.designParams(inp, man), T = { ...T2, W: P.width, bundH: P.bund };
+    const C = RE.buildCorridor({ AL, zAt, P, T, profile: prof, interval: 5 });
+    return { P, AL, C, prof, T, cfg, ew: EW.analyzeEarthwork(C, T, {}, 1.2) };
+  };
+  const P0 = RE.designParams({ vehicle: 'hd785', speed: 30 });
+  const ALs = RE.fitAlignment([[0, 0], [400, 0]], 30, { Rmin: 30 }), zFlat = () => 100;
+  // a) 15 % di sta 100–200
+  const prof15 = (s) => 100 + 0.15 * Math.min(100, Math.max(0, s - 100));
+  const A15 = RV.reviewRoad(mkR(ALs, (x, y) => prof15(x), prof15));
+  const z12 = A15.zones.find(z => z.kind === 'grade12');
+  checkTrue(`Kelandaian 15 % sepanjang 100 m → zona > 12 % (${z12 ? Math.round(z12.length) : 0} m), temuan galat + rekomendasi rute ulang`, z12 && Math.abs(z12.length - 100) <= 12 && A15.findings.some(f => f.code === 'grade12' && f.level === 'error') && A15.fixes.some(f => f.id === 'reroute'));
+  check('Kelandaian maks terbaca', 15, A15.gMax, 0.1, '%');
+  const prof11 = (s) => 100 + 0.11 * s, A11 = RV.reviewRoad(mkR(ALs, (x, y) => prof11(x), prof11));
+  checkTrue('Kelandaian 11 % → hanya peringatan batas perusahaan (10 %), bukan pelanggaran 12 %', A11.zones.some(z => z.kind === 'gradeco') && !A11.zones.some(z => z.kind === 'grade12'));
+  checkTrue('Landai 11 % menerus 700 m → saran bagian landai pemulihan', (() => { const AL7 = RE.fitAlignment([[0, 0], [700, 0]], 30, { Rmin: 30 }); return RV.reviewRoad(mkR(AL7, (x, y) => prof11(x), prof11)).zones.some(z => z.kind === 'gradelong'); })() && !A11.zones.some(z => z.kind === 'gradelong'));
+  // b) jari-jari: R 12 m vs kebutuhan kendaraan
+  const ALr = RE.fitAlignment([[0, 0], [150, 0], [150, 150]], 12, { Rmin: 12 });
+  const Ar = RV.reviewRoad(mkR(ALr, zFlat, () => 100));
+  checkTrue(`Tikungan R 12 m < R min HD785 ${P0.auto.Rmin} m → galat jari-jari`, Ar.findings.some(f => f.code === 'radius' && f.level === 'error') && Ar.zones.some(z => z.kind === 'radius'));
+  const ALok = RE.fitAlignment([[0, 0], [200, 0], [200, 200]], P0.auto.Rmin, { Rmin: P0.auto.Rmin });
+  checkTrue('Tikungan R = R min kendaraan → memenuhi', RV.reviewRoad(mkR(ALok, zFlat, () => 100)).findings.some(f => f.code === 'radius' && f.level === 'ok'));
+  // c) lebar & tanggul
+  const Aw = RV.reviewRoad(mkR(ALs, zFlat, () => 100, { width: P0.auto.width - 4, bund: 0.5 }));
+  checkTrue(`Lebar ${P0.auto.width - 4} m < 3,5 × lebar truk & tanggul 0,5 m < ½ ban → galat + rekomendasi nilai otomatis`, Aw.findings.some(f => f.code === 'lebar' && f.level === 'error') && Aw.findings.some(f => f.code === 'tanggul' && f.level === 'error') && Aw.fixes.some(f => f.id === 'auto'));
+  checkTrue('Tanpa tanggul → galat', RV.reviewRoad(mkR(ALs, zFlat, () => 100, {}, undefined, { bund: 'none' })).findings.some(f => f.code === 'tanggul' && f.level === 'error'));
+  checkTrue('Nilai otomatis kendaraan → lebar & tanggul memenuhi', (() => { const a = RV.reviewRoad(mkR(ALs, zFlat, () => 100)); return a.findings.some(f => f.code === 'lebar' && f.level === 'ok') && a.findings.some(f => f.code === 'tanggul' && f.level === 'ok'); })());
+  // d) tikungan balik: kaki terpisah 45 m dengan beda tinggi besar → terlalu dekat; kaki terpisah 250 m → aman
+  const zHill = (x, y) => 100 + 0.35 * y;
+  const leg = (D) => { const AL = RE.fitAlignment([[0, 0], [400, 0], [400, D], [0, D]], P0.auto.Rsw, { Rmin: P0.auto.Rsw }); const Lt = AL.length; return mkR(AL, zHill, (s) => 100 + 0.1 * s * (D / Lt) * 3.5 / 1); };
+  const Rn = leg(45), An = RV.reviewRoad(Rn), Rf = leg(250), Af = RV.reviewRoad(Rf);
+  checkTrue(`Kaki tikungan balik terpisah 45 m → zona "kaki terlalu dekat" (${An.legInfo.length} pasangan)`, An.zones.some(z => z.kind === 'kaki') && An.findings.some(f => f.code === 'kaki' && f.level === 'error'));
+  checkTrue('Kaki terpisah 250 m → tidak ada temuan jarak antar kaki', !Af.zones.some(z => z.kind === 'kaki'));
+  // e) jarak pandang: tikungan kiri R 40 m, sisi dalam (kiri) galian tinggi, kecepatan 50 km/jam
+  const ALv = RE.fitAlignment([[0, 0], [200, 0], [200, 200]], 40, { Rmin: 40 });
+  const zIn = (x, y) => 100 + 0.8 * Math.max(0, y - x + 200) * 0 + (y > 0 && x < 200 ? 0 : 0) + 0.9 * Math.max(0, (y) - (x - 200));
+  const Av = RV.reviewRoad(mkR(ALv, zIn, () => 100, {}, { vehicle: 'hd785', speed: 50 }));
+  checkTrue(`Tikungan R 40 m dengan galian sisi dalam, 50 km/jam (SSD ${Math.round(Av.ssd)} m) → peringatan jarak pandang`, Av.zones.some(z => z.kind === 'pandang'));
+  checkTrue('Putusan: ada pelanggaran → tidak ok', !A15.verdict.ok && /pelanggaran/.test(A15.verdict.text));
 }
 
 const pass = R.filter(r => r.ok).length;

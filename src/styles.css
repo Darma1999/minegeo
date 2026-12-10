@@ -1022,3 +1022,5 @@ button.rbadge.man:hover { background: color-mix(in srgb, var(--accent-2) 25%, tr
 .rec-report .rf { display: flex; flex-direction: column; gap: 3px; font-size: 11.5px; color: var(--muted); }
 .rec-report .rf input, .rec-report .rf select { width: 100%; box-sizing: border-box; }
 .rec-report .rrep-sec > .rf { max-width: 100%; }
+.rzone.dash { border-style: dashed; }
+.rv-report .rcmp table { margin-top: 4px; }

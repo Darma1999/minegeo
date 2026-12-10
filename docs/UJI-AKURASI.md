@@ -1,6 +1,6 @@
 # Laporan uji akurasi MineGeo
 
-Tanggal: 2026-12-10 • 516/516 uji lulus
+Tanggal: 2026-12-10 • 529/529 uji lulus
 
 Setiap uji membandingkan hasil MineGeo dengan nilai teoretis yang diketahui pasti (rumus geometri, bidang analitik, nilai referensi UTM). Koordinat uji memakai angka UTM besar (E 538.000, N 9.935.000) untuk memastikan tidak ada kehilangan presisi.
 
@@ -35,7 +35,7 @@ Setiap uji membandingkan hasil MineGeo dengan nilai teoretis yang diketahui past
 
 | Uji | Nilai seharusnya | Hasil MineGeo | Deviasi | Toleransi | Status |
 |---|---|---|---|---|---|
-| Interpolasi Z pada bidang (200 titik acak, deviasi maks) | 0 m | 5.68434188608e-13 m | 5.7e-13 | 0.000001 | ✅ lulus |
+| Interpolasi Z pada bidang (200 titik acak, deviasi maks) | 0 m | 5.82645043323e-13 m | 5.8e-13 | 0.000001 | ✅ lulus |
 | Z sepanjang breakline crest (deviasi maks) | 0 m | 0 m | 0.0e+0 | 0.000001 | ✅ lulus |
 | Sisi segitiga yang memotong breakline | 0 buah | 0 buah | 0.0e+0 | 0 | ✅ lulus |
 | Persilangan breakline beda Z terdeteksi sebagai error | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
@@ -48,7 +48,7 @@ Setiap uji membandingkan hasil MineGeo dengan nilai teoretis yang diketahui past
 | Penyederhanaan 5 cm: vertex berkurang, bentuk menyimpang < 5 cm | benar 208 → 64 | benar 208 → 64 | 0.0e+0 | 0 | ✅ lulus |
 | Batas polygon: kontur tertutup terpotong jadi 1 busur di dalam batas | benar 1 | benar 1 | 0.0e+0 | 0 | ✅ lulus |
 | Panjang busur setengah lingkaran r 20 m | 62.8318530718 m | 62.8224029779 m | 9.5e-3 | 0.5 | ✅ lulus |
-| Kontur 500 rb segitiga, 99 level < 4 dtk (0.36 dtk) | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| Kontur 500 rb segitiga, 99 level < 4 dtk (0.39 dtk) | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
 
 ## 4. Volume (metode eksak segitiga TIN)
 
@@ -720,3 +720,21 @@ Setiap uji membandingkan hasil MineGeo dengan nilai teoretis yang diketahui past
 | Galian jenuh lebih landai (keseluruhan 14.9° < 29.7°) | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
 | Material sangat lemah → tidak ada rekomendasi, pesan alasan | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
 | Parameter galian 60°/5 m di tanah lunak dinilai tidak aman (FK tunggal 0.74) | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+
+## 41. Tinjauan desain jalan tambang: kelandaian, jari-jari, lebar, tanggul, jarak antar kaki, jarak pandang
+
+| Uji | Nilai seharusnya | Hasil MineGeo | Deviasi | Toleransi | Status |
+|---|---|---|---|---|---|
+| Kelandaian 15 % sepanjang 100 m → zona > 12 % (95 m), temuan galat + rekomendasi rute ulang | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| Kelandaian maks terbaca | 15 % | 15 % | 0.0e+0 | 0.1 | ✅ lulus |
+| Kelandaian 11 % → hanya peringatan batas perusahaan (10 %), bukan pelanggaran 12 % | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| Landai 11 % menerus 700 m → saran bagian landai pemulihan | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| Tikungan R 12 m < R min HD785 24 m → galat jari-jari | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| Tikungan R = R min kendaraan → memenuhi | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| Lebar 15.36 m < 3,5 × lebar truk & tanggul 0,5 m < ½ ban → galat + rekomendasi nilai otomatis | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| Tanpa tanggul → galat | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| Nilai otomatis kendaraan → lebar & tanggul memenuhi | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| Kaki tikungan balik terpisah 45 m → zona "kaki terlalu dekat" (37 pasangan) | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| Kaki terpisah 250 m → tidak ada temuan jarak antar kaki | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| Tikungan R 40 m dengan galian sisi dalam, 50 km/jam (SSD 98 m) → peringatan jarak pandang | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| Putusan: ada pelanggaran → tidak ok | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
