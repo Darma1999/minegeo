@@ -37,6 +37,7 @@ import * as PD from '../src/js/pitdesign.js';
 import * as EXP from '../src/js/expand.js';
 import * as STY from '../src/js/styles.js';
 import * as RE from '../src/js/roadeng.js';
+import * as EW from '../src/js/earthwork.js';
 import { hybridRoute } from '../src/js/roadroute.js';
 import { readFileSync as rfs } from 'fs';
 
@@ -1346,10 +1347,10 @@ sec('37. Desain jalan: perapian alinemen rute, penampang tanpa silang, DTM tanpa
   checkTrue('Rute hasil Hybrid A* dirapikan (alinemen PI, busur ≥ R min)', r1.smoothed && r1.AL.curves.every(c => c.R >= 15 * 0.99));
 }
 
-sec('38. Desain jalan: lereng timbunan pada tanah curam — tanpa berm / dinding penahan, selalu menyentuh tanah');
+sec('38. Desain jalan: perbaikan otomatis (hanya bila diizinkan) — lereng tanpa berm / dinding penahan pada tanah curam');
 {
   const P = RE.designParams({ vehicle: 'hd785', speed: 30 });
-  const T0 = { W: 20, bund: 'fill', bundH: 1.35, bundM: 1.5, ditch: 'cut', ditchD: 1, ditchW: 3, ditchB: 1, cut: { rows: [{ h: 10, a: 60, w: 5 }] }, fill: { rows: [{ h: 10, a: 37, w: 5 }] }, maxD: 150 };
+  const T0 = { W: 20, bund: 'fill', bundH: 1.35, bundM: 1.5, ditch: 'cut', ditchD: 1, ditchW: 3, ditchB: 1, cut: { rows: [{ h: 10, a: 60, w: 5 }] }, fill: { rows: [{ h: 10, a: 37, w: 5 }] }, maxD: 150, fallback: true };
   const st = (z) => ({ x: 0, y: 0, h: 0, z, gL: -0.03, gR: -0.03, wL: 0, wR: 0 });
   const side = (sec, sd) => { const L = sec.line, i = L.findIndex(p => p.code === 'CL'); return sd === 'L' ? L.slice(0, i).reverse() : L.slice(i + 1); };
   const onGround = (sec, sd, zg) => { const e = side(sec, sd).at(-1); return e.code === 'DAY' && Math.abs(zg(0, -e.u) - e.z) < 0.02; };
@@ -1396,6 +1397,62 @@ sec('38. Desain jalan: lereng timbunan pada tanah curam — tanpa berm / dinding
   const C4 = RE.buildCorridor({ AL: AL4, zAt: z40, P, T: { ...T0, maxD: 300 }, profile: (s) => { const i = Math.min(S4.length - 2, Math.floor(s / 10)), t = (s - S4[i]) / 10; return Z4[i] + (Z4[i + 1] - Z4[i]) * t; }, interval: 10 });
   const fb4 = C4.stations.filter(s => s.sec.fbR || s.sec.missR).length;
   checkTrue(`Lereng 40°: profil memilih jalan masuk penuh ke bukit (${fb4} penampang perlu dinding / tanpa berm)`, fb4 === 0);
+}
+
+sec('39. Analisa earthwork & geoteknik jalan: kelas lereng, FK timbunan, neraca tanpa alat angkut, tempat buang, mass haul');
+{
+  const P = RE.designParams({ vehicle: 'hd785', speed: 30 });
+  const T1 = { W: 20, bund: 'fill', bundH: 1.35, bundM: 1.5, ditch: 'cut', ditchD: 1, ditchW: 3, ditchB: 1, cut: { rows: [{ h: 10, a: 60, w: 5 }] }, fill: { rows: [{ h: 10, a: 37, w: 5 }] }, maxD: 150 };
+  // a) rumus dasar
+  check('FK lereng tak hingga φ35° / β37° (kering)', Math.tan(35 * Math.PI / 180) / Math.tan(37 * Math.PI / 180), EW.fsInfinite(35, 37), 1e-12, '');
+  check('Sudut aman maks φ35° FK 1,3', Math.atan(Math.tan(35 * Math.PI / 180) / 1.3) * 180 / Math.PI, EW.maxAngleFor(35, 1.3), 1e-9, '°');
+  check('Faktor jenuh γ\'/γsat', (20 - 9.81) / 20, EW.waterK('sat'), 1e-12, '');
+  check('Sudut keseluruhan jenjang = overallAngle mesin jalan', RE.overallAngle([{ h: 10, a: 37, w: 5 }], 37), EW.overallOf({ rows: [{ h: 10, a: 37, w: 5 }] }).overall, 1e-9, '°');
+  checkTrue('Rentang stasiun: celah ≤ 2 digabung', (() => { const r = EW.runsOf([1, 1, 0, 1, 0, 0, 0, 1], [0, 5, 10, 15, 20, 25, 30, 35], 2); return r.length === 2 && r[0].s0 === 0 && r[0].s1 === 15 && r[1].s0 === 35; })());
+  const AL = RE.fitAlignment([[0, 0], [300, 0]], 30, { Rmin: 30 });
+  const mk = (zAt, prof, T = T1) => RE.buildCorridor({ AL, zAt, P, T, profile: prof, interval: 5 });
+  // b) lereng landai 20 % melintang, jalan di tanah (as) → kelas seimbang, tidak ada zona galat
+  const z20 = (x, y) => 100 + 0.2 * y, C20 = mk(z20, () => 100), A20 = EW.analyzeEarthwork(C20, T1, {}, 1.2);
+  checkTrue(`Lereng 20 %: semua kelas "seimbang" (${Math.round(A20.classes.bal)} m), tanpa zona galat, putusan bisa`, A20.classes.haul === 0 && A20.classes.bench === 0 && !A20.zones.some(z => z.level === 'error') && A20.verdict.ok);
+  // c) neraca: kekekalan volume tanpa alat angkut
+  const L20 = A20.local, cutE = A20.bal.cut * A20.bal.factor;
+  check('Neraca lokal: dipakai + dibuang + tanpa tempat = galian × faktor', cutE, L20.usedSame + L20.usedPush + L20.waste + L20.wasteNoSite, 1e-6 * cutE + 1e-6, 'm³');
+  check('Neraca lokal: dipakai + kurang = timbunan yang bisa dibangun', A20.bal.fillBuild, L20.usedSame + L20.usedPush + L20.borrow, 1e-6 * A20.bal.fillBuild + 1e-6, 'm³');
+  check('Mass haul: ordinat akhir = galian × faktor − timbunan', cutE - A20.bal.fillBuild, A20.bal.M[A20.bal.M.length - 1], 1e-6 * cutE + 1e-6, 'm³');
+  // d) bukit memanjang: galian di tengah, timbunan di ujung → jarak dorong menentukan volume yang bisa dipakai
+  const zH = (x, y) => 100 + 12 * Math.exp(-(((x - 150) / 45) ** 2)), CH = mk(zH, () => 104);
+  const AH10 = EW.analyzeEarthwork(CH, T1, { push: 10 }, 1), AH300 = EW.analyzeEarthwork(CH, T1, { push: 300 }, 1);
+  checkTrue(`Jarak dorong 10 m → 300 m: galian terpakai naik (${Math.round(AH10.local.usedSame + AH10.local.usedPush)} → ${Math.round(AH300.local.usedSame + AH300.local.usedPush)} m³)`, AH300.local.usedPush > AH10.local.usedPush + 100);
+  checkTrue(`Dengan alat angkut: jarak angkut rata-rata mass haul > 0 (${Math.round(EW.analyzeEarthwork(CH, T1, { haul: 'truck' }, 1).bal.avgHaul)} m)`, EW.analyzeEarthwork(CH, T1, { haul: 'truck' }, 1).bal.avgHaul > 10);
+  // e) lereng 70 % melintang: kelas wajib angkut → tanpa alat angkut TIDAK BISA
+  const z70 = (x, y) => 300 + 0.7 * y, C70 = mk(z70, () => 300), A70 = EW.analyzeEarthwork(C70, T1, {}, 1.2);
+  checkTrue(`Lereng 70 %: kelas wajib angkut ${Math.round(A70.classes.haul)} m, putusan "TIDAK BISA" tanpa alat angkut`, A70.classes.haul > 250 && !A70.verdict.ok && /TIDAK BISA/.test(A70.verdict.text));
+  // f) lereng 50° tanpa perbaikan otomatis: timbunan menggantung dikeluarkan dari neraca & ditandai
+  const z50 = (x, y) => 300 + Math.tan(50 * Math.PI / 180) * y, C50 = mk(z50, () => 296), A50 = EW.analyzeEarthwork(C50, T1, {}, 1.2);
+  const zg50 = A50.zones.find(z => z.kind === 'gantung');
+  checkTrue(`Lereng 50°: zona menggantung ${zg50 ? Math.round(zg50.length) : 0} m, ${Math.round(A50.bal.fillBad)} m³ timbunan tidak dihitung, temuan galat`, zg50 && zg50.length > 200 && A50.bal.fillBad > 0 && A50.findings.some(f => f.code === 'gantung' && f.level === 'error'));
+  // g) FK alas timbunan: tanah 33° → FK = tan35/tan33 < 1,1 → zona tidak stabil
+  const g33 = Math.tan(33 * Math.PI / 180), z33 = (x, y) => 100 + g33 * y, C33 = mk(z33, () => 100 - g33 * 14 + 2.3, { ...T1, fill: { a: 37 } }), A33 = EW.analyzeEarthwork(C33, { ...T1, fill: { a: 37 } }, {}, 1.2);
+  const r33 = A33.rows.find(r => r.fill && !r.hang);
+  check('FK alas timbunan di tanah 33°', Math.tan(35 * Math.PI / 180) / g33, r33 ? r33.fsBase : 0, 0.03, '');
+  checkTrue('Tanah 33°: zona "alas timbunan tidak stabil" + temuan undakan kunci', A33.zones.some(z => z.kind === 'fk1') && A33.findings.some(f => f.code === 'key'));
+  checkTrue('Batter 37° dengan φ35° → peringatan FK lereng tunggal < 1,1', A33.findings.some(f => f.code === 'batter' && f.level === 'warn'));
+  checkTrue('φ 40° → batter 37° aman', EW.analyzeEarthwork(C33, { ...T1, fill: { a: 37 } }, { phi: 40 }, 1.2).findings.some(f => f.code === 'batter' && f.level === 'ok'));
+  // h) tempat buang: jalan di galian, tanah 60 % lalu datar mulai 45 m dari as → tempat buang stabil ±35–45 m (jendela 10 m)
+  const zS = (x, y) => (y < 0 ? 200 + 0.6 * Math.max(y, -45) : 200 + 0.6 * y), CS = mk(zS, () => 190), AS = EW.analyzeEarthwork(CS, T1, { push: 80 }, 1.2);
+  const sites = AS.local.site.filter(Boolean);
+  checkTrue(`Tempat buang stabil ditemukan di sisi bawah (${sites.length} stasiun, jarak ${sites.length ? Math.round(Math.min(...sites.map(q => q.d))) : '-'}–${sites.length ? Math.round(Math.max(...sites.map(q => q.d))) : '-'} m)`, sites.length > 10 && sites.every(q => q.d >= 33 && q.d <= 47 && q.sd === 'R'));
+  const AS20 = EW.analyzeEarthwork(CS, T1, { push: 20 }, 1.2);
+  checkTrue('Jarak dorong 20 m: tempat buang di 45 m tidak terjangkau → zona "tanpa tempat buang"', AS20.zones.some(z => z.kind === 'buang') && AS20.local.wasteNoSite > 0);
+  // i) profil tanpa timbunan: Z ≤ tanah terendah di zona jalan → koridor tanpa timbunan (di luar 20 m ujung)
+  const zN = (x, y) => 100 + 0.04 * x + 0.3 * y, Ss = []; for (let s = 0; s <= 300; s += 5) Ss.push(s);
+  const gz = (s, u) => zN(s, -u);
+  const NF = EW.noFillProfile(Ss, gz, { G: 0.1, W: 20, bundH: 1.35, zs: zN(0, 0), ze: zN(300, 0) });
+  const CN = mk(zN, (s) => { const i = Math.min(Ss.length - 2, Math.floor(s / 5)), t = (s - Ss[i]) / 5; return NF.Z[i] + (NF.Z[i + 1] - NF.Z[i]) * t; });
+  const fillMid = CN.stations.filter(s => s.s >= 100 && s.s <= 200).reduce((a, s) => a + (s.sec.fillA || 0), 0), badS = NF.bad.map(i => Ss[i]);
+  checkTrue(`Profil tanpa timbunan: tidak layak hanya dekat ujung terkunci (${badS.length} stasiun, sta ${badS.length ? Math.max(...badS.filter(v => v < 150)) : '-'} / ${badS.length ? Math.min(...badS.filter(v => v > 150)) : '-'}), luas timbunan sta 100–200 ${fillMid.toFixed(2)} m²`, badS.every(v => v < 100 || v > 200) && fillMid < 0.5);
+  const NFb = EW.noFillProfile(Ss, gz, { G: 0.01, W: 20, bundH: 1.35, zs: zN(0, 0), ze: zN(300, 0) });
+  checkTrue(`Kelandaian maks terlalu kecil → stasiun tidak layak dilaporkan (${NFb.bad.length})`, NFb.bad.length > 0);
 }
 
 const pass = R.filter(r => r.ok).length;

@@ -1,6 +1,6 @@
 # Laporan uji akurasi MineGeo
 
-Tanggal: 2026-12-09 • 485/485 uji lulus
+Tanggal: 2026-12-10 • 506/506 uji lulus
 
 Setiap uji membandingkan hasil MineGeo dengan nilai teoretis yang diketahui pasti (rumus geometri, bidang analitik, nilai referensi UTM). Koordinat uji memakai angka UTM besar (E 538.000, N 9.935.000) untuk memastikan tidak ada kehilangan presisi.
 
@@ -35,7 +35,7 @@ Setiap uji membandingkan hasil MineGeo dengan nilai teoretis yang diketahui past
 
 | Uji | Nilai seharusnya | Hasil MineGeo | Deviasi | Toleransi | Status |
 |---|---|---|---|---|---|
-| Interpolasi Z pada bidang (200 titik acak, deviasi maks) | 0 m | 5.68434188608e-13 m | 5.7e-13 | 0.000001 | ✅ lulus |
+| Interpolasi Z pada bidang (200 titik acak, deviasi maks) | 0 m | 5.54223333893e-13 m | 5.5e-13 | 0.000001 | ✅ lulus |
 | Z sepanjang breakline crest (deviasi maks) | 0 m | 0 m | 0.0e+0 | 0.000001 | ✅ lulus |
 | Sisi segitiga yang memotong breakline | 0 buah | 0 buah | 0.0e+0 | 0 | ✅ lulus |
 | Persilangan breakline beda Z terdeteksi sebagai error | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
@@ -48,7 +48,7 @@ Setiap uji membandingkan hasil MineGeo dengan nilai teoretis yang diketahui past
 | Penyederhanaan 5 cm: vertex berkurang, bentuk menyimpang < 5 cm | benar 208 → 64 | benar 208 → 64 | 0.0e+0 | 0 | ✅ lulus |
 | Batas polygon: kontur tertutup terpotong jadi 1 busur di dalam batas | benar 1 | benar 1 | 0.0e+0 | 0 | ✅ lulus |
 | Panjang busur setengah lingkaran r 20 m | 62.8318530718 m | 62.8224029779 m | 9.5e-3 | 0.5 | ✅ lulus |
-| Kontur 500 rb segitiga, 99 level < 4 dtk (0.40 dtk) | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| Kontur 500 rb segitiga, 99 level < 4 dtk (0.70 dtk) | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
 
 ## 4. Volume (metode eksak segitiga TIN)
 
@@ -647,7 +647,7 @@ Setiap uji membandingkan hasil MineGeo dengan nilai teoretis yang diketahui past
 | Pelurusan: ujung awal & akhir tetap | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
 | Pelurusan "tidak": alinemen tetap mengikuti lekukan | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
 | Kemiringan melintang & pelebaran berubah mulus di tikungan berbalik (lompatan maks 1.4e-4 per 5 cm) | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
-| Setiap titik lereng milik as jalan terdekatnya — tidak menyeberang ke kaki serpentin / pusat tikungan (0 dari 1281 melanggar) | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| Setiap titik lereng milik as jalan terdekatnya — tidak menyeberang ke kaki serpentin / pusat tikungan (0 dari 1534 melanggar) | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
 | Feature line tanpa lipatan / silang diri (0) | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
 | Garis daylight menyambung utuh (1 garis tertutup mengelilingi koridor) | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
 | Titik daylight tepat di tanah (selisih maks 0.000 m) | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
@@ -662,7 +662,7 @@ Setiap uji membandingkan hasil MineGeo dengan nilai teoretis yang diketahui past
 | Rute dengan garis panduan mengikuti garis (jarak maks 12.4 m vs tanpa panduan 166.4 m) | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
 | Rute hasil Hybrid A* dirapikan (alinemen PI, busur ≥ R min) | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
 
-## 38. Desain jalan: lereng timbunan pada tanah curam — tanpa berm / dinding penahan, selalu menyentuh tanah
+## 38. Desain jalan: perbaikan otomatis (hanya bila diizinkan) — lereng tanpa berm / dinding penahan pada tanah curam
 
 | Uji | Nilai seharusnya | Hasil MineGeo | Deviasi | Toleransi | Status |
 |---|---|---|---|---|---|
@@ -679,3 +679,29 @@ Setiap uji membandingkan hasil MineGeo dengan nilai teoretis yang diketahui past
 | DTM desain dengan dinding penahan terbentuk, tanpa breakline bersilangan di sisi dinding (2146 segitiga) | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
 | Daerah desain berhenti di dekat daylight (0 titik di luar jangkauan masih di dalam) | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
 | Lereng 40°: profil memilih jalan masuk penuh ke bukit (0 penampang perlu dinding / tanpa berm) | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+
+## 39. Analisa earthwork & geoteknik jalan: kelas lereng, FK timbunan, neraca tanpa alat angkut, tempat buang, mass haul
+
+| Uji | Nilai seharusnya | Hasil MineGeo | Deviasi | Toleransi | Status |
+|---|---|---|---|---|---|
+| FK lereng tak hingga φ35° / β37° (kering) | 0.929206787641  | 0.929206787641  | 0.0e+0 | 1e-12 | ✅ lulus |
+| Sudut aman maks φ35° FK 1,3 | 28.3078462946 ° | 28.3078462946 ° | 3.6e-15 | 1e-9 | ✅ lulus |
+| Faktor jenuh γ'/γsat | 0.5095  | 0.5095  | 0.0e+0 | 1e-12 | ✅ lulus |
+| Sudut keseluruhan jenjang = overallAngle mesin jalan | 28.693296342 ° | 28.693296342 ° | 0.0e+0 | 1e-9 | ✅ lulus |
+| Rentang stasiun: celah ≤ 2 digabung | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| Lereng 20 %: semua kelas "seimbang" (300 m), tanpa zona galat, putusan bisa | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| Neraca lokal: dipakai + dibuang + tanpa tempat = galian × faktor | 8659.25125206 m³ | 8659.25125206 m³ | 1.5e-11 | 0.00866025125205618 | ✅ lulus |
+| Neraca lokal: dipakai + kurang = timbunan yang bisa dibangun | 7634.34724158 m³ | 7634.34724158 m³ | 0.0e+0 | 0.007635347241584724 | ✅ lulus |
+| Mass haul: ordinat akhir = galian × faktor − timbunan | 1024.90401047 m³ | 1024.90401047 m³ | 1.4e-11 | 0.00866025125205618 | ✅ lulus |
+| Jarak dorong 10 m → 300 m: galian terpakai naik (271 → 14221 m³) | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| Dengan alat angkut: jarak angkut rata-rata mass haul > 0 (83 m) | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| Lereng 70 %: kelas wajib angkut 300 m, putusan "TIDAK BISA" tanpa alat angkut | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| Lereng 50°: zona menggantung 300 m, 2694949 m³ timbunan tidak dihitung, temuan galat | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| FK alas timbunan di tanah 33° | 1.07822505549  | 1.07822505549  | 6.7e-16 | 0.03 | ✅ lulus |
+| Tanah 33°: zona "alas timbunan tidak stabil" + temuan undakan kunci | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| Batter 37° dengan φ35° → peringatan FK lereng tunggal < 1,1 | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| φ 40° → batter 37° aman | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| Tempat buang stabil ditemukan di sisi bawah (61 stasiun, jarak 36–36 m) | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| Jarak dorong 20 m: tempat buang di 45 m tidak terjangkau → zona "tanpa tempat buang" | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| Profil tanpa timbunan: tidak layak hanya dekat ujung terkunci (27 stasiun, sta 35 / 210), luas timbunan sta 100–200 0.00 m² | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| Kelandaian maks terlalu kecil → stasiun tidak layak dilaporkan (61) | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |

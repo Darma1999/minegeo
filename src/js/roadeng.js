@@ -429,7 +429,7 @@ export function gradeClip(S, Z, G, lockS = true, lockE = true) {
 // 5. PENAMPANG MELINTANG (template) di satu stasiun
 // =====================================================================================================
 // lereng samping berjenjang: rows [{h, a, w}] (baris terakhir diulang); single: { a }
-// lereng samping dengan cadangan bila lereng berjenjang tidak bertemu tanah dalam maxD (tanah lebih curam dari lereng
+// lereng samping; HANYA bila diizinkan pengguna (o.fallback = true, "perbaikan otomatis") ada cadangan bila lereng berjenjang tidak bertemu tanah dalam maxD (tanah lebih curam dari lereng
 // keseluruhan): (1) lereng menerus tanpa berm pada sudut batter tercuram, (2) dinding penahan / lereng batu curam (wallA°)
 // dari engsel sampai tanah. Hasil: fb = 'flat' | 'wall', ext = kemiringan ruas terakhir (dz/du ke luar)
 function sideSlope(start, side, cfgCut, cfgFill, gz, maxD, force, o = {}) {
@@ -443,8 +443,8 @@ function sideSlope(start, side, cfgCut, cfgFill, gz, maxD, force, o = {}) {
   r.ext = rows ? null : sg * Math.tan(clamp(+cfg.a || (r.cut ? 60 : 37), 1, 89.9) * D2R);
   // timbunan yang memang bertemu tanah tetapi sangat tinggi (tanah hampir sejajar lereng keseluruhan → daylight sangat jauh
   // dan melompat-lompat antar stasiun) diperlakukan seperti tidak bertemu tanah
-  const eR = r.pts[r.pts.length - 1], tooHigh = !r.miss && !r.cut && (o.fillMaxH ?? 30) > 0 && eR && start.z - eR.z > (o.fillMaxH ?? 30);
-  if ((!r.miss && !tooHigh) || o.fallback === false || !r.pts.length) return r;
+  const eR = r.pts[r.pts.length - 1], tooHigh = !!o.fallback && !r.miss && !r.cut && (o.fillMaxH ?? 30) > 0 && eR && start.z - eR.z > (o.fillMaxH ?? 30);
+  if ((!r.miss && !tooHigh) || !o.fallback || !r.pts.length) return r;
   const aMax = rows ? Math.max(...rows.map(q => +q.a || 45)) : +cfg.a || (r.cut ? 60 : 37);
   const tries = [];
   if (rows) tries.push(['flat', aMax]);
