@@ -218,6 +218,10 @@ export const CMD_ICON = {
   'solid-split': C('<rect x="2" y="3" width="7" height="7" rx="1"/><rect x="11" y="9" width="7" height="7" rx="1"/><path d="M9.5 10.5l1.5-1.5" stroke-dasharray="1.5 1.5"/>', B.x),
   'solid-look-solid': C('<path d="M12 2.5l8.5 4.7v9.6L12 21.5l-8.5-4.7V7.2z" fill="currentColor" opacity=".35"/><path d="M12 2.5l8.5 4.7v9.6L12 21.5l-8.5-4.7V7.2zM12 12l8.5-4.8M12 12v9.5M12 12L3.5 7.2"/>'),
   'solid-look-xray': C('<path d="M12 2.5l8.5 4.7v9.6L12 21.5l-8.5-4.7V7.2z" stroke-dasharray="2.2 1.8"/><path d="M12 12l8.5-4.8M12 12v9.5M12 12L3.5 7.2" opacity=".45"/>'),
+  'solid-bool-int': C('<circle cx="9" cy="12" r="6.5"/><circle cx="15" cy="12" r="6.5"/><path d="M12 6.4a6.5 6.5 0 010 11.2 6.5 6.5 0 010-11.2z" fill="currentColor" opacity=".55" stroke="none"/>'),
+  'solid-bool-sub': C('<path d="M12 6.4a6.5 6.5 0 100 11.2 6.5 6.5 0 010-11.2z" fill="currentColor" opacity=".55" stroke="none"/><circle cx="9" cy="12" r="6.5"/><circle cx="15" cy="12" r="6.5" stroke-dasharray="2.2 1.8"/>'),
+  'solid-bool-uni': C('<path d="M12 6.4A6.5 6.5 0 109 18.5a6.5 6.5 0 003 -.9 6.5 6.5 0 100-11.2z" fill="currentColor" opacity=".35" stroke="none"/><circle cx="9" cy="12" r="6.5"/><circle cx="15" cy="12" r="6.5"/>'),
+  'solid-splitby': C('<path d="M12 2.5l8.5 4.7v9.6L12 21.5l-8.5-4.7V7.2z"/><path d="M2 12.5c3-1.5 6 1 10-.5s7-1.5 10 0" stroke-width="2.2"/>'),
   'clean-dup': C('<path d="M3 15l4-7 4 4 4-7"/><path d="M5 17l4-7 4 4 4-7" opacity=".4"/><circle cx="7" cy="8" r="1.4" fill="currentColor" stroke="none"/><circle cx="11" cy="12" r="1.4" fill="currentColor" stroke="none"/>', B.eraser),
 
 };

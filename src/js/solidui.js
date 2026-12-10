@@ -5,6 +5,7 @@ import { TinIndex } from './geom.js';
 import { DTM_DEFAULT, solidStyle, dtmStyle } from './dtmstyle.js';
 import { boundaryChoices, resolveBoundaries } from './actions.js';
 import * as SO from './solid.js';
+import * as BO from './boolean.js';
 import { toast, esc, form, message, fmt } from './ui.js';
 
 const api = typeof window !== 'undefined' ? window.mg : null;
@@ -346,4 +347,103 @@ export function solidLook(mode) {
   }
   S.dirty = true; emit('visual');
   toast(mode === 'xray' ? 'Solid tembus pandang (x-ray) — garis tepi tetap tampil' : 'Solid padat: sisi atas terang, samping sedang, bawah gelap + garis tepi', 'ok');
+}
+
+// ================= BOOLEAN =================
+const OPINFO = {
+  intersect: { title: 'Irisan solid (A ∩ B)', sym: '∩', verb: 'Iris', desc: 'Bagian yang berada di dalam A <b>dan</b> di dalam B. Contoh: solid bijih ∩ solid desain pit = bijih yang tertambang oleh desain.', name: (a, b) => `${a} ∩ ${b}` },
+  subtract: { title: 'Kurangi solid (A − B)', sym: '−', verb: 'Kurangi', desc: 'A dikurangi bagian yang masuk ke B. Contoh: bijih − solid sudah ditambang = sisa cadangan; desain disposal − timbunan yang sudah ada = sisa kapasitas.', name: (a, b) => `${a} − ${b}` },
+  union: { title: 'Gabung solid (A ∪ B)', sym: '∪', verb: 'Gabung', desc: 'A dan B menjadi satu solid; bagian yang saling tumpang dihitung sekali (beda dengan "Gabung beberapa solid" yang hanya menyatukan objek).', name: (a, b) => `${a} ∪ ${b}` }
+};
+const BOOL_COLOR = { intersect: '#a855f7', subtract: '#14b8a6', union: '#f59e0b' };
+const sols2 = () => meshes().filter(d => d.solid || SO.statsCached(d).watertight);
+export async function booleanDialog(op = 'intersect') {
+  const list = sols2(); if (list.length < 2) { toast('Butuh minimal 2 solid tertutup (buat lewat menu Solid)', 'warn'); return null; }
+  const info = OPINFO[op]; const o0 = (() => { try { return JSON.parse(localStorage.getItem('mg-solid-bool') || '{}'); } catch { return {}; } })();
+  const ids = list.map(d => String(d.id)), vis = pickedSolidIds().filter(x => ids.includes(x));
+  const aId = ids.includes(o0.a) ? o0.a : (vis[0] || ids[0]), bId = ids.includes(o0.b) && o0.b !== aId ? o0.b : (ids.find(x => x !== aId));
+  const opts = list.map(d => ({ value: String(d.id), label: `${d.name} — ${f2(SO.statsCached(d).volume)} m³` }));
+  const v = await form(info.title, [
+    { key: 'h', type: 'html', html: `<p class="muted">${info.desc} Hasilnya solid baru yang tertutup rapat; solid asal tidak diubah (kecuali dipilih untuk disembunyikan). Dihitung dengan mesin boolean Manifold (juga dipakai OpenSCAD & Blender) — sisi yang berimpit persis ditangani tanpa toleransi.</p>` },
+    { key: 'op', label: 'Operasi', type: 'select', value: op, options: Object.entries(OPINFO).map(([k, x]) => ({ value: k, label: `${x.verb}: A ${x.sym} B` })) },
+    { key: 'a', label: 'Solid A', type: 'select', value: aId, options: opts },
+    { key: 'b', label: 'Solid B', type: 'select', value: bId, options: opts },
+    { key: 'name', label: 'Nama solid hasil (kosong = otomatis)', value: '' },
+    { key: 'color', label: 'Warna solid hasil', type: 'color', value: o0['color_' + op] || BOOL_COLOR[op] },
+    { key: 'density', label: 'Densitas untuk tonase (t/m³, kosong = dari solid A)', type: 'number', value: '', step: 'any' },
+    { key: 'hide', label: 'Sembunyikan solid A & B setelah selesai', type: 'checkbox', value: o0.hide !== false }
+  ], { okText: 'Hitung', wide: true });
+  if (!v) return null;
+  try { localStorage.setItem('mg-solid-bool', JSON.stringify({ ...o0, a: v.a, b: v.b, ['color_' + v.op]: v.color, hide: v.hide })); } catch { }
+  const A = getDTM(+v.a), B = getDTM(+v.b), I = OPINFO[v.op];
+  if (!A || !B) return null; if (A === B) { toast('Solid A dan B harus berbeda', 'warn'); return null; }
+  toast(`${I.verb} solid… (mesin boolean)`); await tick();
+  let r;
+  try { r = await BO.solidBoolean(A, B, v.op, { nameA: `"${A.name}"`, nameB: `"${B.name}"` }); }
+  catch (e) { const a2 = await message('Boolean gagal', `<p>${esc(e.message)}</p><p class="muted">Solid yang belum tertutup rapat bisa diperbaiki dengan <b>Perbaiki solid</b>, atau periksa dulu dengan <b>Periksa solid</b>.</p>`, { buttons: [{ label: 'Perbaiki solid…', value: 'fix' }, { label: 'Tutup', primary: true, value: true }] }); if (a2 === 'fix') return repairSolids([A.id, B.id]); return null; }
+  const dens = +v.density > 0 ? +v.density : (+A.density > 0 ? +A.density : null);
+  const empty = !(r.stats.volume > 1e-9);
+  let d = null;
+  if (!empty) {
+    checkpoint();
+    d = addDTM(v.name || I.name(A.name, B.name), r.pts, r.tris); d.solid = 'solid'; d.style = solidStyle(v.color); if (dens) d.density = dens;
+    d.boolean = { op: v.op, a: A.name, b: B.name };
+    if (v.hide) { A.visible = false; B.visible = false; }
+    S.dirty = true; emit('changed');
+  }
+  const c = r.check;
+  const html = `<table class="rep"><tr><td>Solid A</td><td>${esc(A.name)}</td><td class="n">${f3(c.vA)} m³</td></tr><tr><td>Solid B</td><td>${esc(B.name)}</td><td class="n">${f3(c.vB)} m³</td></tr>
+    <tr><td><b>Hasil A ${I.sym} B</b></td><td>${empty ? '<i>kosong — kedua solid tidak beririsan</i>' : esc(d.name)}</td><td class="n"><b>${f3(r.stats.volume)} m³</b>${dens && !empty ? `<br>${f2(r.stats.volume * dens)} t` : ''}</td></tr>
+    <tr><td>Irisan A ∩ B</td><td></td><td class="n">${f3(c.vI)} m³</td></tr><tr><td>A − B</td><td></td><td class="n">${f3(c.vAminusB)} m³</td></tr><tr><td>Gabungan A ∪ B</td><td></td><td class="n">${f3(c.vU)} m³</td></tr>
+    <tr><td>Uji volume</td><td colspan="2">${c.ok ? '<span style="color:#22c55e">✔</span>' : '<span style="color:#f59e0b">⚠</span>'} V(A) + V(B) = V(A ∪ B) + V(A ∩ B) — selisih ${fmt(c.err, 6)} m³</td></tr>
+    ${empty ? '' : `<tr><td>Status hasil</td><td colspan="2">${validHTML(r.stats)}</td></tr>`}</table>`;
+  S.report.unshift({ title: I.title, rows: [[`A: ${A.name}`, `${f3(c.vA)} m³`], [`B: ${B.name}`, `${f3(c.vB)} m³`], [`Hasil A ${I.sym} B`, `${f3(r.stats.volume)} m³`]], time: new Date().toLocaleString('id-ID') }); emit('report');
+  await message(I.title, html, { wide: true });
+  return d;
+}
+
+// ================= BELAH SOLID DENGAN DTM / ELEVASI =================
+export async function splitSolidDialog() {
+  const list = sols2(); if (!list.length) { toast('Belum ada solid tertutup', 'warn'); return null; }
+  const dts = surfaces();
+  const o0 = (() => { try { return JSON.parse(localStorage.getItem('mg-solid-splitby') || '{}'); } catch { return {}; } })();
+  const ids = list.map(d => String(d.id)), vis = pickedSolidIds().filter(x => ids.includes(x));
+  const v = await form('Belah solid dengan permukaan / elevasi', [
+    { key: 'h', type: 'html', html: '<p class="muted">Solid dibelah menjadi bagian <b>di atas</b> dan <b>di bawah</b> sebuah permukaan DTM (mis. bijih di atas / di bawah topo terbaru = sudah / belum tertambang) atau sebuah elevasi datar (mis. per lantai jenjang). Volume kedua bagian = volume solid asal.</p>' },
+    { key: 'id', label: 'Solid', type: 'select', value: vis[0] || ids[0], options: list.map(d => ({ value: String(d.id), label: `${d.name} — ${f2(SO.statsCached(d).volume)} m³` })) },
+    { key: 'by', label: 'Dibelah dengan', type: 'select', value: dts.length ? (o0.by || 'dtm') : 'elev', options: [...(dts.length ? [{ value: 'dtm', label: 'Permukaan DTM' }] : []), { value: 'elev', label: 'Elevasi datar' }] },
+    { key: 'dtm', label: 'Permukaan', type: 'select', value: dts.some(d => String(d.id) === o0.dtm) ? o0.dtm : String(dts[0]?.id || ''), options: dts.map(d => ({ value: String(d.id), label: d.name })), show: x => x.by === 'dtm' },
+    { key: 'z', label: 'Elevasi (m)', type: 'number', value: o0.z ?? '', step: 'any', show: x => x.by === 'elev' },
+    { key: 'out', label: 'Bagian yang dibuat', type: 'select', value: o0.out || 'both', options: [{ value: 'both', label: 'Keduanya (di atas & di bawah)' }, { value: 'above', label: 'Hanya bagian di atas' }, { value: 'below', label: 'Hanya bagian di bawah' }] },
+    { key: 'ca', label: 'Warna bagian atas', type: 'color', value: o0.ca || '#f97316', show: x => x.out !== 'below' },
+    { key: 'cb', label: 'Warna bagian bawah', type: 'color', value: o0.cb || '#22c55e', show: x => x.out !== 'above' },
+    { key: 'hide', label: 'Sembunyikan solid asal', type: 'checkbox', value: o0.hide !== false }
+  ], { okText: 'Belah', wide: true });
+  if (!v) return null;
+  try { localStorage.setItem('mg-solid-splitby', JSON.stringify({ by: v.by, dtm: v.dtm, z: v.z, out: v.out, ca: v.ca, cb: v.cb, hide: v.hide })); } catch { }
+  const A = getDTM(+v.id); if (!A) return null;
+  let r, label;
+  toast('Membelah solid…'); await tick();
+  try {
+    if (v.by === 'elev') { if (v.z === '' || !isFinite(+v.z)) { toast('Isi elevasi', 'warn'); return null; } r = await BO.splitByElevation(A, +v.z); label = `elevasi ${fmt(+v.z, 2)}`; }
+    else { const D = getDTM(+v.dtm); if (!D) { toast('Pilih permukaan', 'warn'); return null; } r = await BO.splitByDTM(A, D); label = D.name; }
+  } catch (e) { toast('Gagal membelah: ' + e.message, 'error'); return null; }
+  const st0 = SO.statsCached(A), made = [];
+  const okPart = (x) => x && x.stats.volume > 1e-9;
+  checkpoint();
+  for (const [k, lbl, col] of [['above', 'di atas', v.ca], ['below', 'di bawah', v.cb]]) {
+    if (v.out !== 'both' && v.out !== k) continue; const x = r[k]; if (!okPart(x)) continue;
+    const d = addDTM(`${A.name} — ${lbl} ${label}`, x.pts, x.tris); d.solid = 'solid'; d.style = solidStyle(col); if (A.density) d.density = A.density; made.push({ d, st: x.stats, k });
+  }
+  if (made.length && v.hide) A.visible = false;
+  if (made.length) { S.dirty = true; emit('changed'); }
+  const va = okPart(r.above) ? r.above.stats.volume : 0, vb = okPart(r.below) ? r.below.stats.volume : 0, dn = +A.density > 0 ? +A.density : 0;
+  const html = `<p>Solid <b>${esc(A.name)}</b> dibelah dengan <b>${esc(label)}</b>.</p><table class="rep"><tr><th>Bagian</th><th>Volume (m³)</th>${dn ? '<th>Tonase (t)</th>' : ''}<th>%</th></tr>
+    <tr><td>Di atas</td><td class="n"><b>${f3(va)}</b></td>${dn ? `<td class="n">${f2(va * dn)}</td>` : ''}<td class="n">${f2(100 * va / (st0.volume || 1))}</td></tr>
+    <tr><td>Di bawah</td><td class="n"><b>${f3(vb)}</b></td>${dn ? `<td class="n">${f2(vb * dn)}</td>` : ''}<td class="n">${f2(100 * vb / (st0.volume || 1))}</td></tr>
+    <tr><td>Jumlah / solid asal</td><td class="n">${f3(va + vb)} / ${f3(st0.volume)}</td>${dn ? '<td></td>' : ''}<td class="n">${Math.abs(va + vb - st0.volume) <= 1e-6 * Math.max(1, st0.volume) ? '<span style="color:#22c55e">✔</span>' : '<span style="color:#f59e0b">⚠</span>'}</td></tr></table>
+    ${r.outside ? `<p class="muted small" style="color:#f59e0b">⚠ ${r.outside} titik solid berada di luar jangkauan permukaan "${esc(label)}" — bagian itu dihitung sebagai "di bawah".</p>` : ''}${r.noOverlap ? '<p class="muted small">Permukaan tidak tumpang dengan solid — seluruh solid dihitung di bawah.</p>' : ''}`;
+  S.report.unshift({ title: 'Belah solid', rows: [[`${A.name} di atas ${label}`, `${f3(va)} m³`], [`${A.name} di bawah ${label}`, `${f3(vb)} m³`]], time: new Date().toLocaleString('id-ID') }); emit('report');
+  await message('Belah solid', html, { wide: true });
+  return made.map(m => m.d);
 }

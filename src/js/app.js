@@ -14,6 +14,7 @@ import { CMD_ICON } from './cmdicons.js';
 import * as AT from './attrtable.js';
 import * as SOL from './solidui.js';
 import * as TE from './triedit.js';
+import './manifoldload.js';
 import { cleanDuplicates } from './cleanupui.js';
 import * as DUI from './designui.js';
 import { tinIndexOf } from './view.js';
@@ -272,10 +273,13 @@ const MENUS = [
     { label: 'Tambah segitiga — klik 3 titik (tutup lubang manual)', cmd: 'tool-triadd' }, { label: 'Balik arah segitiga — klik', cmd: 'tool-triflip' }, { label: 'Hapus segitiga (klik / kotak)', cmd: 'tool-tridel' },
     { h: 'Periksa & perbaiki' },
     { label: 'Periksa solid & tandai tepi terbuka di peta…', cmd: 'solid-check' }, { label: 'Perbaiki solid otomatis (titik kembar, arah normal, tutup lubang)…', cmd: 'solid-repair' },
-    { h: 'Gabung & pisah' },
-    { label: 'Gabung beberapa solid menjadi satu…', cmd: 'solid-merge' }, { label: 'Pisah solid per bagian terpisah…', cmd: 'solid-split' },
+    { h: 'Boolean (ala Surpac / Vulcan / Deswik)' },
+    { label: 'Irisan solid (A ∩ B)…', cmd: 'solid-bool-int' }, { label: 'Kurangi solid (A − B)…', cmd: 'solid-bool-sub' }, { label: 'Gabung solid (A ∪ B) — bagian tumpang dihitung sekali…', cmd: 'solid-bool-uni' },
+    { label: 'Belah solid dengan permukaan DTM / elevasi…', cmd: 'solid-splitby' },
+    { h: 'Satukan & pisah objek' },
+    { label: 'Satukan beberapa solid sebagai satu objek…', cmd: 'solid-merge' }, { label: 'Pisah solid per bagian terpisah…', cmd: 'solid-split' },
     { h: 'Laporan & identifikasi' },
-    { label: 'Laporan volume solid (volume, tonase, per jenjang, validasi)…', cmd: 'solid-an' }, { label: 'Identifikasi solid — klik solid di peta', cmd: 'tool-identify' },
+    { label: 'Laporan volume solid (volume, tonase, per jenjang, validasi)…', cmd: 'solid-an' }, { label: 'Identifikasi solid — klik solid di peta', cmd: 'tool-identify' }, { label: 'Penampang — irisan solid & luasnya', cmd: 'tool-section' },
     { h: 'Tampilan' },
     { label: 'Solid padat & jelas (atas / samping / bawah beda nada + garis tepi)', cmd: 'solid-look-solid' }, { label: 'Solid tembus pandang (x-ray)', cmd: 'solid-look-xray' }] },
   { label: 'Analisis', items: [
@@ -427,6 +431,10 @@ async function run(cmd) {
     case 'solid-repair': return SOL.repairSolids();
     case 'solid-merge': return SOL.mergeSolids();
     case 'solid-split': return SOL.splitSolid();
+    case 'solid-bool-int': return SOL.booleanDialog('intersect');
+    case 'solid-bool-sub': return SOL.booleanDialog('subtract');
+    case 'solid-bool-uni': return SOL.booleanDialog('union');
+    case 'solid-splitby': return SOL.splitSolidDialog();
     case 'solid-look-solid': return SOL.solidLook('solid');
     case 'solid-look-xray': return SOL.solidLook('xray');
     case 'clean-dup': return cleanDuplicates();
@@ -559,7 +567,7 @@ const TOOLBAR = [
   { name: 'Boundary & klip', items: [{ cmd: 'bnd', icon: 'boundary', title: 'Buat boundary otomatis dari titik terluar / DTM (BND)' }, { cmd: 'clip-sel', icon: 'clipb', title: 'Klip data dengan string batas terpilih (CLIPB)' }, { tool: 'clip', title: 'Klip manual — digitize batas (CLIP)' }] },
   { name: 'Tampil / sembunyi', items: [{ cmd: 'hide', icon: 'hide', title: 'Sembunyikan objek terpilih' }, { cmd: 'isolate', icon: 'isolate', title: 'Tampilkan hanya objek terpilih' }, { cmd: 'unhide', icon: 'unhide', title: 'Tampilkan semua objek tersembunyi' }, { cmd: 'strvis', icon: 'strvis', title: 'Tampil / sembunyi per nomor string (HS)' }] },
   { name: 'DTM', items: [{ cmd: 'dtm-new', icon: 'dtm', title: 'Buat DTM dari layer (DTM)' }, { cmd: 'contour', icon: 'contour', title: 'Buat kontur dari DTM / langsung dari layer (CONT, Alt+A)' }, { tool: 'tridel', title: 'Hapus segitiga DTM — klik / seret kotak (TD)' }, { cmd: 'dtm-x', icon: 'dtmx', title: 'Garis perpotongan 2 DTM — daylight / catch line (DTMX)' }] },
-  { name: 'Solid', items: [{ cmd: 'solid-2dtm', title: 'Solid di antara 2 permukaan / 2 situasi (SOLID2) — Shift+klik = solid dari polygon (SOLID)', shift: 'solid-new' }, { tool: 'triadd', title: 'Tambah segitiga — klik 3 titik solid / DTM (TA)' }, { cmd: 'solid-repair', title: 'Periksa & perbaiki solid otomatis (SOLFIX) — Shift+klik = periksa & tandai tepi terbuka (SOLCHK)', shift: 'solid-check' }, { cmd: 'solid-an', title: 'Laporan volume solid (SOLIDA)' }] },
+  { name: 'Solid', items: [{ cmd: 'solid-2dtm', title: 'Solid di antara 2 permukaan / 2 situasi (SOLID2) — Shift+klik = solid dari polygon (SOLID)', shift: 'solid-new' }, { tool: 'triadd', title: 'Tambah segitiga — klik 3 titik solid / DTM (TA)' }, { cmd: 'solid-repair', title: 'Periksa & perbaiki solid otomatis (SOLFIX) — Shift+klik = periksa & tandai tepi terbuka (SOLCHK)', shift: 'solid-check' }, { cmd: 'solid-bool-int', title: 'Boolean solid: irisan A ∩ B (SOLINT) — Shift+klik = kurangi A − B (SOLSUB)', shift: 'solid-bool-sub' }, { cmd: 'solid-an', title: 'Laporan volume solid (SOLIDA)' }] },
   { name: 'Analisis', items: [{ cmd: 'vol', icon: 'vol', title: 'Volume cut / fill (VOL)' }, { tool: 'identify', title: 'Identifikasi: koordinat, objek, panjang, luas, slope (ID)' }, { tool: 'measure', title: 'Ukur jarak, azimuth & kemiringan (DI)' }, { tool: 'section', title: 'Penampang (SEC)' }, { cmd: 'xsec', icon: 'xsec', title: 'Penampang dari garis terpilih — banyak penampang berurutan, gaya, sinkron peta, plot ke layer (XSEC)' }] },
   { name: 'GIS & citra', items: [{ cmd: 'overlay', icon: 'overlay', title: 'Overlay vektor ala QGIS — Intersection / Union / Clip / Difference / Symmetrical Difference (OV)' }, { cmd: 'attr', icon: 'attr', title: 'Tabel atribut layer aktif — edit, kolom, kalkulator, pilih ekspresi (ATTR)' }, { cmd: 'photo', icon: 'camera', title: 'Foto udara: overlay desain di foto drone, jendela terpisah (FOTO)' }, { cmd: 'ortho', icon: 'image', title: 'Muat orthophoto / citra (ORTHO)' }] }
 ];
@@ -1596,7 +1604,11 @@ const CMDS = [
   [['SOLID2', 'SOL2', 'SOLDTM', 'SOLIDB'], 'solid-2dtm', 'Solid di antara 2 permukaan / 2 situasi (atau DTM ke elevasi)'],
   [['SOLCHK', 'CEKSOLID'], 'solid-check', 'Periksa solid: tertutup rapat?, tandai sisi terbuka / bercabang di peta'],
   [['SOLFIX', 'FIXSOLID'], 'solid-repair', 'Perbaiki solid: titik kembar, arah normal, tutup lubang'],
-  [['SOLMERGE', 'SOLJOIN'], 'solid-merge', 'Gabung beberapa solid menjadi satu'],
+  [['SOLMERGE', 'SOLJOIN'], 'solid-merge', 'Satukan beberapa solid sebagai satu objek (tanpa boolean)'],
+  [['SOLINT', 'SOLIRIS'], 'solid-bool-int', 'Boolean: irisan solid A ∩ B'],
+  [['SOLSUB', 'SOLKURANG'], 'solid-bool-sub', 'Boolean: kurangi solid A − B'],
+  [['SOLUNI', 'SOLUNION'], 'solid-bool-uni', 'Boolean: gabung solid A ∪ B (tumpang dihitung sekali)'],
+  [['SOLCUT', 'SOLBELAH'], 'solid-splitby', 'Belah solid dengan permukaan DTM / elevasi (atas & bawah)'],
   [['SOLSPLIT'], 'solid-split', 'Pisah solid per bagian terpisah'],
   [['OVERKILL', 'DUPDEL', 'HAPUSDUP'], 'clean-dup', 'Hapus objek duplikat / titik mandiri yang menumpuk di string'],
   [['LONGTRI', 'TRILONG'], 'dtm-longtri', 'Hapus segitiga panjang / tipis di tepi DTM'],

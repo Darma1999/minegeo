@@ -28,6 +28,9 @@ import * as TR from '../src/js/trim.js';
 import { compileQuery, parseSnRange } from '../src/js/tsearch.js';
 import * as SO from '../src/js/solid.js';
 import * as CL from '../src/js/cleanup.js';
+import * as BO from '../src/js/boolean.js';
+import ManifoldModule from 'manifold-3d';
+BO.setManifoldLoader(() => ManifoldModule());
 import * as RD from '../src/js/roaddesign.js';
 import { createRequire } from 'module';
 import os from 'os';
@@ -1633,6 +1636,51 @@ sec('44. Hapus objek duplikat / bertumpuk pada layer');
   const lyA = { id: 400, items: [L(a)] }, lyB = { id: 401, items: [L(a)] };
   check('Per layer: antar layer tidak dibandingkan', 0, CL.findDuplicates([lyA, lyB], {}).counts.lines, 0, 'objek');
   check('Antar layer: ditemukan', 1, CL.findDuplicates([lyA, lyB], { crossLayer: true }).counts.lines, 0, 'objek');
+}
+
+sec('45. Solid boolean (irisan, kurangi, gabung), belah dengan elevasi / DTM, irisan solid pada penampang');
+{
+  const box = (x0, y0, z0, dx, dy, dz) => ({ pts: [[0, 0, 0], [1, 0, 0], [1, 1, 0], [0, 1, 0], [0, 0, 1], [1, 0, 1], [1, 1, 1], [0, 1, 1]].map(p => [536000 + x0 + p[0] * dx, 9850000 + y0 + p[1] * dy, 500 + z0 + p[2] * dz]), tris: [0, 2, 1, 0, 3, 2, 4, 5, 6, 4, 6, 7, 0, 1, 5, 0, 5, 4, 1, 2, 6, 1, 6, 5, 2, 3, 7, 2, 7, 6, 3, 0, 4, 3, 4, 7] });
+  const A = box(0, 0, 0, 10, 10, 10), B = box(5, 5, 5, 10, 10, 10), C = box(5, 0, 0, 10, 10, 10);
+  const I = await BO.solidBoolean(A, B, 'intersect'), D = await BO.solidBoolean(A, B, 'subtract'), U = await BO.solidBoolean(A, B, 'union');
+  check('Irisan 2 kubus bergeser (5,5,5)', 125, I.stats.volume, 1e-9, 'm³');
+  check('A − B', 875, D.stats.volume, 1e-9, 'm³');
+  check('A ∪ B', 1875, U.stats.volume, 1e-9, 'm³');
+  checkTrue('Hasil boolean tertutup rapat & normal ke luar', I.stats.closed && D.stats.closed && U.stats.closed && I.stats.signedVolume > 0);
+  checkTrue('Uji volume V(A)+V(B) = V(A∪B)+V(A∩B)', U.check.ok);
+  const Ic = await BO.solidBoolean(A, C, 'intersect'), Dc = await BO.solidBoolean(A, C, 'subtract'), Uc = await BO.solidBoolean(A, C, 'union');
+  check('Sisi berimpit persis: irisan', 500, Ic.stats.volume, 1e-9, 'm³');
+  check('Sisi berimpit persis: kurangi', 500, Dc.stats.volume, 1e-9, 'm³');
+  check('Sisi berimpit persis: gabung', 1500, Uc.stats.volume, 1e-9, 'm³');
+  const far = await BO.solidBoolean(A, box(50, 0, 0, 10, 10, 10), 'intersect');
+  check('Tidak beririsan: hasil kosong', 0, far.stats.volume, 1e-9, 'm³');
+  const sp = await BO.splitByElevation(A, 503.3);
+  check('Belah dengan elevasi: bagian atas', 670, sp.above.stats.volume, 1e-9, 'm³');
+  check('Belah dengan elevasi: bagian bawah', 330, sp.below.stats.volume, 1e-9, 'm³');
+  const pts = [], tt = []; for (let j = 0; j <= 4; j++) for (let i = 0; i <= 4; i++) pts.push([536000 - 5 + i * 5, 9850000 - 5 + j * 5, 505 + 0.1 * (i * 5 - 5)]);
+  for (let j = 0; j < 4; j++) for (let i = 0; i < 4; i++) { const a = j * 5 + i; tt.push(a, a + 1, a + 6, a, a + 6, a + 5); }
+  const sd = await BO.splitByDTM(A, { pts, tris: tt });
+  check('Belah dengan DTM miring: di atas', 100 * (510 - 505 - 0.5), sd.above.stats.volume, 1e-9, 'm³');
+  check('Belah dengan DTM miring: di bawah', 1000 - 450, sd.below.stats.volume, 1e-9, 'm³');
+  // dua bagian solid yang bersinggungan pada satu sisi (seperti solid cut/fill di garis nol) tetap bisa di-boolean
+  const pa = [], pb = [], tg = [];
+  for (let j = 0; j <= 4; j++) for (let i = 0; i <= 4; i++) { const x = i * 10, y = j * 10; pb.push([536000 + x, 9850000 + y, 500]); pa.push([536000 + x, 9850000 + y, 500 + ((i + j) % 2 ? 0 : 2)]); }
+  for (let j = 0; j < 4; j++) for (let i = 0; i < 4; i++) { const a = j * 5 + i; tg.push(a, a + 1, a + 6, a, a + 6, a + 5); }
+  const sb = SO.solidBetween({ pts: pa, tris: tg }, { pts: pb, tris: tg }).above;
+  const prep = BO.prepareMesh(sb.pts, sb.tris);
+  checkTrue('Solid dengan sisi bersinggungan disiapkan menjadi manifold', prep.closed && prep.nonManifold > 0);
+  const half = await BO.solidBoolean(sb, box(0, 0, -10, 20, 40, 30), 'intersect');
+  const ve = G.volumeExact({ pts: pa, tris: tg }, { pts: pb, tris: tg }, [{ name: 'b', pts: [[536000, 9850000], [536020, 9850000], [536020, 9850040], [536000, 9850040]] }]).total.cut;
+  check('Irisan solid bersinggungan = volume eksak di batas yang sama', ve, half.stats.volume, 1e-6, 'm³');
+  // irisan pada penampang
+  check('Penampang lurus melalui kubus: luas irisan', 100, SO.sliceSolid(A.pts, A.tris, [[535995, 9850005], [536015, 9850005]]).area, 1e-9, 'm²');
+  check('Penampang mulai di dalam solid: irisan ditutup di ujung', 50, SO.sliceSolid(A.pts, A.tris, [[536005, 9850005], [536015, 9850005]]).area, 1e-9, 'm²');
+  check('Penampang diagonal: luas irisan = 10·√200', 10 * Math.sqrt(200), SO.sliceSolid(A.pts, A.tris, [[535995, 9849995], [536015, 9850015]]).area, 1e-9, 'm²');
+  check('Penampang polyline berbelok di dalam solid', 100, SO.sliceSolid(A.pts, A.tris, [[535995, 9850005], [536005, 9850005], [536005, 9850015]]).area, 1e-9, 'm²');
+  { const hole = await BO.solidBoolean(A, box(2, 2, 2, 6, 6, 6), 'subtract');
+    check('Kubus berongga (A − kubus dalam): volume', 1000 - 216, hole.stats.volume, 1e-9, 'm³');
+    check('Penampang kubus berongga: rongga dikurangkan', 100 - 36, SO.sliceSolid(hole.pts, hole.tris, [[535995, 9850005], [536015, 9850005]]).area, 1e-9, 'm²'); }
+  check('Irisan penampang pada hasil gabung A ∪ B (100 + 100 − 25)', 175, SO.sliceSolid(U.pts, U.tris, [[535990, 9850007.5], [536020, 9850007.5]]).area, 1e-6, 'm²');
 }
 
 const pass = R.filter(r => r.ok).length;

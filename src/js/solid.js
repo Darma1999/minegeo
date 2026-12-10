@@ -419,3 +419,71 @@ export function solidBetween(A, B, o = {}) {
   }
   return out;
 }
+
+// ================= IRISAN SOLID PADA PENAMPANG =================
+// Potong mesh dengan bidang tegak sepanjang garis penampang (polyline). Hasil: rangkaian garis [[ch, z], …] (ch = jarak
+// sepanjang penampang) — tertutup bila memotong solid utuh — dan luas irisan (m²). Titik tepat di bidang diperlakukan
+// sedikit di sisi positif (konsisten) supaya potongan segitiga selalu tersambung.
+export function sliceSolid(pts, tris, line) {
+  const segs = []; let ch0 = 0;   // [[ch, z, kunci], [ch, z, kunci]] — kunci titik sisi = indeks sisi (tepat), titik potong ujung = koordinat
+  const ck = (ch, z) => 'c' + Math.round(ch * 1e5) + ',' + Math.round(z * 1e5);
+  for (let s = 0; s + 1 < line.length; s++) {
+    const P = line[s], Q = line[s + 1], dx = Q[0] - P[0], dy = Q[1] - P[1], L = Math.hypot(dx, dy);
+    if (!(L > 1e-9)) continue;
+    const ux = dx / L, uy = dy / L, nx = -uy, ny = ux;
+    const bx0 = Math.min(P[0], Q[0]), bx1 = Math.max(P[0], Q[0]), by0 = Math.min(P[1], Q[1]), by1 = Math.max(P[1], Q[1]);
+    const dOf = (v) => { const x = (v[0] - P[0]) * nx + (v[1] - P[1]) * ny; return x === 0 ? 1e-13 : x; };
+    for (let i = 0; i < tris.length; i += 3) {
+      const I3 = [tris[i], tris[i + 1], tris[i + 2]], V = I3.map(k => pts[k]);
+      if (Math.max(V[0][0], V[1][0], V[2][0]) < bx0 - 1e-9 || Math.min(V[0][0], V[1][0], V[2][0]) > bx1 + 1e-9 || Math.max(V[0][1], V[1][1], V[2][1]) < by0 - 1e-9 || Math.min(V[0][1], V[1][1], V[2][1]) > by1 + 1e-9) continue;
+      const d = V.map(dOf);
+      if ((d[0] > 0) === (d[1] > 0) && (d[1] > 0) === (d[2] > 0)) continue;
+      const out = [];
+      for (let k = 0; k < 3; k++) {
+        let ia = I3[k], ib = I3[(k + 1) % 3], da = d[k], db = d[(k + 1) % 3];
+        if ((da > 0) === (db > 0)) continue;
+        if (ia > ib) { const t1 = ia; ia = ib; ib = t1; const t2 = da; da = db; db = t2; }   // urutan baku → titik identik dari kedua segitiga
+        const a = pts[ia], b = pts[ib], t = da / (da - db);
+        const x = a[0] + (b[0] - a[0]) * t, y = a[1] + (b[1] - a[1]) * t, z = a[2] + (b[2] - a[2]) * t;
+        out.push([(x - P[0]) * ux + (y - P[1]) * uy, z, 'e' + s + ':' + ia + ',' + ib]);
+      }
+      if (out.length !== 2) continue;
+      let [p, q] = out; if (p[0] > q[0]) [p, q] = [q, p];
+      if (q[0] < 0 || p[0] > L) continue;
+      const lerp = (t) => p[1] + (q[1] - p[1]) * (q[0] === p[0] ? 0 : (t - p[0]) / (q[0] - p[0]));
+      const e0 = p[0] >= 0 ? [ch0 + p[0], p[1], p[2]] : [ch0, lerp(0), null], e1 = q[0] <= L ? [ch0 + q[0], q[1], q[2]] : [ch0 + L, lerp(L), null];
+      if (e0[2] === null) e0[2] = ck(e0[0], e0[1]); if (e1[2] === null) e1[2] = ck(e1[0], e1[1]);
+      segs.push([e0, e1]);
+    }
+    ch0 += L;
+  }
+  // solid terpotong di ujung awal / akhir penampang: tutup dengan garis tegak di ujung (titik potong diurutkan menurut Z
+  // dan dipasangkan bergantian masuk–keluar), sehingga irisan tetap berupa polygon tertutup
+  const Ltot = ch0;
+  for (const end of [0, Ltot]) {
+    const E = []; const seen = new Set();
+    for (const g of segs) for (const p of g) if (p[2][0] === 'c' && Math.abs(p[0] - end) < 1e-7 && !seen.has(p[2])) { seen.add(p[2]); E.push(p); }
+    E.sort((a, b) => a[1] - b[1]);
+    for (let i = 0; i + 1 < E.length; i += 2) segs.push([E[i], E[i + 1]]);
+  }
+  // rangkai potongan menjadi polyline / polygon
+  const key = (p) => p[2];
+  const adj = new Map(); segs.forEach((g, i) => { for (const e of [0, 1]) { const k = key(g[e]); const L = adj.get(k); if (L) L.push(i); else adj.set(k, [i]); } });
+  const used = new Uint8Array(segs.length), rings = [];
+  const extend = (path, endKey) => { for (;;) { const L = adj.get(endKey) || []; const n = L.find(i => !used[i]); if (n === undefined) return endKey; used[n] = 1; const g = segs[n]; const nxt = key(g[0]) === endKey ? g[1] : g[0]; path.push(nxt); endKey = key(nxt); } };
+  for (let i = 0; i < segs.length; i++) {
+    if (used[i]) continue; used[i] = 1;
+    const path = [segs[i][0], segs[i][1]];
+    const e1 = extend(path, key(segs[i][1]));
+    const closed = e1 === key(path[0]);
+    if (!closed) { const back = [segs[i][0]]; extend(back, key(segs[i][0])); path.unshift(...back.slice(1).reverse()); }
+    if (closed) path.pop();
+    rings.push({ closed, pts: path });
+  }
+  // luas: cincin di dalam cincin lain sebanyak ganjil = lubang (arah jalan cincin tidak dipakai)
+  const CR = rings.filter(r => r.closed && r.pts.length > 2).map(r => { let a = 0; for (let k = 0; k < r.pts.length; k++) { const p = r.pts[k], q = r.pts[(k + 1) % r.pts.length]; a += p[0] * q[1] - q[0] * p[1]; } return { r, a: Math.abs(a / 2) }; });
+  const inside = (pt, P) => { let c = false; for (let i = 0, j = P.length - 1; i < P.length; j = i++) { const a = P[i], b = P[j]; if ((a[1] > pt[1]) !== (b[1] > pt[1]) && pt[0] < (b[0] - a[0]) * (pt[1] - a[1]) / (b[1] - a[1]) + a[0]) c = !c; } return c; };
+  let area = 0;
+  for (const x of CR) { const m = x.r.pts.reduce((acc, p) => [acc[0] + p[0] / x.r.pts.length, acc[1] + p[1] / x.r.pts.length], [0, 0]); const probe = inside(m, x.r.pts) ? m : x.r.pts[0]; let depth = 0; for (const y of CR) if (y !== x && y.a > x.a && inside(probe, y.r.pts)) depth++; area += depth % 2 ? -x.a : x.a; }
+  return { rings: rings.filter(r => r.pts.length > 1).map(r => ({ closed: r.closed, pts: r.pts.map(p => [p[0], p[1]]) })), area: Math.abs(area) };
+}

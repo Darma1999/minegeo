@@ -1,3 +1,14 @@
+## MineGeo 6.5.5
+
+- **Operasi boolean solid** (menu Solid → Boolean), seperti di Surpac / Vulcan / Deswik:
+  - **Irisan A ∩ B**: bagian yang ada di kedua solid, mis. bijih yang tertambang oleh desain pit.
+  - **Kurangi A − B**: mis. bijih dikurangi yang sudah ditambang = sisa cadangan, atau desain disposal dikurangi timbunan yang ada = sisa kapasitas.
+  - **Gabung A ∪ B**: dua solid jadi satu, dan bagian yang tumpang dihitung sekali.
+  - **Belah solid dengan permukaan DTM atau elevasi**: bagian di atas dan di bawah, mis. bijih di atas / di bawah topo terbaru.
+- Dihitung dengan mesin **Manifold** (dipakai juga oleh OpenSCAD dan Blender). Hasilnya selalu solid tertutup rapat, dan sisi yang berimpit persis ditangani tanpa toleransi.
+- Setiap hasil boolean disertai **uji volume otomatis**: V(A) + V(B) = V(A ∪ B) + V(A ∩ B). Hasil belah dicek jumlahnya sama dengan solid asal.
+- **Penampang menampilkan irisan solid**: polygon berwarna beserta luas irisannya (m²), juga untuk penampang berbelok dan penampang yang mulai atau berakhir di dalam solid.
+
 ## MineGeo 6.5.4
 
 - **Rekomendasi geometri lereng sebelum generate** (tombol **Rekomendasi lereng…** di bagian Penampang panel desain jalan):

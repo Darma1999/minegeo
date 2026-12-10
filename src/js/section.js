@@ -3,9 +3,12 @@
 //  • pembesaran vertikal DIKUNCI (VE tetap, skala H bisa diatur / roda mouse) atau DINAMIS (muat panel)
 //  • alat: Baca (Z tiap permukaan, beda tinggi, lereng lokal), Jarak & slope (° / % / 1:n, ΔZ, jarak miring), Luas (poligon)
 //  • luas galian / timbunan antar dua permukaan pertama otomatis
+//  • solid yang tampil diiris bidang penampang: polygon irisan berwarna + luasnya
 import { S } from './state.js';
 import { TinIndex, azimuth, toDMS } from './geom.js';
 import { profileAlong, hitsAlong, pointAtCh, lineLen, zAtCh } from './xsec.js';
+import { sliceSolid } from './solid.js';
+import { dtmStyle } from './dtmstyle.js';
 
 const DTM_COLORS = ['#10b981', '#f97316', '#3b82f6', '#e11d48', '#a855f7', '#0ea5e9'];
 const idxCache = new WeakMap();
@@ -45,11 +48,13 @@ export function computeSection() {
     }
   }
   hits.sort((a, b) => a.ch - b.ch);
+  const solids = S.project.dtms.filter(d => d.visible && d.solid && d.tris && d.tris.length).map(d => ({ name: d.name, color: dtmStyle(d).single || '#f59e0b', ...sliceSolid(d.pts, d.tris, line) })).filter(x => x.rings.length);
   let zmin = Infinity, zmax = -Infinity;
+  solids.forEach(x => x.rings.forEach(r => r.pts.forEach(p => { if (p[1] < zmin) zmin = p[1]; if (p[1] > zmax) zmax = p[1]; })));
   dtms.forEach(d => d.segs.forEach(sg => sg.forEach(p => { if (p[1] < zmin) zmin = p[1]; if (p[1] > zmax) zmax = p[1]; })));
   hits.forEach(h => { if (h.z < zmin) zmin = h.z; if (h.z > zmax) zmax = h.z; });
   const cf = dtms.length >= 2 ? cutFill(dtms[0].segs, dtms[1].segs) : null;
-  return { L, line, vch, dtms, hits, zmin, zmax, cf, az: azimuth(line[0], line[line.length - 1]), at: (ch) => pointAtCh(line, ch), name: S.section.name || 'A–B' };
+  return { L, line, vch, dtms, solids, hits, zmin, zmax, cf, az: azimuth(line[0], line[line.length - 1]), at: (ch) => pointAtCh(line, ch), name: S.section.name || 'A–B' };
 }
 // luas galian (permukaan 1 di atas 2) & timbunan (di bawah) sepanjang penampang (m²), eksak antar vertex profil
 export function cutFill(A, B) {
@@ -154,6 +159,10 @@ export function drawSection(canvas, data, colors) {
     }
     ctx.fillStyle = 'rgba(225,29,72,.22)'; ctx.fill(pc); ctx.fillStyle = 'rgba(37,99,235,.24)'; ctx.fill(pf);
   }
+  // irisan solid
+  (data.solids || []).forEach(so => {
+    so.rings.forEach(r => { ctx.beginPath(); r.pts.forEach((p, i) => i ? ctx.lineTo(X(p[0]), Y(p[1])) : ctx.moveTo(X(p[0]), Y(p[1]))); if (r.closed) { ctx.closePath(); ctx.globalAlpha = 0.35; ctx.fillStyle = so.color; ctx.fill('evenodd'); ctx.globalAlpha = 1; } ctx.strokeStyle = so.color; ctx.lineWidth = 1.6; ctx.stroke(); });
+  });
   // titik potong string
   data.hits.forEach(h => { ctx.fillStyle = h.color; ctx.beginPath(); ctx.arc(X(h.ch), Y(h.z), 3, 0, Math.PI * 2); ctx.fill(); });
   // profil DTM
@@ -192,6 +201,7 @@ export function drawSection(canvas, data, colors) {
   const head = `${data.name}  ${f(data.L, 1)} m   Az ${toDMS(data.az)}   VE ${f(VW.ve, 2)}× ${secMode() === 'lock' ? '(dikunci)' : '(dinamis)'}   H 1:${Math.round(VW.scaleH).toLocaleString('id-ID')}  V 1:${Math.round(VW.scaleV).toLocaleString('id-ID')}`;
   ctx.fillText(head, PAD.l, 16); let lx = PAD.l + ctx.measureText(head).width + 24;
   data.dtms.forEach(d => { ctx.fillStyle = d.color; ctx.fillRect(lx, 8, 14, 3); ctx.fillStyle = colors.text; ctx.fillText(d.name, lx + 18, 16); lx += ctx.measureText(d.name).width + 34; });
+  (data.solids || []).forEach(d => { ctx.globalAlpha = 0.5; ctx.fillStyle = d.color; ctx.fillRect(lx, 5, 14, 9); ctx.globalAlpha = 1; ctx.fillStyle = colors.text; const t = `${d.name} (${f(d.area)} m²)`; ctx.fillText(t, lx + 18, 16); lx += ctx.measureText(t).width + 34; });
   ctx.fillStyle = colors.text; if (X(0) >= x0 - 1) ctx.fillText('A', X(0) - 4, H - 2); if (X(data.L) <= x1 + 1) ctx.fillText('B', X(data.L) - 4, H - 2);
   return VW;
 }
@@ -215,6 +225,7 @@ export function infoText(data) {
     else parts.push(SV.tool === 'dist' ? 'Jarak & slope: klik titik pertama lalu titik kedua (snap ke profil / titik potong; Alt = bebas)' : 'Luas: klik titik-titik poligon, klik ganda / Enter = selesai, Backspace = hapus titik terakhir');
   }
   if (data.cf) parts.push(`<span style="color:#e11d48">Galian ${f(data.cf.cut)} m²</span> · <span style="color:#2563eb">Timbunan ${f(data.cf.fill)} m²</span> <span class="muted">(${data.dtms[0].name} vs ${data.dtms[1].name})</span>`);
+  if (data.solids && data.solids.length) parts.push(data.solids.map(so => `<span style="color:${so.color}">■</span> ${so.name}: irisan ${f(so.area)} m²`).join(' · '));
   if (SV.tool === 'read' && SV.cur == null) parts.unshift(`Panjang ${f(data.L)} m · ${data.dtms.length} permukaan · ${data.hits.length} titik potong string — arahkan mouse ke grafik untuk membaca nilai, roda = zoom horizontal, seret = geser`);
   return parts.join('  ·  ');
 }

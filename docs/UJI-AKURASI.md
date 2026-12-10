@@ -1,6 +1,6 @@
 # Laporan uji akurasi MineGeo
 
-Tanggal: 2026-12-10 • 574/574 uji lulus
+Tanggal: 2026-12-10 • 596/596 uji lulus
 
 Setiap uji membandingkan hasil MineGeo dengan nilai teoretis yang diketahui pasti (rumus geometri, bidang analitik, nilai referensi UTM). Koordinat uji memakai angka UTM besar (E 538.000, N 9.935.000) untuk memastikan tidak ada kehilangan presisi.
 
@@ -35,7 +35,7 @@ Setiap uji membandingkan hasil MineGeo dengan nilai teoretis yang diketahui past
 
 | Uji | Nilai seharusnya | Hasil MineGeo | Deviasi | Toleransi | Status |
 |---|---|---|---|---|---|
-| Interpolasi Z pada bidang (200 titik acak, deviasi maks) | 0 m | 5.82645043323e-13 m | 5.8e-13 | 0.000001 | ✅ lulus |
+| Interpolasi Z pada bidang (200 titik acak, deviasi maks) | 0 m | 5.54223333893e-13 m | 5.5e-13 | 0.000001 | ✅ lulus |
 | Z sepanjang breakline crest (deviasi maks) | 0 m | 0 m | 0.0e+0 | 0.000001 | ✅ lulus |
 | Sisi segitiga yang memotong breakline | 0 buah | 0 buah | 0.0e+0 | 0 | ✅ lulus |
 | Persilangan breakline beda Z terdeteksi sebagai error | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
@@ -48,7 +48,7 @@ Setiap uji membandingkan hasil MineGeo dengan nilai teoretis yang diketahui past
 | Penyederhanaan 5 cm: vertex berkurang, bentuk menyimpang < 5 cm | benar 208 → 64 | benar 208 → 64 | 0.0e+0 | 0 | ✅ lulus |
 | Batas polygon: kontur tertutup terpotong jadi 1 busur di dalam batas | benar 1 | benar 1 | 0.0e+0 | 0 | ✅ lulus |
 | Panjang busur setengah lingkaran r 20 m | 62.8318530718 m | 62.8224029779 m | 9.5e-3 | 0.5 | ✅ lulus |
-| Kontur 500 rb segitiga, 99 level < 4 dtk (0.41 dtk) | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| Kontur 500 rb segitiga, 99 level < 4 dtk (0.46 dtk) | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
 
 ## 4. Volume (metode eksak segitiga TIN)
 
@@ -798,3 +798,30 @@ Setiap uji membandingkan hasil MineGeo dengan nilai teoretis yang diketahui past
 | Opsi nomor string sama: beda nomor tidak dihapus | 0 objek | 0 objek | 0.0e+0 | 0 | ✅ lulus |
 | Per layer: antar layer tidak dibandingkan | 0 objek | 0 objek | 0.0e+0 | 0 | ✅ lulus |
 | Antar layer: ditemukan | 1 objek | 1 objek | 0.0e+0 | 0 | ✅ lulus |
+
+## 45. Solid boolean (irisan, kurangi, gabung), belah dengan elevasi / DTM, irisan solid pada penampang
+
+| Uji | Nilai seharusnya | Hasil MineGeo | Deviasi | Toleransi | Status |
+|---|---|---|---|---|---|
+| Irisan 2 kubus bergeser (5,5,5) | 125 m³ | 125 m³ | 1.4e-14 | 1e-9 | ✅ lulus |
+| A − B | 875 m³ | 875 m³ | 2.3e-13 | 1e-9 | ✅ lulus |
+| A ∪ B | 1875 m³ | 1875 m³ | 0.0e+0 | 1e-9 | ✅ lulus |
+| Hasil boolean tertutup rapat & normal ke luar | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| Uji volume V(A)+V(B) = V(A∪B)+V(A∩B) | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| Sisi berimpit persis: irisan | 500 m³ | 500 m³ | 5.7e-14 | 1e-9 | ✅ lulus |
+| Sisi berimpit persis: kurangi | 500 m³ | 500 m³ | 5.7e-14 | 1e-9 | ✅ lulus |
+| Sisi berimpit persis: gabung | 1500 m³ | 1500 m³ | 0.0e+0 | 1e-9 | ✅ lulus |
+| Tidak beririsan: hasil kosong | 0 m³ | 0 m³ | 0.0e+0 | 1e-9 | ✅ lulus |
+| Belah dengan elevasi: bagian atas | 670 m³ | 670 m³ | 1.1e-12 | 1e-9 | ✅ lulus |
+| Belah dengan elevasi: bagian bawah | 330 m³ | 330 m³ | 1.1e-12 | 1e-9 | ✅ lulus |
+| Belah dengan DTM miring: di atas | 450 m³ | 450 m³ | 5.7e-14 | 1e-9 | ✅ lulus |
+| Belah dengan DTM miring: di bawah | 550 m³ | 550 m³ | 0.0e+0 | 1e-9 | ✅ lulus |
+| Solid dengan sisi bersinggungan disiapkan menjadi manifold | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| Irisan solid bersinggungan = volume eksak di batas yang sama | 800 m³ | 800 m³ | 2.3e-13 | 0.000001 | ✅ lulus |
+| Penampang lurus melalui kubus: luas irisan | 100 m² | 100 m² | 0.0e+0 | 1e-9 | ✅ lulus |
+| Penampang mulai di dalam solid: irisan ditutup di ujung | 50 m² | 50 m² | 0.0e+0 | 1e-9 | ✅ lulus |
+| Penampang diagonal: luas irisan = 10·√200 | 141.421356237 m² | 141.421356237 m² | 0.0e+0 | 1e-9 | ✅ lulus |
+| Penampang polyline berbelok di dalam solid | 100 m² | 100 m² | 0.0e+0 | 1e-9 | ✅ lulus |
+| Kubus berongga (A − kubus dalam): volume | 784 m³ | 784 m³ | 1.1e-13 | 1e-9 | ✅ lulus |
+| Penampang kubus berongga: rongga dikurangkan | 64 m² | 64 m² | 0.0e+0 | 1e-9 | ✅ lulus |
+| Irisan penampang pada hasil gabung A ∪ B (100 + 100 − 25) | 175 m² | 175 m² | 0.0e+0 | 0.000001 | ✅ lulus |
