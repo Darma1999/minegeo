@@ -1189,7 +1189,7 @@ function renderRight() {
   let html = '';
   const sel = selItems();
   if (T.SH.isShapeTool(S.tool)) {
-    html += `<h3>${T.SH.SHAPE_TOOLS[S.tool].name}</h3><p class="muted">${esc(T.TOOL_INFO[S.tool] || '')}</p><p class="muted">Parameter diatur di panel melayang di area gambar (bisa digeser). Pan / zoom / orbit tetap bisa dipakai sambil menggambar. Snap titik / garis / permukaan berlaku; koordinat bisa diketik <b>x,y,z</b>, <b>@dx,dy</b> atau <b>@jarak&lt;azimuth</b>. Hasil masuk layer aktif dengan nomor string dari kolom Str (kosong = otomatis).</p>`;
+    html += `<h3>${T.SH.SHAPE_TOOLS[S.tool].name}</h3><p class="muted">${esc(T.TOOL_INFO[S.tool] || '')}</p><p class="muted">Koordinat bisa diketik <b>x,y,z</b>, <b>@dx,dy</b> atau <b>@jarak&lt;azimuth</b>. Hasil masuk layer aktif dengan nomor string dari kolom Str (kosong = otomatis).</p>`;
     R.innerHTML = html; return;
   }
   if (S.tool === 'measure') {
@@ -1243,7 +1243,7 @@ function renderRight() {
   } else if (S.tool === 'vmove') {
     const o = T.mvOpt(), pk = T.getMvPick(); const P = pk ? pk.item.pts[pk.idx] : null;
     const ch = (k, v, l, t) => `<button class="chip ${o[k] === v ? 'on' : ''}" data-mv="${k}:${v}" title="${esc(t)}">${l}</button>`;
-    html += `<h3>Pindah titik presisi (MV)</h3><p class="muted small">Berbeda dengan alat <b>Pilih (V)</b> yang hanya untuk memilih &amp; menyeret cepat objek terpilih, MV memindah satu vertex dengan tepat: tanpa perlu memilih dulu, tujuan bisa diklik / diketik, aturan Z, dan vertex bersambung ikut pindah.</p>
+    html += `<h3>Pindah titik presisi (MV)</h3><p class="muted small">Memindah satu vertex dengan tepat tanpa memilih dulu; vertex bersambung ikut pindah.</p>
       <div class="optlist"><button class="optbtn ${o.mode === 'drag' ? 'on' : ''}" data-mv="mode:drag"><b>Seret</b><small>Tekan vertex lalu seret ke tujuan (snap berlaku). Seret garis / Shift+seret vertex = pindah objek.</small></button>
       <button class="optbtn ${o.mode === 'click' ? 'on' : ''}" data-mv="mode:click"><b>Klik → tujuan / ketik koordinat</b><small>Klik vertex, lalu klik titik tujuan, ketik x,y,z / @dx,dy,dz, atau isi X / Y / Z di bawah.</small></button></div>
       <div class="rpopt"><span>Elevasi (Z)</span><div class="chips">${ch('z', 'snap', 'Ikut snap', 'Z dari titik / garis / permukaan yang di-snap; tanpa snap Z tetap')}${ch('z', 'keep', 'Tetap', 'Hanya X,Y yang berubah')}${ch('z', 'dtm', 'Dari DTM', 'Z diambil dari permukaan DTM yang tampil')}</div></div>
@@ -1256,7 +1256,7 @@ function renderRight() {
   } else if (S.tool === 'mid') {
     const a = T.getMidA(); const ly = activeLayer();
     html += `<h3>Titik tengah (MID)</h3><table class="rep"><tr><td>Langkah</td><td><b>${a ? 'Pilih titik kedua (B)' : 'Pilih titik pertama (A)'}</b></td></tr><tr><td>Titik A</td><td>${a ? `${fC(a.p[0])}<br>${fC(a.p[1])}<br>Z ${fC(a.p[2])}` : '—'}</td></tr><tr><td>Hasil ke layer</td><td>${esc(ly.name)}${ly.locked ? ' 🔒' : ''}</td></tr><tr><td>String</td><td><b>${S.settings.digSn || 'otomatis (string titik layer)'}</b>${S.settings.digDesc ? ' • ' + esc(S.settings.digDesc) : ''}</td></tr></table>
-      <p class="muted">Rumus: X = (X<sub>A</sub>+X<sub>B</sub>)/2, Y = (Y<sub>A</sub>+Y<sub>B</sub>)/2, Z = (Z<sub>A</sub>+Z<sub>B</sub>)/2 — dihitung dari koordinat dunia hasil snap, tidak bergantung zoom. Snap vertex / titik selalu aktif; titik terdekat pada garis bila snap garis aktif. Bisa juga mengetik <b>x,y,z</b> atau <b>@dx,dy</b> (relatif dari A) di baris perintah.</p>
+      <p class="muted">Titik tengah = rata-rata X, Y, Z titik A dan B hasil snap. Bisa juga mengetik <b>x,y,z</b> atau <b>@dx,dy</b> (relatif dari A).</p>
       <p class="muted">Backspace / klik kanan = pilih ulang A • Esc = batal • Enter = selesai • Ctrl+Z = batalkan titik terakhir yang dibuat.</p>`;
   } else if (S.tool === 'ppoint') {
     html += `<h3>Tentukan titik</h3><p class="muted">${esc(T.getPPick()?.prompt || 'Klik titik di layar')}</p><p class="muted">Snap titik / garis / permukaan berlaku. Bisa juga ketik koordinat <b>x,y,z</b> atau <b>@dx,dy</b> di baris perintah. Esc = batal.</p>`;
@@ -1287,7 +1287,7 @@ function renderRight() {
       <p class="muted">Seret <b>garis pagar</b> melintasi beberapa garis = ${isT ? 'trim' : 'extend'} semuanya sekaligus • <b>Shift</b>+klik = ${isT ? 'extend' : 'trim'} • ketik <b>Z</b> = ganti aturan Z, <b>B</b> = ganti sumber batas • Ctrl+Z = undo • Esc / klik kanan = selesai. Perpotongan dihitung di bidang XY (plan).</p>`;
   } else if (S.tool === 'triadd') {
     const pk = TE.picks();
-    html += `<h3>Tambah segitiga (TA)</h3><p class="muted">Klik 3 titik (vertex) solid / DTM untuk membuat segitiga. Setelah itu tiap klik membuat segitiga baru dengan titik <b>pertama</b> dan titik terakhir — klik berurutan di sekeliling lubang untuk menutupnya. Arah segitiga otomatis mengikuti segitiga tetangga.</p>
+    html += `<h3>Tambah segitiga (TA)</h3><p class="muted">Arah segitiga baru otomatis mengikuti segitiga tetangga.</p>
       <table class="rep"><tr><td>Titik terpilih</td><td><b>${pk.length} / 3</b>${pk.length ? ` — ${esc(pk[0].dtm.name)}` : ''}</td></tr></table>
       <div class="btnrow"><button class="btn" data-a="solid-check">Periksa solid…</button><button class="btn" data-a="solid-repair">Perbaiki otomatis…</button></div><p class="muted small">Esc / klik kanan = selesai • Ctrl+Z = batal per segitiga.</p>`;
   } else if (S.tool === 'triflip') {

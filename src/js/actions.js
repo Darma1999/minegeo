@@ -989,7 +989,7 @@ export async function editPointsProps(targets = null, preset = null) {
 //           x0 y0 z0 (titik pertama string)   Fungsi: abs round(v,des) floor ceil sqrt pow min max sin cos tan (derajat)
 //           atan2 (derajat) PI  upper lower trim replace(d,"a","b") num(teks) str(v,des) pad(v,lebar)
 // =====================================================================
-import { compileExpr, pointEnv, descTemplate } from './expr.js';
+import { compileExpr, evalPointEdits } from './expr.js';
 export { compileExpr };
 // buka folder file sumber layer / DTM di Explorer (Windows) — file disorot
 export async function revealFile(obj, what = 'Layer') {
@@ -1007,47 +1007,20 @@ export async function editPointsExpr(targets = null, preset = null) {
   const tg = dropLocked(T0);
   if (!tg.length) { if (!T0.length) toast('Pilih objek / titik dulu', 'warn'); return false; }
   const nPts = tg.reduce((s, t) => s + (t.idxs ? t.idxs.length : t.item.pts.length), 0);
-  // hitung perubahan tanpa menyentuh data asli
-  const evaluate = (v) => {
-    const f = {}; for (const k of ['c', 'x', 'y', 'z', 'd']) f[k] = compileExpr(v[k]);
-    const dm = v.dm || 'keep';
-    if (dm !== 'expr') f.d = null;
-    const out = []; let changed = 0;
-    // teks deskripsi (ganti / awalan / akhiran / cari-ganti) boleh berisi {ekspresi} atau {ekspresi:desimal}
-    const tx = ['set', 'pre', 'suf', 'rep'].includes(dm) ? descTemplate(v.dt) : null;
-    let sample = null;
-    for (const t of tg) {
-      const P = t.item.pts, n = P.length; let jar = 0; const cum = [0];
-      for (let k = 1; k < n; k++) { jar += Math.hypot(P[k][0] - P[k - 1][0], P[k][1] - P[k - 1][1]); cum.push(jar); }
-      const lname = t.layer ? t.layer.name : '';
-      const idxs = t.idxs || P.map((_, k) => k);
-      const np = P.map(p => p.slice());
-      for (const k of idxs) {
-        const p = P[k]; if (!p) continue;
-        const env = pointEnv(P, k, t.item, lname, cum);
-        if (f.c && !f.c(env)) continue;
-        const q = np[k];
-        for (const [key, j] of [['x', 0], ['y', 1], ['z', 2]]) if (f[key]) { const r = +f[key](env); if (!isFinite(r)) throw new Error(`${key.toUpperCase()} menghasilkan nilai tidak valid pada string ${t.item.sn} titik ${k + 1}`); q[j] = r; }
-        let dsc = p[3] || '';
-        if (dm === 'set') dsc = tx(env); else if (dm === 'pre') dsc = tx(env) + dsc; else if (dm === 'suf') dsc = dsc + tx(env);
-        else if (dm === 'rep' && v.df) dsc = dsc.split(String(v.df)).join(tx(env)); else if (dm === 'expr' && f.d) { const r = f.d(env); dsc = typeof r === 'number' ? (Number.isInteger(r) ? String(r) : String(+r.toFixed(6))) : String(r ?? ''); }
-        if (dm !== 'keep') { q[3] = dsc; if (sample == null) sample = dsc; }
-        if (q[0] !== p[0] || q[1] !== p[1] || (+q[2] || 0) !== (+p[2] || 0) || (q[3] || '') !== (p[3] || '')) changed++;
-      }
-      out.push({ t, np });
-    }
-    return { out, changed, sample };
-  };
+  // hitung perubahan tanpa menyentuh data asli (expr.js, diuji di sec 48)
+  const evaluate = (v) => evalPointEdits(tg.map(t => ({ item: t.item, idxs: t.idxs, lname: t.layer ? t.layer.name : '' })), v);
   // ringkasan pratinjau juga ditulis di dalam dialog (teks di peta bisa tertutup dialog)
   const pvBox = (txt, bad) => { const el = [...document.querySelectorAll('.modal .pexinfo')].pop(); if (el) { el.textContent = txt; el.style.color = bad ? 'var(--danger)' : ''; } };
   const live = (v) => {
     try { const r = evaluate(v); const info = `${r.changed} dari ${nPts} titik akan berubah${r.sample != null ? ` • contoh deskripsi: "${r.sample}"` : ''}`; setPreview(r.out.map(o => ({ type: o.t.item.type, closed: o.t.item.closed, pts: o.np })), { info }); pvBox('Pratinjau: ' + info, false); return null; }
     catch (e) { setPreview(null, { info: 'Ekspresi: ' + e.message }); pvBox('Ekspresi: ' + e.message, true); return e.message; }
   };
-  const help = `<div class="muted" style="font-size:12px;line-height:1.55">Kosongkan kolom yang tidak diubah. Variabel: <code>x y z d</code> (deskripsi) <code>i</code> (no. titik) <code>n</code> <code>sn</code> <code>layer</code> <code>jarak</code> (kumulatif sepanjang string) <code>L</code> (panjang string) <code>x0 y0 z0</code> (titik awal) <code>xp yp zp</code> / <code>xn yn zn</code> (titik sebelum / sesudah) <code>az</code> (azimuth ke titik berikut, °) <code>grade</code> (% dari titik sebelumnya).<br>
-    Fungsi: <code>round(v,2) abs floor ceil int sqrt pow min max sin cos tan atan2</code> (derajat) • teks <code>fmt(v,2) pad(i,3) upper lower trim len left(d,3) right(d,2) mid(d,2,3) replace(d,"a","b") contains(d,"T") starts ends concat(a,b,…) num(d) str(v,2)</code> • kondisi <code>a ? b : c</code> atau <code>if(c,a,b)</code>.<br>
-    Deskripsi: pilih <b>Ekspresi (rumus)</b>, mis. <code>"TOE_" + pad(i,3)</code>, <code>d + "_" + fmt(z,1)</code>, <code>z &gt; 600 ? "ATAS" : "BAWAH"</code>. Teks Ganti / Awalan / Akhiran juga menerima templat <code>{…}</code>: <code>TOE_{pad(i,3)}</code>, <code>STA {jarak:1}</code>, <code>{layer}-{sn}</code> ({{ }} = kurung kurawal biasa).<br>
-    Contoh lain: Z <code>z + 1.5</code> • Z gradien <code>z0 - jarak * 0.08</code> • X <code>x + 10</code> • Kondisi <code>z &gt; 100 &amp;&amp; d == "CREST"</code></div>`;
+  const help = `<div class="muted" style="font-size:12px;line-height:1.55">Kosongkan kolom yang tidak diubah. Variabel: <code>x y z d</code> (deskripsi) <code>i</code> (no. titik dalam string) <code>no</code> (nomor urut, lihat Mulai/Langkah) <code>ns</code> (urutan objek) <code>n sn layer</code> <code>jarak</code> (kumulatif) <code>L</code> (panjang string) <code>x0 y0 z0</code> <code>xp yp zp</code> / <code>xn yn zn</code> (titik sebelum / sesudah) <code>az</code> (°) <code>grade</code> (%).<br>
+    Fungsi: <code>round(v,2) abs floor ceil int sqrt pow min max sin cos tan atan2</code> • teks <code>fmt(v,2) pad(no,3) incnum(d,1) upper lower trim len left right mid replace contains starts ends concat num str</code> • kondisi <code>a ? b : c</code> / <code>if(c,a,b)</code>.<br>
+    Contoh deskripsi: templat <code>TOE_{pad(no,3)}</code> → TOE_001, TOE_002 … • <code>STA {jarak:1}</code> • rumus <code>incnum(d, 10)</code> (P009 → P019) • <code>z &gt; 600 ? "ATAS" : "BAWAH"</code>. Contoh Z: <code>z0 - jarak * 0.08</code>.</div>`;
+  // pilihan nomor urut hanya tampil bila rumus/templat memakai variabel no
+  const exprText = (v) => [v.c, v.x, v.y, v.z, ['set', 'pre', 'suf', 'rep'].includes(v.dm) ? v.dt : '', v.dm === 'expr' ? v.d : ''].join(' ');
+  const usesNo = (v) => /\bno\b/.test(exprText(v));
   const fields = [
     { key: 'h', type: 'html', html: help },
     { key: 'c', label: 'Kondisi (opsional) — hanya titik yang memenuhi', value: '', placeholder: 'mis. z > 100 && d == "TOE"' },
@@ -1056,8 +1029,12 @@ export async function editPointsExpr(targets = null, preset = null) {
     { key: 'z', label: 'Z baru =', value: '', placeholder: 'mis. z + 1.5   atau   round(z, 2)' },
     { key: 'dm', label: 'Deskripsi', type: 'select', value: 'keep', options: [{ value: 'keep', label: 'Tidak diubah' }, { value: 'set', label: 'Ganti menjadi' }, { value: 'pre', label: 'Tambah awalan' }, { value: 'suf', label: 'Tambah akhiran' }, { value: 'rep', label: 'Cari & ganti' }, { value: 'expr', label: 'Ekspresi (rumus)' }] },
     { key: 'df', label: 'Cari teks', value: '', show: (v) => v.dm === 'rep' },
-    { key: 'dt', label: 'Teks — boleh berisi {ekspresi}, mis. TOE_{pad(i,3)}', value: '', placeholder: 'mis. CREST  atau  STA {jarak:1}', show: (v) => ['set', 'pre', 'suf', 'rep'].includes(v.dm) },
-    { key: 'd', label: 'Deskripsi baru =', value: '', placeholder: 'mis. upper(d)  atau  "BENCH_" + str(z,0)', show: (v) => v.dm === 'expr' },
+    { key: 'dt', label: 'Teks — boleh berisi {ekspresi}, mis. TOE_{pad(no,3)}', value: '', placeholder: 'mis. CREST  atau  P{no}  atau  STA {jarak:1}', show: (v) => ['set', 'pre', 'suf', 'rep'].includes(v.dm) },
+    { key: 'd', label: 'Deskripsi baru =', value: '', placeholder: 'mis. "BENCH_" + pad(no,2)  atau  incnum(d,1)', show: (v) => v.dm === 'expr' },
+    { key: 'no0', label: 'Nomor urut (no) — mulai', value: 1, type: 'number', step: 'any', show: usesNo },
+    { key: 'nostep', label: 'Langkah (increment)', value: 1, type: 'number', step: 'any', show: usesNo },
+    { key: 'order', label: 'Urutan objek', type: 'select', value: 'sn', options: [{ value: 'sn', label: 'Menurut nomor string' }, { value: 'sel', label: 'Menurut urutan pilih' }], show: (v) => usesNo(v) || /\bns\b/.test(exprText(v)) },
+    { key: 'noreset', label: 'Mulai ulang nomor di tiap objek', type: 'checkbox', value: false, show: usesNo },
     { key: 'pv', type: 'html', html: '<div class="pexinfo muted" style="font-size:12px;min-height:16px"></div>' },
   ];
   let v;

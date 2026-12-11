@@ -2,7 +2,8 @@
 // Murni (tanpa DOM) → diuji di tests/accuracy.mjs.
 // variabel titik: x y z d (deskripsi) i (no. titik) n (jumlah titik) sn jarak (kumulatif) x0 y0 z0 (titik awal) L (panjang string)
 // layer (nama layer) xp yp zp (titik sebelumnya) xn yn zn (titik berikutnya) az (azimuth ke titik berikut, °) grade (% dari titik sebelumnya)
-export const EXPR_VARS = ['x', 'y', 'z', 'd', 'i', 'n', 'sn', 'jarak', 'x0', 'y0', 'z0', 'L', 'layer', 'xp', 'yp', 'zp', 'xn', 'yn', 'zn', 'az', 'grade'];
+// no (nomor urut / increment: mulai + langkah × urutan titik yang diproses) ns (urutan objek 1, 2, …)
+export const EXPR_VARS = ['x', 'y', 'z', 'd', 'i', 'n', 'sn', 'jarak', 'x0', 'y0', 'z0', 'L', 'layer', 'xp', 'yp', 'zp', 'xn', 'yn', 'zn', 'az', 'grade', 'no', 'ns'];
 export const EXPR_FUN = {
   abs: Math.abs, floor: Math.floor, ceil: Math.ceil, sqrt: Math.sqrt, pow: Math.pow, min: Math.min, max: Math.max, PI: Math.PI,
   round: (v, d = 0) => { const k = 10 ** d; return Math.round(v * k) / k; },
@@ -22,6 +23,8 @@ export const EXPR_FUN = {
   concat: (...a) => a.map(v => String(v ?? '')).join(''),
   iff: (c, a, b) => (c ? a : b), if: (c, a, b) => (c ? a : b),
   int: (v) => Math.trunc(+v || 0),
+  // tambah angka terakhir dalam teks, lebar nol di depan dipertahankan: incnum("P009", 1) → "P010", incnum("BM", 1) → "BM1"
+  incnum: (t, k = 1) => { const s = String(t ?? ''), m = /(\d+)(?!.*\d)/.exec(s), a = Math.trunc(+k || 0); if (!m) return s + a; return s.slice(0, m.index) + String(Math.max(0, +m[1] + a)).padStart(m[1].length, '0') + s.slice(m.index + m[1].length); },
 };
 // parser ekspresi kecil (tanpa eval — aman & sesuai CSP): angka, "teks", variabel, fungsi(...), + - * / % ^,
 // perbandingan < > <= >= == !=, && || !, kondisi a ? b : c, kurung
@@ -122,4 +125,39 @@ export function descTemplate(src) {
   }
   if (lit) { const L = lit; parts.push(() => L); }
   return (e) => parts.map(p => p(e)).join('');
+}
+
+// Hitung perubahan titik dari ekspresi tanpa menyentuh data asli (dipakai dialog "Ubah titik dengan ekspresi").
+// tg: [{ item, idxs?, lname? }]; v: { c, x, y, z (rumus), dm: keep|set|pre|suf|rep|expr, dt (templat), df (cari), d (rumus),
+// no0 (mulai, bawaan 1), nostep (langkah, bawaan 1), noreset (mulai ulang tiap objek), order: 'sn' | 'sel' }.
+// Nomor urut `no` hanya bertambah untuk titik yang memenuhi kondisi, berurutan menurut objek lalu titik.
+export function evalPointEdits(tg, v) {
+  const f = {}; for (const k of ['c', 'x', 'y', 'z', 'd']) f[k] = compileExpr(v[k]);
+  const dm = v.dm || 'keep'; if (dm !== 'expr') f.d = null;
+  const tx = ['set', 'pre', 'suf', 'rep'].includes(dm) ? descTemplate(v.dt) : null;
+  const n0 = isFinite(parseFloat(v.no0)) ? parseFloat(v.no0) : 1, st = isFinite(parseFloat(v.nostep)) ? parseFloat(v.nostep) : 1;
+  const list = v.order === 'sel' ? tg.slice() : tg.map((t, j) => [t, j]).sort((a, b) => ((+a[0].item.sn || 0) - (+b[0].item.sn || 0)) || a[1] - b[1]).map(a => a[0]);
+  const out = []; let changed = 0, sample = null, cnt = 0, used = 0;
+  list.forEach((t, oi) => {
+    const P = t.item.pts, n = P.length, cum = [0];
+    for (let k = 1; k < n; k++) cum.push(cum[k - 1] + Math.hypot(P[k][0] - P[k - 1][0], P[k][1] - P[k - 1][1]));
+    if (v.noreset) cnt = 0;
+    const idxs = t.idxs || P.map((_, k) => k), np = P.map(p => p.slice());
+    for (const k of idxs) {
+      const p = P[k]; if (!p) continue;
+      const env = pointEnv(P, k, t.item, t.lname || '', cum); env.no = +(n0 + cnt * st).toFixed(10); env.ns = oi + 1;
+      if (f.c && !f.c(env)) continue;
+      cnt++; used++;
+      const q = np[k];
+      for (const [key, j] of [['x', 0], ['y', 1], ['z', 2]]) if (f[key]) { const r = +f[key](env); if (!isFinite(r)) throw new Error(`${key.toUpperCase()} menghasilkan nilai tidak valid pada string ${t.item.sn} titik ${k + 1}`); q[j] = r; }
+      let dsc = p[3] || '';
+      if (dm === 'set') dsc = tx(env); else if (dm === 'pre') dsc = tx(env) + dsc; else if (dm === 'suf') dsc = dsc + tx(env);
+      else if (dm === 'rep' && v.df) dsc = dsc.split(String(v.df)).join(tx(env));
+      else if (dm === 'expr' && f.d) { const r = f.d(env); dsc = typeof r === 'number' ? (Number.isInteger(r) ? String(r) : String(+r.toFixed(6))) : String(r ?? ''); }
+      if (dm !== 'keep') { q[3] = dsc; if (sample == null) sample = dsc; }
+      if (q[0] !== p[0] || q[1] !== p[1] || (+q[2] || 0) !== (+p[2] || 0) || (q[3] || '') !== (p[3] || '')) changed++;
+    }
+    out.push({ t, np });
+  });
+  return { out, changed, sample, used };
 }

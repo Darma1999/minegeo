@@ -10,7 +10,11 @@
   - Berm pertama meruncing: mulai dari lebar 0 tepat di titik tepi jalan memotong elevasi jenjang, lalu melebar halus sampai lebar penuh. Tidak ada lagi berm yang muncul mendadak atau garis yang patah.
   - Garis jenjang dengan elevasi sama dari dua ruas jalan yang berdekatan (sisi dalam tikungan, serpentin) disambung menjadi satu garis kontur yang halus.
   - Pengaturan baru *Peralihan berm — tinggi (m)*; kosong = ½ interval, 0 = cara lama.
-- **Deskripsi titik dengan ekspresi.** Di *Ubah titik dengan ekspresi*, pilih *Ekspresi (rumus)*, atau tulis templat `{…}` di teks Ganti / Awalan / Akhiran, mis. `TOE_{pad(i,3)}` atau `STA {jarak:1}`. Ada variabel dan fungsi teks baru, dan contoh hasil deskripsi tampil di dialog.
+- **Profil jalan bisa dihaluskan** (*Profil memanjang → Haluskan naik-turun — panjang (m)*). Naik-turun pendek pada profil dihapus; ujung jalan tetap dan grade tidak melebihi batas. Dengan profil halus, jenjang elevasi tetap di jalan lurus ikut lurus dan sejajar jalan. Bila profil naik-turun dalam jarak pendek, panel desain jalan memberi tahu dan menyediakan tombol *Haluskan profil 150 m*. Bawaan 0 (tidak dihaluskan), jadi desain lama tidak berubah sendiri.
+- **Deskripsi titik dengan ekspresi.** Di *Ubah titik dengan ekspresi*, pilih *Ekspresi (rumus)*, atau tulis templat `{…}` di teks Ganti / Awalan / Akhiran, mis. `TOE_{pad(no,3)}` atau `STA {jarak:1}`. Ada variabel dan fungsi teks baru, dan contoh hasil deskripsi tampil di dialog.
+  - **Nomor urut (increment):** variabel `no` dengan nilai *Mulai* dan *Langkah* yang bisa diatur, berlanjut antar string (urut nomor string atau urutan pilih) atau mulai ulang di tiap string. Hanya titik yang memenuhi kondisi yang diberi nomor.
+  - Fungsi `incnum(d, k)` menambah angka terakhir di deskripsi: P009 → P010, BM-001 → BM-006.
+- Teks bantuan alat di status bar dan panel Properti dipersingkat.
 - **Buka folder file di Explorer** dari menu klik kanan layer dan DTM.
 - DTM yang layer sumbernya sudah dihapus tidak lagi memunculkan pesan galat "Minimal 3 titik" setiap kali data berubah; DTM tetap dipertahankan.
 

@@ -30,21 +30,21 @@ let ppick = null;  // { prompt, resolve, prevTool }
 export const getIdentify = () => idInfo;
 
 export const TOOL_INFO = {
-  rect: 'Persegi panjang: klik sudut pertama lalu sudut berlawanan • ketik @dx,dy • opsi T=dari tengah, D=dimensi, R=rotasi, F=fillet • panel parameter bisa digeser • klik kanan / Esc = ulang / selesai',
+  rect: 'Persegi panjang: klik sudut pertama lalu sudut berlawanan • ketik @dx,dy • opsi T=dari tengah, D=dimensi, R=rotasi, F=fillet • Esc = selesai',
   circle: 'Lingkaran: klik pusat lalu jari-jari (atau ketik angka) • opsi 2P, 3P, D=diameter • Esc = selesai',
   arc: 'Busur: 3 titik (awal, di busur, akhir) • opsi P=pusat-awal-akhir, A=arah • Esc = selesai',
-  ll: 'Garis panjang & arah (LL): klik titik awal, lalu gerakkan kursor — panjang, azimuth & grade tampil langsung • kolom panel mengunci panjang / azimuth • ketik 50, 50>135, >90, 5% • C tutup • Enter / klik kanan selesai • Backspace mundur',
+  ll: 'Garis panjang & arah (LL): klik titik awal, gerakkan kursor • ketik 50, 50>135, >90, 5% • C tutup • Backspace mundur • Enter / klik kanan = selesai',
   ngon: 'Poligon beraturan: klik pusat lalu jari-jari • opsi I=inscribed, C=circumscribed, E=dari sisi, ketik angka sisi (mis. 8) sebelum klik',
   ellipse: 'Elips: klik pusat, ujung sumbu pertama, lalu jarak sumbu kedua (atau ketik angka)',
-  select: 'Pilih: klik objek • Shift/Ctrl+klik tambah/kurang • Alt+klik / Alt+seret = batalkan dari seleksi • seret kiri→kanan = di dalam kotak, kanan→kiri = tersentuh • objek terpilih: seret vertex = pindah titik, seret garis = pindah objek, Shift+seret vertex = pindah objek dari vertex itu (snap) • Esc = batal / kosongkan seleksi',
-  orbit: 'Orbit (Surpac): seret kiri = putar • seret kanan = zoom • tombol tengah = geser',
+  select: 'Pilih: klik objek • Shift/Ctrl+klik tambah/kurang • Alt+klik = batal pilih • seret kiri→kanan = di dalam kotak, kanan→kiri = tersentuh • seret vertex = pindah titik, seret garis = pindah objek • Esc = kosongkan',
+  orbit: 'Orbit: seret kiri = putar • seret kanan = zoom • tombol tengah = geser',
   point: 'Gambar titik: klik untuk menambah • K ketik koordinat • Enter / klik kanan = selesai',
   line: 'Gambar garis: klik menambah titik • Backspace hapus titik terakhir • K ketik koordinat • C tutup • Enter / klik kanan = selesai • Esc batal',
   poly: 'Gambar polygon: klik menambah titik • Enter / klik kanan = selesai (otomatis tertutup) • Esc batal',
-  vmove: 'Pindah titik presisi (MV): opsi di panel kanan — seret / klik vertex lalu klik tujuan atau ketik koordinat • Z: ikut snap / tetap / dari DTM • vertex bersambung ikut pindah (topologi) • Shift+seret / seret garis = pindah objek. ',
+  vmove: 'Pindah titik presisi (MV): seret / klik vertex lalu klik tujuan atau ketik koordinat • aturan Z & vertex bersambung di panel kanan • seret garis = pindah objek',
   vins: 'Sisip titik: klik pada segmen garis untuk menambah vertex • tahan & seret = titik baru langsung dipindah (snap)',
   vdel: 'Hapus titik: klik vertex yang akan dihapus',
-  vdup: 'Lanjutkan garis / gandakan titik (LJ): klik vertex — opsi di panel kanan: lanjutkan dari ujung / titik mandiri / cabang, atau gandakan titik di tempat (bisa langsung diseret)',
+  vdup: 'Lanjutkan garis / gandakan titik (LJ): klik vertex — pilihan di panel kanan: lanjut dari ujung, titik mandiri, cabang, atau gandakan titik',
   sdel: 'Hapus segmen: klik pada segmen (seperti GIS) — string terpecah / terbuka',
   brk: 'Break: pilih opsi di panel kanan (di titik / antar 2 vertex / segmen → titik / string → titik), lalu klik garis',
   join: 'Join: klik ujung garis / titik mandiri pertama, lalu berikutnya (berantai). Opsi string sama / antar string di panel kanan',
@@ -53,15 +53,15 @@ export const TOOL_INFO = {
   section: 'Penampang: klik titik A lalu B',
   ppoint: 'Klik titik (snap titik/garis/permukaan berlaku) atau ketik koordinat di baris perintah • Esc = batal',
   tridel: 'Hapus segitiga DTM: klik segitiga, atau seret kotak untuk menghapus banyak segitiga • Ctrl+Z = undo',
-  triadd: 'Tambah segitiga (TA): klik 3 titik (vertex) solid / DTM → segitiga baru; klik berikutnya membentuk segitiga dengan titik pertama & terakhir — klik berurutan di sekeliling lubang • Esc / klik kanan = selesai • Ctrl+Z = undo',
+  triadd: 'Tambah segitiga (TA): klik 3 vertex solid / DTM; klik berikutnya membentuk segitiga dengan titik pertama & terakhir (klik berurutan mengelilingi lubang) • Esc = selesai',
   triflip: 'Balik arah segitiga (TF): klik segitiga solid / DTM untuk membalik arah normalnya • Ctrl+Z = undo',
   pick: 'Klik polygon tertutup untuk dipilih / batal pilih • Enter / Spasi / klik kanan = selesai • Esc = batal',
-  mid: 'Titik tengah (MID): klik titik pertama A lalu titik kedua B (snap vertex / titik / garis) — titik baru dibuat tepat di tengah A–B (X, Y, Z rata-rata) di layer aktif • Backspace = pilih ulang A • Esc = batal / keluar • Enter = selesai',
+  mid: 'Titik tengah (MID): klik titik A lalu B → titik baru di tengah A–B (X, Y, Z rata-rata) di layer aktif • Backspace = pilih ulang A • Esc = keluar',
   identify: 'Identifikasi (ID): klik objek / permukaan — koordinat, string, panjang, luas, kemiringan segmen & permukaan (% dan derajat)',
   pan: 'Geser (PAN): seret kiri untuk menggeser tampilan',
   clip: 'Klip manual: gambar polygon batas, Enter / klik kanan untuk selesai',
-  trim: 'Trim (TR): klik bagian garis yang dibuang — dipotong di garis batas terdekat kiri & kanan • seret garis pagar = trim banyak sekaligus • Shift+klik = extend • Z: ikut kemiringan / tetap / dari batas (panel kanan) • Esc / klik kanan = selesai',
-  extend: 'Extend (EX): klik dekat ujung garis — diperpanjang searah segmen ujung sampai garis batas terdekat • seret garis pagar = extend banyak sekaligus • Shift+klik = trim • Z: ikut kemiringan / tetap / dari batas (panel kanan) • Esc / klik kanan = selesai'
+  trim: 'Trim (TR): klik bagian garis yang dibuang (dipotong di garis batas terdekat) • seret pagar = banyak sekaligus • Shift+klik = extend • aturan Z di panel kanan • Esc = selesai',
+  extend: 'Extend (EX): klik dekat ujung garis → diperpanjang sampai garis batas • seret pagar = banyak sekaligus • Shift+klik = trim • aturan Z di panel kanan • Esc = selesai'
 };
 const DIG = new Set(['point', 'line', 'poly', 'clip', 'measure', 'section']);
 let odrag = null;     // pindah objek: { list, set, base, sx0, sy0, d, moved, click }

@@ -321,6 +321,28 @@ export function vcProfile(VPI, K = { crest: 10, sag: 10 }, Lmin = 10) {
   };
   return { zAt, vc: vc.filter(Boolean), grades: g };
 }
+// Haluskan profil (penghalus Whittaker orde 2, ujung dikunci, lalu batas grade): naik-turun dengan panjang gelombang
+// (lembah → puncak → lembah) ≤ Ls tersisa ≤ 6 %, kecenderungan naik / turun yang jauh lebih panjang tetap.
+// S naik (jarak kira-kira seragam), Ls = panjang penghalusan (m).
+export function smoothProfile(S, Z, Ls = 100, G = Infinity) {
+  const n = Z.length; if (n < 5 || !(Ls > 0)) return Z.slice();
+  const ds = (S[n - 1] - S[0]) / (n - 1), lam = Math.pow(Ls / (Math.PI * Math.max(1e-6, ds)), 4);
+  const w = new Array(n).fill(1); w[0] = w[n - 1] = 1e8;
+  // (W + λ DᵀD) z = W Z — matriks pita simetris (lebar 2), Cholesky pita
+  const A = []; for (let i = 0; i < n; i++) A.push([w[i], 0, 0]);   // A[i][k] = elemen (i, i+k)
+  for (let i = 0; i + 2 < n; i++) { const c = [1, -2, 1]; for (let a = 0; a < 3; a++) for (let b = a; b < 3; b++) A[i + a][b - a] += lam * c[a] * c[b]; }
+  const L = A.map(r => r.slice());
+  for (let i = 0; i < n; i++) {
+    for (let k = 1; k <= 2 && i - k >= 0; k++) { let v = L[i - k][k]; for (let m = 1; m + k <= 2 && i - k - m >= 0; m++) v -= L[i - k - m][m] * L[i - k - m][m + k]; L[i - k][k] = v / L[i - k][0]; }
+    let d = A[i][0]; for (let k = 1; k <= 2 && i - k >= 0; k++) d -= L[i - k][k] * L[i - k][k] * L[i - k][0];
+    L[i][0] = d;
+  }
+  const y = Z.map((z, i) => w[i] * z);
+  for (let i = 0; i < n; i++) for (let k = 1; k <= 2 && i - k >= 0; k++) y[i] -= L[i - k][k] * y[i - k];
+  for (let i = 0; i < n; i++) y[i] /= L[i][0];
+  for (let i = n - 1; i >= 0; i--) for (let k = 1; k <= 2 && i + k < n; k++) y[i] -= L[i][k] * y[i + k];
+  return isFinite(G) ? gradeClip(S, y, G, true, true) : y;
+}
 // sederhanakan profil (s,z) menjadi VPI
 export function profileVPI(S, Z, tol = 0.1) { const P = S.map((s, i) => [s, Z[i]]); return simplifyIdx(P, tol).map(i => P[i]); }
 // OPTIMASI profil (dynamic programming): minimalkan galian/timbunan dengan grade maks, ujung tetap / bebas

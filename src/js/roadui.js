@@ -18,7 +18,7 @@ export const RW = {
   open: false, src: null, res: null, err: '', follow: true, preview: true, sta: 0,
   inp: { vehicle: 'hd785', speed: 30, lanes: 2, surface: 'gravel', veh: {}, ...(L0.inp || {}) },
   man: { ...(L0.man || {}) },
-  cfg: { interval: 5, tol: 0.25, mode: 'crown', superOn: true, widen: true, profMode: 'string', grade: 8, zs: '', zeMode: 'string', swell: 1.2,
+  cfg: { interval: 5, tol: 0.25, mode: 'crown', superOn: true, widen: true, profMode: 'string', profSmooth: 0, grade: 8, zs: '', zeMode: 'string', swell: 1.2,
     cutBench: true, fillBench: true, cutRows: [{ h: 10, a: 60, w: 5 }], fillRows: [{ h: 10, a: 37, w: 5 }], cutA: 60, fillA: 37, maxD: 150,
     bund: 'fill', ditch: 'cut', ditchD: 1, ditchW: 3, ditchB: 1, dtm: '', straighten: 'off', benchMode: 'rel', benchRef: 0, benchHc: 10, benchHf: 10, benchMinH: 1, benchTaper: '', fillMaxH: 30, wallA: 70, autoFix: false, ...(L0.cfg || {}),
     ew: { ...EW.EW_DEF, factor: '', ...((L0.cfg || {}).ew || {}) },
@@ -90,7 +90,8 @@ function compute0(ovr) {
   // profil
   const G = P.maxGrade / 100, K = { crest: P.Kc, sag: P.Ks }, Lvc = Math.max(10, P.V / 2);
   const zs = c.zs !== '' && isFinite(+c.zs) ? +c.zs : src.at(0);
-  let prof, profInfo = '', noFillBad = null;
+  let prof, profInfo = '', noFillBad = null, smInfo = '';
+  const smoothNote = (Z0, Z1) => { let m = 0; for (let i = 0; i < Z0.length; i++) m = Math.max(m, Math.abs(Z1[i] - Z0[i])); return ` • dihaluskan ${fmt(+c.profSmooth, 0)} m (ΔZ maks ${fmt(m, 2)} m)`; };
   if (c.profMode === 'grade') { const g = (+c.grade || 0) / 100; prof = (s) => zs + g * s; profInfo = `grade tetap ${fmt(+c.grade, 2)} %`; }
   else if (c.profMode === 'optimal' || c.profMode === 'balance' || c.profMode === 'ground' || c.profMode === 'nofill') {
     const iv = Math.max(5, +c.interval || 5), Ss = []; for (let s = 0; s < AL.length; s += iv) Ss.push(s); Ss.push(AL.length);
@@ -111,12 +112,15 @@ function compute0(ovr) {
       let lo = -0.9, hi = 0.9; for (let k = 0; k < 14; k++) { const m = (lo + hi) / 2, Zm = RE.optimizeProfile(Ss, zg, { ...opt, wCut: 1 + m, wFill: 1 - m, dz: 0.1 }); if (!Zm) break; Z = Zm; if (vol(Zm) > 0) lo = m; else hi = m; }
     }
     if (!Z) { RW.err = `Profil tidak bisa dibuat: beda tinggi terlalu besar untuk grade ${P.maxGrade} % pada panjang ${fmt(AL.length, 0)} m`; Z = RE.gradeClip(Ss, Ss.map(s => src.at(s)), G, true, false); }
+    if (c.profMode !== 'nofill' && +c.profSmooth > 0) { const Z0 = Z; Z = RE.smoothProfile(Ss, Z, +c.profSmooth, G); smInfo = smoothNote(Z0, Z); }
     const vp = c.profMode === 'nofill' ? null : RE.vcProfile(RE.profileVPI(Ss, Z, 0.1), K, Lvc);
     if (vp) prof = vp.zAt; else { const Zn = Z; prof = (s) => { let i = Math.min(Ss.length - 2, Math.max(0, Math.floor(s / iv))); while (i > 0 && Ss[i] > s) i--; while (i < Ss.length - 2 && Ss[i + 1] < s) i++; const t = (s - Ss[i]) / Math.max(1e-9, Ss[i + 1] - Ss[i]); return Zn[i] + (Zn[i + 1] - Zn[i]) * Math.max(0, Math.min(1, t)); }; }
     profInfo = c.profMode === 'nofill' ? `tanpa timbunan (galian penuh)${noFillBad.length ? ` — ${noFillBad.length} titik tidak bisa dipenuhi kelandaian` : ''}` : c.profMode === 'ground' ? `ikut tanah asli • ${vp.vc.length} lengkung vertikal` : `optimal${c.profMode === 'balance' ? ' seimbang' : ''} • ${vp.vc.length} lengkung vertikal`;
   } else {
     const Sx = [], Zx = []; const step = Math.max(2, AL.length / 600); for (let s = 0; s < AL.length; s += step) { Sx.push(s); Zx.push(src.at(s)); } Sx.push(AL.length); Zx.push(src.at(AL.length));
     if (c.zs !== '' && isFinite(+c.zs)) { const dz0 = zs - Zx[0]; for (let i = 0; i < Zx.length; i++) Zx[i] += dz0; }
+    // haluskan: batas grade = maks(grade desain, grade garis) agar ujung tetap tercapai
+    if (+c.profSmooth > 0) { let g0 = G; for (let i = 1; i < Zx.length; i++) g0 = Math.max(g0, Math.abs(Zx[i] - Zx[i - 1]) / Math.max(1e-9, Sx[i] - Sx[i - 1])); const Z0 = Zx.slice(), Zs = RE.smoothProfile(Sx, Zx, +c.profSmooth, g0); Zx.splice(0, Zx.length, ...Zs); smInfo = smoothNote(Z0, Zx); }
     const vp = RE.vcProfile(RE.profileVPI(Sx, Zx, 0.05), K, Lvc); prof = vp.zAt; profInfo = `ikut Z string • ${vp.vc.length} lengkung vertikal`;
   }
   const T = {
@@ -138,7 +142,7 @@ function compute0(ovr) {
   catch (e) { RW.err = 'Koridor gagal: ' + e.message; return null; }
   let ew = null; try { ew = EW.analyzeEarthwork(C, T, ewOpts(c), +c.swell || 1); } catch (e) { console.warn('analisa earthwork', e); }
   let rv = null; try { rv = RV.reviewRoad({ P, AL, C, prof, T, ew, cfg: c }, c.rv || {}); } catch (e) { console.warn('tinjauan desain', e); }
-  const res = { P, AL, C, prof, profInfo, T, zAt, dtm: d, ew, rv, noFillBad, cfg: c };
+  const res = { P, AL, C, prof, profInfo: profInfo + smInfo, waves: profWaves(prof, AL.length), T, zAt, dtm: d, ew, rv, noFillBad, cfg: c };
   RW.res = res;
   return res;
 }
@@ -195,6 +199,14 @@ const sel = (k, v, opts) => `<select data-k="${k}">${opts.map(([a, b]) => `<opti
 const num = (k, v, extra = '') => `<input type="number" step="any" data-k="${k}" value="${v ?? ''}" ${extra}>`;
 const chk = (k, v, lbl, t = '') => `<label class="rc" title="${esc(t)}"><input type="checkbox" data-k="${k}" ${v ? 'checked' : ''}> ${lbl}</label>`;
 const rowsTab = (key, rows, abs) => `<table class="rtab"><tr><th>#</th>${abs ? '' : '<th>Tinggi (m)</th>'}<th>Sudut (°)</th><th>Berm (m)</th><th></th></tr>${rows.map((r, i) => `<tr><td>${i + 1}</td>${abs ? '' : `<td><input type="number" step="any" data-row="${key}:${i}:h" value="${r.h}"></td>`}<td><input type="number" step="any" data-row="${key}:${i}:a" value="${r.a}"></td><td><input type="number" step="any" data-row="${key}:${i}:w" value="${r.w}"></td><td>${rows.length > 1 ? `<button class="ib" data-del="${key}:${i}" title="Hapus jenjang">✕</button>` : ''}</td></tr>`).join('')}</table><button class="chip" data-add="${key}">+ Jenjang</button> <span class="muted small">jenjang terakhir diulang sampai menembus tanah</span>`;
+// naik-turun pendek pada profil: puncak / lembah berurutan berjarak < 250 m dengan beda tinggi ≥ 1 m. Pada jalan seperti ini
+// garis jenjang elevasi tetap ikut maju-mundur (berkelok) walaupun jalannya lurus.
+function profWaves(prof, len) {
+  const st = 5, ext = []; let pg = 0;
+  for (let s = st; s <= len; s += st) { const g = prof(s) - prof(s - st); if (Math.abs(g) < 1e-3) continue; if (pg && Math.sign(g) !== Math.sign(pg)) ext.push([s - st, prof(s - st)]); pg = g; }
+  let n = 0, amp = 0; for (let i = 1; i < ext.length; i++) { const d = Math.abs(ext[i][1] - ext[i - 1][1]); if (ext[i][0] - ext[i - 1][0] < 250 && d >= 1) { n++; amp = Math.max(amp, d); } }
+  return { n, amp };
+}
 // jenjang elevasi tetap pada jalan bergrade: garis jenjang datar pasti menyerong terhadap jalan (geometri, bukan galat):
 // offset kaki lereng pertama berubah g / tan(a) per meter jalan → sudut atan(g / tan a). Ditampilkan apa adanya, pilihan tetap di pengguna.
 function absSkewNote(R, c) {
@@ -203,7 +215,9 @@ function absSkewNote(R, c) {
   const minA = (rows, a0) => rows && rows.length ? Math.min(...rows.map(r => +r.a || 45)) : a0;
   const ang = (a) => Math.atan(g / Math.tan(Math.max(1, Math.min(89.9, a)) * Math.PI / 180)) * 180 / Math.PI;
   const aF = ang(c.fillBench ? minA(c.fillRows, 37) : +c.fillA || 37), aC = ang(c.cutBench ? minA(c.cutRows, 60) : +c.cutA || 60);
-  return `<div class="rwarn small">⚠ Grade jalan sampai ${fmt(g * 100, 1)} %: garis jenjang datar (elevasi tetap) menyerong ±${fmt(aF, 1)}° di timbunan dan ±${fmt(aC, 1)}° di galian terhadap jalan — itu geometri jenjang datar pada jalan menanjak, bukan galat. Tiap berm meruncing dan menyatu ke tepi jalan di tempat jalan memotong elevasinya, dan jenjang berdekatan dengan elevasi sama disambung. Bila ingin garis jenjang sejajar jalan, pilih <b>Ikut elevasi jalan</b>.</div>`;
+  const W = R.waves, wv = W && W.n && !(+c.profSmooth > 0) && c.profMode !== 'grade' && c.profMode !== 'nofill'
+    ? `<br>Profil naik-turun ${W.n}× dalam jarak pendek (beda tinggi sampai ${fmt(W.amp, 1)} m), jadi garis jenjang datar ikut berkelok walau jalannya lurus. <button class="chip" data-a="smooth150">Haluskan profil 150 m</button>` : '';
+  return `<div class="rwarn small">⚠ Grade jalan sampai ${fmt(g * 100, 1)} %: garis jenjang datar menyerong ±${fmt(aF, 1)}° (timbunan) dan ±${fmt(aC, 1)}° (galian) terhadap jalan — geometri jenjang datar pada jalan menanjak, bukan galat. Untuk garis sejajar jalan pilih <b>Ikut elevasi jalan</b>.${wv}</div>`;
 }
 let openSec = { veh: true, al: false, prof: false, sec: false, out: false };
 export function render() {
@@ -271,6 +285,7 @@ export function render() {
         <label class="rf">Profil ${sel('cfg.profMode', c.profMode, [['string', 'Ikut Z garis (+ lengkung vertikal)'], ['optimal', 'Optimal — galian / timbunan minimum'], ['balance', 'Optimal seimbang (cut = fill)'], ['ground', 'Ikut tanah asli (selisih di as minimum)'], ['nofill', 'Tanpa timbunan (galian penuh)'], ['grade', 'Grade tetap']])}</label>
         ${c.profMode === 'grade' ? `<label class="rf">Grade (%) — negatif turun ${num('cfg.grade', c.grade)}</label>` : ''}
         <label class="rf">Z awal (kosong = dari garis) ${num('cfg.zs', c.zs)}</label>
+        ${c.profMode !== 'grade' && c.profMode !== 'nofill' ? `<label class="rf" title="Menghapus naik-turun pendek pada profil; ujung tetap, grade tidak melebihi batas. Dengan profil halus, jenjang datar di jalan lurus ikut lurus. 0 = tidak">Haluskan naik-turun — panjang (m) ${num('cfg.profSmooth', c.profSmooth, 'placeholder="0 = tidak"')}</label>` : ''}
         ${['optimal', 'balance', 'ground', 'nofill'].includes(c.profMode) ? `<label class="rf">Z akhir ${sel('cfg.zeMode', c.zeMode, [['string', 'Tetap = Z ujung garis'], ['free', 'Bebas (dioptimalkan)']])}</label>` : ''}
         <label class="rf">Faktor kembang (swell) ${num('cfg.swell', c.swell)}</label>
       </div>
@@ -290,10 +305,10 @@ export function render() {
         <label class="rf">Elevasi jenjang ${sel('cfg.benchMode', c.benchMode, [['rel', 'Ikut elevasi jalan (ΔZ tetap dari tepi jalan)'], ['abs', 'Elevasi tetap — jenjang datar (ref + n × interval)']])}</label>
         ${c.benchMode === 'abs' ? `<label class="rf">Elevasi acuan (m) ${num('cfg.benchRef', c.benchRef)}</label>
         <label class="rf">Interval elevasi galian (m) ${num('cfg.benchHc', c.benchHc)}</label><label class="rf">Interval elevasi timbunan (m) ${num('cfg.benchHf', c.benchHf)}</label>
-        <label class="rf" title="Berm pertama mulai dari lebar 0 tepat di titik tepi jalan memotong elevasi jenjang, lalu melebar halus sampai lebar penuh saat lereng pertama setinggi nilai ini. Kosong = ½ interval. 0 = cara lama (tinggi min lereng pertama, berm muncul mendadak)">Peralihan berm — tinggi (m) ${num('cfg.benchTaper', c.benchTaper, 'placeholder="½ interval"')}</label>
-        ${c.benchTaper !== '' && c.benchTaper != null && +c.benchTaper === 0 ? `<label class="rf" title="Bila sisa tinggi dari tepi jalan ke elevasi jenjang terdekat lebih kecil dari ini, lereng pertama langsung ke elevasi jenjang berikutnya">Tinggi min lereng pertama (m) ${num('cfg.benchMinH', c.benchMinH)}</label>` : ''}` : ''}
+        <label class="rf" title="Berm pertama mulai dari lebar 0 di tepi jalan dan mencapai lebar penuh saat lereng pertama setinggi nilai ini. Kosong = ½ interval, 0 = tanpa peralihan">Peralihan berm — tinggi (m) ${num('cfg.benchTaper', c.benchTaper, 'placeholder="½ interval"')}</label>
+        ${c.benchTaper !== '' && c.benchTaper != null && +c.benchTaper === 0 ? `<label class="rf" title="Sisa tinggi ke elevasi jenjang terdekat yang lebih kecil dari ini dilewati: lereng pertama langsung ke elevasi berikutnya">Tinggi min lereng pertama (m) ${num('cfg.benchMinH', c.benchMinH)}</label>` : ''}` : ''}
       </div>
-      <p class="muted small">${c.benchMode === 'abs' ? `Crest / berm tepat di elevasi ${fmt(+c.benchRef || 0, 1)} ± n × interval (garis datar). Di tempat jalan memotong elevasi jenjang, berm meruncing dan menyatu ke tepi jalan; jenjang berdekatan dengan elevasi sama disambung jadi satu garis halus.` : 'Tinggi jenjang dihitung dari tepi jalan, jadi crest / toe ikut naik-turun sejajar jalan (ramp).'}</p>${absSkewNote(R, c)}
+      ${absSkewNote(R, c)}
       <div class="rrec"><button class="btn" data-a="slopeRec">Rekomendasi lereng…</button><span class="muted small">sudut batter, tinggi jenjang & lebar berm ideal dari material dan FK target — dihitung sebelum generate</span></div>
       <div class="rsides"><div class="rside"><b>Lereng GALIAN</b> ${chk('cfg.cutBench', c.cutBench, 'berjenjang')}${c.cutBench ? rowsTab('cut', c.cutRows, c.benchMode === 'abs') : `<label class="rf">Sudut (°) ${num('cfg.cutA', c.cutA)}</label>`}</div>
       <div class="rside"><b>Lereng TIMBUNAN</b> ${chk('cfg.fillBench', c.fillBench, 'berjenjang')}${c.fillBench ? rowsTab('fill', c.fillRows, c.benchMode === 'abs') : `<label class="rf">Sudut (°) ${num('cfg.fillA', c.fillA)}</label>`}</div></div>
@@ -382,6 +397,7 @@ async function onClick(e) {
   else if (a === 'report') report();
   else if (a === 'ewreport') ewReport();
   else if (a === 'slopeRec') slopeRec();
+  else if (a === 'smooth150') { RW.cfg.profSmooth = 150; openSec.prof = true; save(); render(); }
   else if (a === 'rvreport') rvReport();
   else if (a === 'route') routeTool();
 }

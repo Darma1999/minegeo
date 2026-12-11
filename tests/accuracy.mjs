@@ -1780,6 +1780,45 @@ sec('48. Ekspresi titik: deskripsi dengan rumus & templat {…}');
   checkTrue(`Templat salah memberi pesan jelas ("${err}")`, /\{z \+\}/.test(err));
   let err2 = ''; try { EXPR.compileExpr('d.length'); } catch (x) { err2 = x.message; }
   checkTrue(`Ekspresi tetap aman: akses ".nama" ditolak (${err2})`, err2.length > 0);
+  // increment: nomor urut lintas objek, mulai & langkah, kondisi, mulai ulang per objek, incnum
+  const A2 = { sn: 2, pts: [[0, 0, 10, 'TOE'], [1, 0, 11, 'CREST'], [2, 0, 12, 'TOE']] }, A1 = { sn: 1, pts: [[5, 5, 9, 'TOE'], [6, 5, 9, 'TOE']] };
+  const ds = (r) => r.out.map(o => o.t.item.sn + ':' + o.np.map(p => p[3]).join(',')).join(' | ');
+  const r1 = EXPR.evalPointEdits([{ item: A2 }, { item: A1 }], { dm: 'set', dt: 'P{pad(no,3)}', no0: 10, nostep: 5 });
+  checkTrue(`Increment lintas string menurut nomor string (mulai 10, langkah 5): ${ds(r1)}`, ds(r1) === '1:P010,P015 | 2:P020,P025,P030');
+  const r2 = EXPR.evalPointEdits([{ item: A2 }, { item: A1 }], { c: 'd == "TOE"', dm: 'expr', d: '"T" + no', order: 'sel', noreset: true });
+  checkTrue(`Increment hanya titik yang memenuhi kondisi, urutan pilih, mulai ulang per objek: ${ds(r2)}`, ds(r2) === '2:T1,CREST,T2 | 1:T1,T2');
+  checkTrue('incnum: P009+1 → P010, BM-001+5 → BM-006, BM+1 → BM1', EXPR.EXPR_FUN.incnum('P009', 1) === 'P010' && EXPR.EXPR_FUN.incnum('BM-001', 5) === 'BM-006' && EXPR.EXPR_FUN.incnum('BM', 1) === 'BM1');
+  const r3 = EXPR.evalPointEdits([{ item: A1 }], { z: 'z + no', no0: 0, nostep: 0.5 });
+  checkTrue('Nomor urut dipakai di rumus Z (z + no, langkah 0,5)', r3.out[0].np[0][2] === 9 && r3.out[0].np[1][2] === 9.5 && A1.pts[1][2] === 9);
+}
+
+sec('49. Profil dihaluskan: naik-turun pendek hilang, jenjang elevasi tetap lurus di jalan lurus');
+{
+  // profil gigi gergaji (naik-turun ±4,5 m tiap ±110 m) di atas tren naik 3 %
+  const S = [], Z = []; for (let s = 0; s <= 1500; s += 5) { S.push(s); Z.push(100 + 0.03 * s + 4.5 * Math.sin(s / 35)); }
+  const Zs = RE.smoothProfile(S, Z, 300, 0.146);
+  let rev = (A) => { let n = 0, pg = 0; for (let i = 1; i < A.length; i++) { const g = A[i] - A[i - 1]; if (Math.abs(g) < 1e-4) continue; if (pg && Math.sign(g) !== Math.sign(pg)) n++; pg = g; } return n; };
+  const mid = (A) => A.slice(60, -60);
+  checkTrue(`Naik-turun hilang di luar 300 m ujung (${rev(mid(Z))} → ${rev(mid(Zs))} pembalikan grade)`, rev(mid(Z)) >= 4 && rev(mid(Zs)) === 0);
+  check('Ujung awal tetap', Z[0], Zs[0], 1e-6, 'm'); check('Ujung akhir tetap', Z.at(-1), Zs.at(-1), 1e-6, 'm');
+  let gm = 0; for (let i = 1; i < Zs.length; i++) gm = Math.max(gm, Math.abs(Zs[i] - Zs[i - 1]) / 5); checkTrue(`Grade tidak melebihi batas (${(gm * 100).toFixed(2)} % ≤ 14,6 %)`, gm <= 0.146 + 1e-9);
+  let dt = 0; for (let i = 60; i < S.length - 60; i++) dt = Math.max(dt, Math.abs(Zs[i] - (100 + 0.03 * S[i]))); checkTrue(`Kecenderungan panjang (grade 3 %) tetap (simpangan ${dt.toFixed(2)} m < 1,5 m)`, dt < 1.5);
+  // jalan lurus di lereng bukit datar-miring: garis jenjang elevasi tetap dengan profil gigi gergaji vs dihaluskan
+  const P = RE.designParams({ vehicle: 'hd785', speed: 30 }), zG = (x, y) => 100 + 0.55 * y;
+  const AL = RE.fitAlignment([[0, 0], [1500, 0]], 40, { Rmin: 40 });
+  const prof = (ZZ) => (s) => { const i = Math.max(0, Math.min(S.length - 2, Math.floor(s / 5))), t = (s - S[i]) / 5; return ZZ[i] + (ZZ[i + 1] - ZZ[i]) * Math.max(0, Math.min(1, t)); };
+  const T = { W: 20, bund: 'none', bundH: 0, ditch: 'none', cut: { rows: [{ h: 10, a: 60, w: 5 }], lev: { ref: 0, H: 10, minH: 0, taper: 5 } }, fill: { rows: [{ h: 10, a: 37, w: 5 }], lev: { ref: 0, H: 10, minH: 0, taper: 5 } }, maxD: 120 };
+  const wav = (ZZ) => { const C = RE.buildCorridor({ AL, zAt: zG, P, T, profile: prof(ZZ), interval: 5 }); let worst = 0, n = 0;
+    for (const f of C.feats) { if (!/^(CREST|TOE)/.test(f.code) || f.minor) continue; const P2 = f.pts.filter(p => p[0] > 300 && p[0] < 1200); if (P2.length < 8) continue; n++;
+      // simpangan dari garis lurus (regresi y terhadap x)
+      const mx = P2.reduce((a, p) => a + p[0], 0) / P2.length, my = P2.reduce((a, p) => a + p[1], 0) / P2.length; let sxy = 0, sxx = 0; for (const p of P2) { sxy += (p[0] - mx) * (p[1] - my); sxx += (p[0] - mx) ** 2; } const b = sxy / sxx;
+      for (const p of P2) worst = Math.max(worst, Math.abs(p[1] - (my + b * (p[0] - mx)))); }
+    return { worst, n }; };
+  // jalan lurus tanpa kecenderungan naik (rata-rata datar) dengan naik-turun ±4,5 m → jenjang datar seharusnya sejajar jalan
+  const Zf = S.map(s => 105 + 4.5 * Math.sin(s / 35)), Zfs = RE.smoothProfile(S, Zf, 300, 0.146);
+  const w0 = wav(Zf), w1 = wav(Zfs);
+  checkTrue(`Garis jenjang dengan profil gigi gergaji berkelok (simpangan ${w0.worst.toFixed(2)} m)`, w0.worst > 3);
+  checkTrue(`Garis jenjang dengan profil dihaluskan lurus (simpangan ${w1.worst.toFixed(2)} m, ${w1.n} garis)`, w1.worst < 0.5 && w1.n >= 2);
 }
 
 const pass = R.filter(r => r.ok).length;
