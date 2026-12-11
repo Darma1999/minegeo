@@ -1,4 +1,4 @@
-## MineGeo 6.5.6
+## MineGeo 6.5.7
 
 - **Desain jalan otomatis: garis lereng lebih rapi dan spike DTM jauh berkurang.**
   - Garis daylight tidak lagi memotong tepi jalan atau kaki tanggul.
@@ -27,6 +27,10 @@
   - Nama layer, string, DTM, solid dan teks tata letak buatan Anda tidak pernah diterjemahkan. Alias perintah sama di kedua bahasa.
   - Jendela aktivasi lisensi tetap berbahasa Indonesia.
   - README tersedia juga dalam bahasa Inggris (README.en.md).
+
+## MineGeo 6.5.6
+
+- Nomor WhatsApp bantuan dan lisensi diganti menjadi **085706760859** (layar lisensi dan menu Tentang).
 
 ## MineGeo 6.5.5
 
