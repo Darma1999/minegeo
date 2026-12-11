@@ -127,7 +127,7 @@ ipcMain.handle('lisensi:aktifkan', async (_e, kode) => {
 });
 ipcMain.handle('lisensi:buka', async (_e, apa) => {
   const url = apa === 'wa'
-    ? 'https://wa.me/6281249272083?text=' + encodeURIComponent('Halo Mine Software, saya butuh bantuan lisensi MineGeo.')
+    ? 'https://wa.me/6285706760859?text=' + encodeURIComponent('Halo Mine Software, saya butuh bantuan lisensi MineGeo.')
     : 'https://darma1999.github.io/website_ds/#minegeo';
   shell.openExternal(url);
 });

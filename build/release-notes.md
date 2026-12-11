@@ -1,3 +1,7 @@
+## MineGeo 6.5.6
+
+- Nomor WhatsApp bantuan dan lisensi diganti menjadi **085706760859** (layar lisensi dan menu Tentang).
+
 ## MineGeo 6.5.5
 
 - **Operasi boolean solid** (menu Solid → Boolean), seperti di Surpac / Vulcan / Deswik:

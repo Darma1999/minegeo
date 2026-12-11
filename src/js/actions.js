@@ -2648,7 +2648,7 @@ export async function about() {
     <div class="about-logo"></div>
     <h3>MineGeo <small>v${esc(ver)}</small></h3>
     <p>Aplikasi desktop survey &amp; perencanaan tambang: string, DTM, kontur, volume, penampang dan 3D.</p>
-    <p>Author: Darma Setiawan<br>WA: 081249272083<br>Email: darma.setiawan@gorontalominerals.com</p>
+    <p>Author: Darma Setiawan<br>WA: 085706760859<br>Email: darma.setiawan@gorontalominerals.com</p>
     <p class="muted">Gratis • berjalan offline di Windows 10/11 • Lisensi GPL-3.0</p>
     <p class="muted small">Membaca DWG memakai LibreDWG (GPL-3.0, Free Software Foundation) melalui libredwg-web.</p>
   </div>`);
