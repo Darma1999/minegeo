@@ -4,6 +4,8 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 MineGeo is an offline Windows desktop app (Electron + Three.js) for mine surveying & planning, modelled on Surpac (strings, DTM, volumes, sections) with AutoCAD-style drawing/command line. **All UI text, comments, commit messages and docs are in Bahasa Indonesia** — keep it that way.
 
+**Every new or changed feature must ship in both display languages (Bahasa Indonesia + English)** — this is a standing user requirement. Write UI text in Indonesian (it is the dictionary key) and add the English translation to `src/js/lang/en.js` in the same change; see the checklist in "Bahasa tampilan" below.
+
 ## Commands
 
 ```bash
@@ -71,7 +73,13 @@ npm run dist                # bundle + electron-builder NSIS installer (Windows 
 - Each layer can be linked to its own file (Surpac-style, `layerfile.js`); "dirty" state is tracked per layer and per DTM.
 - `tools/surpac_data_studio_pro_v3.py` is an optional Python helper launched via `py:run`, not part of the build.
 
-## Bahasa tampilan (i18n, bertahap)
+## Bahasa tampilan (i18n)
+**Wajib untuk setiap fitur baru / perubahan teks (permintaan tetap pengguna):**
+1. Teks tampilan ditulis dalam bahasa Indonesia seperti biasa; terjemahan Inggris ditambahkan ke `src/js/lang/en.js` di commit yang sama — teks statis sebagai entri kamus, teks dengan nilai dinamis (`${…}`) sebagai pola di `PATTERNS` (pola spesifik di awal daftar, pola umum pendek di akhir).
+2. Teks yang dibuat di modul hitung lalu dipotong / digabung → bungkus `trS()`; laporan HTML yang dicetak → `trHtml()`; kanvas UI baru → `i18nCanvas(ctx)`; angka / tanggal tampilan → `toLocaleString(numLoc(), …)`; data pengguna → `data-noi18n` / `.lname`.
+3. Periksa: `node scripts/i18n-scan.mjs <file.js …>` (daftar teks yang belum ada di kamus; abaikan nama class / font / selektor), `npm test` (sec 46), lalu jalankan aplikasi dalam English dan pastikan dialog / panel baru tidak menyisakan teks Indonesia.
+4. Catatan rilis & README: tulis di `build/release-notes.md` dan `README.md`, lalu baris yang sama dalam bahasa Inggris di `README.en.md`.
+
 - `src/js/i18n.js`: `t(teksIndonesia, vars?)` — teks Indonesia adalah kunci; kamus per bahasa di `src/js/lang/<kode>.js` (sekarang `en`). Teks yang belum ada di kamus tampil apa adanya (Indonesia). Bahasa disimpan di `localStorage['mg-lang']`; ganti bahasa memanggil `setLang()` + `emit('lang')` → `rebuildLangUI()` di app.js membangun ulang menubar & toolbar. Di app.js fungsi ini diimpor sebagai `tr` (nama `t` sering dipakai variabel lokal).
 - Data `MENUS` / `TOOLBAR` tetap berbahasa Indonesia (juga kunci tampil/sembunyi toolbar `dataset.name`); terjemahan dilakukan saat ditampilkan.
 - `node scripts/i18n-extract.mjs en` mencetak teks yang belum diterjemahkan (isi MENUS/TOOLBAR + semua `t('…')` / `tr('…')` literal). Uji akurasi sec 46 gagal bila ada yang belum masuk kamus — setiap teks baru yang dibungkus `t()` wajib ditambahkan ke `lang/en.js`.
