@@ -4,6 +4,7 @@ const { contextBridge, ipcRenderer, webUtils } = require('electron');
 contextBridge.exposeInMainWorld('mg', {
   openFiles: (opts) => ipcRenderer.invoke('file:open', opts),
   readFile: (p) => ipcRenderer.invoke('file:read', p),
+  revealFile: (p) => ipcRenderer.invoke('file:reveal', p),
   openBinary: (opts) => ipcRenderer.invoke('file:openBinary', opts),
   readBinary: (p) => ipcRenderer.invoke('file:readBinary', p),
   readText: (p) => ipcRenderer.invoke('file:readText', p),

@@ -20,7 +20,7 @@ export const RW = {
   man: { ...(L0.man || {}) },
   cfg: { interval: 5, tol: 0.25, mode: 'crown', superOn: true, widen: true, profMode: 'string', grade: 8, zs: '', zeMode: 'string', swell: 1.2,
     cutBench: true, fillBench: true, cutRows: [{ h: 10, a: 60, w: 5 }], fillRows: [{ h: 10, a: 37, w: 5 }], cutA: 60, fillA: 37, maxD: 150,
-    bund: 'fill', ditch: 'cut', ditchD: 1, ditchW: 3, ditchB: 1, dtm: '', straighten: 'off', benchMode: 'rel', benchRef: 0, benchHc: 10, benchHf: 10, benchMinH: 1, fillMaxH: 30, wallA: 70, autoFix: false, ...(L0.cfg || {}),
+    bund: 'fill', ditch: 'cut', ditchD: 1, ditchW: 3, ditchB: 1, dtm: '', straighten: 'off', benchMode: 'rel', benchRef: 0, benchHc: 10, benchHf: 10, benchMinH: 1, benchTaper: '', fillMaxH: 30, wallA: 70, autoFix: false, ...(L0.cfg || {}),
     ew: { ...EW.EW_DEF, factor: '', ...((L0.cfg || {}).ew || {}) },
     rv: { ...RV.RV_DEF, ...((L0.cfg || {}).rv || {}) },
     rec: { cutMat: 'hardsoil', ...EW.MAT_CUT.hardsoil, fillMat: 'compact', phiF: EW.MAT_FILL.compact.phi, hc: 10, hf: 10, Ht: '', ...((L0.cfg || {}).rec || {}) } },
@@ -128,8 +128,10 @@ function compute0(ovr) {
   // jenjang datar di elevasi tetap (ref + n·interval) atau relatif terhadap tepi jalan (ΔZ tetap)
   if (c.benchMode === 'abs') {
     const ref = isFinite(+c.benchRef) ? +c.benchRef : 0, minH = Math.max(0, +c.benchMinH || 0);
-    if (T.cut.rows) T.cut.lev = { ref, H: Math.max(0.1, +c.benchHc || 10), minH };
-    if (T.fill.rows) T.fill.lev = { ref, H: Math.max(0.1, +c.benchHf || 10), minH };
+    // peralihan berm: tinggi lereng pertama saat berm mencapai lebar penuh (kosong = ½ interval; 0 = cara lama dengan tinggi min)
+    const tp = (H) => c.benchTaper === '' || c.benchTaper == null ? H / 2 : Math.max(0, Math.min(H, +c.benchTaper || 0));
+    if (T.cut.rows) { const H = Math.max(0.1, +c.benchHc || 10); T.cut.lev = { ref, H, minH, taper: tp(H) }; }
+    if (T.fill.rows) { const H = Math.max(0.1, +c.benchHf || 10); T.fill.lev = { ref, H, minH, taper: tp(H) }; }
   }
   let C;
   try { C = RE.buildCorridor({ AL, zAt, P, T, profile: prof, interval: c.interval, mode: c.mode, superOn: c.superOn, widen: c.widen, swell: +c.swell || 1 }); }
@@ -201,7 +203,7 @@ function absSkewNote(R, c) {
   const minA = (rows, a0) => rows && rows.length ? Math.min(...rows.map(r => +r.a || 45)) : a0;
   const ang = (a) => Math.atan(g / Math.tan(Math.max(1, Math.min(89.9, a)) * Math.PI / 180)) * 180 / Math.PI;
   const aF = ang(c.fillBench ? minA(c.fillRows, 37) : +c.fillA || 37), aC = ang(c.cutBench ? minA(c.cutRows, 60) : +c.cutA || 60);
-  return `<div class="rwarn small">⚠ Grade jalan sampai ${fmt(g * 100, 1)} %: garis jenjang datar (elevasi tetap) menyerong ±${fmt(aF, 1)}° di timbunan dan ±${fmt(aC, 1)}° di galian terhadap jalan, dan tiap berm berakhir di tepi jalan (pola kipas). Cocok untuk ramp di dalam pit. Untuk jalan di lereng bukit pilih <b>Ikut elevasi jalan</b> agar garis jenjang sejajar jalan.</div>`;
+  return `<div class="rwarn small">⚠ Grade jalan sampai ${fmt(g * 100, 1)} %: garis jenjang datar (elevasi tetap) menyerong ±${fmt(aF, 1)}° di timbunan dan ±${fmt(aC, 1)}° di galian terhadap jalan — itu geometri jenjang datar pada jalan menanjak, bukan galat. Tiap berm meruncing dan menyatu ke tepi jalan di tempat jalan memotong elevasinya, dan jenjang berdekatan dengan elevasi sama disambung. Bila ingin garis jenjang sejajar jalan, pilih <b>Ikut elevasi jalan</b>.</div>`;
 }
 let openSec = { veh: true, al: false, prof: false, sec: false, out: false };
 export function render() {
@@ -288,9 +290,10 @@ export function render() {
         <label class="rf">Elevasi jenjang ${sel('cfg.benchMode', c.benchMode, [['rel', 'Ikut elevasi jalan (ΔZ tetap dari tepi jalan)'], ['abs', 'Elevasi tetap — jenjang datar (ref + n × interval)']])}</label>
         ${c.benchMode === 'abs' ? `<label class="rf">Elevasi acuan (m) ${num('cfg.benchRef', c.benchRef)}</label>
         <label class="rf">Interval elevasi galian (m) ${num('cfg.benchHc', c.benchHc)}</label><label class="rf">Interval elevasi timbunan (m) ${num('cfg.benchHf', c.benchHf)}</label>
-        <label class="rf" title="Bila sisa tinggi dari tepi jalan ke elevasi jenjang terdekat lebih kecil dari ini, lereng pertama langsung ke elevasi jenjang berikutnya">Tinggi min lereng pertama (m) ${num('cfg.benchMinH', c.benchMinH)}</label>` : ''}
+        <label class="rf" title="Berm pertama mulai dari lebar 0 tepat di titik tepi jalan memotong elevasi jenjang, lalu melebar halus sampai lebar penuh saat lereng pertama setinggi nilai ini. Kosong = ½ interval. 0 = cara lama (tinggi min lereng pertama, berm muncul mendadak)">Peralihan berm — tinggi (m) ${num('cfg.benchTaper', c.benchTaper, 'placeholder="½ interval"')}</label>
+        ${c.benchTaper !== '' && c.benchTaper != null && +c.benchTaper === 0 ? `<label class="rf" title="Bila sisa tinggi dari tepi jalan ke elevasi jenjang terdekat lebih kecil dari ini, lereng pertama langsung ke elevasi jenjang berikutnya">Tinggi min lereng pertama (m) ${num('cfg.benchMinH', c.benchMinH)}</label>` : ''}` : ''}
       </div>
-      <p class="muted small">${c.benchMode === 'abs' ? `Crest / berm tepat di elevasi ${fmt(+c.benchRef || 0, 1)} ± n × interval di semua stasiun (garis datar, berhenti di tempat ramp memotong elevasi itu). Lereng pertama dari tepi jalan setinggi sisa ke elevasi jenjang terdekat.` : 'Tinggi jenjang dihitung dari tepi jalan, jadi crest / toe ikut naik-turun sejajar jalan (ramp).'}</p>${absSkewNote(R, c)}
+      <p class="muted small">${c.benchMode === 'abs' ? `Crest / berm tepat di elevasi ${fmt(+c.benchRef || 0, 1)} ± n × interval (garis datar). Di tempat jalan memotong elevasi jenjang, berm meruncing dan menyatu ke tepi jalan; jenjang berdekatan dengan elevasi sama disambung jadi satu garis halus.` : 'Tinggi jenjang dihitung dari tepi jalan, jadi crest / toe ikut naik-turun sejajar jalan (ramp).'}</p>${absSkewNote(R, c)}
       <div class="rrec"><button class="btn" data-a="slopeRec">Rekomendasi lereng…</button><span class="muted small">sudut batter, tinggi jenjang & lebar berm ideal dari material dan FK target — dihitung sebelum generate</span></div>
       <div class="rsides"><div class="rside"><b>Lereng GALIAN</b> ${chk('cfg.cutBench', c.cutBench, 'berjenjang')}${c.cutBench ? rowsTab('cut', c.cutRows, c.benchMode === 'abs') : `<label class="rf">Sudut (°) ${num('cfg.cutA', c.cutA)}</label>`}</div>
       <div class="rside"><b>Lereng TIMBUNAN</b> ${chk('cfg.fillBench', c.fillBench, 'berjenjang')}${c.fillBench ? rowsTab('fill', c.fillRows, c.benchMode === 'abs') : `<label class="rf">Sudut (°) ${num('cfg.fillA', c.fillA)}</label>`}</div></div>

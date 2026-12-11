@@ -2403,4 +2403,11 @@ export default {
   "= selesai": "= finish",
   "mis. z + 1.5   atau   round(z, 2)": "e.g. z + 1.5   or   round(z, 2)",
   "mis. upper(d)  atau  \"BENCH_\" + str(z,0)": "e.g. upper(d)  or  \"BENCH_\" + str(z,0)",
+  "Buka folder file di Explorer": "Open file folder in Explorer",
+  "Layer belum terhubung ke file — simpan dulu": "Layer is not linked to a file yet — save it first",
+  "DTM belum terhubung ke file — simpan dulu": "DTM is not linked to a file yet — save it first",
+  "Membuka folder hanya di aplikasi desktop": "Opening folders only works in the desktop app",
+  "Ekspresi (rumus)": "Expression (formula)",
+  "Teks — boleh berisi {ekspresi}, mis. TOE_{pad(i,3)}": "Text — may contain {expression}, e.g. TOE_{pad(i,3)}",
+  "Peralihan berm — tinggi (m)": "Berm transition — height (m)",
 };

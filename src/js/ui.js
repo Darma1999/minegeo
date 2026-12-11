@@ -239,7 +239,7 @@ export function contextMenu(x, y, items) {
     if (it.h) { const h = document.createElement('div'); h.className = 'dd-head'; h.textContent = it.h; m.appendChild(h); continue; }
     const b = document.createElement('button'); b.className = 'dd-item' + (it.danger ? ' danger' : '');
     b.innerHTML = `<span>${esc(it.label)}</span><kbd>${esc(it.key || '')}</kbd>`;
-    b.onclick = () => { closeContextMenu(); it.fn(); };
+    if (it.disabled) { b.disabled = true; b.title = it.title || ''; } else b.onclick = () => { closeContextMenu(); it.fn(); };
     m.appendChild(b);
   }
   document.body.appendChild(m); ctxEl = m;

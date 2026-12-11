@@ -1,6 +1,6 @@
 # Laporan uji akurasi MineGeo
 
-Tanggal: 2026-12-11 • 623/623 uji lulus
+Tanggal: 2026-12-11 • 644/644 uji lulus
 
 Setiap uji membandingkan hasil MineGeo dengan nilai teoretis yang diketahui pasti (rumus geometri, bidang analitik, nilai referensi UTM). Koordinat uji memakai angka UTM besar (E 538.000, N 9.935.000) untuk memastikan tidak ada kehilangan presisi.
 
@@ -48,7 +48,7 @@ Setiap uji membandingkan hasil MineGeo dengan nilai teoretis yang diketahui past
 | Penyederhanaan 5 cm: vertex berkurang, bentuk menyimpang < 5 cm | benar 208 → 64 | benar 208 → 64 | 0.0e+0 | 0 | ✅ lulus |
 | Batas polygon: kontur tertutup terpotong jadi 1 busur di dalam batas | benar 1 | benar 1 | 0.0e+0 | 0 | ✅ lulus |
 | Panjang busur setengah lingkaran r 20 m | 62.8318530718 m | 62.8224029779 m | 9.5e-3 | 0.5 | ✅ lulus |
-| Kontur 500 rb segitiga, 99 level < 4 dtk (0.33 dtk) | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| Kontur 500 rb segitiga, 99 level < 4 dtk (0.43 dtk) | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
 
 ## 4. Volume (metode eksak segitiga TIN)
 
@@ -853,12 +853,38 @@ Setiap uji membandingkan hasil MineGeo dengan nilai teoretis yang diketahui past
 |---|---|---|---|---|---|
 | [ikut jalan] daylight tidak memotong tepi jalan / tanggul / parit (0 perpotongan) | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
 | [ikut jalan] garis jenjang tidak menembus daylight (0 perpotongan) | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
-| [ikut jalan] ujung garis jenjang menyambung ke daylight / garis jenjang lain (1 dari 48 ujung menggantung) | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| [ikut jalan] ujung garis jenjang menyambung ke daylight / tepi jalan / garis jenjang lain (1 dari 48 ujung menggantung) | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
 | [ikut jalan] ujung jenjang di daylight = titik bersama (43 titik, 0 beda Z) | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
 | [ikut jalan] DTM desain tanpa breakline bersilangan (0 galat) | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
 | [ikut jalan] garis jenjang sejajar jalan lurus (simpang maks 1.86°) | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
 | [elevasi tetap] daylight tidak memotong tepi jalan / tanggul / parit (0 perpotongan) | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
 | [elevasi tetap] garis jenjang tidak menembus daylight (0 perpotongan) | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
-| [elevasi tetap] ujung garis jenjang menyambung ke daylight / garis jenjang lain (3 dari 72 ujung menggantung) | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| [elevasi tetap] ujung garis jenjang menyambung ke daylight / tepi jalan / garis jenjang lain (3 dari 72 ujung menggantung) | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
 | [elevasi tetap] ujung jenjang di daylight = titik bersama (51 titik, 0 beda Z) | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
 | [elevasi tetap] DTM desain tanpa breakline bersilangan (0 galat) | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| [elevasi tetap, berm meruncing] daylight tidak memotong tepi jalan / tanggul / parit (0 perpotongan) | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| [elevasi tetap, berm meruncing] garis jenjang tidak menembus daylight (0 perpotongan) | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| [elevasi tetap, berm meruncing] ujung garis jenjang menyambung ke daylight / tepi jalan / garis jenjang lain (3 dari 80 ujung menggantung) | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| [elevasi tetap, berm meruncing] ujung jenjang di daylight = titik bersama (57 titik, 0 beda Z) | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| [elevasi tetap, berm meruncing] DTM desain tanpa breakline bersilangan (1 galat) | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| [elevasi tetap, berm meruncing] tiap garis jenjang datar (beda Z maks 0.0000 m) | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| [elevasi tetap, berm meruncing] berm meruncing menyatu ke tepi jalan (10 ujung garis jenjang tepat di tepi jalan) | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| [elevasi tetap, berm meruncing] volume wajar dibanding cara lama (97.5 %) | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+
+## 48. Ekspresi titik: deskripsi dengan rumus & templat {…}
+
+| Uji | Nilai seharusnya | Hasil MineGeo | Deviasi | Toleransi | Status |
+|---|---|---|---|---|---|
+| Variabel jarak kumulatif (titik 3) | 15 m | 15 m | 0.0e+0 | 1e-9 | ✅ lulus |
+| Variabel grade dari titik sebelumnya (titik 2) | 20 % | 20 % | 0.0e+0 | 1e-9 | ✅ lulus |
+| Variabel az ke titik berikut (titik 2, arah utara) | 0 ° | 0 ° | 0.0e+0 | 1e-9 | ✅ lulus |
+| Variabel layer, sn, xp/zn | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| Deskripsi rumus: "TOE_" + pad(i,3) | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| Deskripsi rumus: d + "_" + fmt(z,1) | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| Deskripsi rumus bersyarat: z > 100 ? "ATAS" : "BAWAH" / if() | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| Fungsi teks left/right/mid/len/contains/concat | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| Templat {…}: TOE_{pad(i,3)} STA {jarak:1} {layer} | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| Templat: teks biasa tanpa {} tetap | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| Templat: {{ }} = kurung kurawal biasa, kondisi berisi ":" tidak dianggap desimal | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| Templat salah memberi pesan jelas ("{z +}: ekspresi belum lengkap") | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| Ekspresi tetap aman: akses ".nama" ditolak (angka tidak valid di ".length") | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |

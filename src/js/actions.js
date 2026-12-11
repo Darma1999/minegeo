@@ -989,86 +989,17 @@ export async function editPointsProps(targets = null, preset = null) {
 //           x0 y0 z0 (titik pertama string)   Fungsi: abs round(v,des) floor ceil sqrt pow min max sin cos tan (derajat)
 //           atan2 (derajat) PI  upper lower trim replace(d,"a","b") num(teks) str(v,des) pad(v,lebar)
 // =====================================================================
-const EXPR_VARS = ['x', 'y', 'z', 'd', 'i', 'n', 'sn', 'jarak', 'x0', 'y0', 'z0', 'L'];
-const EXPR_FUN = {
-  abs: Math.abs, floor: Math.floor, ceil: Math.ceil, sqrt: Math.sqrt, pow: Math.pow, min: Math.min, max: Math.max, PI: Math.PI,
-  round: (v, d = 0) => { const k = 10 ** d; return Math.round(v * k) / k; },
-  sin: (a) => Math.sin(a * Math.PI / 180), cos: (a) => Math.cos(a * Math.PI / 180), tan: (a) => Math.tan(a * Math.PI / 180),
-  atan2: (y, x) => Math.atan2(y, x) * 180 / Math.PI,
-  upper: (t) => String(t ?? '').toUpperCase(), lower: (t) => String(t ?? '').toLowerCase(), trim: (t) => String(t ?? '').trim(),
-  replace: (t, a, b) => String(t ?? '').split(String(a)).join(String(b ?? '')),
-  num: (t) => { const v = parseFloat(String(t ?? '').replace(',', '.')); return isFinite(v) ? v : 0; },
-  str: (v, d) => d === undefined ? String(v ?? '') : (+v).toFixed(d),
-  pad: (v, w = 3) => String(Math.trunc(+v || 0)).padStart(w, '0'),
-};
-// parser ekspresi kecil (tanpa eval — aman & sesuai CSP): angka, "teks", variabel, fungsi(...), + - * / % ^,
-// perbandingan < > <= >= == !=, && || !, kondisi a ? b : c, kurung
-export function compileExpr(src, opt = {}) {
-  const VARS = opt.vars || EXPR_VARS, FUN = opt.fn ? { ...EXPR_FUN, ...opt.fn } : EXPR_FUN;
-  const FLD = new Map((opt.fields || []).map(f => [String(f).toUpperCase(), f]));
-  const t = String(src ?? '').trim(); if (!t) return null;
-  const tok = []; let i = 0;
-  while (i < t.length) {
-    const c = t[i];
-    if (/\s/.test(c)) { i++; continue; }
-    if (/[0-9.]/.test(c)) { const m = t.slice(i).match(/^(\d+\.?\d*|\.\d+)(e[-+]?\d+)?/i); if (!m) throw new Error(`angka tidak valid di "${t.slice(i, i + 8)}"`); tok.push({ k: 'n', v: parseFloat(m[0]) }); i += m[0].length; if (/[A-Za-z_]/.test(t[i] || '')) throw new Error('akses ".nama" / angka bernama tidak diizinkan'); continue; }
-    if (c === '"' || c === "'") { let j = i + 1, out = ''; while (j < t.length && t[j] !== c) { if (t[j] === '\\' && j + 1 < t.length) { out += t[j + 1]; j += 2; } else out += t[j++]; } if (j >= t.length) throw new Error('teks belum ditutup tanda kutip'); tok.push({ k: 's', v: out }); i = j + 1; continue; }
-    if (c === '[' && FLD.size) { const j = t.indexOf(']', i); if (j < 0) throw new Error('nama kolom [..] belum ditutup'); const nm = t.slice(i + 1, j).trim(); if (!FLD.has(nm.toUpperCase())) throw new Error(`kolom "${nm}" tidak ada`); tok.push({ k: 'f', v: FLD.get(nm.toUpperCase()) }); i = j + 1; continue; }
-    if (/[A-Za-z_$]/.test(c)) { const m = t.slice(i).match(/^[A-Za-z_$][\w$]*/)[0]; tok.push({ k: 'id', v: m }); i += m.length; continue; }
-    const op = ['===', '!==', '==', '!=', '<=', '>=', '&&', '||'].find(o => t.startsWith(o, i)) || ('+-*/%^<>!?:(),'.includes(c) ? c : null);
-    if (!op) throw new Error(c === '.' ? 'akses ".nama" tidak diizinkan — pakai fungsi upper(d), replace(d,"a","b"), dll.' : c === '=' ? 'gunakan == untuk perbandingan (tanda = tunggal tidak diizinkan)' : `karakter "${c}" tidak diizinkan`);
-    tok.push({ k: 'op', v: op === '===' ? '==' : op === '!==' ? '!=' : op }); i += op.length;
-  }
-  let p = 0;
-  const peek = () => tok[p], isOp = (v) => tok[p] && tok[p].k === 'op' && tok[p].v === v;
-  const need = (v) => { if (!isOp(v)) throw new Error(`diharapkan "${v}"${tok[p] ? ` sebelum "${tok[p].v}"` : ' di akhir'}`); p++; };
-  const BIN = { '||': 1, '&&': 2, '==': 3, '!=': 3, '<': 4, '>': 4, '<=': 4, '>=': 4, '+': 5, '-': 5, '*': 6, '/': 6, '%': 6, '^': 7 };
-  const bin = (o, A, B) => {
-    switch (o) {
-      case '||': return (e) => A(e) || B(e); case '&&': return (e) => A(e) && B(e);
-      case '==': return (e) => A(e) == B(e); case '!=': return (e) => A(e) != B(e); // eslint-disable-line eqeqeq
-      case '<': return (e) => A(e) < B(e); case '>': return (e) => A(e) > B(e); case '<=': return (e) => A(e) <= B(e); case '>=': return (e) => A(e) >= B(e);
-      case '+': return (e) => A(e) + B(e); case '-': return (e) => A(e) - B(e); case '*': return (e) => A(e) * B(e);
-      case '/': return (e) => A(e) / B(e); case '%': return (e) => A(e) % B(e); case '^': return (e) => Math.pow(A(e), B(e));
-    }
-  };
-  const primary = () => {
-    const k = peek(); if (!k) throw new Error('ekspresi belum lengkap');
-    if (k.k === 'n' || k.k === 's') { p++; const v = k.v; return () => v; }
-    if (k.k === 'f') { p++; const nm = k.v; return (e) => (e.__f ? e.__f[nm] : undefined); }
-    if (k.k === 'op' && k.v === '(') { p++; const e = expr(0); need(')'); return e; }
-    if (k.k === 'op' && (k.v === '-' || k.v === '+' || k.v === '!')) { p++; const e = unary(); return k.v === '-' ? (x) => -e(x) : k.v === '!' ? (x) => !e(x) : (x) => +e(x); }
-    if (k.k === 'id') {
-      p++; const name = k.v;
-      if (isOp('(')) {
-        const fn = Object.hasOwn(FUN, name) ? FUN[name] : null; if (typeof fn !== 'function') throw new Error(`fungsi "${name}" tidak dikenal`);
-        p++; const args = []; if (!isOp(')')) { args.push(expr(0)); while (isOp(',')) { p++; args.push(expr(0)); } } need(')');
-        return (e) => fn(...args.map(a => a(e)));
-      }
-      if (VARS.includes(name)) return (e) => e[name];
-      if (FLD.has(name.toUpperCase())) { const nm = FLD.get(name.toUpperCase()); return (e) => (e.__f ? e.__f[nm] : undefined); }
-      if (name === 'true' || name === 'false') { const v = name === 'true'; return () => v; }
-      if (name === 'null' || name === 'NULL') return () => null;
-      if (Object.hasOwn(FUN, name) && typeof FUN[name] === 'number') { const v = FUN[name]; return () => v; }
-      throw new Error(`nama "${name}" tidak dikenal`);
-    }
-    throw new Error(`"${k.v}" tidak terduga`);
-  };
-  const unary = () => primary();
-  const expr = (minP) => {
-    let L = unary();
-    for (;;) {
-      const k = peek();
-      if (k && k.k === 'op' && k.v === '?' && minP === 0) { p++; const A = expr(0); need(':'); const B = expr(0); const C = L; L = (e) => (C(e) ? A(e) : B(e)); continue; }
-      if (!k || k.k !== 'op' || !Object.hasOwn(BIN, k.v)) break;
-      const pr = BIN[k.v]; if (pr < minP) break;
-      p++; const R = expr(k.v === '^' ? pr : pr + 1); L = bin(k.v, L, R);
-    }
-    return L;
-  };
-  const root = expr(0);
-  if (p < tok.length) throw new Error(`"${tok[p].v}" tidak terduga`);
-  return root;
+import { compileExpr, pointEnv, descTemplate } from './expr.js';
+export { compileExpr };
+// buka folder file sumber layer / DTM di Explorer (Windows) — file disorot
+export async function revealFile(obj, what = 'Layer') {
+  const fp = obj && obj.file && obj.file.path;
+  if (!fp) { toast(`${what} "${obj ? obj.name : ''}" belum terhubung ke file — simpan dulu (Simpan sebagai…)`, 'warn'); return false; }
+  if (!api || !api.revealFile) { toast('Membuka folder hanya di aplikasi desktop', 'warn'); return false; }
+  const r = await api.revealFile(fp);
+  if (!r || !r.ok) { toast(`Folder tidak bisa dibuka: ${fp}${r && r.err ? ' (' + r.err + ')' : ''}`, 'error'); return false; }
+  if (r.mode === 'folder') toast(`File tidak ditemukan lagi — folder dibuka: ${r.path}`, 'warn');
+  return true;
 }
 export async function editPointsExpr(targets = null, preset = null) {
   let T0 = targets || selItems().map(x => ({ layer: x.layer, item: x.item }));
@@ -1082,44 +1013,52 @@ export async function editPointsExpr(targets = null, preset = null) {
     const dm = v.dm || 'keep';
     if (dm !== 'expr') f.d = null;
     const out = []; let changed = 0;
+    // teks deskripsi (ganti / awalan / akhiran / cari-ganti) boleh berisi {ekspresi} atau {ekspresi:desimal}
+    const tx = ['set', 'pre', 'suf', 'rep'].includes(dm) ? descTemplate(v.dt) : null;
+    let sample = null;
     for (const t of tg) {
       const P = t.item.pts, n = P.length; let jar = 0; const cum = [0];
       for (let k = 1; k < n; k++) { jar += Math.hypot(P[k][0] - P[k - 1][0], P[k][1] - P[k - 1][1]); cum.push(jar); }
+      const lname = t.layer ? t.layer.name : '';
       const idxs = t.idxs || P.map((_, k) => k);
       const np = P.map(p => p.slice());
       for (const k of idxs) {
         const p = P[k]; if (!p) continue;
-        const env = { x: +p[0], y: +p[1], z: +p[2] || 0, d: p[3] || '', i: k + 1, n, sn: t.item.sn, jarak: cum[k], x0: +P[0][0], y0: +P[0][1], z0: +P[0][2] || 0, L: jar };
+        const env = pointEnv(P, k, t.item, lname, cum);
         if (f.c && !f.c(env)) continue;
         const q = np[k];
         for (const [key, j] of [['x', 0], ['y', 1], ['z', 2]]) if (f[key]) { const r = +f[key](env); if (!isFinite(r)) throw new Error(`${key.toUpperCase()} menghasilkan nilai tidak valid pada string ${t.item.sn} titik ${k + 1}`); q[j] = r; }
         let dsc = p[3] || '';
-        if (dm === 'set') dsc = String(v.dt ?? ''); else if (dm === 'pre') dsc = String(v.dt ?? '') + dsc; else if (dm === 'suf') dsc = dsc + String(v.dt ?? '');
-        else if (dm === 'rep' && v.df) dsc = dsc.split(String(v.df)).join(String(v.dt ?? '')); else if (dm === 'expr' && f.d) dsc = String(f.d(env) ?? '');
-        if (dm !== 'keep') q[3] = dsc;
+        if (dm === 'set') dsc = tx(env); else if (dm === 'pre') dsc = tx(env) + dsc; else if (dm === 'suf') dsc = dsc + tx(env);
+        else if (dm === 'rep' && v.df) dsc = dsc.split(String(v.df)).join(tx(env)); else if (dm === 'expr' && f.d) { const r = f.d(env); dsc = typeof r === 'number' ? (Number.isInteger(r) ? String(r) : String(+r.toFixed(6))) : String(r ?? ''); }
+        if (dm !== 'keep') { q[3] = dsc; if (sample == null) sample = dsc; }
         if (q[0] !== p[0] || q[1] !== p[1] || (+q[2] || 0) !== (+p[2] || 0) || (q[3] || '') !== (p[3] || '')) changed++;
       }
       out.push({ t, np });
     }
-    return { out, changed };
+    return { out, changed, sample };
   };
+  // ringkasan pratinjau juga ditulis di dalam dialog (teks di peta bisa tertutup dialog)
+  const pvBox = (txt, bad) => { const el = [...document.querySelectorAll('.modal .pexinfo')].pop(); if (el) { el.textContent = txt; el.style.color = bad ? 'var(--danger)' : ''; } };
   const live = (v) => {
-    try { const r = evaluate(v); setPreview(r.out.map(o => ({ type: o.t.item.type, closed: o.t.item.closed, pts: o.np })), { info: `${r.changed} dari ${nPts} titik akan berubah` }); return null; }
-    catch (e) { setPreview(null, { info: 'Ekspresi: ' + e.message }); return e.message; }
+    try { const r = evaluate(v); const info = `${r.changed} dari ${nPts} titik akan berubah${r.sample != null ? ` • contoh deskripsi: "${r.sample}"` : ''}`; setPreview(r.out.map(o => ({ type: o.t.item.type, closed: o.t.item.closed, pts: o.np })), { info }); pvBox('Pratinjau: ' + info, false); return null; }
+    catch (e) { setPreview(null, { info: 'Ekspresi: ' + e.message }); pvBox('Ekspresi: ' + e.message, true); return e.message; }
   };
-  const help = `<div class="muted" style="font-size:12px;line-height:1.55">Kosongkan kolom yang tidak diubah. Variabel: <code>x y z d</code> (deskripsi) <code>i</code> (no. titik) <code>n</code> <code>sn</code> <code>jarak</code> (kumulatif sepanjang string) <code>x0 y0 z0</code> (titik awal string) <code>L</code> (panjang string).<br>
-    Fungsi: <code>round(v,2) abs floor ceil sqrt pow min max sin cos tan atan2</code> (derajat) <code>upper lower trim replace(d,"a","b") num(d) str(v,2) pad(i,3)</code>.<br>
-    Contoh: Z <code>z + 1.5</code> • Z gradien <code>z0 - jarak * 0.08</code> • X <code>x + 10</code> • Deskripsi <code>"TOE_" + pad(i,3)</code> • Kondisi <code>z &gt; 100 &amp;&amp; d == "CREST"</code></div>`;
+  const help = `<div class="muted" style="font-size:12px;line-height:1.55">Kosongkan kolom yang tidak diubah. Variabel: <code>x y z d</code> (deskripsi) <code>i</code> (no. titik) <code>n</code> <code>sn</code> <code>layer</code> <code>jarak</code> (kumulatif sepanjang string) <code>L</code> (panjang string) <code>x0 y0 z0</code> (titik awal) <code>xp yp zp</code> / <code>xn yn zn</code> (titik sebelum / sesudah) <code>az</code> (azimuth ke titik berikut, °) <code>grade</code> (% dari titik sebelumnya).<br>
+    Fungsi: <code>round(v,2) abs floor ceil int sqrt pow min max sin cos tan atan2</code> (derajat) • teks <code>fmt(v,2) pad(i,3) upper lower trim len left(d,3) right(d,2) mid(d,2,3) replace(d,"a","b") contains(d,"T") starts ends concat(a,b,…) num(d) str(v,2)</code> • kondisi <code>a ? b : c</code> atau <code>if(c,a,b)</code>.<br>
+    Deskripsi: pilih <b>Ekspresi (rumus)</b>, mis. <code>"TOE_" + pad(i,3)</code>, <code>d + "_" + fmt(z,1)</code>, <code>z &gt; 600 ? "ATAS" : "BAWAH"</code>. Teks Ganti / Awalan / Akhiran juga menerima templat <code>{…}</code>: <code>TOE_{pad(i,3)}</code>, <code>STA {jarak:1}</code>, <code>{layer}-{sn}</code> ({{ }} = kurung kurawal biasa).<br>
+    Contoh lain: Z <code>z + 1.5</code> • Z gradien <code>z0 - jarak * 0.08</code> • X <code>x + 10</code> • Kondisi <code>z &gt; 100 &amp;&amp; d == "CREST"</code></div>`;
   const fields = [
     { key: 'h', type: 'html', html: help },
     { key: 'c', label: 'Kondisi (opsional) — hanya titik yang memenuhi', value: '', placeholder: 'mis. z > 100 && d == "TOE"' },
     { key: 'x', label: 'X baru =', value: '', placeholder: 'mis. x + 10' },
     { key: 'y', label: 'Y baru =', value: '', placeholder: 'mis. y - 5' },
     { key: 'z', label: 'Z baru =', value: '', placeholder: 'mis. z + 1.5   atau   round(z, 2)' },
-    { key: 'dm', label: 'Deskripsi', type: 'select', value: 'keep', options: [{ value: 'keep', label: 'Tidak diubah' }, { value: 'set', label: 'Ganti menjadi' }, { value: 'pre', label: 'Tambah awalan' }, { value: 'suf', label: 'Tambah akhiran' }, { value: 'rep', label: 'Cari & ganti' }, { value: 'expr', label: 'Ekspresi' }] },
+    { key: 'dm', label: 'Deskripsi', type: 'select', value: 'keep', options: [{ value: 'keep', label: 'Tidak diubah' }, { value: 'set', label: 'Ganti menjadi' }, { value: 'pre', label: 'Tambah awalan' }, { value: 'suf', label: 'Tambah akhiran' }, { value: 'rep', label: 'Cari & ganti' }, { value: 'expr', label: 'Ekspresi (rumus)' }] },
     { key: 'df', label: 'Cari teks', value: '', show: (v) => v.dm === 'rep' },
-    { key: 'dt', label: 'Teks', value: '', show: (v) => ['set', 'pre', 'suf', 'rep'].includes(v.dm) },
+    { key: 'dt', label: 'Teks — boleh berisi {ekspresi}, mis. TOE_{pad(i,3)}', value: '', placeholder: 'mis. CREST  atau  STA {jarak:1}', show: (v) => ['set', 'pre', 'suf', 'rep'].includes(v.dm) },
     { key: 'd', label: 'Deskripsi baru =', value: '', placeholder: 'mis. upper(d)  atau  "BENCH_" + str(z,0)', show: (v) => v.dm === 'expr' },
+    { key: 'pv', type: 'html', html: '<div class="pexinfo muted" style="font-size:12px;min-height:16px"></div>' },
   ];
   let v;
   if (preset) v = preset;

@@ -6,6 +6,12 @@
   - Berm yang berhenti di tengah lereng ditutup garis penutup.
   - Breakline yang bersilangan di DTM desain jauh berkurang, sehingga lonjakan (spike) di DTM desain dan DTM akhir berkurang.
   - Bila memakai **jenjang elevasi tetap** pada jalan menanjak, panel menampilkan peringatan: garis jenjang datar pasti menyerong terhadap jalan. Untuk jalan di lereng bukit pilih **Ikut elevasi jalan** agar garis jenjang sejajar jalan.
+- **Jenjang elevasi tetap (berm datar) yang rapi pada jalan menanjak.**
+  - Berm pertama meruncing: mulai dari lebar 0 tepat di titik tepi jalan memotong elevasi jenjang, lalu melebar halus sampai lebar penuh. Tidak ada lagi berm yang muncul mendadak atau garis yang patah.
+  - Garis jenjang dengan elevasi sama dari dua ruas jalan yang berdekatan (sisi dalam tikungan, serpentin) disambung menjadi satu garis kontur yang halus.
+  - Pengaturan baru *Peralihan berm — tinggi (m)*; kosong = ½ interval, 0 = cara lama.
+- **Deskripsi titik dengan ekspresi.** Di *Ubah titik dengan ekspresi*, pilih *Ekspresi (rumus)*, atau tulis templat `{…}` di teks Ganti / Awalan / Akhiran, mis. `TOE_{pad(i,3)}` atau `STA {jarak:1}`. Ada variabel dan fungsi teks baru, dan contoh hasil deskripsi tampil di dialog.
+- **Buka folder file di Explorer** dari menu klik kanan layer dan DTM.
 - DTM yang layer sumbernya sudah dihapus tidak lagi memunculkan pesan galat "Minimal 3 titik" setiap kali data berubah; DTM tetap dipertahankan.
 
 - **Bahasa tampilan: Indonesia / English.** Pilih lewat menu Tampilan → Bahasa / Language, lewat Pengaturan, atau ketik `LANG`. Bahasa langsung berganti tanpa memulai ulang aplikasi.

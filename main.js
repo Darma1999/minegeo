@@ -421,6 +421,16 @@ ipcMain.handle('py:run', async (_e, o = {}) => {
   return { ok: r.code === 0, code: r.code, stdout: r.stdout, stderr: r.stderr, output, outPath, exe: r.exe };
 });
 
+// buka folder file (layer / DTM) di Explorer: file disorot bila masih ada; bila file sudah dipindah, folder induknya dibuka
+ipcMain.handle('file:reveal', async (_e, p) => {
+  try {
+    if (!p || typeof p !== 'string') return { ok: false, err: 'tanpa path' };
+    if (fs.existsSync(p)) { shell.showItemInFolder(p); return { ok: true, mode: 'file', path: p }; }
+    const dir = path.dirname(p);
+    if (fs.existsSync(dir)) { const err = await shell.openPath(dir); return { ok: !err, mode: 'folder', path: dir, err: err || null }; }
+    return { ok: false, err: 'file & folder tidak ditemukan', path: p };
+  } catch (e) { return { ok: false, err: e.message }; }
+});
 ipcMain.handle('file:read', async (_e, p) => {
   return { path: p, name: path.basename(p), text: fs.readFileSync(p, 'utf8') };
 });
