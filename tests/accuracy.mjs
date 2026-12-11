@@ -30,6 +30,7 @@ import * as SO from '../src/js/solid.js';
 import * as CL from '../src/js/cleanup.js';
 import * as BO from '../src/js/boolean.js';
 import * as I18N from '../src/js/i18n.js';
+import { PATTERNS as EN_PATTERNS } from '../src/js/lang/en.js';
 import { extractUI } from '../scripts/i18n-extract.mjs';
 import ManifoldModule from 'manifold-3d';
 BO.setManifoldLoader(() => ManifoldModule());
@@ -1703,6 +1704,14 @@ sec('46. Bahasa tampilan (i18n tahap 1): kamus Inggris lengkap untuk menu & tool
   checkTrue('Teks layar: akhiran titik dua ikut', I18N.trText('Analisis:') === 'Analysis:');
   checkTrue('Teks layar: deskripsi alat & prompt baris perintah diterjemahkan', I18N.trText('Hapus titik: klik vertex yang akan dihapus') === 'Delete point: click the vertex to delete' && /^TRIM  click/.test(I18N.trText('TRIM  klik bagian garis yang dibuang / seret pagar [Shift = extend, Z = aturan Z, B = batas]:') || ''));
   checkTrue('Kamus tahap 2 (≥ 900 teks)', Object.keys(en).length >= 900);
+  checkTrue('Kamus tahap 3 (≥ 2000 teks, dialog actions.js)', Object.keys(en).length >= 2000 && I18N.trText('Hapus segitiga panjang / tipis') === 'Delete long / thin triangles' && I18N.trText('Zona UTM (WGS 84)') === 'UTM zone (WGS 84)');
+  checkTrue('Teks layar: pola toast dengan nilai (DTM dibuat …)', I18N.trText('DTM dibuat: 1.234 segitiga, 56 segmen breakline, tanpa error (0,4 dtk)') === 'DTM created: 1.234 triangles, 56 breakline segments, no errors (0,4 s)');
+  checkTrue('Teks layar: isi grup yang ada di kamus ikut diterjemahkan', I18N.trText('5 objek disalin & diputar 30° berlawanan jarum jam') === '5 objects copied & rotated 30° counter-clockwise');
+  checkTrue('Semua pola valid (berjangkar, $n ≤ jumlah grup, pola tahap 3 punya literal saringan)', EN_PATTERNS.every(([re, rep, g, lit]) => {
+    const n = new RegExp(re.source + '|').exec('').length - 1;
+    const maxRef = Math.max(0, ...[...rep.matchAll(/\$(\d)/g)].map(m => +m[1]));
+    return re.source.startsWith('^') && re.source.endsWith('$') && maxRef <= n && (!g || (typeof lit === 'string' && lit.length > 0));
+  }) && EN_PATTERNS.length >= 250);
   checkTrue('Kode bahasa tidak dikenal → Indonesia', I18N.setLang('xx') === 'id');
   I18N.setLang('id');
 }

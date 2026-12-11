@@ -38,7 +38,12 @@ export function trText(core) {
   const D = DICTS[lang]; if (!D) return null;
   if (D[core] != null) return D[core];
   const m = /^(.*?)(\s*[:：])$/.exec(core); if (m && D[m[1]] != null) return D[m[1]] + m[2];
-  for (const [re, rep] of PATS[lang] || []) if (re.test(core)) return core.replace(re, rep);
+  for (const [re, rep, g, lit] of PATS[lang] || []) {
+    if (lit && !core.includes(lit)) continue;   // saringan cepat sebelum regex
+    const m = re.exec(core); if (!m) continue;
+    // g = 1: isi grup yang persis kunci kamus ikut diterjemahkan (mis. "disalin & ", "• SALIN")
+    return rep.replace(/\$(\d)/g, (_, i) => { const v = m[+i] ?? ''; if (!g) return v; const c = v.trim(); return c && D[c] != null ? v.replace(c, D[c]) : v; });
+  }
   return null;
 }
 const SKIP_TAGS = new Set(['SCRIPT', 'STYLE', 'TEXTAREA', 'CODE', 'PRE', 'CANVAS', 'SVG', 'svg']);

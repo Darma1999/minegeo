@@ -2,7 +2,8 @@
 
 - **Bahasa tampilan: Indonesia / English.** Pilih lewat menu Tampilan → Bahasa / Language, lewat Pengaturan, atau ketik `LANG`. Bahasa langsung berganti tanpa memulai ulang aplikasi.
   - Sudah diterjemahkan: menubar dan isi menu, tooltip toolbar, Cari perintah, panel Layer / DTM / Citra, panel Properti untuk semua alat, status bar, serta baris perintah dan prompt-nya.
-  - Dialog akan diterjemahkan bertahap di versi berikutnya; sementara itu tetap tampil dalam bahasa Indonesia.
+  - Dialog dan pesan utama juga sudah berbahasa Inggris: impor / ekspor, DTM, kontur, volume, style, pengaturan, bantuan, offset / putar / skala / cermin, citra dan boundary.
+  - Bagian lain (desain jalan & pit, tata letak plot, Data Studio, jendela overlay, laporan PDF) diterjemahkan bertahap di versi berikutnya; sementara itu tetap tampil dalam bahasa Indonesia.
 
 ## MineGeo 6.5.5
 
