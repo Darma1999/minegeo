@@ -56,6 +56,10 @@ npm run dist                # bundle + electron-builder NSIS installer (Windows 
 3. Tool options live in `S.settings` (defaults in `state.js`); edit-tool options are persisted to `localStorage['mg-edit-opts']` in `setToolOpt` and restored at startup.
 4. Help line in `actions.js` `help()`, README feature row / command table.
 
+### Road corridor (roadeng.js)
+- `buildCorridor` → sections per station → `corridorSurface` (raster: daylight = marching-squares contour of the active region, bench lines = continuous templates clipped to it) → `stitchCorridor` (topology): daylight vertices on a zero-height slope sit exactly on the outermost road line with design Z (`onHinge` flag), bench lines are split at daylight, their ends refined to the exact ground crossing and inserted into the daylight as shared vertices (bench Z), free berm ends get a cap. Keep these invariants (tests sec 37 & 47): no daylight × road-line crossings, no bench × daylight crossings, `corridorTIN` without breakline errors on the synthetic hills.
+- `benchMode: 'abs'` (flat benches at fixed elevations) on a graded road is geometrically skewed (offset changes g/tan a per m); the panel warns (`absSkewNote`), it is not "fixed" silently.
+
 ### Conventions worth knowing
 - Snap/Z semantics matter to users (mining): new point-producing features should respect snap results and offer explicit Z rules where ambiguous (e.g. "ikut kemiringan / tetap / dari batas", MV's "ikut snap / tetap / DTM").
 - Stacked/coincident vertices are common (crest/toe at the same XY); use the existing candidate pickers instead of taking the first hit.

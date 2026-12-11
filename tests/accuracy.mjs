@@ -1316,8 +1316,11 @@ sec('37. Desain jalan: perapian alinemen rute, penampang tanpa silang, DTM tanpa
   checkTrue(`Feature line tanpa lipatan / silang diri (${selfX})`, selfX === 0);
   const dayL = Cs.feats.filter(f => f.code === 'DAY');
   checkTrue(`Garis daylight menyambung utuh (${dayL.length} garis tertutup mengelilingi koridor)`, dayL.length === 1 && Math.hypot(dayL[0].pts[0][0] - dayL[0].pts.at(-1)[0], dayL[0].pts[0][1] - dayL[0].pts.at(-1)[1]) < 1e-6);
-  let dayErr = 0; for (const p of dayL[0].pts) dayErr = Math.max(dayErr, Math.abs(p[2] - zS(p[0], p[1])));
-  checkTrue(`Titik daylight tepat di tanah (selisih maks ${dayErr.toFixed(3)} m)`, dayErr < 1e-6);
+  // titik daylight di lereng tepat di tanah; titik di garis engsel (lereng setinggi 0) memakai Z desain tepi jalan
+  // titik bersama dengan ujung garis jenjang memakai Z garis jenjang (topologi rapi, jenjang datar tetap datar)
+  const benchEnd = new Set(); for (const f of Cs.feats) if (/^(CREST|TOE)/.test(f.code)) for (const p of [f.pts[0], f.pts.at(-1)]) benchEnd.add(p[0] + ',' + p[1]);
+  let dayErr = 0, nH = 0, nS = 0; dayL[0].pts.forEach((p, i) => { if (dayL[0].onHinge && dayL[0].onHinge[i]) { nH++; return; } if (benchEnd.has(p[0] + ',' + p[1])) { nS++; return; } dayErr = Math.max(dayErr, Math.abs(p[2] - zS(p[0], p[1]))); });
+  checkTrue(`Titik daylight tepat di tanah (selisih maks ${dayErr.toFixed(3)} m; ${nH} titik di garis engsel memakai Z desain, ${nS} titik bersama ujung jenjang)`, dayErr < 1e-6);
   let kink = 0; for (const f of Cs.feats) if (/^(CREST|TOE)/.test(f.code)) for (let i = 1; i < f.pts.length - 1; i++) { const a = f.pts[i - 1], b = f.pts[i], c = f.pts[i + 1]; let d = Math.atan2(c[1] - b[1], c[0] - b[0]) - Math.atan2(b[1] - a[1], b[0] - a[0]); while (d > Math.PI) d -= 2 * Math.PI; while (d < -Math.PI) d += 2 * Math.PI; kink = Math.max(kink, Math.abs(d)); }
   checkTrue(`Garis jenjang halus — tidak ada patahan tajam (belokan maks ${(kink * 180 / Math.PI).toFixed(1)}° per titik)`, kink * 180 / Math.PI < 20);
   // d) DTM desain menutup seluruh koridor (tanpa lubang)
@@ -1714,6 +1717,36 @@ sec('46. Bahasa tampilan (i18n tahap 1): kamus Inggris lengkap untuk menu & tool
   }) && EN_PATTERNS.length >= 250);
   checkTrue('Kode bahasa tidak dikenal → Indonesia', I18N.setLang('xx') === 'id');
   I18N.setLang('id');
+}
+
+sec('47. Desain jalan: sambungan garis lereng (daylight menempel tepi jalan, jenjang berakhir di daylight, sejajar jalan)');
+{
+  const P = RE.designParams({ vehicle: 'hd785', speed: 30 });
+  const zG = (x, y) => 100 + 0.45 * y + 3 * Math.sin(x / 23) + 1.5 * Math.cos(y / 17);   // lereng bukit bergelombang
+  const AL = RE.fitAlignment([[0, 0], [300, 0], [450, 120]], 40, { Rmin: 40 });
+  const mk = (abs) => { const T = { W: 20, bund: 'fill', bundH: 1.35, bundM: 1.5, ditch: 'cut', ditchD: 1, ditchW: 3, ditchB: 1, cut: { rows: [{ h: 10, a: 60, w: 5 }] }, fill: { rows: [{ h: 10, a: 37, w: 5 }] }, maxD: 120 }; if (abs) { T.cut.lev = { ref: 0, H: 10, minH: 1 }; T.fill.lev = { ref: 0, H: 10, minH: 1 }; } return RE.buildCorridor({ AL, zAt: zG, P, T, profile: (s) => 100 + 0.08 * s, interval: 5 }); };
+  // perpotongan sejati (bukan sentuhan ujung / titik bersama)
+  const X = (a, b, c, d) => { const r = [b[0] - a[0], b[1] - a[1]], q = [d[0] - c[0], d[1] - c[1]], den = r[0] * q[1] - r[1] * q[0]; if (Math.abs(den) < 1e-12) return false; const t = ((c[0] - a[0]) * q[1] - (c[1] - a[1]) * q[0]) / den, u = ((c[0] - a[0]) * r[1] - (c[1] - a[1]) * r[0]) / den; return t > 1e-3 && t < 1 - 1e-3 && u > 1e-3 && u < 1 - 1e-3; };
+  const nX = (A, B) => { let n = 0; for (const f of A) for (let i = 1; i < f.pts.length; i++) for (const g of B) for (let j = 1; j < g.pts.length; j++) if (X(f.pts[i - 1], f.pts[i], g.pts[j - 1], g.pts[j])) n++; return n; };
+  const dps = (p, a, b) => { const dx = b[0] - a[0], dy = b[1] - a[1], L2 = dx * dx + dy * dy; let t = L2 ? ((p[0] - a[0]) * dx + (p[1] - a[1]) * dy) / L2 : 0; t = Math.max(0, Math.min(1, t)); return Math.hypot(p[0] - a[0] - dx * t, p[1] - a[1] - dy * t); };
+  for (const abs of [false, true]) {
+    const C = mk(abs), F = C.feats.filter(f => !f.minor), nm = abs ? 'elevasi tetap' : 'ikut jalan';
+    const day = F.filter(f => f.code === 'DAY'), road = F.filter(f => /^(EOP|BUND|BUNDO|DITCH|DITCHB|DITCHO)_/.test(f.code)), bench = F.filter(f => /^(CREST|TOE)/.test(f.code));
+    checkTrue(`[${nm}] daylight tidak memotong tepi jalan / tanggul / parit (${nX(day, road)} perpotongan)`, nX(day, road) === 0);
+    checkTrue(`[${nm}] garis jenjang tidak menembus daylight (${nX(bench, day)} perpotongan)`, nX(bench, day) === 0);
+    let dang = 0; bench.forEach((f, fi) => { for (const p of [f.pts[0], f.pts.at(-1)]) { let m = 1e9; for (const d of day) for (let i = 1; i < d.pts.length; i++) m = Math.min(m, dps(p, d.pts[i - 1], d.pts[i])); bench.forEach((g, gi) => { if (gi !== fi) for (let i = 1; i < g.pts.length; i++) m = Math.min(m, dps(p, g.pts[i - 1], g.pts[i])); }); if (m > 0.01) dang++; } });
+    checkTrue(`[${nm}] ujung garis jenjang menyambung ke daylight / garis jenjang lain (${dang} dari ${bench.length * 2} ujung menggantung)`, dang <= Math.max(3, bench.length * 0.1));
+    // titik bersama: ujung jenjang di daylight memakai XYZ yang sama persis
+    let shared = 0, mism = 0; const dv = new Map(); for (const d of day) for (const p of d.pts) dv.set(p[0] + ',' + p[1], p[2]);
+    for (const f of bench) for (const p of [f.pts[0], f.pts.at(-1)]) { const z = dv.get(p[0] + ',' + p[1]); if (z != null) { shared++; if (Math.abs(z - p[2]) > 1e-9) mism++; } }
+    checkTrue(`[${nm}] ujung jenjang di daylight = titik bersama (${shared} titik, ${mism} beda Z)`, shared >= bench.length && mism === 0);
+    const tin = RE.corridorTIN(C.feats, C);
+    checkTrue(`[${nm}] DTM desain tanpa breakline bersilangan (${tin.errors.length} galat)`, tin.errors.length === 0);
+    if (!abs) {
+      let sk = 0; for (const f of bench) for (let i = 1; i < f.pts.length; i++) { const a = f.pts[i - 1], b = f.pts[i]; if (Math.min(a[0], b[0]) < 20 || Math.max(a[0], b[0]) > 280 || Math.hypot(b[0] - a[0], b[1] - a[1]) < 0.5) continue; let d = Math.abs(Math.atan2(b[1] - a[1], b[0] - a[0])) * 180 / Math.PI; d = Math.min(d, 180 - d); sk = Math.max(sk, d); }
+      checkTrue(`[${nm}] garis jenjang sejajar jalan lurus (simpang maks ${sk.toFixed(2)}°)`, sk < 3);
+    }
+  }
 }
 
 const pass = R.filter(r => r.ok).length;

@@ -1,6 +1,6 @@
 # Laporan uji akurasi MineGeo
 
-Tanggal: 2026-12-11 • 612/612 uji lulus
+Tanggal: 2026-12-11 • 623/623 uji lulus
 
 Setiap uji membandingkan hasil MineGeo dengan nilai teoretis yang diketahui pasti (rumus geometri, bidang analitik, nilai referensi UTM). Koordinat uji memakai angka UTM besar (E 538.000, N 9.935.000) untuk memastikan tidak ada kehilangan presisi.
 
@@ -48,7 +48,7 @@ Setiap uji membandingkan hasil MineGeo dengan nilai teoretis yang diketahui past
 | Penyederhanaan 5 cm: vertex berkurang, bentuk menyimpang < 5 cm | benar 208 → 64 | benar 208 → 64 | 0.0e+0 | 0 | ✅ lulus |
 | Batas polygon: kontur tertutup terpotong jadi 1 busur di dalam batas | benar 1 | benar 1 | 0.0e+0 | 0 | ✅ lulus |
 | Panjang busur setengah lingkaran r 20 m | 62.8318530718 m | 62.8224029779 m | 9.5e-3 | 0.5 | ✅ lulus |
-| Kontur 500 rb segitiga, 99 level < 4 dtk (0.45 dtk) | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| Kontur 500 rb segitiga, 99 level < 4 dtk (0.33 dtk) | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
 
 ## 4. Volume (metode eksak segitiga TIN)
 
@@ -650,7 +650,7 @@ Setiap uji membandingkan hasil MineGeo dengan nilai teoretis yang diketahui past
 | Setiap titik lereng milik as jalan terdekatnya — tidak menyeberang ke kaki serpentin / pusat tikungan (0 dari 1534 melanggar) | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
 | Feature line tanpa lipatan / silang diri (0) | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
 | Garis daylight menyambung utuh (1 garis tertutup mengelilingi koridor) | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
-| Titik daylight tepat di tanah (selisih maks 0.000 m) | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| Titik daylight tepat di tanah (selisih maks 0.000 m; 89 titik di garis engsel memakai Z desain, 21 titik bersama ujung jenjang) | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
 | Garis jenjang halus — tidak ada patahan tajam (belokan maks 4.7° per titik) | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
 | DTM desain menutup koridor tanpa lubang (600/600 titik acak di dalam penampang tertutup segitiga) | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
 | Lebar dasar parit | 1 m | 1 m | 0.0e+0 | 1e-9 | ✅ lulus |
@@ -676,7 +676,7 @@ Setiap uji membandingkan hasil MineGeo dengan nilai teoretis yang diketahui past
 | Lereng curam bergelombang: 81 penampang dinding, 0 tanpa daylight, 0 deretan pendek terapit dinding | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
 | Peringatan dinding penahan menyebut stasiun | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
 | Garis puncak dinding penahan dibuat (1 string) | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
-| DTM desain dengan dinding penahan terbentuk, tanpa breakline bersilangan di sisi dinding (2146 segitiga) | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| DTM desain dengan dinding penahan terbentuk, tanpa breakline bersilangan di sisi dinding (2124 segitiga) | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
 | Daerah desain berhenti di dekat daylight (0 titik di luar jangkauan masih di dalam) | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
 | Lereng 40°: profil memilih jalan masuk penuh ke bukit (0 penampang perlu dinding / tanpa berm) | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
 
@@ -846,3 +846,19 @@ Setiap uji membandingkan hasil MineGeo dengan nilai teoretis yang diketahui past
 | Teks layar: isi grup yang ada di kamus ikut diterjemahkan | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
 | Semua pola valid (berjangkar, $n ≤ jumlah grup, pola tahap 3 punya literal saringan) | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
 | Kode bahasa tidak dikenal → Indonesia | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+
+## 47. Desain jalan: sambungan garis lereng (daylight menempel tepi jalan, jenjang berakhir di daylight, sejajar jalan)
+
+| Uji | Nilai seharusnya | Hasil MineGeo | Deviasi | Toleransi | Status |
+|---|---|---|---|---|---|
+| [ikut jalan] daylight tidak memotong tepi jalan / tanggul / parit (0 perpotongan) | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| [ikut jalan] garis jenjang tidak menembus daylight (0 perpotongan) | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| [ikut jalan] ujung garis jenjang menyambung ke daylight / garis jenjang lain (1 dari 48 ujung menggantung) | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| [ikut jalan] ujung jenjang di daylight = titik bersama (43 titik, 0 beda Z) | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| [ikut jalan] DTM desain tanpa breakline bersilangan (0 galat) | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| [ikut jalan] garis jenjang sejajar jalan lurus (simpang maks 1.86°) | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| [elevasi tetap] daylight tidak memotong tepi jalan / tanggul / parit (0 perpotongan) | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| [elevasi tetap] garis jenjang tidak menembus daylight (0 perpotongan) | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| [elevasi tetap] ujung garis jenjang menyambung ke daylight / garis jenjang lain (3 dari 72 ujung menggantung) | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| [elevasi tetap] ujung jenjang di daylight = titik bersama (51 titik, 0 beda Z) | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| [elevasi tetap] DTM desain tanpa breakline bersilangan (0 galat) | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |

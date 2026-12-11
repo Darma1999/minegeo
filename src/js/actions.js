@@ -2866,13 +2866,15 @@ export async function autoUpdateDTMs() {
       if (!d.source || d.source.auto === false) continue;
       const sig = sourceSig(d.source);
       if (sig === d.srcSig) continue;
+      // layer sumber sudah dihapus semua → DTM dipertahankan apa adanya (tanpa pesan galat berulang tiap perubahan)
+      const ids = d.source.layerIds || []; if (ids.length && !ids.some(id => S.project.layers.some(l => l.id === id))) { d.srcSig = sig; continue; }
       try {
         const r = buildDTMFromSource(d.source);
         if (!r.tris.length) continue;
         const nd = { ...d, pts: r.pts, tris: r.tris, srcSig: sig };   // objek baru -> cache indeks ikut diperbarui
         S.project.dtms[i] = nd; n++;
         S.dtmErrors = r.errors.map((e, k) => ({ ...e, n: k + 1 }));
-      } catch (e) { toast(`DTM "${d.name}": ${e.message}`, 'error'); }
+      } catch (e) { d.srcSig = sig; toast(`DTM "${d.name}": ${e.message}`, 'error'); }   // sekali per perubahan sumber
     }
     const nc = refreshContours();
     if (nc) emit('changed');

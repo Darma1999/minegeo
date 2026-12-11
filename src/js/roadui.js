@@ -193,6 +193,16 @@ const sel = (k, v, opts) => `<select data-k="${k}">${opts.map(([a, b]) => `<opti
 const num = (k, v, extra = '') => `<input type="number" step="any" data-k="${k}" value="${v ?? ''}" ${extra}>`;
 const chk = (k, v, lbl, t = '') => `<label class="rc" title="${esc(t)}"><input type="checkbox" data-k="${k}" ${v ? 'checked' : ''}> ${lbl}</label>`;
 const rowsTab = (key, rows, abs) => `<table class="rtab"><tr><th>#</th>${abs ? '' : '<th>Tinggi (m)</th>'}<th>Sudut (°)</th><th>Berm (m)</th><th></th></tr>${rows.map((r, i) => `<tr><td>${i + 1}</td>${abs ? '' : `<td><input type="number" step="any" data-row="${key}:${i}:h" value="${r.h}"></td>`}<td><input type="number" step="any" data-row="${key}:${i}:a" value="${r.a}"></td><td><input type="number" step="any" data-row="${key}:${i}:w" value="${r.w}"></td><td>${rows.length > 1 ? `<button class="ib" data-del="${key}:${i}" title="Hapus jenjang">✕</button>` : ''}</td></tr>`).join('')}</table><button class="chip" data-add="${key}">+ Jenjang</button> <span class="muted small">jenjang terakhir diulang sampai menembus tanah</span>`;
+// jenjang elevasi tetap pada jalan bergrade: garis jenjang datar pasti menyerong terhadap jalan (geometri, bukan galat):
+// offset kaki lereng pertama berubah g / tan(a) per meter jalan → sudut atan(g / tan a). Ditampilkan apa adanya, pilihan tetap di pengguna.
+function absSkewNote(R, c) {
+  if (c.benchMode !== 'abs' || !R || !R.C) return '';
+  const g = Math.abs(R.C.gradeMax || 0) / 100; if (g < 0.01) return '';
+  const minA = (rows, a0) => rows && rows.length ? Math.min(...rows.map(r => +r.a || 45)) : a0;
+  const ang = (a) => Math.atan(g / Math.tan(Math.max(1, Math.min(89.9, a)) * Math.PI / 180)) * 180 / Math.PI;
+  const aF = ang(c.fillBench ? minA(c.fillRows, 37) : +c.fillA || 37), aC = ang(c.cutBench ? minA(c.cutRows, 60) : +c.cutA || 60);
+  return `<div class="rwarn small">⚠ Grade jalan sampai ${fmt(g * 100, 1)} %: garis jenjang datar (elevasi tetap) menyerong ±${fmt(aF, 1)}° di timbunan dan ±${fmt(aC, 1)}° di galian terhadap jalan, dan tiap berm berakhir di tepi jalan (pola kipas). Cocok untuk ramp di dalam pit. Untuk jalan di lereng bukit pilih <b>Ikut elevasi jalan</b> agar garis jenjang sejajar jalan.</div>`;
+}
 let openSec = { veh: true, al: false, prof: false, sec: false, out: false };
 export function render() {
   if (!RW.open) return;
@@ -280,7 +290,7 @@ export function render() {
         <label class="rf">Interval elevasi galian (m) ${num('cfg.benchHc', c.benchHc)}</label><label class="rf">Interval elevasi timbunan (m) ${num('cfg.benchHf', c.benchHf)}</label>
         <label class="rf" title="Bila sisa tinggi dari tepi jalan ke elevasi jenjang terdekat lebih kecil dari ini, lereng pertama langsung ke elevasi jenjang berikutnya">Tinggi min lereng pertama (m) ${num('cfg.benchMinH', c.benchMinH)}</label>` : ''}
       </div>
-      <p class="muted small">${c.benchMode === 'abs' ? `Crest / berm tepat di elevasi ${fmt(+c.benchRef || 0, 1)} ± n × interval di semua stasiun (garis datar, berhenti di tempat ramp memotong elevasi itu). Lereng pertama dari tepi jalan setinggi sisa ke elevasi jenjang terdekat.` : 'Tinggi jenjang dihitung dari tepi jalan, jadi crest / toe ikut naik-turun sejajar jalan (ramp).'}</p>
+      <p class="muted small">${c.benchMode === 'abs' ? `Crest / berm tepat di elevasi ${fmt(+c.benchRef || 0, 1)} ± n × interval di semua stasiun (garis datar, berhenti di tempat ramp memotong elevasi itu). Lereng pertama dari tepi jalan setinggi sisa ke elevasi jenjang terdekat.` : 'Tinggi jenjang dihitung dari tepi jalan, jadi crest / toe ikut naik-turun sejajar jalan (ramp).'}</p>${absSkewNote(R, c)}
       <div class="rrec"><button class="btn" data-a="slopeRec">Rekomendasi lereng…</button><span class="muted small">sudut batter, tinggi jenjang & lebar berm ideal dari material dan FK target — dihitung sebelum generate</span></div>
       <div class="rsides"><div class="rside"><b>Lereng GALIAN</b> ${chk('cfg.cutBench', c.cutBench, 'berjenjang')}${c.cutBench ? rowsTab('cut', c.cutRows, c.benchMode === 'abs') : `<label class="rf">Sudut (°) ${num('cfg.cutA', c.cutA)}</label>`}</div>
       <div class="rside"><b>Lereng TIMBUNAN</b> ${chk('cfg.fillBench', c.fillBench, 'berjenjang')}${c.fillBench ? rowsTab('fill', c.fillRows, c.benchMode === 'abs') : `<label class="rf">Sudut (°) ${num('cfg.fillA', c.fillA)}</label>`}</div></div>

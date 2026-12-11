@@ -1,5 +1,13 @@
 ## MineGeo 6.5.6
 
+- **Desain jalan otomatis: garis lereng lebih rapi dan spike DTM jauh berkurang.**
+  - Garis daylight tidak lagi memotong tepi jalan atau kaki tanggul.
+  - Garis crest / toe berakhir tepat di daylight (titik bersama), tidak ada lagi ujung yang menggantung.
+  - Berm yang berhenti di tengah lereng ditutup garis penutup.
+  - Breakline yang bersilangan di DTM desain jauh berkurang, sehingga lonjakan (spike) di DTM desain dan DTM akhir berkurang.
+  - Bila memakai **jenjang elevasi tetap** pada jalan menanjak, panel menampilkan peringatan: garis jenjang datar pasti menyerong terhadap jalan. Untuk jalan di lereng bukit pilih **Ikut elevasi jalan** agar garis jenjang sejajar jalan.
+- DTM yang layer sumbernya sudah dihapus tidak lagi memunculkan pesan galat "Minimal 3 titik" setiap kali data berubah; DTM tetap dipertahankan.
+
 - **Bahasa tampilan: Indonesia / English.** Pilih lewat menu Tampilan → Bahasa / Language, lewat Pengaturan, atau ketik `LANG`. Bahasa langsung berganti tanpa memulai ulang aplikasi.
   - Sudah diterjemahkan: menubar dan isi menu, tooltip toolbar, Cari perintah, panel Layer / DTM / Citra, panel Properti untuk semua alat, status bar, serta baris perintah dan prompt-nya.
   - Dialog dan pesan utama juga sudah berbahasa Inggris: impor / ekspor, DTM, kontur, volume, style, pengaturan, bantuan, offset / putar / skala / cermin, citra dan boundary.
