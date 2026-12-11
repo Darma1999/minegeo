@@ -1,3 +1,7 @@
+## MineGeo 6.5.6
+
+- **Bahasa tampilan: Indonesia / English (tahap 1).** Pilih lewat menu Tampilan → Bahasa / Language, lewat Pengaturan, atau ketik `LANG`. Menubar, semua isi menu, tooltip toolbar dan Cari perintah langsung berganti bahasa tanpa memulai ulang aplikasi. Dialog dan panel lain akan diterjemahkan bertahap di versi berikutnya; sementara itu tetap tampil dalam bahasa Indonesia.
+
 ## MineGeo 6.5.5
 
 - **Operasi boolean solid** (menu Solid → Boolean), seperti di Surpac / Vulcan / Deswik:

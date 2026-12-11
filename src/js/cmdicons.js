@@ -222,6 +222,7 @@ export const CMD_ICON = {
   'solid-bool-sub': C('<path d="M12 6.4a6.5 6.5 0 100 11.2 6.5 6.5 0 010-11.2z" fill="currentColor" opacity=".55" stroke="none"/><circle cx="9" cy="12" r="6.5"/><circle cx="15" cy="12" r="6.5" stroke-dasharray="2.2 1.8"/>'),
   'solid-bool-uni': C('<path d="M12 6.4A6.5 6.5 0 109 18.5a6.5 6.5 0 003 -.9 6.5 6.5 0 100-11.2z" fill="currentColor" opacity=".35" stroke="none"/><circle cx="9" cy="12" r="6.5"/><circle cx="15" cy="12" r="6.5"/>'),
   'solid-splitby': C('<path d="M12 2.5l8.5 4.7v9.6L12 21.5l-8.5-4.7V7.2z"/><path d="M2 12.5c3-1.5 6 1 10-.5s7-1.5 10 0" stroke-width="2.2"/>'),
+  'lang': C('<circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c2.6 2.6 3.8 5.6 3.8 9s-1.2 6.4-3.8 9c-2.6-2.6-3.8-5.6-3.8-9S9.4 5.6 12 3z"/>'),
   'clean-dup': C('<path d="M3 15l4-7 4 4 4-7"/><path d="M5 17l4-7 4 4 4-7" opacity=".4"/><circle cx="7" cy="8" r="1.4" fill="currentColor" stroke="none"/><circle cx="11" cy="12" r="1.4" fill="currentColor" stroke="none"/>', B.eraser),
 
 };

@@ -29,6 +29,8 @@ import { compileQuery, parseSnRange } from '../src/js/tsearch.js';
 import * as SO from '../src/js/solid.js';
 import * as CL from '../src/js/cleanup.js';
 import * as BO from '../src/js/boolean.js';
+import * as I18N from '../src/js/i18n.js';
+import { extractUI } from '../scripts/i18n-extract.mjs';
 import ManifoldModule from 'manifold-3d';
 BO.setManifoldLoader(() => ManifoldModule());
 import * as RD from '../src/js/roaddesign.js';
@@ -1681,6 +1683,24 @@ sec('45. Solid boolean (irisan, kurangi, gabung), belah dengan elevasi / DTM, ir
     check('Kubus berongga (A − kubus dalam): volume', 1000 - 216, hole.stats.volume, 1e-9, 'm³');
     check('Penampang kubus berongga: rongga dikurangkan', 100 - 36, SO.sliceSolid(hole.pts, hole.tris, [[535995, 9850005], [536015, 9850005]]).area, 1e-9, 'm²'); }
   check('Irisan penampang pada hasil gabung A ∪ B (100 + 100 − 25)', 175, SO.sliceSolid(U.pts, U.tris, [[535990, 9850007.5], [536020, 9850007.5]]).area, 1e-6, 'm²');
+}
+
+sec('46. Bahasa tampilan (i18n tahap 1): kamus Inggris lengkap untuk menu & toolbar, fallback Indonesia');
+{
+  const ui = extractUI(), en = I18N.dict('en');
+  const miss = ui.filter(x => !(x in en));
+  check('Teks menu, toolbar & t() literal yang belum ada di kamus Inggris', 0, miss.length, 0, 'teks');
+  if (miss.length) console.log('   belum diterjemahkan:', miss.slice(0, 10));
+  checkTrue('Jumlah teks UI tahap 1 terdeteksi (≥ 370)', ui.length >= 370);
+  checkTrue('Tidak ada terjemahan kosong', Object.values(en).every(v => typeof v === 'string' && v.trim().length > 0));
+  I18N.setLang('id');
+  checkTrue('Bahasa Indonesia: teks tetap', I18N.t('Buat solid') === 'Buat solid');
+  I18N.setLang('en');
+  checkTrue('Bahasa Inggris: teks diterjemahkan', I18N.t('Buat solid') === 'Create solid' && I18N.t('Analisis') === 'Analysis');
+  checkTrue('Bahasa Inggris: teks yang belum ada di kamus tampil apa adanya (fallback)', I18N.t('Teks uji yang tidak ada') === 'Teks uji yang tidak ada');
+  checkTrue('Isian {nama} diganti', I18N.t('{n} objek', { n: 3 }) === '3 objek');
+  checkTrue('Kode bahasa tidak dikenal → Indonesia', I18N.setLang('xx') === 'id');
+  I18N.setLang('id');
 }
 
 const pass = R.filter(r => r.ok).length;

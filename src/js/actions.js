@@ -5,6 +5,7 @@ import { S, emit, addLayer, addItem, addDTM, getLayer, getDTM, activeLayer, chec
 import * as E from './edit.js';
 import { parseSSI, newStyle, autoStyles, autoStylesFor, invalidateStyles, setStyleForSn, LINE_TYPES, MARKERS, effStyle, labelsFor, setStrLabel, styleForSn, layerStyleSrc, styleListOf, makeLayerStyles, STYLE_SRC, usesStyle } from './styles.js';
 import { dtmStyle, PALETTES, DTM_DEFAULT, solidStyle } from './dtmstyle.js';
+import { getLang, setLang, LANGS } from './i18n.js';
 import { fC, fD, fA } from './prec.js';
 import { buildCDT, filterTris, compact, clipDTMExact } from './cdt.js';
 import { layerSig, markClean, isDirty, dirtyLayers, FORMATS } from './layerfile.js';
@@ -2514,6 +2515,7 @@ export async function gotoCoord(view) {
 export async function settingsDialog() {
   const st = S.settings;
   const v = await form('Pengaturan tampilan', [
+    { key: 'lang', label: 'Bahasa / Language', type: 'select', value: getLang(), options: LANGS.map(l => ({ value: l.code, label: l.name })) },
     { key: 'zExag', label: 'Pembesaran vertikal (Z exaggeration)', type: 'number', value: st.zExag, step: 'any' },
     { key: 'vexag', label: 'Pembesaran vertikal panel penampang', type: 'number', value: st.vexag, step: 'any' },
     { key: 'defaultZ', label: 'Z default untuk digitize', type: 'number', value: st.defaultZ, step: 'any' },
@@ -2533,6 +2535,7 @@ export async function settingsDialog() {
     body.prepend(d);
   } });
   if (!v) return;
+  if (v.lang && v.lang !== getLang()) { setLang(v.lang); emit('lang'); }
   st.zExag = v.zExag > 0 ? v.zExag : 1; st.vexag = v.vexag > 0 ? v.vexag : 1;
   st.defaultZ = isFinite(v.defaultZ) ? v.defaultZ : 0; st.grid = v.grid;
   st.prec = { coord: +v.pc, dist: +v.pd, area: +v.pa, angle: v.pang };

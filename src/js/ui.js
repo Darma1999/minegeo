@@ -1,4 +1,5 @@
 // MineGeo - komponen UI: modal/form, toast, menu
+import { t } from './i18n.js';
 export const $ = (s, r = document) => r.querySelector(s);
 export const $$ = (s, r = document) => [...r.querySelectorAll(s)];
 export const esc = (s) => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -153,19 +154,20 @@ export function form(title, fields, opts = {}) {
 }
 
 // ---------- menu dropdown ----------
+// label menu diterjemahkan lewat t() (bahasa tampilan); data MENUS tetap berbahasa Indonesia
 export function buildMenus(host, menus, run) {
   host.innerHTML = '';
   let openEl = null;
   const closeAll = () => { if (openEl) { openEl.classList.remove('open'); openEl = null; } };
   for (const m of menus) {
     const wrap = document.createElement('div'); wrap.className = 'menu';
-    const btn = document.createElement('button'); btn.className = 'menu-btn'; btn.textContent = m.label;
+    const btn = document.createElement('button'); btn.className = 'menu-btn'; btn.textContent = t(m.label);
     const dd = document.createElement('div'); dd.className = 'dropdown';
     for (const it of m.items) {
       if (it === '-') { const hr = document.createElement('div'); hr.className = 'sep'; dd.appendChild(hr); continue; }
-      if (it.h) { const h = document.createElement('div'); h.className = 'dd-head'; h.textContent = it.h; dd.appendChild(h); continue; }
+      if (it.h) { const h = document.createElement('div'); h.className = 'dd-head'; h.textContent = t(it.h); dd.appendChild(h); continue; }
       const b = document.createElement('button'); b.className = 'dd-item';
-      b.innerHTML = `<span>${esc(it.label)}</span><kbd>${esc(it.key || '')}</kbd>`;
+      b.innerHTML = `<span>${esc(t(it.label))}</span><kbd>${esc(it.key || '')}</kbd>`;
       b.onclick = () => { closeAll(); run(it.cmd); };
       dd.appendChild(b);
     }
@@ -173,7 +175,9 @@ export function buildMenus(host, menus, run) {
     btn.onmouseenter = () => { if (openEl && openEl !== wrap) { closeAll(); wrap.classList.add('open'); openEl = wrap; } };
     wrap.append(btn, dd); host.appendChild(wrap);
   }
-  document.addEventListener('click', closeAll);
+  // dibangun ulang saat ganti bahasa: pendengar klik lama dilepas dulu
+  if (host._closeAll) document.removeEventListener('click', host._closeAll);
+  host._closeAll = closeAll; document.addEventListener('click', closeAll);
 }
 
 // panel layar penuh (mis. Data Studio) memakai penanda modal agar shortcut utama tidak aktif
@@ -186,7 +190,7 @@ export function commandPalette(entries, run) {
   if (palOpen) return; palOpen = true;
   const release = holdModal();
   const back = document.createElement('div'); back.className = 'pal-back';
-  back.innerHTML = `<div class="pal"><input class="pal-in" placeholder="Cari perintah… (nama, menu, atau singkatan seperti RO, BND, FOTO)" spellcheck="false"><div class="pal-list"></div><div class="pal-foot">↑ ↓ pilih • Enter jalankan • Esc tutup</div></div>`;
+  back.innerHTML = `<div class="pal"><input class="pal-in" placeholder="${esc(t('Cari perintah… (nama, menu, atau singkatan seperti RO, BND, FOTO)'))}" spellcheck="false"><div class="pal-list"></div><div class="pal-foot">${esc(t('↑ ↓ pilih • Enter jalankan • Esc tutup'))}</div></div>`;
   document.body.appendChild(back);
   const inp = back.querySelector('.pal-in'), list = back.querySelector('.pal-list');
   let shown = [], cur = 0;
@@ -205,7 +209,7 @@ export function commandPalette(entries, run) {
     const q = norm(inp.value.trim());
     shown = entries.map(e => [score(e, q), e]).filter(x => x[0] > 0).sort((a, b) => b[0] - a[0]).slice(0, 60).map(x => x[1]);
     cur = Math.min(cur, Math.max(0, shown.length - 1));
-    list.innerHTML = shown.length ? shown.map((e, i) => `<button class="pal-item ${i === cur ? 'on' : ''}" data-i="${i}"><span class="pl">${esc(e.label)}</span><span class="pp">${esc(e.path)}</span><span class="pa">${esc((e.aliases || []).slice(0, 3).join(' · '))}${e.key ? `${e.aliases && e.aliases.length ? ' · ' : ''}${esc(e.key)}` : ''}</span></button>`).join('') : '<div class="pal-none">Tidak ada perintah yang cocok</div>';
+    list.innerHTML = shown.length ? shown.map((e, i) => `<button class="pal-item ${i === cur ? 'on' : ''}" data-i="${i}"><span class="pl">${esc(e.label)}</span><span class="pp">${esc(e.path)}</span><span class="pa">${esc((e.aliases || []).slice(0, 3).join(' · '))}${e.key ? `${e.aliases && e.aliases.length ? ' · ' : ''}${esc(e.key)}` : ''}</span></button>`).join('') : `<div class="pal-none">${esc(t('Tidak ada perintah yang cocok'))}</div>`;
     const on = list.querySelector('.on'); if (on) on.scrollIntoView({ block: 'nearest' });
   };
   const close = () => { back.remove(); release(); palOpen = false; };

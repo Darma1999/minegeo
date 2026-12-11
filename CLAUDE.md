@@ -61,3 +61,11 @@ npm run dist                # bundle + electron-builder NSIS installer (Windows 
 - Stacked/coincident vertices are common (crest/toe at the same XY); use the existing candidate pickers instead of taking the first hit.
 - Each layer can be linked to its own file (Surpac-style, `layerfile.js`); "dirty" state is tracked per layer and per DTM.
 - `tools/surpac_data_studio_pro_v3.py` is an optional Python helper launched via `py:run`, not part of the build.
+
+## Bahasa tampilan (i18n, bertahap)
+- `src/js/i18n.js`: `t(teksIndonesia, vars?)` — teks Indonesia adalah kunci; kamus per bahasa di `src/js/lang/<kode>.js` (sekarang `en`). Teks yang belum ada di kamus tampil apa adanya (Indonesia). Bahasa disimpan di `localStorage['mg-lang']`; ganti bahasa memanggil `setLang()` + `emit('lang')` → `rebuildLangUI()` di app.js membangun ulang menubar & toolbar. Di app.js fungsi ini diimpor sebagai `tr` (nama `t` sering dipakai variabel lokal).
+- Data `MENUS` / `TOOLBAR` tetap berbahasa Indonesia (juga kunci tampil/sembunyi toolbar `dataset.name`); terjemahan dilakukan saat ditampilkan.
+- `node scripts/i18n-extract.mjs en` mencetak teks yang belum diterjemahkan (isi MENUS/TOOLBAR + semua `t('…')` / `tr('…')` literal). Uji akurasi sec 46 gagal bila ada yang belum masuk kamus — setiap teks baru yang dibungkus `t()` wajib ditambahkan ke `lang/en.js`.
+- Alias perintah (L, PL, SOLID2, …) tidak diterjemahkan. Format angka tetap id-ID sampai tahap 7.
+- Progres: **Tahap 1 selesai** (fondasi, menubar & isi menu, toolbar & tooltip, kelompok toolbar, Cari perintah, pilihan bahasa di Tampilan & Pengaturan). Berikutnya: Tahap 2 `app.js` (CMDS deskripsi, PROMPT, panel Properti/kiri, status bar, index.html), Tahap 3 `actions.js`, Tahap 4 alat & solid (`tools.js`, `solidui.js`, `triedit.js`, `cleanupui.js`, `section.js`), Tahap 5 desain & jalan, Tahap 6 layout/atribut/Data Studio/overlay/update/lisensi, Tahap 7 laporan PDF/CSV/TXT + format angka + README Inggris.
+

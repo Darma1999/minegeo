@@ -1,6 +1,6 @@
 # Laporan uji akurasi MineGeo
 
-Tanggal: 2026-12-10 • 596/596 uji lulus
+Tanggal: 2026-12-11 • 604/604 uji lulus
 
 Setiap uji membandingkan hasil MineGeo dengan nilai teoretis yang diketahui pasti (rumus geometri, bidang analitik, nilai referensi UTM). Koordinat uji memakai angka UTM besar (E 538.000, N 9.935.000) untuk memastikan tidak ada kehilangan presisi.
 
@@ -35,7 +35,7 @@ Setiap uji membandingkan hasil MineGeo dengan nilai teoretis yang diketahui past
 
 | Uji | Nilai seharusnya | Hasil MineGeo | Deviasi | Toleransi | Status |
 |---|---|---|---|---|---|
-| Interpolasi Z pada bidang (200 titik acak, deviasi maks) | 0 m | 5.54223333893e-13 m | 5.5e-13 | 0.000001 | ✅ lulus |
+| Interpolasi Z pada bidang (200 titik acak, deviasi maks) | 0 m | 5.68434188608e-13 m | 5.7e-13 | 0.000001 | ✅ lulus |
 | Z sepanjang breakline crest (deviasi maks) | 0 m | 0 m | 0.0e+0 | 0.000001 | ✅ lulus |
 | Sisi segitiga yang memotong breakline | 0 buah | 0 buah | 0.0e+0 | 0 | ✅ lulus |
 | Persilangan breakline beda Z terdeteksi sebagai error | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
@@ -48,7 +48,7 @@ Setiap uji membandingkan hasil MineGeo dengan nilai teoretis yang diketahui past
 | Penyederhanaan 5 cm: vertex berkurang, bentuk menyimpang < 5 cm | benar 208 → 64 | benar 208 → 64 | 0.0e+0 | 0 | ✅ lulus |
 | Batas polygon: kontur tertutup terpotong jadi 1 busur di dalam batas | benar 1 | benar 1 | 0.0e+0 | 0 | ✅ lulus |
 | Panjang busur setengah lingkaran r 20 m | 62.8318530718 m | 62.8224029779 m | 9.5e-3 | 0.5 | ✅ lulus |
-| Kontur 500 rb segitiga, 99 level < 4 dtk (0.46 dtk) | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| Kontur 500 rb segitiga, 99 level < 4 dtk (0.48 dtk) | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
 
 ## 4. Volume (metode eksak segitiga TIN)
 
@@ -825,3 +825,16 @@ Setiap uji membandingkan hasil MineGeo dengan nilai teoretis yang diketahui past
 | Kubus berongga (A − kubus dalam): volume | 784 m³ | 784 m³ | 1.1e-13 | 1e-9 | ✅ lulus |
 | Penampang kubus berongga: rongga dikurangkan | 64 m² | 64 m² | 0.0e+0 | 1e-9 | ✅ lulus |
 | Irisan penampang pada hasil gabung A ∪ B (100 + 100 − 25) | 175 m² | 175 m² | 0.0e+0 | 0.000001 | ✅ lulus |
+
+## 46. Bahasa tampilan (i18n tahap 1): kamus Inggris lengkap untuk menu & toolbar, fallback Indonesia
+
+| Uji | Nilai seharusnya | Hasil MineGeo | Deviasi | Toleransi | Status |
+|---|---|---|---|---|---|
+| Teks menu, toolbar & t() literal yang belum ada di kamus Inggris | 0 teks | 0 teks | 0.0e+0 | 0 | ✅ lulus |
+| Jumlah teks UI tahap 1 terdeteksi (≥ 370) | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| Tidak ada terjemahan kosong | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| Bahasa Indonesia: teks tetap | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| Bahasa Inggris: teks diterjemahkan | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| Bahasa Inggris: teks yang belum ada di kamus tampil apa adanya (fallback) | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| Isian {nama} diganti | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| Kode bahasa tidak dikenal → Indonesia | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
