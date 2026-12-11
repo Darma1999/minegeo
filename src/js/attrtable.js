@@ -153,7 +153,7 @@ export function render() {
       <button class="ib atx" data-at="close" title="Tutup">✕</button>
     </div>
     <div class="atgrid"><div class="atcols" style="width:${tw}px">${cols.map(c => `<div class="atc ${c.geo ? 'geo' : ''} ${T.sort === c.k ? 'sorted' : ''}" ${c.nosort ? '' : `data-sort="${esc(c.k)}"`} style="width:${c.w}px" title="${c.f ? esc(`${c.l} — ${TYPE_LBL[c.f.type] || c.f.type}${c.f.len ? ' (' + c.f.len + (c.f.dec ? ',' + c.f.dec : '') + ')' : ''}`) : 'kolom geometri (otomatis, tidak bisa diedit)'} — klik = urutkan">${esc(c.l)}${T.sort === c.k ? (T.dir > 0 ? ' ▲' : ' ▼') : ''}</div>`).join('')}</div>
-      <div class="atbody"><div class="atspace" style="height:${T.rows.length * RH}px;width:${tw}px"></div><div class="atrows"></div></div></div>
+      <div class="atbody" data-noi18n><div class="atspace" style="height:${T.rows.length * RH}px;width:${tw}px"></div><div class="atrows"></div></div></div>
     ${!T.rows.length && T.q ? `<div class="atempty">Tidak ada ${vtx ? 'titik' : 'objek'} yang cocok dengan "<b>${esc(T.q)}</b>". ${esc(QHELP)}</div>` : ''}
     ${!F.length && !vtx ? `<div class="atempty">Layer ini belum punya tabel atribut. Klik <b>＋ Kolom</b> untuk membuat kolom (mis. NAMA teks, VOLUME angka), lalu isi dengan mengedit sel atau <b>∑ Kalkulator</b>.</div>` : ''}`;
   const body = el.querySelector('.atbody');

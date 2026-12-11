@@ -15,7 +15,7 @@ import * as AT from './attrtable.js';
 import * as SOL from './solidui.js';
 import * as TE from './triedit.js';
 import './manifoldload.js';
-import { t as tr, setLang, getLang, LANGS } from './i18n.js';
+import { t as tr, setLang, getLang, LANGS, startAutoTranslate, trDom } from './i18n.js';
 import { cleanDuplicates } from './cleanupui.js';
 import * as DUI from './designui.js';
 import { tinIndexOf } from './view.js';
@@ -2051,12 +2051,13 @@ function rebuildLangUI() {
   buildToolbar();
   $('#btnFind').innerHTML = `${ICON.search}<span>${tr('Cari perintah…')}</span><kbd>Ctrl+K</kbd>`;
   $('#btnTheme').title = tr('Tema gelap / terang (klik kanan: warna & kecerahan panel / peta)');
-  emit('tool', S.tool); renderLeft(); renderRight();
+  emit('tool', S.tool); renderLeft(); renderRight(); trDom(document.body);
   toast(getLang() === 'en' ? 'Display language: English' : 'Bahasa tampilan: Indonesia', 'ok');
 }
 on('lang', rebuildLangUI);
 function init() {
   document.documentElement.lang = getLang();
+  startAutoTranslate(document.body);
   let theme = 'dark'; try { theme = localStorage.getItem('mg-theme') || 'dark'; } catch { }
   try { const va = JSON.parse(localStorage.getItem('mg-vol-author') || '{}'); if (va.author) S.settings.userName = va.author; } catch { }
   try { const mo = JSON.parse(localStorage.getItem('mg-mv-opts') || 'null'); if (mo) S.settings.mvOpts = mo; } catch { }

@@ -1699,6 +1699,10 @@ sec('46. Bahasa tampilan (i18n tahap 1): kamus Inggris lengkap untuk menu & tool
   checkTrue('Bahasa Inggris: teks diterjemahkan', I18N.t('Buat solid') === 'Create solid' && I18N.t('Analisis') === 'Analysis');
   checkTrue('Bahasa Inggris: teks yang belum ada di kamus tampil apa adanya (fallback)', I18N.t('Teks uji yang tidak ada') === 'Teks uji yang tidak ada');
   checkTrue('Isian {nama} diganti', I18N.t('{n} objek', { n: 3 }) === '3 objek');
+  checkTrue('Teks layar: pola angka (12 segmen • 340 titik)', I18N.trText('12 segmen • 340 titik') === '12 segments • 340 points');
+  checkTrue('Teks layar: akhiran titik dua ikut', I18N.trText('Analisis:') === 'Analysis:');
+  checkTrue('Teks layar: deskripsi alat & prompt baris perintah diterjemahkan', I18N.trText('Hapus titik: klik vertex yang akan dihapus') === 'Delete point: click the vertex to delete' && /^TRIM  click/.test(I18N.trText('TRIM  klik bagian garis yang dibuang / seret pagar [Shift = extend, Z = aturan Z, B = batas]:') || ''));
+  checkTrue('Kamus tahap 2 (≥ 900 teks)', Object.keys(en).length >= 900);
   checkTrue('Kode bahasa tidak dikenal → Indonesia', I18N.setLang('xx') === 'id');
   I18N.setLang('id');
 }

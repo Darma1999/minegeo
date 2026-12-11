@@ -1,6 +1,8 @@
 ## MineGeo 6.5.6
 
-- **Bahasa tampilan: Indonesia / English (tahap 1).** Pilih lewat menu Tampilan → Bahasa / Language, lewat Pengaturan, atau ketik `LANG`. Menubar, semua isi menu, tooltip toolbar dan Cari perintah langsung berganti bahasa tanpa memulai ulang aplikasi. Dialog dan panel lain akan diterjemahkan bertahap di versi berikutnya; sementara itu tetap tampil dalam bahasa Indonesia.
+- **Bahasa tampilan: Indonesia / English.** Pilih lewat menu Tampilan → Bahasa / Language, lewat Pengaturan, atau ketik `LANG`. Bahasa langsung berganti tanpa memulai ulang aplikasi.
+  - Sudah diterjemahkan: menubar dan isi menu, tooltip toolbar, Cari perintah, panel Layer / DTM / Citra, panel Properti untuk semua alat, status bar, serta baris perintah dan prompt-nya.
+  - Dialog akan diterjemahkan bertahap di versi berikutnya; sementara itu tetap tampil dalam bahasa Indonesia.
 
 ## MineGeo 6.5.5
 
