@@ -15,7 +15,7 @@ import * as AT from './attrtable.js';
 import * as SOL from './solidui.js';
 import * as TE from './triedit.js';
 import './manifoldload.js';
-import { t as tr, setLang, getLang, LANGS, startAutoTranslate, trDom } from './i18n.js';
+import { t as tr, setLang, getLang, LANGS, startAutoTranslate, trDom, numLoc } from './i18n.js';
 import { cleanDuplicates } from './cleanupui.js';
 import * as DUI from './designui.js';
 import { tinIndexOf } from './view.js';
@@ -1072,7 +1072,7 @@ function renderLeft() {
     row.innerHTML = `<button class="ib vis" title="Tampil / sembunyi">${ly.visible ? ICON.eye : ICON.eyeoff}</button>
       <input type="color" class="sw" value="${ly.color}" title="Warna layer (mode warna layer)">
       <div class="lname" title="${esc(ly.name)}${fname ? ' — file: ' + esc(ly.file ? ly.file.path : fname + ' (impor, tidak terhubung)') : ''}${dirty ? ' — BELUM DISIMPAN' : ''} • klik = layer aktif, Ctrl/Shift+klik = pilih banyak, klik ganda = ganti nama"><span>${ly.locked ? `<b class="lkb" title="Layer terkunci">${ICON.lock}</b>` : ''}${dirty ? '<b class="dot">●</b> ' : ''}${esc(ly.name)}</span></div>
-      <div class="lmeta"><small>${layerStyleSrc(ly) !== 'project' ? `<span class="ctag stag" data-sty="${ly.id}" title="${layerStyleSrc(ly) === 'layer' ? 'Layer ini memakai style sendiri (tidak terpengaruh style project). Klik untuk edit' : 'Layer ini memakai warna layer polos. Klik untuk atur style'}">${layerStyleSrc(ly) === 'layer' ? 'Style layer' : 'Warna polos'}</span> ` : ''}${ly.labels && (ly.labels.sn || ly.labels.desc || ly.labels.z) ? `<span class="ctag" title="Label string aktif di layer ini (chip No./Desk/Z di toolbar)">${[ly.labels.sn && 'No', ly.labels.desc && 'Desk', ly.labels.z && 'Z'].filter(Boolean).join('·')}</span> ` : ''}${hasStringLabels(ly) ? `<span class="ctag" title="Label diatur per nomor string: ${esc(Object.keys(ly.lblStr).sort((a, b) => a - b).join(', '))} (klik kanan → Label string per nomor string)">label str ${Object.keys(ly.lblStr).length}</span> ` : ''}${ly.vlabels ? '<span class="ctag" title="Label vertex aktif (klik kanan → Label vertex)">label</span> ' : ''}${ly.contour ? `<span class="ctag ctstyle" data-ct="${ly.id}" title="Layer kontur — klik untuk gaya & label (real time), klik kanan untuk ubah / perbarui">kontur ${ly.contour.iv} m</span> ` : ''}${ly.items.length} segmen • ${n.toLocaleString('id-ID')} titik${A.hiddenCount(ly) ? ` • <span class="warnc" title="Ctrl+G untuk menampilkan">${A.hiddenCount(ly)} disembunyikan</span>` : ''}${fname ? ` • <span class="lfile" title="File sumber">${esc(fname)}</span>` : ''}</small>
+      <div class="lmeta"><small>${layerStyleSrc(ly) !== 'project' ? `<span class="ctag stag" data-sty="${ly.id}" title="${layerStyleSrc(ly) === 'layer' ? 'Layer ini memakai style sendiri (tidak terpengaruh style project). Klik untuk edit' : 'Layer ini memakai warna layer polos. Klik untuk atur style'}">${layerStyleSrc(ly) === 'layer' ? 'Style layer' : 'Warna polos'}</span> ` : ''}${ly.labels && (ly.labels.sn || ly.labels.desc || ly.labels.z) ? `<span class="ctag" title="Label string aktif di layer ini (chip No./Desk/Z di toolbar)">${[ly.labels.sn && 'No', ly.labels.desc && 'Desk', ly.labels.z && 'Z'].filter(Boolean).join('·')}</span> ` : ''}${hasStringLabels(ly) ? `<span class="ctag" title="Label diatur per nomor string: ${esc(Object.keys(ly.lblStr).sort((a, b) => a - b).join(', '))} (klik kanan → Label string per nomor string)">label str ${Object.keys(ly.lblStr).length}</span> ` : ''}${ly.vlabels ? '<span class="ctag" title="Label vertex aktif (klik kanan → Label vertex)">label</span> ' : ''}${ly.contour ? `<span class="ctag ctstyle" data-ct="${ly.id}" title="Layer kontur — klik untuk gaya & label (real time), klik kanan untuk ubah / perbarui">kontur ${ly.contour.iv} m</span> ` : ''}${ly.items.length} segmen • ${n.toLocaleString(numLoc())} titik${A.hiddenCount(ly) ? ` • <span class="warnc" title="Ctrl+G untuk menampilkan">${A.hiddenCount(ly)} disembunyikan</span>` : ''}${fname ? ` • <span class="lfile" title="File sumber">${esc(fname)}</span>` : ''}</small>
       <button class="ib lk ${ly.locked ? 'on' : ''}" title="${ly.locked ? 'Terkunci — klik untuk membuka kunci' : 'Kunci layer (objek tidak bisa diubah)'}">${ly.locked ? ICON.lock : ICON.unlock}</button>
       <button class="ib sv ${dirty ? 'need' : ''}" title="${dirty ? 'Belum disimpan — klik untuk simpan' : 'Tersimpan'} (Shift+klik = simpan sebagai format lain)">${ICON.save}</button>
       <button class="ib zm" title="Zoom ke layer">${ICON.fit}</button>
@@ -1096,7 +1096,7 @@ function renderLeft() {
     row.innerHTML = `<button class="ib vis" title="Tampil / sembunyi">${d.visible ? ICON.eye : ICON.eyeoff}</button>
       <div class="dtm-badge"></div>
       <div class="lname" title="${esc(d.name)} — Ctrl/Shift+klik = pilih banyak, klik ganda = ganti nama"><span>${A.isDtmDirty(d) ? '<b class="dot">●</b> ' : ''}${esc(d.name)}</span></div>
-      <div class="lmeta"><small>${(d.tris.length / 3).toLocaleString('id-ID')} segitiga${d.file ? ' • ' + esc(d.file.path.split(/[\\/]/).pop()) : ''}</small>
+      <div class="lmeta"><small>${(d.tris.length / 3).toLocaleString(numLoc())} segitiga${d.file ? ' • ' + esc(d.file.path.split(/[\\/]/).pop()) : ''}</small>
       <button class="ib sv ${A.isDtmDirty(d) ? 'need' : ''}" title="${A.isDtmDirty(d) ? 'Belum disimpan' : 'Tersimpan'}${d.file ? ' — ' + esc(d.file.path) : ''} • klik = simpan Surpac .dtm + .str, Shift+klik = simpan sebagai">${ICON.save}</button>
       <button class="ib inf" title="Info DTM">${ICON.info}</button>
       <button class="ib del" title="Hapus DTM">${ICON.trash}</button></div>
@@ -1231,7 +1231,7 @@ function renderRight() {
         const so = f.solid, st = so.st, dn = so.density;
         html += `<h4>Solid</h4><table class="rep"><tr><td>Nama</td><td><b>${esc(so.name)}</b></td></tr><tr><td>Volume</td><td><b>${fmt(st.volume, 3)} m³</b></td></tr>${dn ? `<tr><td>Tonase (ρ ${fmt(dn, 2)})</td><td><b>${fmt(st.volume * dn, 2)} t</b></td></tr>` : ''}
           <tr><td>Luas permukaan / plan</td><td>${fA(st.surfaceArea)} / ${fA(st.planArea)} m²</td></tr><tr><td>Z min / maks</td><td>${fC(st.bbox[2])} / ${fC(st.bbox[5])} (tebal ${fD(st.bbox[5] - st.bbox[2])} m)</td></tr>
-          ${so.between ? `<tr><td>Dibuat dari</td><td>${esc(so.between.a)} vs ${esc(so.between.b)}</td></tr>` : ''}<tr><td>Segitiga</td><td>${st.nTris.toLocaleString('id-ID')}</td></tr><tr><td>Status</td><td>${SOL.validHTML(st)}</td></tr></table>
+          ${so.between ? `<tr><td>Dibuat dari</td><td>${esc(so.between.a)} vs ${esc(so.between.b)}</td></tr>` : ''}<tr><td>Segitiga</td><td>${st.nTris.toLocaleString(numLoc())}</td></tr><tr><td>Status</td><td>${SOL.validHTML(st)}</td></tr></table>
           <div class="btnrow"><button class="btn" data-a="solid-an:${so.id}">Laporan lengkap…</button></div>`;
       }
       if (f.dtms.length) {
@@ -1328,7 +1328,7 @@ function renderRight() {
   } else if (sel.length > 1) {
     const nPts = sel.reduce((a, x) => a + x.item.pts.length, 0);
     const sns = [...new Set(sel.map(x => x.item.sn))].sort((a, b) => a - b);
-    html += `<h3>${sns.length === 1 ? `String ${sns[0]} terpilih <small class="muted">(${sel.length} segmen${sel.some(x => x.item.type === 'points') ? ' / kelompok titik' : ''})</small>` : `${sel.length} segmen terpilih <small class="muted">(${sns.length} nomor string)</small>`}</h3><table class="rep"><tr><td>Jumlah titik</td><td>${nPts.toLocaleString('id-ID')}</td></tr><tr><td>Nomor string</td><td>${sns.slice(0, 20).join(', ')}${sns.length > 20 ? '…' : ''}</td></tr>
+    html += `<h3>${sns.length === 1 ? `String ${sns[0]} terpilih <small class="muted">(${sel.length} segmen${sel.some(x => x.item.type === 'points') ? ' / kelompok titik' : ''})</small>` : `${sel.length} segmen terpilih <small class="muted">(${sns.length} nomor string)</small>`}</h3><table class="rep"><tr><td>Jumlah titik</td><td>${nPts.toLocaleString(numLoc())}</td></tr><tr><td>Nomor string</td><td>${sns.slice(0, 20).join(', ')}${sns.length > 20 ? '…' : ''}</td></tr>
       <tr><td>Layer</td><td>${esc([...new Set(sel.map(x => x.layer.name))].join(', '))}</td></tr></table>
       <div class="btnrow wrap"><button class="btn" data-a="copy">Salin</button><button class="btn" data-a="copyto">Salin ke layer</button><button class="btn" data-a="moveto">Pindah layer</button>
       <button class="btn" data-a="movexyz">Geser XYZ</button><button class="btn" data-a="renum">No. string</button><button class="btn" data-a="setz">Set Z</button><button class="btn primary" data-a="ptedit" title="Ubah X / Y / Z / deskripsi semua titik objek terpilih sekaligus">Edit titik (${nPts})</button><button class="btn" data-a="ptexpr" title="Ubah X / Y / Z / deskripsi dengan ekspresi, mis. z + 1.5 atau &quot;TOE_&quot; + pad(i,3) (EXPR)">Ekspresi…</button><button class="btn" data-a="topts">Jadikan titik…</button><button class="btn" data-a="reverse">Balik arah</button>

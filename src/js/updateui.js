@@ -1,6 +1,7 @@
 // MineGeo - Software Update Center (jendela Pengaturan → Pembaruan Perangkat Lunak)
 // Logika pembaruan ada di proses utama (updater/updater.js); modul ini hanya menampilkan status & tombol.
 import { message, toast, esc } from './ui.js';
+import { numLoc } from './i18n.js';
 
 const api = (typeof window !== 'undefined' && window.mg) || null;
 const U = api && api.update;
@@ -15,11 +16,11 @@ const LABEL = {
 const ICON = { checking: '⟳', 'up-to-date': '✔', available: '⬆', downloading: '⬇', paused: '⏸', verifying: '🛡', ready: '✔', installing: '⚙', restarting: '↻', success: '✔', failed: '✖', idle: '•' };
 const PHASE = { check: 'saat memeriksa', download: 'saat mengunduh', verify: 'saat verifikasi', install: 'saat memasang' };
 
-const nf = (v, d = 1) => Number(v).toLocaleString('id-ID', { minimumFractionDigits: d, maximumFractionDigits: d });
+const nf = (v, d = 1) => Number(v).toLocaleString(numLoc(), { minimumFractionDigits: d, maximumFractionDigits: d });
 export const fmtBytes = (b) => b == null ? '-' : b >= 1073741824 ? nf(b / 1073741824, 2) + ' GB' : b >= 1048576 ? nf(b / 1048576, 1) + ' MB' : b >= 1024 ? nf(b / 1024, 0) + ' KB' : b + ' B';
 export const fmtSpeed = (b) => !b ? '-' : fmtBytes(b) + '/dtk';
 export const fmtEta = (s) => s == null || !isFinite(s) ? '-' : s >= 3600 ? `${Math.floor(s / 3600)} j ${Math.floor(s % 3600 / 60)} m` : `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`;
-const fmtDate = (iso) => { if (!iso) return 'belum pernah'; const d = new Date(iso); return isNaN(d) ? iso : d.toLocaleString('id-ID', { dateStyle: 'medium', timeStyle: 'short' }); };
+const fmtDate = (iso) => { if (!iso) return 'belum pernah'; const d = new Date(iso); return isNaN(d) ? iso : d.toLocaleString(numLoc(), { dateStyle: 'medium', timeStyle: 'short' }); };
 // catatan rilis: markdown sederhana (judul, butir, tebal)
 export function notesHtml(md) {
   if (!md || !md.trim()) return '<p class="muted">Tidak ada catatan rilis.</p>';

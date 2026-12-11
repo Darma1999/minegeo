@@ -9,6 +9,7 @@ import { offsetPolyline } from './modify.js';
 import { TinIndex } from './geom.js';
 import { floatPanel, toast, esc, fmt } from './ui.js';
 import * as RD from './roaddesign.js';
+import { trS } from './i18n.js';
 
 const D2R = Math.PI / 180;
 export const DS = {
@@ -162,7 +163,7 @@ export function apply() {
   }
   S.activeLayerId = ly.id; setSel(made.map(item => ({ layer: ly, item })));
   emit('changed'); emit('selection');
-  toast(`${DS.tab === 'bench' ? 'Desain lereng' : 'Desain jalan'}: ${made.length} string → layer "${ly.name}"${dtm ? ' + DTM desain' : ''}`, 'ok');
+  toast(`${DS.tab === 'bench' ? 'Desain lereng' : 'Desain jalan'}: ${made.length} string → layer "${ly.name}"${dtm ? trS(' + DTM desain') : ''}`, 'ok');
   return { layer: ly, items: made, dtm };
 }
 export const DESIGN_HOOKS = { buildDTM: null, sourceSig: null, pick: null, autoRoute: null, targetVol: null, fullRoad: null };

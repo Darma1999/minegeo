@@ -20,11 +20,13 @@
 - **Buka folder file di Explorer** dari menu klik kanan layer dan DTM.
 - DTM yang layer sumbernya sudah dihapus tidak lagi memunculkan pesan galat "Minimal 3 titik" setiap kali data berubah; DTM tetap dipertahankan.
 
-- **Bahasa tampilan: Indonesia / English.** Pilih lewat menu Tampilan → Bahasa / Language, lewat Pengaturan, atau ketik `LANG`. Bahasa langsung berganti tanpa memulai ulang aplikasi.
-  - Sudah diterjemahkan: menubar dan isi menu, tooltip toolbar, Cari perintah, panel Layer / DTM / Citra, panel Properti untuk semua alat, status bar, serta baris perintah dan prompt-nya.
-  - Dialog dan pesan utama juga sudah berbahasa Inggris: impor / ekspor, DTM, kontur, volume, style, pengaturan, bantuan, offset / putar / skala / cermin, citra dan boundary.
-  - Baru di versi ini: alat gambar & edit (pesan dan petunjuk saat trim, extend, putus/sambung, pindah vertex, ukur, identifikasi), semua dialog Solid (buat, cek, perbaiki, gabung, pecah, belah, boolean, solid di antara 2 permukaan), Hapus duplikat dan jendela Penampang. Teks yang digambar di layar (label ukur, judul & keterangan penampang) juga ikut berbahasa Inggris; nama layer, string dan DTM tidak diterjemahkan.
-  - Bagian lain (desain jalan & pit, tata letak plot, Data Studio, jendela overlay, laporan PDF) diterjemahkan bertahap di versi berikutnya; sementara itu tetap tampil dalam bahasa Indonesia.
+- **Bahasa tampilan: Indonesia / English — seluruh aplikasi.** Pilih lewat menu Tampilan → Bahasa / Language, lewat Pengaturan, atau ketik `LANG`. Bahasa langsung berganti tanpa memulai ulang aplikasi.
+  - Semua bagian sudah diterjemahkan: menu, toolbar, panel, status bar, baris perintah, semua alat, semua dialog dan pesan — termasuk desain jalan / pit / lereng, analisa earthwork, tinjauan desain, rekomendasi lereng, Offset / Expand, Solid, Hapus duplikat, penampang, tata letak peta, tabel atribut, Data Studio, jendela foto udara, overlay vektor, konversi file, style dan Software Update Center.
+  - Teks yang digambar di layar (label ukur, grafik penampang, diagram mass haul) dan laporan cetak (laporan volume PDF / TXT / CSV, plot dan tata letak PDF) ikut bahasa yang dipilih.
+  - Format angka dan tanggal ikut bahasa: Indonesia `1.234,5`, English `1,234.5`.
+  - Nama layer, string, DTM, solid dan teks tata letak buatan Anda tidak pernah diterjemahkan. Alias perintah sama di kedua bahasa.
+  - Jendela aktivasi lisensi tetap berbahasa Indonesia.
+  - README tersedia juga dalam bahasa Inggris (README.en.md).
 
 ## MineGeo 6.5.5
 

@@ -9,6 +9,7 @@ import * as RE from './roadeng.js';
 import * as EW from './earthwork.js';
 import * as RV from './roadreview.js';
 import { hybridRoute } from './roadroute.js';
+import { trS } from './i18n.js';
 
 const LS = 'mg-road';
 const load = () => { try { return JSON.parse(localStorage.getItem(LS) || '{}') || {}; } catch { return {}; } };
@@ -182,7 +183,7 @@ export function apply() {
   S.activeLayerId = ly.id; setSel(made.map(item => ({ layer: ly, item })));
   emit('changed'); emit('selection');
   const C = r.C;
-  toast(`Desain jalan: ${made.length} string → layer "${ly.name}"${dtm ? ' + DTM desain' : ''}${fin ? ' + DTM akhir (topo + desain)' : ''} • galian ${fmt(C.cut, 0)} m³, timbunan ${fmt(C.fill, 0)} m³${C.issues.length ? ` • ${C.issues.length} peringatan` : ''}`, C.issues.length ? 'warn' : 'ok');
+  toast(`Desain jalan: ${made.length} string → layer "${ly.name}"${dtm ? trS(' + DTM desain') : ''}${fin ? trS(' + DTM akhir (topo + desain)') : ''} • galian ${fmt(C.cut, 0)} m³, timbunan ${fmt(C.fill, 0)} m³${C.issues.length ? ` • ${C.issues.length} peringatan` : ''}`, C.issues.length ? 'warn' : 'ok');
   return { layer: ly, items: made, dtm, final: fin, zoneLayer: zl };
 }
 

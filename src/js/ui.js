@@ -1,9 +1,9 @@
 // MineGeo - komponen UI: modal/form, toast, menu
-import { t } from './i18n.js';
+import { t, numLoc } from './i18n.js';
 export const $ = (s, r = document) => r.querySelector(s);
 export const $$ = (s, r = document) => [...r.querySelectorAll(s)];
 export const esc = (s) => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-export const fmt = (v, d = 3) => (v == null || !isFinite(v)) ? '-' : Number(v).toLocaleString('id-ID', { minimumFractionDigits: d, maximumFractionDigits: d });
+export const fmt = (v, d = 3) => (v == null || !isFinite(v)) ? '-' : Number(v).toLocaleString(numLoc(), { minimumFractionDigits: d, maximumFractionDigits: d });
 
 let toastTimer = null;
 export function toast(msg, kind = 'info') {

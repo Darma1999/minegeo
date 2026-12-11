@@ -1,7 +1,7 @@
 // MineGeo - jendela grafis tunggal (plan & 3D digabung), kamera ORTOGRAFIK tanpa distorsi
 import * as THREE from 'three';
 import { S, extent, isSel, selItems } from './state.js';
-import { i18nCanvas } from './i18n.js';
+import { i18nCanvas, numLoc } from './i18n.js';
 import { effStyle, DASH } from './styles.js';
 import { rampColor, bboxOf, TinIndex } from './geom.js';
 import { LineSegments2 } from 'three/examples/jsm/lines/LineSegments2.js';
@@ -9,7 +9,7 @@ import { LineSegmentsGeometry } from 'three/examples/jsm/lines/LineSegmentsGeome
 import { LineMaterial } from 'three/examples/jsm/lines/LineMaterial.js';
 import { dtmStyle, paletteColor, slopeDeg, faceColor, hexToRgb } from './dtmstyle.js';
 import { getCanvas, getDetail, uvOf, footprint } from './imagery.js';
-const fmtN = (v) => (+v.toFixed(3)).toLocaleString('id-ID');
+const fmtN = (v) => (+v.toFixed(3)).toLocaleString(numLoc());
 const pct = (deg) => Math.round(Math.tan(deg * Math.PI / 180) * 100) + '%';
 
 const D2R = Math.PI / 180;

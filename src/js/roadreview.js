@@ -8,6 +8,7 @@
 //  • jarak pandang henti di tikungan yang sisi dalamnya galian (middle ordinate)
 //  • galian tinggi / tembus punggungan (dari analisa earthwork)
 // Hasil: temuan (prioritas), zona per stasiun, rekomendasi perbaikan.
+import { trS, numLoc } from './i18n.js';
 
 const D2R = Math.PI / 180;
 export const RV_DEF = { gLaw: 12, gCo: 10, gLong: 8, lLong: 500, cfMin: 2, cfMax: 4, eMax: 8, cutH: 30, legGap: 4.5 };
@@ -18,7 +19,7 @@ function runsOf(flags, S, gap = 2) {
   if (a) out.push(a); return out;
 }
 const fmtR = (runs, max = 6) => runs.slice(0, max).map(r => (Math.abs(r.s1 - r.s0) < 0.5 ? `${r.s0.toFixed(0)}` : `${r.s0.toFixed(0)}–${r.s1.toFixed(0)}`)).join(', ') + (runs.length > max ? `, … (+${runs.length - max})` : '');
-const n0 = (v) => Math.round(v).toLocaleString('id-ID'), n1 = (v, d = 1) => (+v).toLocaleString('id-ID', { minimumFractionDigits: d, maximumFractionDigits: d });
+const n0 = (v) => Math.round(v).toLocaleString(numLoc()), n1 = (v, d = 1) => (+v).toLocaleString(numLoc(), { minimumFractionDigits: d, maximumFractionDigits: d });
 const sideOf = (sec, sd) => { const L = sec.line, i = L.findIndex(p => p.code === 'CL'); return sd === 'L' ? L.slice(0, i).reverse() : L.slice(i + 1); };
 
 // R: hasil compute (P, AL, C, prof, T, ew, cfg); o: RV_DEF parsial
@@ -26,8 +27,8 @@ export function reviewRoad(R, opt = {}) {
   const o = { ...RV_DEF, ...opt }, P = R.P, A = P.auto || P, C = R.C, st = C.stations, n = st.length, S = st.map(s => s.s);
   const ds = S.map((s, i) => (n < 2 ? 0 : (S[Math.min(n - 1, i + 1)] - S[Math.max(0, i - 1)]) / 2));
   const lenR = (runs) => runs.reduce((t, r) => { let L = 0; for (let i = r.i0; i <= r.i1; i++) L += ds[i]; return t + L; }, 0);
-  const F = [], Z = []; const add = (level, code, msg, fix = null) => F.push({ level, code, msg, fix });
-  const zone = (kind, level, label, flags) => { const runs = runsOf(flags, S); if (runs.length) Z.push({ kind, level, label, runs, length: lenR(runs) }); return runs; };
+  const F = [], Z = []; const add = (level, code, msg, fix = null) => F.push({ level, code, msg: trS(msg), fix });
+  const zone = (kind, level, label, flags) => { const runs = runsOf(flags, S); if (runs.length) Z.push({ kind, level, label: trS(label), runs, length: lenR(runs) }); return runs; };
   const veh = P.veh || {};
   // ---- 1. kelandaian ----
   const prof = R.prof || ((s) => { let i = 0; while (i < n - 1 && S[i + 1] < s) i++; const t = i < n - 1 ? (s - S[i]) / Math.max(1e-9, S[i + 1] - S[i]) : 0; return st[i].z + ((st[i + 1] || st[i]).z - st[i].z) * Math.max(0, Math.min(1, t)); });
@@ -40,7 +41,7 @@ export function reviewRoad(R, opt = {}) {
   if (rCo.length) add('warn', 'gradeco', `Kelandaian di atas batas perusahaan ${o.gCo} % sepanjang ${n0(lenR(rCo))} m — sta ${fmtR(rCo)}.`, 'reroute');
   if (!rLaw.length && !rCo.length) add('ok', 'grade', `Kelandaian maks ${n1(gMax, 2)} % (≤ ${o.gCo} %).`);
   { const longR = runsOf(g.map(v => Math.abs(v) > o.gLong), S, 1).filter(r => r.s1 - r.s0 >= o.lLong);
-    if (longR.length) { Z.push({ kind: 'gradelong', level: 'info', label: `Landai > ${o.gLong} % menerus ≥ ${o.lLong} m`, runs: longR, length: lenR(longR) }); add('info', 'gradelong', `Landai > ${o.gLong} % menerus lebih dari ${o.lLong} m di sta ${fmtR(longR)} — sisipkan bagian landai pemulihan (≤ 2–3 %, ±50–100 m) agar rem truk tidak panas.`, 'reroute'); } }
+    if (longR.length) { Z.push({ kind: 'gradelong', level: 'info', label: trS(`Landai > ${o.gLong} % menerus ≥ ${o.lLong} m`), runs: longR, length: lenR(longR) }); add('info', 'gradelong', `Landai > ${o.gLong} % menerus lebih dari ${o.lLong} m di sta ${fmtR(longR)} — sisipkan bagian landai pemulihan (≤ 2–3 %, ±50–100 m) agar rem truk tidak panas.`, 'reroute'); } }
   // ---- 2. jari-jari tikungan ----
   const curves = (R.AL && R.AL.curves) || [];
   // tikungan balik = kelompok busur searah yang berdekatan (tangen antar busur < 2·R min) dengan total belokan ≥ 120°
@@ -118,5 +119,6 @@ export function reviewRoad(R, opt = {}) {
   if (F.some(f => f.fix === 'auto' && f.level !== 'ok')) fixes.push({ id: 'auto', text: `Kembalikan lebar, crossfall, superelevasi, tanggul & jari-jari ke nilai otomatis kendaraan ${veh.name || ''} (isian manual dihapus).` });
   const nE = F.filter(f => f.level === 'error').length, nW = F.filter(f => f.level === 'warn').length;
   const verdict = nE ? { ok: false, text: `${nE} pelanggaran kaidah, ${nW} perhatian — desain perlu diperbaiki sebelum dibangun.` } : nW ? { ok: true, text: `Memenuhi kaidah utama; ${nW} hal perlu perhatian.` } : { ok: true, text: 'Desain memenuhi semua kaidah yang diperiksa.' };
+  fixes.forEach(f => { f.text = trS(f.text); }); verdict.text = trS(verdict.text);
   return { opt: o, findings: F, zones: Z, fixes, verdict, gMax, g, S, ds, legInfo, ssd };
 }

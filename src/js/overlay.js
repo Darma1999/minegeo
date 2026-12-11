@@ -3,6 +3,7 @@
 import * as CAM from './camera.js';
 import { latLonToUTM } from './io.js';
 import { toast, form, esc } from './ui.js';
+import { startAutoTranslate, setLang, trDom, numLoc } from './i18n.js';
 
 const api = window.mg;
 const $ = (s) => document.querySelector(s);
@@ -13,7 +14,7 @@ const st = {
   view: { s: 1, ox: 0, oy: 0 }, proj: null, hover: null, lastSync: null,
   opts: { opLine: 0.95, lw: 2, opPhoto: 1, lblSn: false, showDtm: false }
 };
-const fmt = (v, d = 3) => (+v).toLocaleString('id-ID', { minimumFractionDigits: d, maximumFractionDigits: d });
+const fmt = (v, d = 3) => (+v).toLocaleString(numLoc(), { minimumFractionDigits: d, maximumFractionDigits: d });
 
 // ---------------- tampilan ----------------
 function resize() {
@@ -295,7 +296,7 @@ function saveState() {
 api.overlay.onData(async (d) => {
   const first = !st.data;
   st.data = d; st.lastSync = new Date();
-  $('#sync').innerHTML = `<span class="good">●</span> Tersinkron dengan jendela desain • ${d.layers.length} layer • ${d.layers.reduce((s, l) => s + l.items.length, 0).toLocaleString('id-ID')} string • ${st.lastSync.toLocaleTimeString('id-ID')}`;
+  $('#sync').innerHTML = `<span class="good">●</span> Tersinkron dengan jendela desain • ${d.layers.length} layer • ${d.layers.reduce((s, l) => s + l.items.length, 0).toLocaleString(numLoc())} string • ${st.lastSync.toLocaleTimeString(numLoc())}`;
   if (first && d.state) {
     const s = d.state; st.gcps = s.gcps || []; Object.assign(st.opts, s.opts || {}); st.hidden = new Set(s.hidden || []);
     for (const id of ['opLine', 'lw', 'opPhoto']) $('#' + id).value = st.opts[id];
@@ -316,3 +317,7 @@ api.overlay.onPoint((p) => {
 api.overlay.ready();
 setMode('nav'); renderSide(); resize();
 window.__ov = { st, ACT, redraw, solve, CAM, addGcp, setMode, toImg, toScr };
+
+// bahasa tampilan: sama dengan jendela utama (localStorage 'mg-lang'); ikut berganti bila diganti di jendela utama
+startAutoTranslate(document.body);
+window.addEventListener('storage', (e) => { if (e.key === 'mg-lang') { setLang(e.newValue || 'id'); trDom(document.body); } });

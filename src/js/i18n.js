@@ -13,6 +13,8 @@ let lang = 'id';
 try { const v = typeof localStorage !== 'undefined' && localStorage.getItem(KEY); if (v && (v === 'id' || DICTS[v])) lang = v; } catch { }
 
 export const getLang = () => lang;
+// format angka & tanggal tampilan ikut bahasa: Indonesia 1.234,5 • English 1,234.5
+export const numLoc = () => (lang === 'en' ? 'en-US' : 'id-ID');
 export function setLang(code) {
   lang = code === 'id' || DICTS[code] ? code : 'id';
   try { localStorage.setItem(KEY, lang); } catch { }
@@ -37,16 +39,27 @@ export function trText(core, depth = 0) {
   if (lang === 'id' || !core) return null;
   const D = DICTS[lang]; if (!D) return null;
   if (D[core] != null) return D[core];
+  if (/\s\s|[\n\t]/.test(core)) { const n = core.replace(/\s+/g, ' '); if (D[n] != null) return D[n]; }   // teks template HTML berbaris banyak
   const m = /^(.*?)(\s*[:：])$/.exec(core); if (m && D[m[1]] != null) return D[m[1]] + m[2];
   for (const [re, rep, g, lit] of PATS[lang] || []) {
     if (lit && !core.includes(lit)) continue;   // saringan cepat sebelum regex
     const m = re.exec(core); if (!m) continue;
     // g = 1: isi grup yang persis kunci kamus ikut diterjemahkan (mis. "disalin & ", "• SALIN")
     // g = 1 juga: isi grup yang berupa kalimat bersarang (mis. " • 2 dilewati (tidak ada batas)") diterjemahkan lewat pola (maks. 2 tingkat)
-    return rep.replace(/\$(\d)/g, (_, i) => { const v = m[+i] ?? ''; if (!g) return v; const c = v.trim(); if (!c) return v; if (D[c] != null) return v.replace(c, D[c]); if (depth < 2 && /[A-Za-z]{3}/.test(c) && /\s/.test(c)) { const r = trText(c, depth + 1); if (r != null) return v.replace(c, r); } return v; });
+    const out = rep.replace(/\$(\d)/g, (_, i) => { const v = m[+i] ?? ''; if (!g) return v; const c = v.trim(); if (!c) return v; if (D[c] != null) return v.replace(c, D[c]); if (depth < 2 && /[A-Za-z]{3}/.test(c) && /\s/.test(c)) { const r = trText(c, depth + 1); if (r != null) return v.replace(c, r); } return v; });
+    if (out !== core) return out;   // pola umum yang tidak mengubah apa pun → coba pola / cara berikutnya
+  }
+  // ikon / tanda di depan (⚠ ✓ ✗ ℹ ➜ • …) atau pemisah di belakang (" ·", " •", ",") — terjemahkan intinya
+  if (depth < 2) {
+    const pm = /^([^\p{L}\p{N}"'(\[{<>≤≥±−-]+)(\S[\s\S]*)$/u.exec(core);
+    if (pm) { const r = trText(pm[2], depth + 1); if (r != null) return pm[1] + r; }
+    const sm = /^([\s\S]*?\S)(\s*[•·,;—–]+)$/.exec(core);
+    if (sm) { const r = trText(sm[1], depth + 1); if (r != null) return r + sm[2]; }
   }
   return null;
 }
+// teks yang dibuat modul hitung (temuan, label zona) diterjemahkan saat dibuat; bahasa Indonesia = apa adanya
+export function trS(s) { if (lang === 'id' || typeof s !== 'string' || !s) return s; const c = s.trim(); const r = trText(c); return r == null ? s : s.replace(c, r); }
 // ---- teks di kanvas (overlay alat, grafik penampang): fillText / strokeText / measureText diterjemahkan ----
 // Hanya teks yang mengandung spasi (kalimat / label UI) — nama data pengguna satu kata tidak tersentuh.
 const CCACHE = new Map();
@@ -64,7 +77,8 @@ export function i18nCanvas(ctx) {
   ctx.measureText = function (s) { return mt.call(this, trCanvasText(s)); };
   ctx.__i18n = true; return ctx;
 }
-const SKIP_TAGS = new Set(['SCRIPT', 'STYLE', 'TEXTAREA', 'CODE', 'PRE', 'CANVAS', 'SVG', 'svg']);
+// SVG tidak dilewati: label grafik (<text>) di panel ikut diterjemahkan; ikon SVG tidak berisi teks
+const SKIP_TAGS = new Set(['SCRIPT', 'STYLE', 'TEXTAREA', 'CODE', 'PRE', 'CANVAS']);
 function skipEl(el) {
   for (let e = el; e && e.nodeType === 1; e = e.parentElement) {
     if (SKIP_TAGS.has(e.tagName) || e.isContentEditable || (e.classList && e.classList.contains('lname')) || (e.hasAttribute && e.hasAttribute('data-noi18n'))) return true;
@@ -113,4 +127,14 @@ export function startAutoTranslate(root = document.body) {
   });
   obs.observe(root, { childList: true, subtree: true, characterData: true, attributes: true, attributeFilter: ATTRS });
   trDom(root);
+}
+// dokumen HTML utuh (laporan PDF, plot, tata letak) diterjemahkan sebelum dicetak; bahasa Indonesia = apa adanya
+export function trHtml(html) {
+  if (lang === 'id' || typeof html !== 'string' || typeof DOMParser === 'undefined') return html;
+  try {
+    const doc = new DOMParser().parseFromString(html, 'text/html');
+    doc.documentElement.lang = lang;
+    trDom(doc.documentElement);
+    return (/^\s*<!doctype/i.test(html) ? '<!DOCTYPE html>\n' : '') + doc.documentElement.outerHTML;
+  } catch { return html; }
 }

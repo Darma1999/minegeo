@@ -3,6 +3,7 @@
 // parameter diatur di panel melayang yang tetap terbuka selama menggambar (bisa digeser, tidak menghalangi layar).
 import { S, emit, activeLayer, addItem, checkpoint, setSel } from './state.js';
 import { floatPanel, toast, esc } from './ui.js';
+import { numLoc } from './i18n.js';
 
 // ================= geometri murni (diuji di tests/accuracy.mjs) =================
 const rad = (d) => d * Math.PI / 180;
@@ -231,7 +232,7 @@ export function shapeGeom(pts, tool = st.tool, o = OPTS[tool]) {
   }
   return null;
 }
-const f3 = (v) => (+v).toFixed(3), f2 = (v) => (+v).toLocaleString('id-ID', { maximumFractionDigits: 2, minimumFractionDigits: 2 });
+const f3 = (v) => (+v).toFixed(3), f2 = (v) => (+v).toLocaleString(numLoc(), { maximumFractionDigits: 2, minimumFractionDigits: 2 });
 // ---- LL: garis dengan panjang, azimuth & kemiringan (titik berikutnya dari titik terakhir) ----
 export function parseAz(t) {   // "30.5", "30 15 20", "30°15'20\"", "N30E" tidak didukung
   if (t === null || t === undefined) return null; const s = String(t).trim(); if (!s) return null;

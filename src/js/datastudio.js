@@ -5,6 +5,7 @@
 // ditambah validasi langsung, pemeriksaan anomali data, dan impor langsung ke layer MineGeo.
 import { esc, toast, message, holdModal } from './ui.js';
 import * as IO from './io.js';
+import { numLoc } from './i18n.js';
 
 const ROW_H = 26, HDR_H = 30, NO_W = 58, COL_W = 132, HIST_MAX = 200;
 export const DS_FIELDS = [['sn', 'String'], ['n', 'Northing'], ['e', 'Easting'], ['z', 'Elevasi'], ['d', 'Deskripsi']];
@@ -283,8 +284,8 @@ export function openDataStudio(file, opts = {}) {
     }
     function status(extra = '') {
       const inv = badRows.size;
-      $('.ds-status').innerHTML = `Baris: <b>${st.rows.length.toLocaleString('id-ID')}</b> | Kolom: <b>${NC}</b> | Terpilih: <b>${st.sel.size}</b> | Sel aktif: <b>${colName(st.cur.c)}</b> baris ${st.cur.r + 1}` +
-        (inv ? ` | <span class="bad">Tidak valid: ${inv.toLocaleString('id-ID')} baris</span>` : ' | <span class="good">Semua baris valid</span>') + (extra ? `  |  ${esc(extra)}` : '');
+      $('.ds-status').innerHTML = `Baris: <b>${st.rows.length.toLocaleString(numLoc())}</b> | Kolom: <b>${NC}</b> | Terpilih: <b>${st.sel.size}</b> | Sel aktif: <b>${colName(st.cur.c)}</b> baris ${st.cur.r + 1}` +
+        (inv ? ` | <span class="bad">Tidak valid: ${inv.toLocaleString(numLoc())} baris</span>` : ' | <span class="good">Semua baris valid</span>') + (extra ? `  |  ${esc(extra)}` : '');
     }
     // ----- mapping -----
     function buildMap() {

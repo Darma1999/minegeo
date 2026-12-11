@@ -7,6 +7,7 @@ import { boundaryChoices, resolveBoundaries } from './actions.js';
 import * as SO from './solid.js';
 import * as BO from './boolean.js';
 import { toast, esc, form, message, fmt } from './ui.js';
+import { numLoc } from './i18n.js';
 
 const api = typeof window !== 'undefined' ? window.mg : null;
 const SURF = [
@@ -124,7 +125,7 @@ export async function analyzeSolid(id = null) {
       <tr><td>Elevasi min / maks (tebal)</td><td>${f2(b[2])} / ${f2(b[5])} (${f2(b[5] - b[2])} m)</td></tr>
       <tr><td>Kotak batas X / Y</td><td>${f2(b[0])} – ${f2(b[3])} / ${f2(b[1])} – ${f2(b[4])}</td></tr>
       <tr><td>Pusat massa X, Y, Z</td><td>${s.centroid.map(f2).join(', ')}</td></tr>
-      <tr><td>Segitiga / titik</td><td>${s.nTris.toLocaleString('id-ID')} / ${s.nPts.toLocaleString('id-ID')}</td></tr>
+      <tr><td>Segitiga / titik</td><td>${s.nTris.toLocaleString(numLoc())} / ${s.nPts.toLocaleString(numLoc())}</td></tr>
       <tr><td>Validasi</td><td>${ok}${s.inverted ? '<br><span style="color:#f59e0b">Arah normal terbalik (diperbaiki otomatis dengan tombol Perbaiki)</span>' : ''}</td></tr></table>
       <table class="rep"><tr><th>Jenjang (m)</th><th>Volume (m³)</th>${r.dens ? '<th>Tonase (t)</th>' : ''}<th>%</th></tr>
       ${r.bt.rows.map(x => `<tr><td>${f2(x.from)} – ${f2(x.to)}</td><td>${f3(x.volume)}</td>${r.dens ? `<td>${f2(x.tonnes)}</td>` : ''}<td>${f2(100 * x.volume / (r.bt.total || 1))}</td></tr>`).join('')}
@@ -134,7 +135,7 @@ export async function analyzeSolid(id = null) {
     const tv = res.reduce((a, r) => a + r.st.volume, 0), tt = res.reduce((a, r) => a + (r.dens ? r.st.volume * r.dens : 0), 0);
     html = `<p><b>Total ${res.length} solid: ${f3(tv)} m³${tt ? ` • ${f2(tt)} t` : ''}</b></p>` + html;
   }
-  S.report.unshift({ title: 'Analisa solid', rows: res.map(r => [r.d.name, `${f3(r.st.volume)} m³${r.dens ? ` / ${f2(r.st.volume * r.dens)} t` : ''}`]), time: new Date().toLocaleString('id-ID') }); emit('report');
+  S.report.unshift({ title: 'Analisa solid', rows: res.map(r => [r.d.name, `${f3(r.st.volume)} m³${r.dens ? ` / ${f2(r.st.volume * r.dens)} t` : ''}`]), time: new Date().toLocaleString(numLoc()) }); emit('report');
   for (;;) {
     const inv = res.filter(r => r.st.inverted);
     const a = await message('Analisa solid', html, { wide: true, buttons: [...(inv.length ? [{ label: 'Perbaiki arah normal', value: 'fix' }] : []), ...(res.some(r => !r.d.solid && r.st.watertight) ? [{ label: 'Tandai sebagai solid', value: 'mark' }] : []), { label: 'Periksa & tandai tepi', value: 'check' }, ...(res.some(r => !r.st.closed) ? [{ label: 'Perbaiki solid…', value: 'repair' }] : []), { label: 'CSV', value: 'csv' }, { label: 'Tutup', primary: true, value: true }] });
@@ -231,7 +232,7 @@ export async function solidBetweenDialog() {
   const rows = made.map(m => `<tr><td>${esc(m.d.name)}</td><td class="n"><b>${f3(m.st.volume)}</b></td>${dens ? `<td class="n">${f2(m.st.volume * dens)}</td>` : ''}<td class="n">${f2(m.st.planArea)}</td><td class="n">${f2(m.st.bbox[5] - m.st.bbox[2])}</td><td>${validHTML(m.st)}</td></tr>`).join('');
   const html = `<p>Permukaan 1: <b>${esc(A.name)}</b> • Permukaan 2: <b>${esc(bName)}</b></p><table class="rep"><tr><th>Solid</th><th>Volume (m³)</th>${dens ? '<th>Tonase (t)</th>' : ''}<th>Luas plan (m²)</th><th>Tebal maks (m)</th><th>Status</th></tr>${rows}</table>
     <p class="muted small">Volume solid dihitung dari mesh tertutup (teorema divergensi) dan sama dengan volume eksak cut / fill antar permukaan (${made.map(m => `${f3(m.exact)} m³`).join(' / ')}). Solid tampil di daftar Permukaan; klik dengan alat Identifikasi untuk melihat volumenya.</p>`;
-  S.report.unshift({ title: 'Solid antara 2 permukaan', rows: made.map(m => [m.d.name, `${f3(m.st.volume)} m³${dens ? ` / ${f2(m.st.volume * dens)} t` : ''}`]), time: new Date().toLocaleString('id-ID') }); emit('report');
+  S.report.unshift({ title: 'Solid antara 2 permukaan', rows: made.map(m => [m.d.name, `${f3(m.st.volume)} m³${dens ? ` / ${f2(m.st.volume * dens)} t` : ''}`]), time: new Date().toLocaleString(numLoc()) }); emit('report');
   const a = await message('Solid dibuat', html, { wide: true, buttons: [{ label: 'Laporan lengkap (per jenjang)…', value: 'an' }, { label: 'Tutup', primary: true, value: true }] });
   if (a === 'an') await analyzeSolid(made.map(m => m.d.id));
   return made.map(m => m.d);
@@ -251,7 +252,7 @@ export async function checkSolids(ids = null) {
   }
   if (!list.length) return;
   const res = list.map(d => ({ d, st: SO.solidStats(d.pts, d.tris), open: SO.openEdgeLoops(d.pts, d.tris, 'open'), nm: SO.openEdgeLoops(d.pts, d.tris, 'nonmanifold') }));
-  const html = `<table class="rep"><tr><th>Solid</th><th>Segitiga</th><th>Sisi terbuka</th><th>Sisi bercabang</th><th>Arah tidak konsisten</th><th>Segitiga merosot</th><th>Volume (m³)</th><th>Status</th></tr>${res.map(r => `<tr><td>${esc(r.d.name)}</td><td class="n">${r.st.nTris.toLocaleString('id-ID')}</td><td class="n">${r.st.openEdges}</td><td class="n">${r.st.nonManifold}</td><td class="n">${r.st.flippedEdges}</td><td class="n">${r.st.degenerate}</td><td class="n">${f3(r.st.volume)}</td><td>${validHTML(r.st)}</td></tr>`).join('')}</table>
+  const html = `<table class="rep"><tr><th>Solid</th><th>Segitiga</th><th>Sisi terbuka</th><th>Sisi bercabang</th><th>Arah tidak konsisten</th><th>Segitiga merosot</th><th>Volume (m³)</th><th>Status</th></tr>${res.map(r => `<tr><td>${esc(r.d.name)}</td><td class="n">${r.st.nTris.toLocaleString(numLoc())}</td><td class="n">${r.st.openEdges}</td><td class="n">${r.st.nonManifold}</td><td class="n">${r.st.flippedEdges}</td><td class="n">${r.st.degenerate}</td><td class="n">${f3(r.st.volume)}</td><td>${validHTML(r.st)}</td></tr>`).join('')}</table>
     <p class="muted small">Tandai di peta: sisi terbuka = string 1 (merah), sisi bercabang = string 2 (oranye) di layer baru "Analisa — tepi solid".</p>`;
   const bad = res.some(r => r.open.length || r.nm.length), notClosed = res.some(r => !r.st.closed);
   const a = await message('Periksa solid', html, { wide: true, buttons: [...(bad ? [{ label: 'Tandai di peta', value: 'mark' }] : []), ...(notClosed ? [{ label: 'Perbaiki solid…', value: 'fix' }] : []), { label: 'Tutup', primary: true, value: true }] });
@@ -397,7 +398,7 @@ export async function booleanDialog(op = 'intersect') {
     <tr><td>Irisan A ∩ B</td><td></td><td class="n">${f3(c.vI)} m³</td></tr><tr><td>A − B</td><td></td><td class="n">${f3(c.vAminusB)} m³</td></tr><tr><td>Gabungan A ∪ B</td><td></td><td class="n">${f3(c.vU)} m³</td></tr>
     <tr><td>Uji volume</td><td colspan="2">${c.ok ? '<span style="color:#22c55e">✔</span>' : '<span style="color:#f59e0b">⚠</span>'} V(A) + V(B) = V(A ∪ B) + V(A ∩ B) — selisih ${fmt(c.err, 6)} m³</td></tr>
     ${empty ? '' : `<tr><td>Status hasil</td><td colspan="2">${validHTML(r.stats)}</td></tr>`}</table>`;
-  S.report.unshift({ title: I.title, rows: [[`A: ${A.name}`, `${f3(c.vA)} m³`], [`B: ${B.name}`, `${f3(c.vB)} m³`], [`Hasil A ${I.sym} B`, `${f3(r.stats.volume)} m³`]], time: new Date().toLocaleString('id-ID') }); emit('report');
+  S.report.unshift({ title: I.title, rows: [[`A: ${A.name}`, `${f3(c.vA)} m³`], [`B: ${B.name}`, `${f3(c.vB)} m³`], [`Hasil A ${I.sym} B`, `${f3(r.stats.volume)} m³`]], time: new Date().toLocaleString(numLoc()) }); emit('report');
   await message(I.title, html, { wide: true });
   return d;
 }
@@ -443,7 +444,7 @@ export async function splitSolidDialog() {
     <tr><td>Di bawah</td><td class="n"><b>${f3(vb)}</b></td>${dn ? `<td class="n">${f2(vb * dn)}</td>` : ''}<td class="n">${f2(100 * vb / (st0.volume || 1))}</td></tr>
     <tr><td>Jumlah / solid asal</td><td class="n">${f3(va + vb)} / ${f3(st0.volume)}</td>${dn ? '<td></td>' : ''}<td class="n">${Math.abs(va + vb - st0.volume) <= 1e-6 * Math.max(1, st0.volume) ? '<span style="color:#22c55e">✔</span>' : '<span style="color:#f59e0b">⚠</span>'}</td></tr></table>
     ${r.outside ? `<p class="muted small" style="color:#f59e0b">⚠ ${r.outside} titik solid berada di luar jangkauan permukaan "${esc(label)}" — bagian itu dihitung sebagai "di bawah".</p>` : ''}${r.noOverlap ? '<p class="muted small">Permukaan tidak tumpang dengan solid — seluruh solid dihitung di bawah.</p>' : ''}`;
-  S.report.unshift({ title: 'Belah solid', rows: [[`${A.name} di atas ${label}`, `${f3(va)} m³`], [`${A.name} di bawah ${label}`, `${f3(vb)} m³`]], time: new Date().toLocaleString('id-ID') }); emit('report');
+  S.report.unshift({ title: 'Belah solid', rows: [[`${A.name} di atas ${label}`, `${f3(va)} m³`], [`${A.name} di bawah ${label}`, `${f3(vb)} m³`]], time: new Date().toLocaleString(numLoc()) }); emit('report');
   await message('Belah solid', html, { wide: true });
   return made.map(m => m.d);
 }

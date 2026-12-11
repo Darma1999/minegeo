@@ -61,8 +61,9 @@ export function runsOf(flags, S, gap = 1) {
 }
 const lenOf = (runs, S, ds) => runs.reduce((t, r) => { let L = 0; for (let i = r.i0; i <= r.i1; i++) L += ds[i]; return t + L; }, 0);
 export const fmtRuns = (runs, max = 6) => runs.slice(0, max).map(r => (Math.abs(r.s1 - r.s0) < 0.5 ? `${r.s0.toFixed(0)}` : `${r.s0.toFixed(0)}–${r.s1.toFixed(0)}`)).join(', ') + (runs.length > max ? `, … (+${runs.length - max})` : '');
-const n0 = (v) => Math.round(v).toLocaleString('id-ID');
-const n1 = (v, d = 1) => (+v).toLocaleString('id-ID', { minimumFractionDigits: d, maximumFractionDigits: d });
+import { trS, numLoc } from './i18n.js';
+const n0 = (v) => Math.round(v).toLocaleString(numLoc());
+const n1 = (v, d = 1) => (+v).toLocaleString(numLoc(), { minimumFractionDigits: d, maximumFractionDigits: d });
 
 // C = hasil buildCorridor; T = templat (W, fill, cut, …); swell = faktor kembang profil; opt = EW_DEF parsial
 export function analyzeEarthwork(C, T, opt = {}, swell = 1) {
@@ -150,9 +151,9 @@ export function analyzeEarthwork(C, T, opt = {}, swell = 1) {
     ['kurang', o.haul === 'none' ? 'warn' : 'info', `Timbunan tanpa sumber galian dalam ${n0(o.push)} m`, (r, i) => short[i]],
     ['dinding', 'warn', 'Perbaikan otomatis: dinding penahan / timbunan batu', (r) => r.wall]
   ];
-  const zones = zdef.map(([kind, level, label, fn]) => { const runs = runsOf(rows.map((r, i) => !!fn(r, i)), S, 2); return { kind, level, label, runs, length: lenOf(runs, S, ds) }; }).filter(z => z.runs.length);
+  const zones = zdef.map(([kind, level, label, fn]) => { const runs = runsOf(rows.map((r, i) => !!fn(r, i)), S, 2); return { kind, level, label: trS(label), runs, length: lenOf(runs, S, ds) }; }).filter(z => z.runs.length);
   // ---- temuan (pernyataan teknis) ----
-  const F = []; const add = (level, code, msg) => F.push({ level, code, msg });
+  const F = []; const add = (level, code, msg) => F.push({ level, code, msg: trS(msg) });
   const Z = (kd) => zones.find(z => z.kind === kd);
   if (bal.status === 'seimbang') add('ok', 'neraca', `Material seimbang: galian ${n0(totCut)} m³ bank × ${n1(f, 2)} = ${n0(totCutE)} m³ ≈ timbunan ${n0(totFillN)} m³ (rasio ${n1(ratio, 2)}).`);
   else add('warn', 'neraca', `Material TIDAK seimbang dengan parameter ini: galian ${n0(totCut)} m³ bank × ${n1(f, 2)} = ${n0(totCutE)} m³ vs timbunan yang bisa dibangun ${n0(totFillN)} m³ (rasio ${n1(ratio, 2)}) → ${bal.status === 'surplus' ? `sisa galian ${n0(bal.net)} m³ harus dibuang` : `kurang timbunan ${n0(-bal.net)} m³ (perlu borrow)`}.`);
@@ -164,9 +165,9 @@ export function analyzeEarthwork(C, T, opt = {}, swell = 1) {
   if (Z('fk1')) add('error', 'fk1', `Timbunan di atas tanah asli yang terlalu curam sepanjang ${n0(Z('fk1').length)} m (FK alas < ${n1(o.fsSingle, 1)}, tanah > ${n1(maxAngleFor(o.phi, o.fsSingle, k), 1)}°) — sta ${fmtRuns(Z('fk1').runs)}. Timbunan berpotensi meluncur; hindari timbunan di sini (galian penuh / geser rute) atau rancang struktur penahan.`);
   if (Z('fk2')) add('warn', 'fk2', `Alas timbunan kritis sepanjang ${n0(Z('fk2').length)} m (FK ${n1(o.fsSingle, 1)}–${n1(o.fsMin, 1)}) — sta ${fmtRuns(Z('fk2').runs)}. Perlu undakan kunci, drainase bawah, dan kajian geoteknik.`);
   { const keyRuns = runsOf(rows.map(r => r.fill && !r.hang && r.key), S, 2), kl = lenOf(keyRuns, S, ds); if (kl > 0) add('info', 'key', `Tanah asli di bawah timbunan lebih curam dari ${o.keySlope} % sepanjang ${n0(kl)} m — buat undakan kunci (benching / keyway) pada tanah asli sebelum menimbun, buang lapisan humus / organik.`); }
-  add(classes.haul > 0 && o.haul === 'none' ? 'error' : 'info', 'kelas', `Lereng samping: < ${o.clsBal} % ${n0(classes.bal)} m (galian-timbunan seimbang) • ${o.clsBal}–${o.clsBench} % ${n0(classes.bench)} m (galian penuh, sisa didorong ke samping & dipadatkan) • > ${o.clsBench} % ${n0(classes.haul)} m (galian penuh + sisa galian diangkut)${classes.haul > 0 && o.haul === 'none' ? ` → TANPA ALAT ANGKUT bagian ini tidak bisa dikerjakan (sta ${fmtRuns(Z('angkut')?.runs || [])})` : ''}.`);
+  add(classes.haul > 0 && o.haul === 'none' ? 'error' : 'info', 'kelas', `Lereng samping: < ${o.clsBal} % ${n0(classes.bal)} m (galian-timbunan seimbang) • ${o.clsBal}–${o.clsBench} % ${n0(classes.bench)} m (galian penuh, sisa didorong ke samping & dipadatkan) • > ${o.clsBench} % ${n0(classes.haul)} m (galian penuh + sisa galian diangkut)${classes.haul > 0 && o.haul === 'none' ? ' ' + trS(`→ TANPA ALAT ANGKUT bagian ini tidak bisa dikerjakan (sta ${fmtRuns(Z('angkut')?.runs || [])})`) : ''}.`);
   if (o.haul === 'none') {
-    add(wasteNoSite > 1 || borrow > 1 ? 'warn' : 'ok', 'lokal', `Tanpa alat angkut (dorong dozer ≤ ${n0(o.push)} m): ${n0(usedSame)} m³ dipakai di penampang yang sama, ${n0(usedPush)} m³ didorong ke timbunan terdekat, ${n0(waste)} m³ dibuang ke samping di tempat stabil (tanah ≤ ${n1(aSpoil, 1)}°)${wasteNoSite > 1 ? `, ${n0(wasteNoSite)} m³ TIDAK punya tempat buang stabil (sta ${fmtRuns(Z('buang')?.runs || [])})` : ''}${borrow > 1 ? `, ${n0(borrow)} m³ timbunan tanpa sumber galian dekat (sta ${fmtRuns(Z('kurang')?.runs || [])})` : ''}.`);
+    add(wasteNoSite > 1 || borrow > 1 ? 'warn' : 'ok', 'lokal', `Tanpa alat angkut (dorong dozer ≤ ${n0(o.push)} m): ${n0(usedSame)} m³ dipakai di penampang yang sama, ${n0(usedPush)} m³ didorong ke timbunan terdekat, ${n0(waste)} m³ dibuang ke samping di tempat stabil (tanah ≤ ${n1(aSpoil, 1)}°)${wasteNoSite > 1 ? trS(`, ${n0(wasteNoSite)} m³ TIDAK punya tempat buang stabil (sta ${fmtRuns(Z('buang')?.runs || [])})`) : ''}${borrow > 1 ? trS(`, ${n0(borrow)} m³ timbunan tanpa sumber galian dekat (sta ${fmtRuns(Z('kurang')?.runs || [])})`) : ''}.`);
   } else {
     add('info', 'angkut', `Dengan alat angkut: volume seimbang ${n0(Math.min(totCutE, totFillN))} m³, jarak angkut rata-rata ±${n0(bal.avgHaul)} m (garis seimbang mass haul); ${bal.net > 0 ? `buangan ke disposal ${n0(bal.net)} m³` : `borrow ${n0(-bal.net)} m³`}.`);
   }
@@ -175,8 +176,8 @@ export function analyzeEarthwork(C, T, opt = {}, swell = 1) {
   // ---- putusan ----
   const blockers = zones.filter(z => z.level === 'error');
   const verdict = o.haul === 'none'
-    ? (blockers.length ? { ok: false, text: `TIDAK BISA dikerjakan sepenuhnya dengan dozer saja: ${blockers.map(z => `${z.label.charAt(0).toLowerCase() + z.label.slice(1)} ${n0(z.length)} m`).join('; ')}.` } : { ok: true, text: 'Bisa dikerjakan dengan dozer saja: semua lereng bertemu tanah, alas timbunan stabil, sisa galian punya tempat buang dalam jarak dorong.' })
-    : (blockers.length ? { ok: false, text: `Ada bagian yang tidak bisa dibangun / tidak stabil: ${blockers.map(z => `${z.label.charAt(0).toLowerCase() + z.label.slice(1)} ${n0(z.length)} m`).join('; ')}.` } : { ok: true, text: 'Bisa dikerjakan dengan alat angkut: semua lereng bertemu tanah dan alas timbunan stabil.' });
+    ? (blockers.length ? { ok: false, text: trS(`TIDAK BISA dikerjakan sepenuhnya dengan dozer saja: ${blockers.map(z => `${z.label.charAt(0).toLowerCase() + z.label.slice(1)} ${n0(z.length)} m`).join('; ')}.`) } : { ok: true, text: trS('Bisa dikerjakan dengan dozer saja: semua lereng bertemu tanah, alas timbunan stabil, sisa galian punya tempat buang dalam jarak dorong.') })
+    : (blockers.length ? { ok: false, text: trS(`Ada bagian yang tidak bisa dibangun / tidak stabil: ${blockers.map(z => `${z.label.charAt(0).toLowerCase() + z.label.slice(1)} ${n0(z.length)} m`).join('; ')}.`) } : { ok: true, text: trS('Bisa dikerjakan dengan alat angkut: semua lereng bertemu tanah dan alas timbunan stabil.') });
   return { opt: o, k, rows, S, ds, bal, local, classes, zones, findings: F, verdict, fillA, cutA, fsSingle, fsOverall, aSpoil };
 }
 

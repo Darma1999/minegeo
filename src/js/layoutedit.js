@@ -9,6 +9,7 @@
 import { S, emit, on, extent } from './state.js';
 import * as LT from './layout.js';
 import { toast, form, message, esc, holdModal, contextMenu, closeContextMenu } from './ui.js';
+import { trHtml } from './i18n.js';
 
 const { PAPERS, fN, clone, api } = LT;
 let E = null;          // keadaan editor yang terbuka
@@ -154,7 +155,7 @@ export async function exportPDF(L, outPath = null) {
   if (!api?.htmlToPdf) { toast('Ekspor PDF hanya di aplikasi desktop', 'warn'); return null; }
   const p = outPath || await api.saveFile({ defaultPath: safeName(L.name) + '.pdf', filters: [{ name: 'PDF', extensions: ['pdf'] }], pickOnly: true, title: 'Ekspor tata letak ke PDF' });
   if (!p) return null;
-  const r = await api.htmlToPdf(LT.pageHTML(L), p, { cssPage: true, margins: { top: 0, bottom: 0, left: 0, right: 0 } });
+  const r = await api.htmlToPdf(trHtml(LT.pageHTML(L)), p, { cssPage: true, margins: { top: 0, bottom: 0, left: 0, right: 0 } });
   if (!r.ok) { toast('Gagal membuat PDF: ' + r.error, 'error'); return null; }
   toast(`PDF ${L.page.w}×${L.page.h} mm disimpan: ${String(p).split(/[\\/]/).pop()}`, 'ok'); return p;
 }

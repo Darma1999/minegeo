@@ -8,10 +8,11 @@ import { effStyle, layerStyleSrc, styleListOf, usesStyle } from './styles.js';
 import { dtmStyle, paletteColor, slopeDeg, faceColor } from './dtmstyle.js';
 import { toast, form, message, esc, holdModal } from './ui.js';
 import { PAPERS, niceIv, parseQPT } from './plot.js';
+import { numLoc } from './i18n.js';
 
 const api = typeof window !== 'undefined' ? window.mg : null;
 const PT = 0.352778;   // 1 pt = mm
-const fN = (v, d = 0) => Number(v).toLocaleString('id-ID', { minimumFractionDigits: d, maximumFractionDigits: d });
+const fN = (v, d = 0) => Number(v).toLocaleString(numLoc(), { minimumFractionDigits: d, maximumFractionDigits: d });
 const clone = (o) => JSON.parse(JSON.stringify(o));
 const rad = (d) => d * Math.PI / 180;
 let UID = 1; const uid = () => 'i' + Date.now().toString(36) + (UID++).toString(36);
@@ -53,8 +54,8 @@ export class SvgG {
     const f = `font-family="${esc(s.font || 'Segoe UI')}, Arial, sans-serif" font-size="${+size.toFixed(3)}"${s.weight && s.weight !== 400 ? ` font-weight="${s.weight}"` : ''}${s.italic ? ' font-style="italic"' : ''}`;
     const tr = `translate(${+x.toFixed(3)} ${+y.toFixed(3)})${s.rot ? ` rotate(${+s.rot.toFixed(3)})` : ''}`;
     const t = esc(str);
-    if (s.halo) this.o.push(`<text transform="${tr}" y="${+dy.toFixed(3)}" text-anchor="${anchor}" ${f} fill="none" stroke="${s.haloColor || '#fff'}" stroke-width="${s.halo}" stroke-linejoin="round">${t}</text>`);
-    this.o.push(`<text transform="${tr}" y="${+dy.toFixed(3)}" text-anchor="${anchor}" ${f} fill="${s.color || '#000'}">${t}</text>`);
+    if (s.halo) this.o.push(`<text data-noi18n transform="${tr}" y="${+dy.toFixed(3)}" text-anchor="${anchor}" ${f} fill="none" stroke="${s.haloColor || '#fff'}" stroke-width="${s.halo}" stroke-linejoin="round">${t}</text>`);
+    this.o.push(`<text data-noi18n transform="${tr}" y="${+dy.toFixed(3)}" text-anchor="${anchor}" ${f} fill="${s.color || '#000'}">${t}</text>`);
   }
   // m = [a,b,c,d,e,f]: piksel gambar → mm
   image(src, w, h, m, opacity = 1) {

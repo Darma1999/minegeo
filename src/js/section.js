@@ -6,7 +6,7 @@
 //  • solid yang tampil diiris bidang penampang: polygon irisan berwarna + luasnya
 import { S } from './state.js';
 import { TinIndex, azimuth, toDMS } from './geom.js';
-import { i18nCanvas } from './i18n.js';
+import { i18nCanvas, numLoc } from './i18n.js';
 import { profileAlong, hitsAlong, pointAtCh, lineLen, zAtCh } from './xsec.js';
 import { sliceSolid } from './solid.js';
 import { dtmStyle } from './dtmstyle.js';
@@ -16,7 +16,7 @@ const idxCache = new WeakMap();
 const getIdx = (d) => { let i = idxCache.get(d); if (!i || i.__n !== d.tris.length) { i = new TinIndex(d); i.__n = d.tris.length; idxCache.set(d, i); } return i; };
 const PX_M = 25.4 / 96 / 1000;   // ukuran 1 piksel layar dalam meter (96 dpi) → skala 1:N
 function nice(raw) { const p = Math.pow(10, Math.floor(Math.log10(raw))); const m = raw / p; return (m < 1.5 ? 1 : m < 3.5 ? 2 : m < 7.5 ? 5 : 10) * p; }
-const f = (v, d = 2) => (+v).toLocaleString('id-ID', { minimumFractionDigits: d, maximumFractionDigits: d });
+const f = (v, d = 2) => (+v).toLocaleString(numLoc(), { minimumFractionDigits: d, maximumFractionDigits: d });
 
 // ---------------- status panel ----------------
 export const SV = {
@@ -199,7 +199,7 @@ export function drawSection(canvas, data, colors) {
   ctx.restore();
   // judul & legenda
   ctx.font = '11px Segoe UI, sans-serif'; ctx.fillStyle = colors.text;
-  const head = `${data.name}  ${f(data.L, 1)} m   Az ${toDMS(data.az)}   VE ${f(VW.ve, 2)}× ${secMode() === 'lock' ? '(dikunci)' : '(dinamis)'}   H 1:${Math.round(VW.scaleH).toLocaleString('id-ID')}  V 1:${Math.round(VW.scaleV).toLocaleString('id-ID')}`;
+  const head = `${data.name}  ${f(data.L, 1)} m   Az ${toDMS(data.az)}   VE ${f(VW.ve, 2)}× ${secMode() === 'lock' ? '(dikunci)' : '(dinamis)'}   H 1:${Math.round(VW.scaleH).toLocaleString(numLoc())}  V 1:${Math.round(VW.scaleV).toLocaleString(numLoc())}`;
   ctx.fillText(head, PAD.l, 16); let lx = PAD.l + ctx.measureText(head).width + 24;
   data.dtms.forEach(d => { ctx.fillStyle = d.color; ctx.fillRect(lx, 8, 14, 3); ctx.fillStyle = colors.text; ctx.fillText(d.name, lx + 18, 16); lx += ctx.measureText(d.name).width + 34; });
   (data.solids || []).forEach(d => { ctx.globalAlpha = 0.5; ctx.fillStyle = d.color; ctx.fillRect(lx, 5, 14, 9); ctx.globalAlpha = 1; ctx.fillStyle = colors.text; const t = `${d.name} (${f(d.area)} m²)`; ctx.fillText(t, lx + 18, 16); lx += ctx.measureText(t).width + 34; });

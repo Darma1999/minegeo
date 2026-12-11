@@ -1,5 +1,6 @@
 // MineGeo - plot peta ke PDF (tata letak kertas, skala, grid koordinat, legenda, skala batang, panah utara)
 // Fungsi murni: menghasilkan SVG berukuran milimeter yang dicetak 1:1 ke PDF (skala peta akurat).
+import { numLoc } from './i18n.js';
 export const PAPERS = { A4: [297, 210], A3: [420, 297], A2: [594, 420], A1: [841, 594], A0: [1189, 841] };
 export const PLOT_DEFAULTS = {
   paper: 'A3', orient: 'landscape', margin: 10, scale: 1000, gridIv: 0, gridLabels: true, gridLines: true, frame: true,
@@ -8,7 +9,7 @@ export const PLOT_DEFAULTS = {
 };
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 export function niceIv(raw) { const p = Math.pow(10, Math.floor(Math.log10(Math.max(raw, 1e-9)))); const m = raw / p; return (m < 1.5 ? 1 : m < 3.5 ? 2 : m < 7.5 ? 5 : 10) * p; }
-const fN = (v, d = 0) => Number(v).toLocaleString('id-ID', { minimumFractionDigits: d, maximumFractionDigits: d });
+const fN = (v, d = 0) => Number(v).toLocaleString(numLoc(), { minimumFractionDigits: d, maximumFractionDigits: d });
 
 // geometri halaman: ukuran kertas, kotak peta (mm) dan jangkauan dunia (m)
 export function pageGeom(o, center) {
@@ -93,8 +94,8 @@ export function plotSVG(layers, o, center, info = {}) {
   if (P) {
     out.push(`<rect x="${P.x}" y="${P.y}" width="${P.w}" height="${P.h}" fill="none" stroke="#0f172a" stroke-width="${lw(0.4)}"/>`);
     let y = P.y + 8; const x = P.x + 4, w = P.w - 8;
-    out.push(`<text x="${x}" y="${y}" font-size="${fs(5)}" font-weight="700" fill="#0e7490">${esc(o.title)}</text>`); y += 6;
-    if (o.subtitle) { out.push(`<text x="${x}" y="${y}" font-size="${fs(3)}" fill="#334155">${esc(o.subtitle)}</text>`); y += 5; }
+    out.push(`<text data-noi18n x="${x}" y="${y}" font-size="${fs(5)}" font-weight="700" fill="#0e7490">${esc(o.title)}</text>`); y += 6;
+    if (o.subtitle) { out.push(`<text data-noi18n x="${x}" y="${y}" font-size="${fs(3)}" fill="#334155">${esc(o.subtitle)}</text>`); y += 5; }
     out.push(`<line x1="${P.x}" y1="${y}" x2="${P.x + P.w}" y2="${y}" stroke="#cbd5e1" stroke-width="0.3"/>`); y += 6;
     if (o.north) {
       const cx = x + w - 8, cy = y + 6;
@@ -120,14 +121,14 @@ export function plotSVG(layers, o, center, info = {}) {
       for (const e of entries) {
         if (y > P.y + P.h - 22) { out.push(`<text x="${x}" y="${y}" font-size="${fs(2.2)}" fill="#64748b">…</text>`); break; }
         if (e.kind === 'point') out.push(`<circle cx="${x + 3}" cy="${y - 1}" r="0.9" fill="${e.color}"/>`); else out.push(`<line x1="${x}" y1="${y - 1}" x2="${x + 7}" y2="${y - 1}" stroke="${e.color}" stroke-width="0.6"${e.dash ? ` stroke-dasharray="${e.dash}"` : ''}/>`);
-        out.push(`<text x="${x + 9}" y="${y}" font-size="${fs(2.4)}">${esc(e.label)}</text>`); y += 3.8;
+        out.push(`<text data-noi18n x="${x + 9}" y="${y}" font-size="${fs(2.4)}">${esc(e.label)}</text>`); y += 3.8;
       }
     }
     // blok bawah: catatan, perusahaan, tanggal
     let yb = P.y + P.h - 3;
-    const foot = [info.date || new Date().toLocaleDateString('id-ID'), o.author ? 'Dibuat: ' + o.author : '', o.company].filter(Boolean).reverse();
+    const foot = [info.date || new Date().toLocaleDateString(numLoc()), o.author ? 'Dibuat: ' + o.author : '', o.company].filter(Boolean).reverse();
     foot.forEach(t => { out.push(`<text x="${x}" y="${yb}" font-size="${fs(2.4)}" fill="#334155">${esc(t)}</text>`); yb -= 3.8; });
-    if (o.note) String(o.note).split(/\r?\n/).reverse().forEach(t => { out.push(`<text x="${x}" y="${yb}" font-size="${fs(2.2)}" fill="#475569">${esc(t)}</text>`); yb -= 3.4; });
+    if (o.note) String(o.note).split(/\r?\n/).reverse().forEach(t => { out.push(`<text data-noi18n x="${x}" y="${yb}" font-size="${fs(2.2)}" fill="#475569">${esc(t)}</text>`); yb -= 3.4; });
     out.push(`<line x1="${P.x}" y1="${yb + 1}" x2="${P.x + P.w}" y2="${yb + 1}" stroke="#cbd5e1" stroke-width="0.3"/>`);
   }
   out.push(`</svg>`);

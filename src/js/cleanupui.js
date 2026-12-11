@@ -2,6 +2,7 @@
 import { S, emit, checkpoint, activeLayer, selItems, setSel } from './state.js';
 import * as CL from './cleanup.js';
 import { toast, esc, form, message, fmt } from './ui.js';
+import { numLoc } from './i18n.js';
 
 const KEY = 'mg-clean-dup';
 const load = () => { try { return { ...CL.CLEAN_DEF, scope: 'active', ...JSON.parse(localStorage.getItem(KEY) || '{}') }; } catch { return { ...CL.CLEAN_DEF, scope: 'active' }; } };
@@ -47,11 +48,11 @@ export async function cleanDuplicates() {
   const c = plan.counts;
   if (!plan.total) { toast(`Tidak ada duplikat di ${lys.length} layer${locked ? ` (${locked} layer terkunci dilewati)` : ''}`, 'ok'); return; }
   const whole = CL.wholeRemovals(lys, plan);
-  const row = (l, n, d) => n ? `<tr><td>${l}</td><td class="n"><b>${n.toLocaleString('id-ID')}</b></td><td class="muted small">${d}</td></tr>` : '';
+  const row = (l, n, d) => n ? `<tr><td>${l}</td><td class="n"><b>${n.toLocaleString(numLoc())}</b></td><td class="muted small">${d}</td></tr>` : '';
   const html = `<p>Ditemukan di ${lys.length === 1 ? `layer <b>${esc(lys[0].name)}</b>` : `${lys.length} layer`}:</p><table class="rep"><tr><th>Jenis</th><th>Jumlah</th><th></th></tr>
     ${row('Titik mandiri di vertex string', c.ptsOnLines, 'titik dihapus, string tetap')}${row('Titik mandiri kembar', c.dupPts, 'titik pertama disimpan')}${row('String kembar', c.lines, 'string pertama disimpan')}${row('Titik dobel di dalam string', c.vertices, 'bentuk string tidak berubah')}</table>
-    <p class="muted small">${whole.length.toLocaleString('id-ID')} objek akan hilang seluruhnya. Toleransi ${fmt(opt.tol, 4)} m${opt.useZ ? `, beda Z ≤ ${fmt(opt.ztol, 4)} m` : ', Z diabaikan'}${opt.sameSn ? ', nomor string harus sama' : ''}.${locked ? ` ${locked} layer terkunci dilewati.` : ''}</p>`;
-  const act = await message('Hapus objek duplikat', html, { wide: true, buttons: [...(whole.length ? [{ label: 'Pilih saja (periksa dulu)', value: 'sel' }] : []), { label: 'Batal', value: null }, { label: `Hapus ${plan.total.toLocaleString('id-ID')} duplikat`, primary: true, value: 'del' }] });
+    <p class="muted small">${whole.length.toLocaleString(numLoc())} objek akan hilang seluruhnya. Toleransi ${fmt(opt.tol, 4)} m${opt.useZ ? `, beda Z ≤ ${fmt(opt.ztol, 4)} m` : ', Z diabaikan'}${opt.sameSn ? ', nomor string harus sama' : ''}.${locked ? ` ${locked} layer terkunci dilewati.` : ''}</p>`;
+  const act = await message('Hapus objek duplikat', html, { wide: true, buttons: [...(whole.length ? [{ label: 'Pilih saja (periksa dulu)', value: 'sel' }] : []), { label: 'Batal', value: null }, { label: `Hapus ${plan.total.toLocaleString(numLoc())} duplikat`, primary: true, value: 'del' }] });
   if (act === 'sel') { setSel(whole.map(x => ({ layerId: x.layerId, itemId: x.itemId }))); emit('selection'); toast(`${whole.length} objek duplikat terpilih — tekan Delete untuk menghapus`, 'ok'); return; }
   if (act !== 'del') return;
   checkpoint();
@@ -60,5 +61,5 @@ export async function cleanDuplicates() {
   CL.applyCleanup(real, plan);
   S.sel = S.sel.filter(r => real.some(l => l.items.some(it => it.id === r.itemId)) || !real.some(l => l.id === r.layerId));
   emit('changed');
-  toast(`${plan.total.toLocaleString('id-ID')} duplikat dihapus (${[c.ptsOnLines && `${c.ptsOnLines} titik di vertex`, c.dupPts && `${c.dupPts} titik kembar`, c.lines && `${c.lines} string kembar`, c.vertices && `${c.vertices} titik dobel`].filter(Boolean).join(', ')}) — Ctrl+Z untuk batal`, 'ok');
+  toast(`${plan.total.toLocaleString(numLoc())} duplikat dihapus (${[c.ptsOnLines && `${c.ptsOnLines} titik di vertex`, c.dupPts && `${c.dupPts} titik kembar`, c.lines && `${c.lines} string kembar`, c.vertices && `${c.vertices} titik dobel`].filter(Boolean).join(', ')}) — Ctrl+Z untuk batal`, 'ok');
 }
