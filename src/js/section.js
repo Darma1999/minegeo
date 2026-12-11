@@ -6,6 +6,7 @@
 //  • solid yang tampil diiris bidang penampang: polygon irisan berwarna + luasnya
 import { S } from './state.js';
 import { TinIndex, azimuth, toDMS } from './geom.js';
+import { i18nCanvas } from './i18n.js';
 import { profileAlong, hitsAlong, pointAtCh, lineLen, zAtCh } from './xsec.js';
 import { sliceSolid } from './solid.js';
 import { dtmStyle } from './dtmstyle.js';
@@ -127,7 +128,7 @@ export function drawSection(canvas, data, colors) {
   const dpr = window.devicePixelRatio || 1;
   const W = Math.max(50, r.width), H = Math.max(50, r.height);
   canvas.width = W * dpr; canvas.height = H * dpr; canvas.style.width = W + 'px'; canvas.style.height = H + 'px';
-  const ctx = canvas.getContext('2d'); ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  const ctx = i18nCanvas(canvas.getContext('2d')); ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
   ctx.fillStyle = colors.bg; ctx.fillRect(0, 0, W, H);
   ctx.font = '11px Segoe UI, sans-serif';
   if (!data) { ctx.fillStyle = colors.text; ctx.fillText('Belum ada garis penampang. Pilih alat Penampang lalu klik titik A dan B di peta, atau "Pilih garis di peta".', 16, 24); return null; }

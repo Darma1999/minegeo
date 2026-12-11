@@ -33,7 +33,7 @@ export const dict = (code) => DICTS[code] || {};
 // diterjemahkan otomatis (MutationObserver), jadi teks di template HTML tidak perlu dibungkus satu per satu.
 // Teks campuran angka memakai pola (PATTERNS di kamus). Nama data pengguna (.lname, [data-noi18n]) tidak disentuh.
 const ORIG = new WeakMap(), SET = new WeakMap(), AORIG = new WeakMap();
-export function trText(core) {
+export function trText(core, depth = 0) {
   if (lang === 'id' || !core) return null;
   const D = DICTS[lang]; if (!D) return null;
   if (D[core] != null) return D[core];
@@ -42,9 +42,27 @@ export function trText(core) {
     if (lit && !core.includes(lit)) continue;   // saringan cepat sebelum regex
     const m = re.exec(core); if (!m) continue;
     // g = 1: isi grup yang persis kunci kamus ikut diterjemahkan (mis. "disalin & ", "• SALIN")
-    return rep.replace(/\$(\d)/g, (_, i) => { const v = m[+i] ?? ''; if (!g) return v; const c = v.trim(); return c && D[c] != null ? v.replace(c, D[c]) : v; });
+    // g = 1 juga: isi grup yang berupa kalimat bersarang (mis. " • 2 dilewati (tidak ada batas)") diterjemahkan lewat pola (maks. 2 tingkat)
+    return rep.replace(/\$(\d)/g, (_, i) => { const v = m[+i] ?? ''; if (!g) return v; const c = v.trim(); if (!c) return v; if (D[c] != null) return v.replace(c, D[c]); if (depth < 2 && /[A-Za-z]{3}/.test(c) && /\s/.test(c)) { const r = trText(c, depth + 1); if (r != null) return v.replace(c, r); } return v; });
   }
   return null;
+}
+// ---- teks di kanvas (overlay alat, grafik penampang): fillText / strokeText / measureText diterjemahkan ----
+// Hanya teks yang mengandung spasi (kalimat / label UI) — nama data pengguna satu kata tidak tersentuh.
+const CCACHE = new Map();
+export function trCanvasText(s) {
+  if (lang === 'id' || typeof s !== 'string' || !/\s/.test(s.trim()) || !/[A-Za-z]{2}/.test(s)) return s;
+  const key = lang + '\u0000' + s; let r = CCACHE.get(key);
+  if (r === undefined) { const core = s.trim(), x = trText(core); r = x == null ? s : s.replace(core, x); if (CCACHE.size > 5000) CCACHE.clear(); CCACHE.set(key, r); }
+  return r;
+}
+export function i18nCanvas(ctx) {
+  if (!ctx || ctx.__i18n) return ctx;
+  const ft = ctx.fillText, st = ctx.strokeText, mt = ctx.measureText;
+  ctx.fillText = function (s, ...a) { return ft.call(this, trCanvasText(s), ...a); };
+  ctx.strokeText = function (s, ...a) { return st.call(this, trCanvasText(s), ...a); };
+  ctx.measureText = function (s) { return mt.call(this, trCanvasText(s)); };
+  ctx.__i18n = true; return ctx;
 }
 const SKIP_TAGS = new Set(['SCRIPT', 'STYLE', 'TEXTAREA', 'CODE', 'PRE', 'CANVAS', 'SVG', 'svg']);
 function skipEl(el) {

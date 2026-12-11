@@ -1,6 +1,7 @@
 // MineGeo - jendela grafis tunggal (plan & 3D digabung), kamera ORTOGRAFIK tanpa distorsi
 import * as THREE from 'three';
 import { S, extent, isSel, selItems } from './state.js';
+import { i18nCanvas } from './i18n.js';
 import { effStyle, DASH } from './styles.js';
 import { rampColor, bboxOf, TinIndex } from './geom.js';
 import { LineSegments2 } from 'three/examples/jsm/lines/LineSegments2.js';
@@ -47,7 +48,7 @@ export class GView {
     host.appendChild(this.renderer.domElement);
     this.ov = document.createElement('canvas'); this.ov.className = 'ov'; this.ov.tabIndex = 0;
     host.appendChild(this.ov);
-    this.ctx = this.ov.getContext('2d');
+    this.ctx = i18nCanvas(this.ov.getContext('2d'));   // teks alat di kanvas ikut bahasa tampilan
     this.scene = new THREE.Scene();
     this.camera = new THREE.OrthographicCamera(-1, 1, 1, -1, 0.01, 1e6);
     // pencahayaan ala Surpac: cahaya utama mengikuti arah pandang (kiri-atas penonton) + cahaya ambien rendah
