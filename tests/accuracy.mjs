@@ -1821,6 +1821,31 @@ sec('49. Profil dihaluskan: naik-turun pendek hilang, jenjang elevasi tetap luru
   checkTrue(`Garis jenjang dengan profil dihaluskan lurus (simpangan ${w1.worst.toFixed(2)} m, ${w1.n} garis)`, w1.worst < 0.5 && w1.n >= 2);
 }
 
+sec('50. Jenjang elevasi tetap di tikungan tajam: kontur permukaan gabungan (tanpa kait, tanpa garis bersilang)');
+{
+  const P = RE.designParams({ vehicle: 'hd785', speed: 30 }), zG = (x, y) => 100 + 0.8 * y + 2 * Math.sin(x / 31);
+  const AL = RE.fitAlignment([[0, -40], [160, -40], [40, 40]], 22, { Rmin: 22 });
+  const T = { W: 20, bund: 'none', bundH: 0, ditch: 'none', cut: { rows: [{ h: 10, a: 70, w: 5 }], lev: { ref: 0, H: 10, minH: 0, taper: 5 } }, fill: { rows: [{ h: 10, a: 37, w: 5 }], lev: { ref: 0, H: 10, minH: 0, taper: 5 } }, maxD: 120 };
+  const C = RE.buildCorridor({ AL, zAt: zG, P, T, profile: (s) => 100 + 0.06 * s, interval: 5 });
+  const B = C.feats.filter(f => /^(CREST|TOE)/.test(f.code) && !f.minor);
+  const xs = (a, b, c, d) => { const r = [b[0] - a[0], b[1] - a[1]], q = [d[0] - c[0], d[1] - c[1]], den = r[0] * q[1] - r[1] * q[0]; if (Math.abs(den) < 1e-12) return false; const t = ((c[0] - a[0]) * q[1] - (c[1] - a[1]) * q[0]) / den, u = ((c[0] - a[0]) * r[1] - (c[1] - a[1]) * r[0]) / den; return t > 1e-3 && t < 1 - 1e-3 && u > 1e-3 && u < 1 - 1e-3; };
+  let X = 0; for (let i = 0; i < B.length; i++) for (let j = i; j < B.length; j++) for (let a = 1; a < B[i].pts.length; a++) for (let b = 1; b < B[j].pts.length; b++) { if (i === j && Math.abs(a - b) < 2) continue; if (xs(B[i].pts[a - 1], B[i].pts[a], B[j].pts[b - 1], B[j].pts[b])) X++; }
+  checkTrue(`Garis jenjang tidak saling memotong (${X} perpotongan, ${B.length} garis)`, X === 0 && B.length >= 10);
+  const ang = (a, b, c) => { let d = Math.atan2(c[1] - b[1], c[0] - b[0]) - Math.atan2(b[1] - a[1], b[0] - a[0]); while (d > Math.PI) d -= 2 * Math.PI; while (d < -Math.PI) d += 2 * Math.PI; return d; };
+  let hook = 0; for (const f of B) { const Q = f.pts; for (let i = 1; i + 1 < Q.length; i++) { let sm = 0, d = 0; for (let j = i; j + 1 < Q.length && d < 12; j++) { sm += ang(Q[j - 1], Q[j], Q[j + 1]); d += Math.hypot(Q[j + 1][0] - Q[j][0], Q[j + 1][1] - Q[j][1]); if (Math.abs(sm) > 150 * Math.PI / 180) { hook++; i = j; break; } } } }
+  checkTrue(`Tanpa kait / ujung lancip (belokan > 150° dalam 12 m: ${hook})`, hook === 0);
+  let zr = 0; for (const f of B) zr = Math.max(zr, Math.max(...f.pts.map(q => q[2])) - Math.min(...f.pts.map(q => q[2])));
+  checkTrue(`Garis jenjang tetap datar (beda Z maks ${zr.toFixed(4)} m)`, zr < 1e-6);
+  const tin = RE.corridorTIN(C.feats, C);
+  checkTrue(`DTM desain tanpa breakline bersilangan (${tin.errors.length} galat)`, tin.errors.length === 0);
+  // di jalan lurus garis kontur berimpit dengan garis templat cara lama (selisih < 5 cm)
+  const C0 = RE.buildCorridor({ AL, zAt: zG, P, T, profile: (s) => 100 + 0.06 * s, interval: 5, levContour: false });
+  const dps = (p, a, b) => { const dx = b[0] - a[0], dy = b[1] - a[1], L2 = dx * dx + dy * dy; let t = L2 ? ((p[0] - a[0]) * dx + (p[1] - a[1]) * dy) / L2 : 0; t = Math.max(0, Math.min(1, t)); return Math.hypot(p[0] - a[0] - dx * t, p[1] - a[1] - dy * t); };
+  const DV = []; for (const f of B) { const g = C0.feats.filter(q => q.code === f.code); for (const p of f.pts) { if (!(p[0] > 20 && p[0] < 100 && p[1] < -45)) continue; let m = 1e9; for (const q of g) for (let i = 1; i < q.pts.length; i++) m = Math.min(m, dps(p, q.pts[i - 1], q.pts[i])); if (m < 1e9) DV.push(m); } }
+  DV.sort((a, b) => a - b); const p50 = DV[DV.length >> 1] ?? 9, p90 = DV[Math.floor(DV.length * 0.9)] ?? 9;
+  checkTrue(`Di ruas lurus kontur berimpit garis templat (median ${(p50 * 100).toFixed(1)} cm, persentil 90 ${(p90 * 100).toFixed(1)} cm, ${DV.length} titik)`, DV.length > 10 && p50 < 0.05 && p90 < 0.15);
+}
+
 const pass = R.filter(r => r.ok).length;
 const fmtN = (v) => typeof v === 'number' ? (Math.abs(v) >= 1e6 ? v.toFixed(3) : +v.toPrecision(12)).toString() : String(v);
 let md = `# Laporan uji akurasi MineGeo\n\nTanggal: ${new Date().toISOString().slice(0, 10)} • ${pass}/${R.length} uji lulus\n\n`;

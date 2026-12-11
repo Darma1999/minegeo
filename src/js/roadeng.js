@@ -910,6 +910,48 @@ function clipSections(AL, stations) {
 // PERMUKAAN KORIDOR 2D (raster): tiap sel milik stasiun as terdekat; profil desain (badan jalan + templat lereng) diinterpolasi
 // antar dua stasiun → daerah aktif (lereng di bawah tanah untuk galian / di atas tanah untuk timbunan) yang tersambung ke
 // badan jalan. Lubang kecil diisi. Daylight = kontur batas daerah aktif; garis jenjang = templat menerus yang dipotong batas.
+// pangkas "telinga": jalan memutar pendek (ujung lancip / cusp kecil hasil sapuan templat di tikungan tajam, kerut raster)
+// diganti tali lurus bila jarak dua titik ≤ chord sedangkan panjang lintasannya ≥ 1,6 × jaraknya
+export function cutEars(P, chord = 4) {
+  if (P.length < 4) return P;
+  const n = P.length, cum = [0]; for (let i = 1; i < n; i++) cum.push(cum[i - 1] + Math.hypot(P[i][0] - P[i - 1][0], P[i][1] - P[i - 1][1]));
+  const out = [P[0]];
+  for (let i = 0; i < n - 1;) {
+    let jb = -1;
+    for (let j = i + 2; j < n && cum[j] - cum[i] <= 6 * chord; j++) { const c = Math.hypot(P[j][0] - P[i][0], P[j][1] - P[i][1]); if (c <= chord && cum[j] - cum[i] >= 1.6 * c + 0.3) jb = j; }
+    if (jb > 0) { out.push(P[jb]); i = jb; } else { out.push(P[i + 1]); i++; }
+  }
+  return out;
+}
+// buang simpul (potong diri) pada deret titik garis {w:[x,y,z], u, gap}: bagian di antara dua ruas yang berpotongan diganti
+// titik potongnya. Hanya di dalam bagian menerus (tanpa gap). Kisi ruang agar cepat.
+function removeLoops(R) {
+  for (let pass = 0; pass < 50; pass++) {
+    const n = R.length; if (n < 4) return;
+    const cs = 4, G = new Map(), K = (i, j) => i * 73856093 ^ j * 19349663;
+    for (let k = 0; k + 1 < n; k++) {
+      if (R[k + 1].gap) continue;
+      const a = R[k].w, b = R[k + 1].w;
+      for (let i = Math.floor(Math.min(a[0], b[0]) / cs); i <= Math.floor(Math.max(a[0], b[0]) / cs); i++) for (let j = Math.floor(Math.min(a[1], b[1]) / cs); j <= Math.floor(Math.max(a[1], b[1]) / cs); j++) { const kk = K(i, j); let L = G.get(kk); if (!L) G.set(kk, L = []); L.push(k); }
+    }
+    let best = null;
+    for (const L of G.values()) for (let x = 0; x < L.length; x++) for (let y = x + 1; y < L.length; y++) {
+      let k = L[x], m = L[y]; if (k > m) [k, m] = [m, k]; if (m - k < 2) continue;
+      let cont = true; for (let q = k + 1; q <= m; q++) if (R[q].gap) { cont = false; break; } if (!cont) continue;
+      const a = R[k].w, b = R[k + 1].w, c = R[m].w, d = R[m + 1].w;
+      const d1x = b[0] - a[0], d1y = b[1] - a[1], d2x = d[0] - c[0], d2y = d[1] - c[1], den = d1x * d2y - d1y * d2x;
+      if (Math.abs(den) < 1e-12) continue;
+      const t = ((c[0] - a[0]) * d2y - (c[1] - a[1]) * d2x) / den, v = ((c[0] - a[0]) * d1y - (c[1] - a[1]) * d1x) / den;
+      if (t <= 1e-9 || t >= 1 - 1e-9 || v <= 1e-9 || v >= 1 - 1e-9) continue;
+      // simpul terpendek dulu (simpul bersarang)
+      if (!best || m - k < best.m - best.k) best = { k, m, t };
+    }
+    if (!best) return;
+    const { k, m, t } = best, a = R[k], b = R[k + 1];
+    const X = { i: a.i, w: [a.w[0] + (b.w[0] - a.w[0]) * t, a.w[1] + (b.w[1] - a.w[1]) * t, a.w[2] + (b.w[2] - a.w[2]) * t], u: a.u + (b.u - a.u) * t, cut: a.cut, gap: false, loopX: true };
+    R.splice(k + 1, m - k, X);
+  }
+}
 function corridorSurface(AL, stations, F, zAt, o = {}) {
   const ROAD = /^(EOP|BUND|BUNDO|DITCH|DITCHB|DITCHO)$/;
   const S = stations.map(st => st.s);
@@ -918,10 +960,10 @@ function corridorSurface(AL, stations, F, zAt, o = {}) {
     const L = st.sec.line, iC = L.findIndex(p => p.code === 'CL'), r = {};
     for (const sd of ['L', 'R']) {
       const side = sd === 'L' ? L.slice(0, iC).reverse() : L.slice(iC + 1);
-      const U = [0], Z = [st.z]; let k = 0;
-      for (; k < side.length && ROAD.test(side[k].code); k++) { U.push(Math.abs(side[k].u)); Z.push(side[k].z); }
+      const U = [0], Z = [st.z], C = ['CL']; let k = 0;
+      for (; k < side.length && ROAD.test(side[k].code); k++) { U.push(Math.abs(side[k].u)); Z.push(side[k].z); C.push(side[k].code); }
       const hinge = U[U.length - 1], clip = st.sec['clip' + sd] ? Math.abs(side[side.length - 1].u) : Infinity;
-      for (const p of st.sec['tpl' + sd] || []) { if (Math.abs(p.u) <= U[U.length - 1] + 1e-9) continue; U.push(Math.abs(p.u)); Z.push(p.z); }
+      for (const p of st.sec['tpl' + sd] || []) { if (Math.abs(p.u) <= U[U.length - 1] + 1e-9) continue; U.push(Math.abs(p.u)); Z.push(p.z); C.push(p.code); }
       // ruas lereng terakhir (tanpa jenjang / batter terakhir) diperpanjang sampai maxD
       const maxU = hinge + (o.maxD ?? 150);
       if (U.length >= 2 && U[U.length - 1] < maxU) {
@@ -929,11 +971,11 @@ function corridorSurface(AL, stations, F, zAt, o = {}) {
         const n = U.length, du = U[n - 1] - U[n - 2], dz = Z[n - 1] - Z[n - 2];
         const ext = st.sec['ext' + sd];
         const g = k === side.length || !(st.sec['tpl' + sd] || []).length ? (ext != null ? ext : (st.sec['cut' + sd] ? 1 : -1) * Math.tan(((st.sec['cut' + sd] ? o.cutA : o.fillA) ?? (st.sec['cut' + sd] ? 60 : 37)) * D2R)) : (du > 1e-9 ? dz / du : 0);
-        U.push(maxU); Z.push(Z[n - 1] + g * (maxU - U[n - 1]));
+        U.push(maxU); Z.push(Z[n - 1] + g * (maxU - U[n - 1])); C.push('EXT');
       }
       // jarak daylight penampang sendiri (∞ bila tidak bertemu tanah) → batas jangkauan daerah aktif antar stasiun
       const last = side[side.length - 1], day = st.sec['miss' + sd] || !last || last.code !== 'DAY' ? Infinity : Math.abs(last.u);
-      r[sd] = { U, Z, hinge, clip, cut: !!st.sec['cut' + sd], maxU, day };
+      r[sd] = { U, Z, C, nRoad: k + 1, hinge, clip, cut: !!st.sec['cut' + sd], maxU, day };
     }
     return r;
   });
@@ -967,7 +1009,7 @@ function corridorSurface(AL, stations, F, zAt, o = {}) {
   x0 -= 8; y0 -= 8; x1 += 8; y1 += 8;
   const h = o.cell ?? Math.max(0.75, Math.sqrt((x1 - x0) * (y1 - y0) / 1.2e6)), NX = Math.ceil((x1 - x0) / h) + 1, NY = Math.ceil((y1 - y0) / h) + 1;
   const PHI = new Float32Array(NX * NY).fill(NaN), ST = new Uint8Array(NX * NY);   // ST: 0 luar, 1 aktif lereng, 2 jalan, 3 tidak aktif
-  const ZD = new Float32Array(NX * NY).fill(NaN), DH = new Float32Array(NX * NY).fill(NaN);   // DH: jarak dari as − jarak engsel (≤ 0 = badan jalan)
+  const ZD = new Float32Array(NX * NY).fill(NaN), DH = new Float32Array(NX * NY).fill(NaN), CF = new Uint8Array(NX * NY), GZ = new Float32Array(NX * NY).fill(NaN);   // DH: jarak dari as − jarak engsel (≤ 0 = badan jalan)
   for (let j = 0; j < NY; j++) for (let i = 0; i < NX; i++) {
     const c = j * NX + i, x = x0 + (i + 0.5) * h, y = y0 + (j + 0.5) * h;
     const e = evalAt(x, y); if (!e) continue;
@@ -975,6 +1017,18 @@ function corridorSurface(AL, stations, F, zAt, o = {}) {
     if (e.road) { ST[c] = 2; ZD[c] = e.z; PHI[c] = 1; continue; }
     const g = zAt(x, y); if (g == null) continue;
     const phi = e.cut ? g - e.z : e.z - g; PHI[c] = e.far ? Math.min(phi, -0.05) : phi; ZD[c] = e.z; ST[c] = phi >= -0.02 && !e.far ? 1 : 3;
+    CF[c] = (e.cut ? 1 : 0) | (e.far ? 2 : 0); GZ[c] = g;
+  }
+  const cellOf = (x, y) => { const i = Math.floor((x - x0) / h), j = Math.floor((y - y0) / h); return i < 0 || j < 0 || i >= NX || j >= NY ? -1 : j * NX + i; };
+  const cx = (i) => x0 + (i + 0.5) * h, cy = (j) => y0 + (j + 0.5) * h;
+  // jenjang elevasi tetap: permukaan gabungan (galian terendah / timbunan tertinggi, lihat levelContours) juga dipakai untuk
+  // daerah aktif & daylight → daylight konsisten dengan garis jenjang di sisi dalam tikungan
+  let VCF = null;
+  // (cara lama — peralihan berm 0 — tetap memakai garis templat per stasiun)
+  const levLines = o.levContour === false || !(o.T && [o.T.cut, o.T.fill].some(c => c && c.lev && c.lev.taper > 0)) ? null : levelContours();
+  if (VCF) for (let c = 0; c < NX * NY; c++) {
+    if (ST[c] !== 1 && ST[c] !== 3) continue; const cut = CF[c] & 1, z = cut ? VCF[0][c] : VCF[1][c]; if (!isFinite(z)) continue;
+    const phi = cut ? GZ[c] - z : z - GZ[c]; PHI[c] = CF[c] & 2 ? Math.min(phi, -0.05) : phi; ZD[c] = z; ST[c] = phi >= -0.02 && !(CF[c] & 2) ? 1 : 3;
   }
   // daerah aktif yang tersambung ke badan jalan (BFS 4-tetangga)
   const IN = new Uint8Array(NX * NY), q = new Int32Array(NX * NY); let qh = 0, qt = 0;
@@ -989,10 +1043,8 @@ function corridorSurface(AL, stations, F, zAt, o = {}) {
     while (qh < qt) { const c = q[qh++], i = c % NX, j = (c - i) / NX; comp.push(c); if (i === 0 || j === 0 || i === NX - 1 || j === NY - 1) open = true; const nb = [i > 0 ? c - 1 : -1, i < NX - 1 ? c + 1 : -1, j > 0 ? c - NX : -1, j < NY - 1 ? c + NX : -1]; for (const m of nb) { if (m < 0) continue; if (ST[m] === 0) { open = true; continue; } if (!IN[m] && !seen[m]) { seen[m] = 1; q[qt++] = m; } } if (comp.length > holeMax) open = true; }
     if (!open && comp.length <= holeMax) for (const c of comp) { IN[c] = 1; ST[c] = 1; }
   }
-  const cellOf = (x, y) => { const i = Math.floor((x - x0) / h), j = Math.floor((y - y0) / h); return i < 0 || j < 0 || i >= NX || j >= NY ? -1 : j * NX + i; };
   const inside = (x, y) => { const c = cellOf(x, y); return c >= 0 && IN[c] === 1; };
   // daylight: marching squares pada pusat sel (nilai: di dalam / luar), titik potong sisi diinterpolasi dari φ
-  const cx = (i) => x0 + (i + 0.5) * h, cy = (j) => y0 + (j + 0.5) * h;
   const edgePt = (ca, cb, ax, ay, bx, by) => {
     // ca di dalam, cb di luar
     let t = 0.5; const pa = PHI[ca], pb = PHI[cb];
@@ -1057,8 +1109,141 @@ function corridorSurface(AL, stations, F, zAt, o = {}) {
   // garis jenjang dari templat menerus, dipotong batas daerah aktif
   const tplCodes = new Set(); stations.forEach(st => { for (const sd of ['L', 'R']) for (const p of st.sec['tpl' + sd] || []) tplCodes.add(p.code + '_' + sd); });
   const inAct = (x, y) => { const c = cellOf(x, y); return c >= 0 && IN[c] === 1 && ST[c] !== 2; };
+  // JENJANG ELEVASI TETAP sebagai kontur permukaan gabungan: galian = permukaan TERENDAH dari semua penampang (pita antar
+  // dua stasiun berurutan), timbunan = TERTINGGI. Garis jenjang = batas dataran berm: CREST@L = kontur L − ε, TOE@L = L + ε.
+  // Di sisi dalam tikungan / kaki serpentin pita-pita saling tumpang dan jenjang berelevasi sama dari kedua arah bertemu
+  // sendiri di garis lipatnya; kontur satu fungsi tidak pernah saling memotong (tanpa kait, ujung lancip, breakline silang).
+  // jarak minimum garis kontur dari garis engsel = tinggi lereng pertama ±0,25 m (lebih rendah = berm baru muncul / ekor
+  // setebal ±0 yang dibuang; ujungnya ditutup stitchCorridor)
+  const HG = (cut) => (o.levGapH ?? 0.25) / Math.tan(((cut ? o.cutA : o.fillA) ?? (cut ? 60 : 37)) * D2R);
+  function levelContours() {
+    const levs = { c: new Set(), f: new Set() };
+    stations.forEach(st => { for (const sd of ['L', 'R']) for (const p of st.sec['tpl' + sd] || []) { const m = /@(-?[\d.]+)$/.exec(p.code); if (m) levs[st.sec['cut' + sd] ? 'c' : 'f'].add(+m[1]); } });
+    if (!levs.c.size && !levs.f.size) return null;
+    const NN = NX * NY, VC = new Float64Array(NN).fill(Infinity), VF = new Float64Array(NN).fill(-Infinity);
+    // permukaan antar dua stasiun = segi empat antar titik berkode SAMA (seperti garis desain: titik kode di stasiun i
+    // tersambung ke kode yang sama di stasiun i+1); kode yang hanya ada di satu stasiun (jenjang yang baru muncul)
+    // dipasangkan dengan titik sebelumnya di stasiun lain (lebar 0). Segi empat panjang dibelah tiap ±4 m.
+    const QD = [];   // { ax, ay, ... 4 sudut (x, y, z), road, cut }
+    const worldOf = (st, sg, u) => [st.x - Math.sin(st.h) * sg * u, st.y + Math.cos(st.h) * sg * u];
+    // stasiun maya 8 m di luar ujung awal / akhir (templat sama) → kontur menerus sampai daylight penutup ujung koridor
+    const nS = stations.length, sA = stations[0], sZ = stations[nS - 1];
+    const STN = [{ x: sA.x - Math.cos(sA.h) * 8, y: sA.y - Math.sin(sA.h) * 8, h: sA.h }, ...stations, { x: sZ.x + Math.cos(sZ.h) * 8, y: sZ.y + Math.sin(sZ.h) * 8, h: sZ.h }];
+    const PRF = [prof[0], ...prof, prof[nS - 1]];
+    for (let i = 0; i + 1 < STN.length; i++) for (const sd of ['L', 'R']) {
+      const A = PRF[i][sd], B = PRF[i + 1][sd]; if (A.cut !== B.cut || !levs[A.cut ? 'c' : 'f'].size) continue;
+      const s0 = STN[i], s1 = STN[i + 1], sg = sd === 'L' ? 1 : -1;
+      const ia = new Map(A.C.map((c, k) => [c, k])), ib = new Map(B.C.map((c, k) => [c, k]));
+      const pairs = []; let p = 0, q = 0;
+      while (p < A.C.length || q < B.C.length) {
+        const ca = A.C[p], cb = B.C[q];
+        if (p < A.C.length && q < B.C.length && ca === cb) { pairs.push([p, q]); p++; q++; }
+        else if (p < A.C.length && (q >= B.C.length || !ib.has(ca))) { pairs.push([p, Math.max(0, q - 1)]); p++; }
+        else if (q < B.C.length && (p >= A.C.length || !ia.has(cb))) { pairs.push([Math.max(0, p - 1), q]); q++; }
+        else if (A.U[p] <= B.U[q]) { pairs.push([p, Math.max(0, q - 1)]); p++; } else { pairs.push([Math.max(0, p - 1), q]); q++; }
+      }
+      for (let k = 0; k + 1 < pairs.length; k++) {
+        const [pa, pb] = pairs[k], [na, nb] = pairs[k + 1];
+        const road = na < A.nRoad && nb < B.nRoad;
+        const ua0 = A.U[pa], ua1 = A.U[na], ub0 = B.U[pb], ub1 = B.U[nb];
+        const len = Math.max(ua1 - ua0, ub1 - ub0); if (len < 1e-6) continue;
+        const m = Math.max(1, Math.ceil(len / 4));
+        for (let r = 0; r < m; r++) {
+          const f0 = r / m, f1 = (r + 1) / m, za0 = A.Z[pa] + (A.Z[na] - A.Z[pa]) * f0, za1 = A.Z[pa] + (A.Z[na] - A.Z[pa]) * f1, zb0 = B.Z[pb] + (B.Z[nb] - B.Z[pb]) * f0, zb1 = B.Z[pb] + (B.Z[nb] - B.Z[pb]) * f1;
+          const a = worldOf(s0, sg, ua0 + (ua1 - ua0) * f0), d = worldOf(s0, sg, ua0 + (ua1 - ua0) * f1), b = worldOf(s1, sg, ub0 + (ub1 - ub0) * f0), c = worldOf(s1, sg, ub0 + (ub1 - ub0) * f1);
+          QD.push({ a, b, c, d, za: za0, zb: zb0, zc: zb1, zd: za1, road, cut: A.cut });
+        }
+      }
+    }
+    // (x, y) → nilai z pada segi empat (bilinear terbalik; segi empat terlipat bisa memberi dua)
+    const cr = (ux, uy, vx, vy) => ux * vy - uy * vx;
+    const evalQ = (Q, x, y) => {
+      const ex = Q.b[0] - Q.a[0], ey = Q.b[1] - Q.a[1], fx = Q.d[0] - Q.a[0], fy = Q.d[1] - Q.a[1], gx = Q.a[0] - Q.b[0] + Q.c[0] - Q.d[0], gy = Q.a[1] - Q.b[1] + Q.c[1] - Q.d[1], hx = x - Q.a[0], hy = y - Q.a[1];
+      const k2 = cr(gx, gy, fx, fy), k1 = cr(ex, ey, fx, fy) + cr(hx, hy, gx, gy), k0 = cr(hx, hy, ex, ey);
+      const vs = [];
+      if (Math.abs(k2) < 1e-9) { if (Math.abs(k1) > 1e-12) vs.push(-k0 / k1); } else { const w = k1 * k1 - 4 * k0 * k2; if (w >= 0) { const r = Math.sqrt(w); vs.push((-k1 - r) / (2 * k2), (-k1 + r) / (2 * k2)); } }
+      let best = null;
+      for (const v of vs) {
+        if (!(v >= -1e-7 && v <= 1 + 1e-7)) continue;
+        const dx = ex + gx * v, dy = ey + gy * v, dd = dx * dx + dy * dy; if (dd < 1e-12) continue;
+        const u = ((hx - fx * v) * dx + (hy - fy * v) * dy) / dd; if (!(u >= -1e-7 && u <= 1 + 1e-7)) continue;
+        const uu = clamp(u, 0, 1), vv = clamp(v, 0, 1);
+        const z = (1 - uu) * (1 - vv) * Q.za + uu * (1 - vv) * Q.zb + uu * vv * Q.zc + (1 - uu) * vv * Q.zd;
+        if (best == null || (Q.cut ? z < best : z > best)) best = z;
+      }
+      return best;
+    };
+    // indeks kisi kasar (4 m) segi empat → evaluasi tepat di titik mana pun
+    const GB = 4, GIX = new Map(), gk = (i, j) => i * 1000003 + j;
+    QD.forEach((Q, k) => {
+      const xs = [Q.a[0], Q.b[0], Q.c[0], Q.d[0]], ys = [Q.a[1], Q.b[1], Q.c[1], Q.d[1]];
+      for (let i = Math.floor(Math.min(...xs) / GB); i <= Math.floor(Math.max(...xs) / GB); i++) for (let j = Math.floor(Math.min(...ys) / GB); j <= Math.floor(Math.max(...ys) / GB); j++) { const kk = gk(i, j); let L = GIX.get(kk); if (!L) GIX.set(kk, L = []); L.push(k); }
+    });
+    const evalAll = (x, y, cut) => { const L = GIX.get(gk(Math.floor(x / GB), Math.floor(y / GB))); if (!L) return null; const c = cellOf(x, y), road = c >= 0 && ST[c] === 2; let v = null; for (const k of L) { const Q = QD[k]; if (Q.cut !== cut || Q.road !== road) continue; const z = evalQ(Q, x, y); if (z != null && (v == null || (cut ? z < v : z > v))) v = z; } return v; };
+    QD.forEach((Q, k) => {
+      const V = Q.cut ? VC : VF;
+      const xs = [Q.a[0], Q.b[0], Q.c[0], Q.d[0]], ys = [Q.a[1], Q.b[1], Q.c[1], Q.d[1]];
+      const i0 = Math.max(0, Math.ceil((Math.min(...xs) - x0) / h - 0.5)), i1 = Math.min(NX - 1, Math.floor((Math.max(...xs) - x0) / h - 0.5)), j0 = Math.max(0, Math.ceil((Math.min(...ys) - y0) / h - 0.5)), j1 = Math.min(NY - 1, Math.floor((Math.max(...ys) - y0) / h - 0.5));
+      for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) {
+        const c = j * NX + i; if ((ST[c] === 2) !== Q.road) continue;
+        const z = evalQ(Q, cx(i), cy(j)); if (z == null) continue;
+        if (Q.cut ? z < V[c] : z > V[c]) V[c] = z;
+      }
+    });
+    VCF = [VC, VF];
+    const EPS = 0.02, out = [];
+    for (const cut of [true, false]) {
+      const V = cut ? VC : VF, LV = [...levs[cut ? 'c' : 'f']];
+      const TH = []; for (const L of LV) { TH.push([L - EPS, 'CREST', L], [L + EPS, 'TOE', L]); } TH.sort((a, b) => a[0] - b[0]);
+      const thv = TH.map(q => q[0]);
+      // titik potong tepat di sisi sel: bisection fungsi gabungan dengan pita pemenang kedua simpul
+      // titik potong tepat di sisi sel (fungsi gabungan, regula falsi Illinois); hasil disimpan per sisi & ambang
+      const EC = new Map();
+      const exactOn = (ca, cb, ax, ay, bx, by, q) => {
+        const key = (Math.min(ca, cb) * 2 + (cb - ca === 1 || ca - cb === 1 ? 0 : 1)) * TH.length + q, hit = EC.get(key); if (hit) return hit;
+        const lam = thv[q], f = (t) => evalAll(ax + (bx - ax) * t, ay + (by - ay) * t, cut);
+        // bisection (fungsi bisa bertekuk di tepi berm → regula falsi lambat / meleset)
+        const sa = V[ca] < lam; let lo = 0, hi = 1, t = (lam - V[ca]) / (V[cb] - V[ca]);
+        for (let it = 0; it < 13 && (hi - lo) * h > 1e-3; it++) { const m = (lo + hi) / 2, v = f(m); if (v == null) break; if ((v < lam) === sa) lo = m; else hi = m; t = (lo + hi) / 2; }
+        const r = [ax + (bx - ax) * t, ay + (by - ay) * t]; EC.set(key, r); return r;
+      };
+      const segsBy = new Map();   // indeks ambang → segmen
+      const ok = (v) => v !== Infinity && v !== -Infinity;
+      for (let j = 0; j + 1 < NY; j++) for (let i = 0; i + 1 < NX; i++) {
+        const c00 = j * NX + i, c10 = c00 + 1, c01 = c00 + NX, c11 = c01 + 1;
+        const v00 = V[c00], v10 = V[c10], v01 = V[c01], v11 = V[c11];
+        if (!ok(v00) || !ok(v10) || !ok(v01) || !ok(v11)) continue;
+        const lo = Math.min(v00, v10, v01, v11), hi = Math.max(v00, v10, v01, v11); if (hi - lo < 1e-9) continue;
+        let a = 0, b = thv.length; while (a < b) { const m = (a + b) >> 1; if (thv[m] <= lo) a = m + 1; else b = m; }
+        for (let q = a; q < thv.length && thv[q] < hi; q++) {
+          const lam = thv[q], X0 = cx(i), X1 = cx(i + 1), Y0 = cy(j), Y1 = cy(j + 1);
+          const v = (v00 > lam ? 1 : 0) | (v10 > lam ? 2 : 0) | (v11 > lam ? 4 : 0) | (v01 > lam ? 8 : 0);
+          if (v === 0 || v === 15) continue;
+          const E = { b: () => exactOn(c00, c10, X0, Y0, X1, Y0, q), r: () => exactOn(c10, c11, X1, Y0, X1, Y1, q), t: () => exactOn(c01, c11, X0, Y1, X1, Y1, q), l: () => exactOn(c00, c01, X0, Y0, X0, Y1, q) };
+          const ctr = (v00 + v10 + v01 + v11) / 4 > lam;
+          const T = { 1: [['l', 'b']], 2: [['b', 'r']], 3: [['l', 'r']], 4: [['r', 't']], 5: ctr ? [['l', 't'], ['b', 'r']] : [['l', 'b'], ['r', 't']], 6: [['b', 't']], 7: [['l', 't']], 8: [['t', 'l']], 9: [['t', 'b']], 10: ctr ? [['l', 'b'], ['t', 'r']] : [['t', 'l'], ['b', 'r']], 11: [['t', 'r']], 12: [['r', 'l']], 13: [['r', 'b']], 14: [['b', 'l']] }[v];
+          let L = segsBy.get(q); if (!L) segsBy.set(q, L = []);
+          for (const [e1, e2] of T) L.push([E[e1](), E[e2]()]);
+        }
+      }
+      for (const [q, segs] of segsBy) {
+        const [, kind, Lv] = TH[q];
+        // rangkai
+        const key = (p) => Math.round(p[0] * 1000) + ',' + Math.round(p[1] * 1000);
+        const adj = new Map(); segs.forEach((sg, k) => { for (const e of [0, 1]) { const kk = key(sg[e]); if (!adj.has(kk)) adj.set(kk, []); adj.get(kk).push(k); } });
+        const used = new Uint8Array(segs.length);
+        for (let k0 = 0; k0 < segs.length; k0++) {
+          if (used[k0]) continue; used[k0] = 1; const line = [segs[k0][0], segs[k0][1]];
+          for (const dir of [1, -1]) for (;;) { const end = dir > 0 ? line[line.length - 1] : line[0], cand = (adj.get(key(end)) || []).find(k => !used[k]); if (cand == null) break; used[cand] = 1; const sg = segs[cand], nxt = key(sg[0]) === key(end) ? sg[1] : sg[0]; if (dir > 0) line.push(nxt); else line.unshift(nxt); }
+          out.push({ cut, kind, L: Lv, pts: line });
+        }
+      }
+    }
+    return out;
+  }
   for (const kk of tplCodes) {
     const m = /^(.*)_(L|R)$/.exec(kk), code = m[1], sd = m[2];
+    if (levLines && /@/.test(code)) continue;
     const run = []; const runs = [];
     stations.forEach((st, i) => {
       const p = (st.sec['tpl' + sd] || []).find(q => q.code === code), cut = !!st.sec['cut' + sd];
@@ -1074,6 +1259,11 @@ function corridorSurface(AL, stations, F, zAt, o = {}) {
       // ini yang tampil di permukaan gabungan (timbunan: permukaan tertinggi, galian: terendah) dan masih di atas / di bawah
       // tanah → kontur elevasi yang sama dari dua ruas bertemu di satu titik (bukan terpotong di garis bagi)
       const lvz = /@/.test(code) ? R[0].w[2] : null, rcut = R[0].cut;
+      for (let k = 0; k < R.length; k++) R[k].gap = k > 0 && R[k].i !== R[k - 1].i + 1;
+      // jenjang elevasi tetap di sisi dalam tikungan: deret titik per stasiun berbalik arah dan memotong dirinya ("ekor
+      // walet"). Simpul itu dibuang dan kedua bagian bertemu tepat di titik potongnya = tempat kontur elevasi yang sama dari
+      // kedua arah jalan bertemu (bukan dipotong garis bagi lalu disambung paksa → kait / ujung lancip)
+      if (lvz != null) removeLoops(R);
       const union = (x, y) => { const e = evalAt(x, y); if (!e || e.road) return false; const g = zAt(x, y); if (g == null) return false; const act = rcut ? g >= lvz - 0.02 : lvz >= g - 0.02; const dom = rcut ? e.z >= lvz - 0.01 : e.z <= lvz + 0.01; return act && dom; };
       const own = (x, y, u) => own0(x, y, u) || (lvz != null && union(x, y));
       const ok = (x, y, u) => inAct(x, y) && (own0(x, y, u) || (lvz != null && union(x, y)));
@@ -1081,7 +1271,7 @@ function corridorSurface(AL, stations, F, zAt, o = {}) {
       const end = (eOwn) => { if (cur.length >= 2) pieces.push({ pts: cur, sOwn, eOwn }); cur = []; };
       for (let k = 0; k < R.length; k++) {
         const w = R[k].w, a = ok(w[0], w[1], R[k].u);
-        if (k > 0 && R[k].i !== R[k - 1].i + 1) end(false);
+        if (R[k].gap) end(false);
         if (k > 0) {
           const pw = R[k - 1].w, pu = R[k - 1].u, pa = ok(pw[0], pw[1], pu);
           if (pa !== a) {
@@ -1115,6 +1305,65 @@ function corridorSurface(AL, stations, F, zAt, o = {}) {
         const cl = cleanOpen(pc.pts.map(q => [q[0], q[1], q[2], ''])), fl = o.fillet === false ? cl : roundCorners(cl, o.roundT ?? clamp(uAvg * 0.2, 6, 20), 20);
         feats.push({ code: kk, pts: fl.map(q => [q[0], q[1], q[2]]), minor: len < 4 || cl.length < 3 });
       }
+    }
+  }
+  const cpieces = [];
+  if (levLines) for (const ln of levLines) {
+    // potong: hanya di daerah aktif (bukan badan jalan) dan jenjang masih di bawah tanah (galian) / di atas tanah (timbunan)
+    const L = ln.L, okp = (x, y) => { const c = cellOf(x, y); if (c < 0 || IN[c] !== 1) return false; const e = evalAt(x, y); if (!e || e.road || e.d - e.hinge < HG(ln.cut)) return false; const g = zAt(x, y); return g != null && (ln.cut ? g >= L - 0.02 : L >= g - 0.02); };
+    const P = ln.pts, pieces = []; let cur = [];
+    for (let k = 0; k < P.length; k++) {
+      const a = okp(P[k][0], P[k][1]);
+      if (k > 0) {
+        const b = okp(P[k - 1][0], P[k - 1][1]);
+        if (a !== b) { let lo = 0, hi = 1; for (let it = 0; it < 12; it++) { const mm = (lo + hi) / 2; if (okp(P[k - 1][0] + (P[k][0] - P[k - 1][0]) * mm, P[k - 1][1] + (P[k][1] - P[k - 1][1]) * mm) === b) lo = mm; else hi = mm; } const t = b ? lo : hi; cur.push([P[k - 1][0] + (P[k][0] - P[k - 1][0]) * t, P[k - 1][1] + (P[k][1] - P[k - 1][1]) * t]); if (b) { pieces.push(cur); cur = []; } }
+      }
+      if (a) cur.push(P[k]);
+    }
+    if (cur.length) pieces.push(cur);
+    for (const pc of pieces) {
+      let len = 0; for (let k = 1; k < pc.length; k++) len += Math.hypot(pc[k][0] - pc[k - 1][0], pc[k][1] - pc[k - 1][1]);
+      if (len < 1 || pc.length < 2) continue;
+      const mid = pc[pc.length >> 1], nn = F.nearest(mid[0], mid[1]); if (!nn) continue;
+      const sd = Math.cos(nn.h) * (mid[1] - nn.y) - Math.sin(nn.h) * (mid[0] - nn.x) > 0 ? 'L' : 'R';
+      const idx = simplifyIdx(pc.map(q => [q[0], q[1], L]), 0.03), cl = idx.map(i => [pc[i][0], pc[i][1], L]);
+      cpieces.push({ code: ln.kind + '@' + (+L.toFixed(3)) + '_' + sd, pts: cl.map(q => [q[0], q[1], L]) });
+    }
+  }
+  if (levLines) {
+    // sambung potongan berkode sama yang ujungnya berimpit (≤ 0,4 m), lalu pangkas telinga & bulatkan sudut
+    const all = [...cpieces].map(f => ({ ...f, pts: f.pts.slice(), dead: false }));
+    const near = (p, q) => Math.hypot(p[0] - q[0], p[1] - q[1]) <= 0.4;
+    for (let changed = true; changed;) {
+      changed = false;
+      for (let a = 0; a < all.length; a++) { const A = all[a]; if (A.dead) continue;
+        for (let b = a + 1; b < all.length; b++) { const B = all[b]; if (B.dead || B.code !== A.code) continue;
+          const a0 = A.pts[0], a1 = A.pts[A.pts.length - 1], b0 = B.pts[0], b1 = B.pts[B.pts.length - 1];
+          let J = null;
+          if (near(a1, b0)) J = [...A.pts, ...B.pts.slice(1)]; else if (near(a1, b1)) J = [...A.pts, ...B.pts.slice(0, -1).reverse()];
+          else if (near(a0, b1)) J = [...B.pts, ...A.pts.slice(1)]; else if (near(a0, b0)) J = [...B.pts.slice().reverse(), ...A.pts.slice(1)];
+          if (J) { A.pts = J; B.dead = true; changed = true; }
+        }
+      }
+    }
+    // titik muncul jenjang (berm selebar 0 tepat di garis engsel, stasiun jenjang): ujung kontur yang berhenti di dekat
+    // tepi jalan disambung ke titik itu → berm meruncing menyatu tepat ke tepi jalan, crest & toe bertemu di satu titik
+    const EM = [];
+    stations.forEach((st, i) => { for (const sd of ['L', 'R']) { const P = prof[i][sd]; for (const p of st.sec['tpl' + sd] || []) if (/@/.test(p.code) && Math.abs(p.u) - P.hinge < 0.05) EM.push({ code: p.code + '_' + sd, w: st.sec.world(p) }); } });
+    for (const f of all) {
+      if (f.dead || !EM.length) continue;
+      for (const end of [0, 1]) {
+        const q = end ? f.pts[f.pts.length - 1] : f.pts[0]; let best = null, bd = o.emTol ?? 6;
+        const eq = evalAt(q[0], q[1]); if (!eq || eq.d - eq.hinge > 1.5) continue;   // hanya ujung yang berhenti dekat tepi jalan
+        for (const m of EM) { if (m.code !== f.code) continue; const d = Math.hypot(m.w[0] - q[0], m.w[1] - q[1]); if (d < bd && d > 1e-6) { bd = d; best = m; } }
+        if (best) { const P = [best.w[0], best.w[1], q[2]]; if (end) f.pts.push(P); else f.pts.unshift(P); }
+      }
+    }
+    for (const f of all) {
+      if (f.dead) continue; let len = 0; for (let k = 1; k < f.pts.length; k++) len += Math.hypot(f.pts[k][0] - f.pts[k - 1][0], f.pts[k][1] - f.pts[k - 1][1]);
+      if (len < 1) continue;
+      const z = f.pts[0][2], cl = cleanOpen(cutEars(f.pts, o.earChord ?? 4).map(q => [q[0], q[1], z, ''])), fl = o.fillet === false ? cl : roundCorners(cl, o.roundT ?? 8, 20);
+      feats.push({ code: f.code, pts: fl.map(q => [q[0], q[1], z]), minor: len < 4 || cl.length < 3 });
     }
   }
   return { feats, inside, cell: h };

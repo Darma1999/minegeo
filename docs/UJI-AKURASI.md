@@ -1,6 +1,6 @@
 # Laporan uji akurasi MineGeo
 
-Tanggal: 2026-12-11 • 655/655 uji lulus
+Tanggal: 2026-12-11 • 660/660 uji lulus
 
 Setiap uji membandingkan hasil MineGeo dengan nilai teoretis yang diketahui pasti (rumus geometri, bidang analitik, nilai referensi UTM). Koordinat uji memakai angka UTM besar (E 538.000, N 9.935.000) untuk memastikan tidak ada kehilangan presisi.
 
@@ -35,7 +35,7 @@ Setiap uji membandingkan hasil MineGeo dengan nilai teoretis yang diketahui past
 
 | Uji | Nilai seharusnya | Hasil MineGeo | Deviasi | Toleransi | Status |
 |---|---|---|---|---|---|
-| Interpolasi Z pada bidang (200 titik acak, deviasi maks) | 0 m | 5.54223333893e-13 m | 5.5e-13 | 0.000001 | ✅ lulus |
+| Interpolasi Z pada bidang (200 titik acak, deviasi maks) | 0 m | 5.68434188608e-13 m | 5.7e-13 | 0.000001 | ✅ lulus |
 | Z sepanjang breakline crest (deviasi maks) | 0 m | 0 m | 0.0e+0 | 0.000001 | ✅ lulus |
 | Sisi segitiga yang memotong breakline | 0 buah | 0 buah | 0.0e+0 | 0 | ✅ lulus |
 | Persilangan breakline beda Z terdeteksi sebagai error | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
@@ -48,7 +48,7 @@ Setiap uji membandingkan hasil MineGeo dengan nilai teoretis yang diketahui past
 | Penyederhanaan 5 cm: vertex berkurang, bentuk menyimpang < 5 cm | benar 208 → 64 | benar 208 → 64 | 0.0e+0 | 0 | ✅ lulus |
 | Batas polygon: kontur tertutup terpotong jadi 1 busur di dalam batas | benar 1 | benar 1 | 0.0e+0 | 0 | ✅ lulus |
 | Panjang busur setengah lingkaran r 20 m | 62.8318530718 m | 62.8224029779 m | 9.5e-3 | 0.5 | ✅ lulus |
-| Kontur 500 rb segitiga, 99 level < 4 dtk (0.39 dtk) | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| Kontur 500 rb segitiga, 99 level < 4 dtk (0.56 dtk) | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
 
 ## 4. Volume (metode eksak segitiga TIN)
 
@@ -864,11 +864,11 @@ Setiap uji membandingkan hasil MineGeo dengan nilai teoretis yang diketahui past
 | [elevasi tetap] DTM desain tanpa breakline bersilangan (0 galat) | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
 | [elevasi tetap, berm meruncing] daylight tidak memotong tepi jalan / tanggul / parit (0 perpotongan) | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
 | [elevasi tetap, berm meruncing] garis jenjang tidak menembus daylight (0 perpotongan) | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
-| [elevasi tetap, berm meruncing] ujung garis jenjang menyambung ke daylight / tepi jalan / garis jenjang lain (3 dari 80 ujung menggantung) | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
-| [elevasi tetap, berm meruncing] ujung jenjang di daylight = titik bersama (57 titik, 0 beda Z) | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| [elevasi tetap, berm meruncing] ujung garis jenjang menyambung ke daylight / tepi jalan / garis jenjang lain (2 dari 72 ujung menggantung) | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| [elevasi tetap, berm meruncing] ujung jenjang di daylight = titik bersama (50 titik, 0 beda Z) | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
 | [elevasi tetap, berm meruncing] DTM desain tanpa breakline bersilangan (1 galat) | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
 | [elevasi tetap, berm meruncing] tiap garis jenjang datar (beda Z maks 0.0000 m) | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
-| [elevasi tetap, berm meruncing] berm meruncing menyatu ke tepi jalan (10 ujung garis jenjang tepat di tepi jalan) | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| [elevasi tetap, berm meruncing] berm meruncing menyatu ke tepi jalan (12 ujung garis jenjang tepat di tepi jalan) | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
 | [elevasi tetap, berm meruncing] volume wajar dibanding cara lama (97.5 %) | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
 
 ## 48. Ekspresi titik: deskripsi dengan rumus & templat {…}
@@ -902,5 +902,15 @@ Setiap uji membandingkan hasil MineGeo dengan nilai teoretis yang diketahui past
 | Ujung akhir tetap | 140.939496501 m | 140.939496834 m | 3.3e-7 | 0.000001 | ✅ lulus |
 | Grade tidak melebihi batas (3.38 % ≤ 14,6 %) | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
 | Kecenderungan panjang (grade 3 %) tetap (simpangan 0.37 m < 1,5 m) | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
-| Garis jenjang dengan profil gigi gergaji berkelok (simpangan 9.71 m) | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
-| Garis jenjang dengan profil dihaluskan lurus (simpangan 0.27 m, 14 garis) | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| Garis jenjang dengan profil gigi gergaji berkelok (simpangan 11.71 m) | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| Garis jenjang dengan profil dihaluskan lurus (simpangan 0.28 m, 13 garis) | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+
+## 50. Jenjang elevasi tetap di tikungan tajam: kontur permukaan gabungan (tanpa kait, tanpa garis bersilang)
+
+| Uji | Nilai seharusnya | Hasil MineGeo | Deviasi | Toleransi | Status |
+|---|---|---|---|---|---|
+| Garis jenjang tidak saling memotong (0 perpotongan, 21 garis) | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| Tanpa kait / ujung lancip (belokan > 150° dalam 12 m: 0) | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| Garis jenjang tetap datar (beda Z maks 0.0000 m) | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| DTM desain tanpa breakline bersilangan (0 galat) | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| Di ruas lurus kontur berimpit garis templat (median 2.7 cm, persentil 90 8.0 cm, 209 titik) | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
