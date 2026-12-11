@@ -1229,7 +1229,9 @@ sec('35. Desain jalan lengkap: parameter kendaraan & kecepatan, alinemen busur, 
   const zR = (x, y) => (y < 0 ? 100 - 0.9 * y : 100 - 0.3 * y) + 0.08 * x;
   const Cr = RE.buildCorridor({ AL: ALr, zAt: zR, P, T: { ...Tabs, maxD: 150 }, profile: (s) => 100 + 0.08 * s, interval: 5 });
   const lv = Cr.feats.filter(f => /^CREST@/.test(f.code));
-  checkTrue(`Ramp 8 %: garis crest jenjang datar (Z konstan) di tiap elevasi (${lv.length} garis)`, lv.length > 5 && lv.every(f => f.pts.every(p => Math.abs(p[2] - f.pts[0][2]) < 1e-9)));
+  // Z konstan = elevasi jenjang; hanya titik ujung yang menyatu ke tepi jalan boleh memakai Z jalan (beda ≤ 0,3 m)
+  const lvZ = (f) => +f.code.match(/@(-?[\d.]+)/)[1];
+  checkTrue(`Ramp 8 %: garis crest jenjang datar (Z konstan) di tiap elevasi (${lv.length} garis)`, lv.length > 5 && lv.every(f => f.pts.every((p, i) => Math.abs(p[2] - lvZ(f)) < 1e-9 || ((i === 0 || i === f.pts.length - 1) && Math.abs(p[2] - lvZ(f)) <= 0.3))));
   checkTrue('Garis jenjang berhenti di tempat ramp memotong elevasinya', lv.some(f => f.pts.at(-1)[0] < 399 || f.pts[0][0] > 1));
   const Crel = RE.buildCorridor({ AL: ALr, zAt: zR, P, T: { ...Tm, maxD: 150 }, profile: (s) => 100 + 0.08 * s, interval: 5 });
   const cr1 = Crel.feats.find(f => f.code === 'CREST1_R');
@@ -1319,9 +1321,10 @@ sec('37. Desain jalan: perapian alinemen rute, penampang tanpa silang, DTM tanpa
   checkTrue(`Garis daylight menyambung utuh (${dayL.length} garis tertutup mengelilingi koridor)`, dayL.length === 1 && Math.hypot(dayL[0].pts[0][0] - dayL[0].pts.at(-1)[0], dayL[0].pts[0][1] - dayL[0].pts.at(-1)[1]) < 1e-6);
   // titik daylight di lereng tepat di tanah; titik di garis engsel (lereng setinggi 0) memakai Z desain tepi jalan
   // titik bersama dengan ujung garis jenjang memakai Z garis jenjang (topologi rapi, jenjang datar tetap datar)
-  const benchEnd = new Set(); for (const f of Cs.feats) if (/^(CREST|TOE)/.test(f.code)) for (const p of [f.pts[0], f.pts.at(-1)]) benchEnd.add(p[0] + ',' + p[1]);
-  let dayErr = 0, nH = 0, nS = 0; dayL[0].pts.forEach((p, i) => { if (dayL[0].onHinge && dayL[0].onHinge[i]) { nH++; return; } if (benchEnd.has(p[0] + ',' + p[1])) { nS++; return; } dayErr = Math.max(dayErr, Math.abs(p[2] - zS(p[0], p[1]))); });
-  checkTrue(`Titik daylight tepat di tanah (selisih maks ${dayErr.toFixed(3)} m; ${nH} titik di garis engsel memakai Z desain, ${nS} titik bersama ujung jenjang)`, dayErr < 1e-6);
+  const benchEnd = new Set(); for (const f of Cs.feats) if (/^(CREST|TOE)/.test(f.code)) for (const p of f.pts) benchEnd.add(p[0] + ',' + p[1]);   // titik bersama dengan garis jenjang (ujung atau titik silang)
+  const benchL = Cs.feats.filter(f => /^(CREST|TOE)/.test(f.code)), onBench = (p) => benchL.some(f => f.pts.some((q, k) => k > 0 && (() => { const a = f.pts[k - 1], dx = q[0] - a[0], dy = q[1] - a[1], L2 = dx * dx + dy * dy, t = L2 ? Math.max(0, Math.min(1, ((p[0] - a[0]) * dx + (p[1] - a[1]) * dy) / L2)) : 0; return Math.hypot(p[0] - a[0] - dx * t, p[1] - a[1] - dy * t) < 1e-6; })()));
+  let dayErr = 0, nH = 0, nS = 0; dayL[0].pts.forEach((p, i) => { if (dayL[0].onHinge && dayL[0].onHinge[i]) { nH++; return; } if (benchEnd.has(p[0] + ',' + p[1]) || onBench(p)) { nS++; return; } dayErr = Math.max(dayErr, Math.abs(p[2] - zS(p[0], p[1]))); });
+  checkTrue(`Titik daylight tepat di tanah (selisih maks ${dayErr.toFixed(3)} m; ${nH} titik di garis engsel memakai Z desain, ${nS} titik bersama / menempel garis jenjang)`, dayErr < 1e-6);
   let kink = 0; for (const f of Cs.feats) if (/^(CREST|TOE)/.test(f.code)) for (let i = 1; i < f.pts.length - 1; i++) { const a = f.pts[i - 1], b = f.pts[i], c = f.pts[i + 1]; let d = Math.atan2(c[1] - b[1], c[0] - b[0]) - Math.atan2(b[1] - a[1], b[0] - a[0]); while (d > Math.PI) d -= 2 * Math.PI; while (d < -Math.PI) d += 2 * Math.PI; kink = Math.max(kink, Math.abs(d)); }
   checkTrue(`Garis jenjang halus — tidak ada patahan tajam (belokan maks ${(kink * 180 / Math.PI).toFixed(1)}° per titik)`, kink * 180 / Math.PI < 20);
   // d) DTM desain menutup seluruh koridor (tanpa lubang)
@@ -1736,13 +1739,13 @@ sec('47. Desain jalan: sambungan garis lereng (daylight menempel tepi jalan, jen
     checkTrue(`[${nm}] daylight tidak memotong tepi jalan / tanggul / parit (${nX(day, road)} perpotongan)`, nX(day, road) === 0);
     checkTrue(`[${nm}] garis jenjang tidak menembus daylight (${nX(bench, day)} perpotongan)`, nX(bench, day) === 0);
     let dang = 0; bench.forEach((f, fi) => { for (const p of [f.pts[0], f.pts.at(-1)]) { let m = 1e9; for (const d of [...day, ...road]) for (let i = 1; i < d.pts.length; i++) m = Math.min(m, dps(p, d.pts[i - 1], d.pts[i])); bench.forEach((g, gi) => { if (gi !== fi) for (let i = 1; i < g.pts.length; i++) m = Math.min(m, dps(p, g.pts[i - 1], g.pts[i])); }); if (m > 0.01) dang++; } });
-    checkTrue(`[${nm}] ujung garis jenjang menyambung ke daylight / tepi jalan / garis jenjang lain (${dang} dari ${bench.length * 2} ujung menggantung)`, dang <= Math.max(3, bench.length * 0.1));
+    checkTrue(`[${nm}] ujung garis jenjang menyambung ke daylight / tepi jalan / garis jenjang lain (${dang} dari ${bench.length * 2} ujung menggantung)`, dang === 0);
     // titik bersama: ujung jenjang di daylight memakai XYZ yang sama persis
     let shared = 0, mism = 0; const dv = new Map(); for (const d of day) for (const p of d.pts) dv.set(p[0] + ',' + p[1], p[2]);
     for (const f of bench) for (const p of [f.pts[0], f.pts.at(-1)]) { const z = dv.get(p[0] + ',' + p[1]); if (z != null) { shared++; if (Math.abs(z - p[2]) > 1e-9) mism++; } }
     checkTrue(`[${nm}] ujung jenjang di daylight = titik bersama (${shared} titik, ${mism} beda Z)`, shared >= bench.length && mism === 0);
     const tin = RE.corridorTIN(C.feats, C);
-    checkTrue(`[${nm}] DTM desain tanpa breakline bersilangan (${tin.errors.length} galat)`, tin.errors.length <= (taper ? 2 : 0));
+    checkTrue(`[${nm}] DTM desain tanpa breakline bersilangan (${tin.errors.length} galat)`, tin.errors.length === 0);
     if (taper) {
       // garis jenjang datar: Z konstan, ujung di tepi jalan (berm meruncing) atau di daylight, tidak ada garis penutup tegak
       let zr = 0; for (const f of bench) zr = Math.max(zr, Math.max(...f.pts.map(p => p[2])) - Math.min(...f.pts.map(p => p[2])));
@@ -1827,6 +1830,7 @@ sec('50. Jenjang elevasi tetap di tikungan tajam: kontur permukaan gabungan (tan
   const AL = RE.fitAlignment([[0, -40], [160, -40], [40, 40]], 22, { Rmin: 22 });
   const T = { W: 20, bund: 'none', bundH: 0, ditch: 'none', cut: { rows: [{ h: 10, a: 70, w: 5 }], lev: { ref: 0, H: 10, minH: 0, taper: 5 } }, fill: { rows: [{ h: 10, a: 37, w: 5 }], lev: { ref: 0, H: 10, minH: 0, taper: 5 } }, maxD: 120 };
   const C = RE.buildCorridor({ AL, zAt: zG, P, T, profile: (s) => 100 + 0.06 * s, interval: 5 });
+  const dps = (p, a, b) => { const dx = b[0] - a[0], dy = b[1] - a[1], L2 = dx * dx + dy * dy; let t = L2 ? ((p[0] - a[0]) * dx + (p[1] - a[1]) * dy) / L2 : 0; t = Math.max(0, Math.min(1, t)); return Math.hypot(p[0] - a[0] - dx * t, p[1] - a[1] - dy * t); };
   const B = C.feats.filter(f => /^(CREST|TOE)/.test(f.code) && !f.minor);
   const xs = (a, b, c, d) => { const r = [b[0] - a[0], b[1] - a[1]], q = [d[0] - c[0], d[1] - c[1]], den = r[0] * q[1] - r[1] * q[0]; if (Math.abs(den) < 1e-12) return false; const t = ((c[0] - a[0]) * q[1] - (c[1] - a[1]) * q[0]) / den, u = ((c[0] - a[0]) * r[1] - (c[1] - a[1]) * r[0]) / den; return t > 1e-3 && t < 1 - 1e-3 && u > 1e-3 && u < 1 - 1e-3; };
   let X = 0; for (let i = 0; i < B.length; i++) for (let j = i; j < B.length; j++) for (let a = 1; a < B[i].pts.length; a++) for (let b = 1; b < B[j].pts.length; b++) { if (i === j && Math.abs(a - b) < 2) continue; if (xs(B[i].pts[a - 1], B[i].pts[a], B[j].pts[b - 1], B[j].pts[b])) X++; }
@@ -1838,9 +1842,11 @@ sec('50. Jenjang elevasi tetap di tikungan tajam: kontur permukaan gabungan (tan
   checkTrue(`Garis jenjang tetap datar (beda Z maks ${zr.toFixed(4)} m)`, zr < 1e-6);
   const tin = RE.corridorTIN(C.feats, C);
   checkTrue(`DTM desain tanpa breakline bersilangan (${tin.errors.length} galat)`, tin.errors.length === 0);
+  { const oth = C.feats.filter(f => f.code === 'DAY' || /^(EOP|BUND|BUNDO|DITCH|DITCHB|DITCHO|CREST|TOE)/.test(f.code)); let dang = 0, n = 0;
+    for (const f of C.feats.filter(f => /^(CREST|TOE)/.test(f.code))) for (const p of [f.pts[0], f.pts.at(-1)]) { n++; let m = 1e9; for (const g of oth) { if (g === f) continue; for (let i = 1; i < g.pts.length; i++) m = Math.min(m, dps(p, g.pts[i - 1], g.pts[i])); } if (m > 1e-3) dang++; }
+    checkTrue(`Setiap ujung crest / toe tersambung tepat (≤ 1 mm) ke daylight / tepi jalan / garis jenjang (${dang} dari ${n} ujung lepas)`, dang === 0); }
   // di jalan lurus garis kontur berimpit dengan garis templat cara lama (selisih < 5 cm)
   const C0 = RE.buildCorridor({ AL, zAt: zG, P, T, profile: (s) => 100 + 0.06 * s, interval: 5, levContour: false });
-  const dps = (p, a, b) => { const dx = b[0] - a[0], dy = b[1] - a[1], L2 = dx * dx + dy * dy; let t = L2 ? ((p[0] - a[0]) * dx + (p[1] - a[1]) * dy) / L2 : 0; t = Math.max(0, Math.min(1, t)); return Math.hypot(p[0] - a[0] - dx * t, p[1] - a[1] - dy * t); };
   const DV = []; for (const f of B) { const g = C0.feats.filter(q => q.code === f.code); for (const p of f.pts) { if (!(p[0] > 20 && p[0] < 100 && p[1] < -45)) continue; let m = 1e9; for (const q of g) for (let i = 1; i < q.pts.length; i++) m = Math.min(m, dps(p, q.pts[i - 1], q.pts[i])); if (m < 1e9) DV.push(m); } }
   DV.sort((a, b) => a - b); const p50 = DV[DV.length >> 1] ?? 9, p90 = DV[Math.floor(DV.length * 0.9)] ?? 9;
   checkTrue(`Di ruas lurus kontur berimpit garis templat (median ${(p50 * 100).toFixed(1)} cm, persentil 90 ${(p90 * 100).toFixed(1)} cm, ${DV.length} titik)`, DV.length > 10 && p50 < 0.05 && p90 < 0.15);

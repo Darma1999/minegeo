@@ -817,7 +817,7 @@ export function buildCorridor(o) {
     surf = corridorSurface(AL, stations, VF.F, zAt, o);
     outFeats = [...feats.filter(f => !/^(CREST|TOE|DAY)/.test(f.code)), ...surf.feats];
     // sambungkan garis: daylight menempel tepi jalan, garis jenjang berakhir TEPAT di daylight (titik bersama)
-    if (o.stitch !== false) { let wMax = 0; for (const c of [T.cut, T.fill]) for (const r of (c && c.rows) || []) wMax = Math.max(wMax, +r.w || 0); const so = { capTol: o.capTol ?? wMax * 1.6 + 1, zAt }; outFeats = stitchCorridor(outFeats, so); if ([T.cut, T.fill].some(c => c && c.lev)) outFeats = stitchCorridor(outFeats, { ...so, joinTol: 0, smoothLevels: false }); }   // jenjang datar: lintasan kedua merapikan sambungan setelah penghalusan
+    if (o.stitch !== false) { let wMax = 0; for (const c of [T.cut, T.fill]) for (const r of (c && c.rows) || []) wMax = Math.max(wMax, +r.w || 0); const so = { capTol: o.capTol ?? wMax * 1.6 + 1, zAt }; outFeats = stitchCorridor(outFeats, so); if ([T.cut, T.fill].some(c => c && c.lev)) outFeats = stitchCorridor(outFeats, { ...so, joinTol: 0, smoothLevels: false }); for (const f of outFeats) if (f.code === 'DAY') f._hp = f.pts.slice(); for (let pass = 0; pass < 2; pass++) { outFeats = closeBenchEnds(outFeats, { capTol: so.capTol, stat: o.closeStat }); outFeats = fixBenchConflicts(outFeats, { stat: o.fixStat }); } outFeats = closeBenchEnds(outFeats, { capTol: so.capTol, stat: o.closeStat }); for (const f of outFeats) delete f._hp; }   // penutup topologi (2×: potongan di tepi jalan disambung ulang)   // jenjang datar: lintasan kedua merapikan sambungan setelah penghalusan
     inside = surf.inside;
   }
   // garis puncak dinding penahan (engsel penampang yang memakai dinding) → string penanda untuk lapangan
@@ -1025,7 +1025,7 @@ function corridorSurface(AL, stations, F, zAt, o = {}) {
   // daerah aktif & daylight → daylight konsisten dengan garis jenjang di sisi dalam tikungan
   let VCF = null;
   // (cara lama — peralihan berm 0 — tetap memakai garis templat per stasiun)
-  const levLines = o.levContour === false || !(o.T && [o.T.cut, o.T.fill].some(c => c && c.lev && c.lev.taper > 0)) ? null : levelContours();
+  const levLines = o.levContour === false ? null : levelContours();
   if (VCF) for (let c = 0; c < NX * NY; c++) {
     if (ST[c] !== 1 && ST[c] !== 3) continue; const cut = CF[c] & 1, z = cut ? VCF[0][c] : VCF[1][c]; if (!isFinite(z)) continue;
     const phi = cut ? GZ[c] - z : z - GZ[c]; PHI[c] = CF[c] & 2 ? Math.min(phi, -0.05) : phi; ZD[c] = z; ST[c] = phi >= -0.02 && !(CF[c] & 2) ? 1 : 3;
@@ -1120,7 +1120,7 @@ function corridorSurface(AL, stations, F, zAt, o = {}) {
     const levs = { c: new Set(), f: new Set() };
     stations.forEach(st => { for (const sd of ['L', 'R']) for (const p of st.sec['tpl' + sd] || []) { const m = /@(-?[\d.]+)$/.exec(p.code); if (m) levs[st.sec['cut' + sd] ? 'c' : 'f'].add(+m[1]); } });
     if (!levs.c.size && !levs.f.size) return null;
-    const NN = NX * NY, VC = new Float64Array(NN).fill(Infinity), VF = new Float64Array(NN).fill(-Infinity);
+    const NN = NX * NY, VC = new Float64Array(NN).fill(Infinity), VF = new Float64Array(NN).fill(-Infinity), AC = new Float64Array(NN).fill(Infinity), AF = new Float64Array(NN).fill(-Infinity);
     // permukaan antar dua stasiun = segi empat antar titik berkode SAMA (seperti garis desain: titik kode di stasiun i
     // tersambung ke kode yang sama di stasiun i+1); kode yang hanya ada di satu stasiun (jenjang yang baru muncul)
     // dipasangkan dengan titik sebelumnya di stasiun lain (lebar 0). Segi empat panjang dibelah tiap ±4 m.
@@ -1179,17 +1179,25 @@ function corridorSurface(AL, stations, F, zAt, o = {}) {
       const xs = [Q.a[0], Q.b[0], Q.c[0], Q.d[0]], ys = [Q.a[1], Q.b[1], Q.c[1], Q.d[1]];
       for (let i = Math.floor(Math.min(...xs) / GB); i <= Math.floor(Math.max(...xs) / GB); i++) for (let j = Math.floor(Math.min(...ys) / GB); j <= Math.floor(Math.max(...ys) / GB); j++) { const kk = gk(i, j); let L = GIX.get(kk); if (!L) GIX.set(kk, L = []); L.push(k); }
     });
-    const evalAll = (x, y, cut) => { const L = GIX.get(gk(Math.floor(x / GB), Math.floor(y / GB))); if (!L) return null; const c = cellOf(x, y), road = c >= 0 && ST[c] === 2; let v = null; for (const k of L) { const Q = QD[k]; if (Q.cut !== cut || Q.road !== road) continue; const z = evalQ(Q, x, y); if (z != null && (v == null || (cut ? z < v : z > v))) v = z; } return v; };
+    // kelas titik (badan jalan / lereng) ditentukan TEPAT dari garis engsel (bukan dari sel raster) → garis jenjang di dekat
+    // tepi jalan tidak bergerigi; bila tak ada segi empat sekelas yang memuat titik, kelas lain dipakai (permukaan menerus)
+    const evalAll = (x, y, cut, cls) => {
+      const L = GIX.get(gk(Math.floor(x / GB), Math.floor(y / GB))); if (!L) return null;
+      let road = cls; if (road == null) { const e = evalAt(x, y); road = !!(e && e.road); }
+      for (const cls of [road, !road]) { let v = null; for (const k of L) { const Q = QD[k]; if (Q.cut !== cut || Q.road !== cls) continue; const z = evalQ(Q, x, y); if (z != null && (v == null || (cut ? z < v : z > v))) v = z; } if (v != null) return v; }
+      return null;
+    };
     QD.forEach((Q, k) => {
       const V = Q.cut ? VC : VF;
       const xs = [Q.a[0], Q.b[0], Q.c[0], Q.d[0]], ys = [Q.a[1], Q.b[1], Q.c[1], Q.d[1]];
       const i0 = Math.max(0, Math.ceil((Math.min(...xs) - x0) / h - 0.5)), i1 = Math.min(NX - 1, Math.floor((Math.max(...xs) - x0) / h - 0.5)), j0 = Math.max(0, Math.ceil((Math.min(...ys) - y0) / h - 0.5)), j1 = Math.min(NY - 1, Math.floor((Math.max(...ys) - y0) / h - 0.5));
       for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) {
-        const c = j * NX + i; if ((ST[c] === 2) !== Q.road) continue;
-        const z = evalQ(Q, cx(i), cy(j)); if (z == null) continue;
+        const c = j * NX + i, z = evalQ(Q, cx(i), cy(j)); if (z == null) continue;
+        if ((ST[c] === 2) !== Q.road) { const A = Q.cut ? AC : AF; if (Q.cut ? z < A[c] : z > A[c]) A[c] = z; continue; }   // kelas lain: cadangan
         if (Q.cut ? z < V[c] : z > V[c]) V[c] = z;
       }
     });
+    for (let c = 0; c < NN; c++) { if (VC[c] === Infinity && AC[c] !== Infinity) VC[c] = AC[c]; if (VF[c] === -Infinity && AF[c] !== -Infinity) VF[c] = AF[c]; }
     VCF = [VC, VF];
     const EPS = 0.02, out = [];
     for (const cut of [true, false]) {
@@ -1201,10 +1209,12 @@ function corridorSurface(AL, stations, F, zAt, o = {}) {
       const EC = new Map();
       const exactOn = (ca, cb, ax, ay, bx, by, q) => {
         const key = (Math.min(ca, cb) * 2 + (cb - ca === 1 || ca - cb === 1 ? 0 : 1)) * TH.length + q, hit = EC.get(key); if (hit) return hit;
-        const lam = thv[q], f = (t) => evalAll(ax + (bx - ax) * t, ay + (by - ay) * t, cut);
+        // kelas tepat (badan jalan / lereng) hanya perlu dihitung bila kedua simpul berbeda kelas
+        const ra = ST[ca] === 2, cls = ra === (ST[cb] === 2) ? ra : null;
+        const lam = thv[q], f = (t) => evalAll(ax + (bx - ax) * t, ay + (by - ay) * t, cut, cls);
         // bisection (fungsi bisa bertekuk di tepi berm → regula falsi lambat / meleset)
         const sa = V[ca] < lam; let lo = 0, hi = 1, t = (lam - V[ca]) / (V[cb] - V[ca]);
-        for (let it = 0; it < 13 && (hi - lo) * h > 1e-3; it++) { const m = (lo + hi) / 2, v = f(m); if (v == null) break; if ((v < lam) === sa) lo = m; else hi = m; t = (lo + hi) / 2; }
+        for (let it = 0; it < 12 && (hi - lo) * h > 3e-3; it++) { const m = (lo + hi) / 2, v = f(m); if (v == null) break; if ((v < lam) === sa) lo = m; else hi = m; t = (lo + hi) / 2; }
         const r = [ax + (bx - ax) * t, ay + (by - ay) * t]; EC.set(key, r); return r;
       };
       const segsBy = new Map();   // indeks ambang → segmen
@@ -1599,6 +1609,242 @@ export function stitchCorridor(feats, opt = {}) {
   }
   for (const f of outBench) { delete f._s; delete f._e; }
   return [...feats.filter(f => !BENCH.test(f.code)), ...outBench];
+}
+// PENUTUP TOPOLOGI (lintasan terakhir, semua mode jenjang): setiap ujung garis crest / toe harus berakhir TEPAT di garis lain
+// — daylight, tepi jalan, atau garis jenjang lain — supaya DTM tidak punya lubang / segitiga liar dan berm bisa dibentuk.
+// Urutan untuk tiap ujung bebas: (1) ≤ 0,5 m dari garis lain → ditempelkan; (2) pasangan crest/toe berm yang sama juga bebas
+// → ditutup garis penutup (ujung berm); (3) diperpanjang searah garis sampai mengenai garis lain (≤ 15 m); (4) disambung
+// lurus ke titik daylight terdekat (≤ 8 m); (5) potongan pendek yang tetap melayang dibuang. Sambungan tidak boleh
+// memotong garis lain. Titik sambung disisipkan ke garis sasaran (titik bersama). Z: di daylight dipakai Z jenjang; ke
+// garis jenjang / tepi jalan hanya bila beda Z kecil (jenjang datar tetap datar).
+export function closeBenchEnds(feats, opt = {}) {
+  const ROADC = /^(EOP|BUND|BUNDO|DITCH|DITCHB|DITCHO)_(L|R)$/, BENCH = /^(CREST|TOE)/;
+  const L = feats.map(f => ({ f, k: f.code === 'DAY' ? 'day' : ROADC.test(f.code) ? 'road' : BENCH.test(f.code) ? 'bench' : null })).filter(q => q.k);
+  const capTol = opt.capTol ?? 8, cs = 6, EPS = 1e-3;
+  const isLev = (f) => /@/.test(f.code), kindOf = (f) => f.code.startsWith('CREST') ? 'C' : 'T';
+  const berm = (f) => f.code.replace(/^(CREST|TOE)/, '');   // @620_L atau 3_L
+  let G = null;
+  // indeks kisi; garis yang berubah ditambahkan ulang (entri lama yang basi tetap diuji geometrinya → aman)
+  const addLine = (li) => { const P = L[li].f.pts; for (let k = 1; k < P.length; k++) { const a = P[k - 1], b = P[k]; for (let i = Math.floor(Math.min(a[0], b[0]) / cs); i <= Math.floor(Math.max(a[0], b[0]) / cs); i++) for (let j = Math.floor(Math.min(a[1], b[1]) / cs); j <= Math.floor(Math.max(a[1], b[1]) / cs); j++) { const kk = i * 100003 + j; let A = G.get(kk); if (!A) G.set(kk, A = []); A.push(li, k); } } };
+  const build = () => { G = new Map(); L.forEach((q, li) => addLine(li)); };
+  const touch = (...lis) => { for (const li of lis) addLine(li); };
+  const segsNear = (x0, y0, x1, y1) => { const out = new Set(); for (let i = Math.floor(Math.min(x0, x1) / cs); i <= Math.floor(Math.max(x0, x1) / cs); i++) for (let j = Math.floor(Math.min(y0, y1) / cs); j <= Math.floor(Math.max(y0, y1) / cs); j++) { const A = G.get(i * 100003 + j); if (A) for (let n = 0; n < A.length; n += 2) if (A[n + 1] < L[A[n]].f.pts.length) out.add(A[n] * 1e7 + A[n + 1]); } return [...out].map(v => [Math.floor(v / 1e7), v % 1e7]); };
+  const proj = (p, a, b) => { const dx = b[0] - a[0], dy = b[1] - a[1], L2 = dx * dx + dy * dy; const t = L2 > 1e-18 ? clamp(((p[0] - a[0]) * dx + (p[1] - a[1]) * dy) / L2, 0, 1) : 0; const x = a[0] + dx * t, y = a[1] + dy * t; return { t, x, y, z: a[2] + (b[2] - a[2]) * t, d: Math.hypot(p[0] - x, p[1] - y) }; };
+  const hit = (a, b, c, d) => { const r0 = b[0] - a[0], r1 = b[1] - a[1], q0 = d[0] - c[0], q1 = d[1] - c[1], den = r0 * q1 - r1 * q0; if (Math.abs(den) < 1e-12) return null; const t = ((c[0] - a[0]) * q1 - (c[1] - a[1]) * q0) / den, u = ((c[0] - a[0]) * r1 - (c[1] - a[1]) * r0) / den; return t >= 0 && t <= 1 && u >= 0 && u <= 1 ? { t, u } : null; };
+  // ujung terhubung = ada ruas garis LAIN (bukan ruas ujung itu sendiri) dalam 1 mm
+  const endOf = (q, e) => e ? q.f.pts[q.f.pts.length - 1] : q.f.pts[0];
+  const connected = (li, e) => { const q = L[li], p = endOf(q, e), n = q.f.pts.length; for (const [lj, k] of segsNear(p[0] - EPS, p[1] - EPS, p[0] + EPS, p[1] + EPS)) { if (lj === li && (e ? k >= n - 2 : k <= 2)) continue; const P = L[lj].f.pts; if (proj(p, P[k - 1], P[k]).d < EPS) return true; } return false; };
+  // ruas a→b memotong garis lain? (kecuali sentuhan di titik awal a dan sasaran yang dikecualikan)
+  const blocked = (a, b, li, skip) => { for (const [lj, k] of segsNear(a[0], a[1], b[0], b[1])) { if (skip && skip(lj, k)) continue; const P = L[lj].f.pts; const h = hit(a, b, P[k - 1], P[k]); if (!h) continue; if (h.t < 1e-6 && lj === li) continue; if (h.t > 1e-6 && h.t < 1 - 1e-6) return true; if (h.t <= 1e-6 && lj !== li) continue; } return false; };
+  const insertAt = (lj, k, pt) => { const P = L[lj].f.pts; if (Math.hypot(P[k - 1][0] - pt[0], P[k - 1][1] - pt[1]) < EPS) { P[k - 1] = [pt[0], pt[1], pt[2], ...P[k - 1].slice(3)]; return; } if (Math.hypot(P[k][0] - pt[0], P[k][1] - pt[1]) < EPS) { P[k] = [pt[0], pt[1], pt[2], ...P[k].slice(3)]; return; } P.splice(k, 0, pt); };
+  const setEnd = (li, e, pt, prepend) => { const P = L[li].f.pts; if (prepend) { if (e) P.push(pt); else P.unshift(pt); } else { if (e) P[P.length - 1] = pt; else P[0] = pt; } };
+  // Z titik sambung: daylight → Z jenjang; jenjang/jalan → Z sasaran bila beda kecil (garis datar: harus persis sama)
+  // (jenjang datar yang menipis ke tepi jalan: titik ujung di tepi jalan memakai Z jalan, beda ≤ 0,3 m = sisa tinggi lereng)
+  //  daylight yang berada di garis engsel (menempel tepi jalan) diperlakukan sebagai tepi jalan
+  const roadZ = (x, y) => { for (const [lj, k] of segsNear(x - EPS, y - EPS, x + EPS, y + EPS)) { if (L[lj].k !== 'road') continue; const P = L[lj].f.pts, r = proj([x, y], P[k - 1], P[k]); if (r.d < EPS) return r.z; } return null; };
+  const zJoin = (q, p, tk, tz, x, y) => { if (tk === 'day') { const rz = x != null ? roadZ(x, y) : null; if (rz == null) return p[2]; tk = 'road'; tz = rz; } const tol = tk === 'road' ? 0.3 : isLev(q.f) ? 1e-6 : 0.15; return Math.abs(tz - p[2]) <= tol ? tz : null; };
+  const stat = { snap: 0, cap: 0, ray: 0, day: 0, drop: 0, left: 0 };
+  const benchIdx = () => L.map((q, i) => q.k === 'bench' ? i : -1).filter(i => i >= 0);
+  // (1) tempel ≤ 0,5 m
+  build();
+  for (const li of benchIdx()) for (const e of [0, 1]) {
+    if (connected(li, e)) continue; const q = L[li], p = endOf(q, e); let best = null;
+    for (const [lj, k] of segsNear(p[0] - 0.5, p[1] - 0.5, p[0] + 0.5, p[1] + 0.5)) { if (lj === li) continue; const P = L[lj].f.pts, r = proj(p, P[k - 1], P[k]); if (r.d > 0.5 || (best && r.d >= best.r.d)) continue; const z = zJoin(q, p, L[lj].k, r.z, r.x, r.y); if (z == null) continue; best = { lj, k, r, z }; }
+    if (!best) continue;
+    const np = [best.r.x, best.r.y, best.z]; if (blocked(p, np, li, (lj) => lj === best.lj)) continue;
+    setEnd(li, e, np, best.r.d > 0.05); insertAt(best.lj, best.k, [np[0], np[1], L[best.lj].k === 'day' ? best.z : best.r.z]); stat.snap++; touch(li, best.lj);
+  }
+  // (2) tutup ujung berm: pasangan crest/toe berm yang sama, keduanya bebas
+  const free = []; for (const li of benchIdx()) for (const e of [0, 1]) if (!connected(li, e)) free.push({ li, e });
+  const pairs = [];
+  for (let i = 0; i < free.length; i++) for (let j = i + 1; j < free.length; j++) {
+    const a = free[i], b = free[j], fa = L[a.li].f, fb = L[b.li].f; if (a.li === b.li || kindOf(fa) === kindOf(fb) || berm(fa) !== berm(fb)) continue;
+    const pa = endOf(L[a.li], a.e), pb = endOf(L[b.li], b.e), d = Math.hypot(pa[0] - pb[0], pa[1] - pb[1]); if (d > capTol || Math.abs(pa[2] - pb[2]) > 0.05) continue; pairs.push({ a, b, d });
+  }
+  pairs.sort((x, y) => x.d - y.d); const usedE = new Set();
+  for (const { a, b } of pairs) {
+    const ka = a.li + ':' + a.e, kb = b.li + ':' + b.e; if (usedE.has(ka) || usedE.has(kb)) continue;
+    const pa = endOf(L[a.li], a.e), pb = endOf(L[b.li], b.e); if (blocked(pa, pb, a.li, (lj, k) => lj === b.li && (b.e ? k === L[b.li].f.pts.length - 1 : k === 1))) continue;
+    setEnd(a.li, a.e, [pb[0], pb[1], pb[2]], true); usedE.add(ka); usedE.add(kb); stat.cap++; touch(a.li);
+  }
+  // (2b) ujung bebas yang pasangannya sudah tersambung: garis penutup ke BADAN garis pasangan (berm ditutup)
+  const capToBody = (li, e) => {
+    const q = L[li], p = endOf(q, e); let best = null;
+    for (const [lj, k] of segsNear(p[0] - capTol, p[1] - capTol, p[0] + capTol, p[1] + capTol)) {
+      const g = L[lj].f; if (lj === li || L[lj].k !== 'bench' || kindOf(g) === kindOf(q.f) || berm(g) !== berm(q.f)) continue;
+      const P = g.pts, r = proj(p, P[k - 1], P[k]); if (r.d > capTol || Math.abs(r.z - p[2]) > (isLev(q.f) ? 1e-6 : 0.05) || (best && r.d >= best.r.d)) continue; best = { lj, k, r };
+    }
+    if (!best || best.r.d < EPS) return false;
+    const np = [best.r.x, best.r.y, best.r.z]; if (blocked(p, np, li, (lj, k) => lj === best.lj && k === best.k)) return false;
+    setEnd(li, e, np, true); insertAt(best.lj, best.k, np); stat.cap++; touch(li, best.lj); return true;
+  };
+  // (3) perpanjang searah garis, (4) ke daylight terdekat, (5) buang potongan pendek melayang
+  const dead = new Set();
+  for (const li of benchIdx()) for (const e of [0, 1]) {
+    if (dead.has(li) || connected(li, e)) continue; const q = L[li], P = q.f.pts, p = endOf(q, e); if (P.length < 2) continue;
+    // arah ujung dari ±2 m terakhir
+    let r = e ? P.length - 2 : 1, acc = 0; while (r > 0 && r < P.length - 1 && acc < 2) { acc += Math.hypot(P[r][0] - (e ? P[r + 1] : P[r - 1])[0], P[r][1] - (e ? P[r + 1] : P[r - 1])[1]); if (acc < 2) r += e ? -1 : 1; }
+    const o = P[r], dl = Math.hypot(p[0] - o[0], p[1] - o[1]); let done = false;
+    if (dl > 1e-6) {
+      // (ke daylight boleh sampai 25 m — mis. ujung koridor; ke garis lain 15 m)
+      const ux = (p[0] - o[0]) / dl, uy = (p[1] - o[1]) / dl, far = [p[0] + ux * 25, p[1] + uy * 25]; let best = null;
+      for (const [lj, k] of segsNear(p[0], p[1], far[0], far[1])) { if (lj === li) continue; const Q = L[lj].f.pts, h = hit(p, far, Q[k - 1], Q[k]); if (!h || h.t < 1e-6) continue; if (!best || h.t < best.h.t) best = { lj, k, h }; }
+      if (best && L[best.lj].k !== 'day' && best.h.t * 25 > 15) best = null;
+      if (best) { const Q = L[best.lj].f.pts, tz = Q[best.k - 1][2] + (Q[best.k][2] - Q[best.k - 1][2]) * best.h.u, hx = p[0] + (far[0] - p[0]) * best.h.t, hy = p[1] + (far[1] - p[1]) * best.h.t, z = zJoin(q, p, L[best.lj].k, tz, hx, hy);
+        if (z != null) { const np = [hx, hy, z]; setEnd(li, e, np, true); insertAt(best.lj, best.k, [np[0], np[1], L[best.lj].k === 'day' ? z : tz]); stat.ray++; done = true; touch(li, best.lj); } }
+    }
+    if (!done) { let best = null;
+      for (const [lj, k] of segsNear(p[0] - 8, p[1] - 8, p[0] + 8, p[1] + 8)) { if (L[lj].k !== 'day') continue; const Q = L[lj].f.pts, rr = proj(p, Q[k - 1], Q[k]); if (rr.d <= 8 && (!best || rr.d < best.rr.d)) best = { lj, k, rr }; }
+      if (best && roadZ(best.rr.x, best.rr.y) == null && !blocked(p, [best.rr.x, best.rr.y], li, (lj, k) => lj === best.lj && k === best.k)) { const np = [best.rr.x, best.rr.y, p[2]]; setEnd(li, e, np, true); insertAt(best.lj, best.k, np); stat.day++; done = true; touch(li, best.lj); } }
+    if (!done) done = capToBody(li, e);
+    if (!done) { let len = 0; for (let k = 1; k < P.length; k++) len += Math.hypot(P[k][0] - P[k - 1][0], P[k][1] - P[k - 1][1]); if ((len < 8 && !connected(li, 1 - e)) || len < 4 || q.f.minor) { dead.add(li); stat.drop++; } else stat.left++; }
+  }
+  if (opt.stat) Object.assign(opt.stat, stat);
+  const deadF = new Set([...dead].map(i => L[i].f));
+  const out = feats.filter(f => !deadF.has(f)); markHinge(out); return out;
+}
+// tanda titik daylight di garis engsel (menempel garis tepi jalan, Z desain) disusun ulang setelah titik disisipkan
+export function markHinge(feats) {
+  const ROADC = /^(EOP|BUND|BUNDO|DITCH|DITCHB|DITCHO)_(L|R)$/, cs = 6, G = new Map();
+  for (const f of feats) if (ROADC.test(f.code)) for (let k = 1; k < f.pts.length; k++) { const a = f.pts[k - 1], b = f.pts[k]; for (let i = Math.floor(Math.min(a[0], b[0]) / cs); i <= Math.floor(Math.max(a[0], b[0]) / cs); i++) for (let j = Math.floor(Math.min(a[1], b[1]) / cs); j <= Math.floor(Math.max(a[1], b[1]) / cs); j++) { const kk = i * 100003 + j; let A = G.get(kk); if (!A) G.set(kk, A = []); A.push([a, b]); } }
+  const on = (p) => { const A = G.get(Math.floor(p[0] / cs) * 100003 + Math.floor(p[1] / cs)) || []; for (const [a, b] of A) { const dx = b[0] - a[0], dy = b[1] - a[1], L2 = dx * dx + dy * dy, t = L2 > 1e-18 ? clamp(((p[0] - a[0]) * dx + (p[1] - a[1]) * dy) / L2, 0, 1) : 0; if (Math.hypot(p[0] - a[0] - dx * t, p[1] - a[1] - dy * t) < 1e-3) return 1; } return 0; };
+  // tanda lama (mis. ujung koridor) dipertahankan menurut koordinat; titik baru ditandai bila menempel garis jalan
+  for (const f of feats) if (f.code === 'DAY') { const old = new Map(); if (f.onHinge && f._hp) f._hp.forEach((p, i) => { if (f.onHinge[i]) old.set(p[0] + ',' + p[1], 1); }); else if (f.onHinge) f.pts.forEach((p, i) => { if (f.onHinge[i]) old.set(p[0] + ',' + p[1], 1); }); f.onHinge = f.pts.map(p => old.get(p[0] + ',' + p[1]) || on(p)); f._hp = f.pts.slice(); }
+}
+// BEREskan BENTROKAN BREAKLINE yang tersisa (penyebab galat DTM & spike): garis jenjang × daylight yang bersilangan atau
+// bersentuhan di tengah ruas → titik bersama (daylight memakai Z jenjang di titik itu); garis jenjang × tepi jalan yang
+// bersilangan → jenjang dipotong, bagian terpanjang dipertahankan; titik jenjang yang menempel tepi jalan dengan beda Z
+// besar digeser 5 cm menjauh.
+export function fixBenchConflicts(feats, opt = {}) {
+  const ROADC = /^(EOP|BUND|BUNDO|DITCH|DITCHB|DITCHO)_(L|R)$/, BENCH = /^(CREST|TOE)/, ZT = opt.ztol ?? 0.05, cs = 6;
+  const st = { dayX: 0, dayTouch: 0, roadCut: 0, roadNudge: 0 };
+  const hit = (a, b, c, d) => { const r0 = b[0] - a[0], r1 = b[1] - a[1], q0 = d[0] - c[0], q1 = d[1] - c[1], den = r0 * q1 - r1 * q0; if (Math.abs(den) < 1e-12) return null; const t = ((c[0] - a[0]) * q1 - (c[1] - a[1]) * q0) / den, u = ((c[0] - a[0]) * r1 - (c[1] - a[1]) * r0) / den; return t > 1e-9 && t < 1 - 1e-9 && u > 1e-9 && u < 1 - 1e-9 ? { t, u } : null; };
+  const proj = (p, a, b) => { const dx = b[0] - a[0], dy = b[1] - a[1], L2 = dx * dx + dy * dy; const t = L2 > 1e-18 ? clamp(((p[0] - a[0]) * dx + (p[1] - a[1]) * dy) / L2, 0, 1) : 0; return { t, d: Math.hypot(p[0] - a[0] - dx * t, p[1] - a[1] - dy * t), z: a[2] + (b[2] - a[2]) * t }; };
+  const idx = (list) => { const G = new Map(); list.forEach((f, fi) => { for (let k = 1; k < f.pts.length; k++) { const a = f.pts[k - 1], b = f.pts[k]; for (let i = Math.floor(Math.min(a[0], b[0]) / cs); i <= Math.floor(Math.max(a[0], b[0]) / cs); i++) for (let j = Math.floor(Math.min(a[1], b[1]) / cs); j <= Math.floor(Math.max(a[1], b[1]) / cs); j++) { const kk = i * 100003 + j; let A = G.get(kk); if (!A) G.set(kk, A = []); A.push(fi, k); } } }); return G; };
+  const cand = (G, a, b) => { const out = new Set(); for (let i = Math.floor(Math.min(a[0], b[0]) / cs); i <= Math.floor(Math.max(a[0], b[0]) / cs); i++) for (let j = Math.floor(Math.min(a[1], b[1]) / cs); j <= Math.floor(Math.max(a[1], b[1]) / cs); j++) { const A = G.get(i * 100003 + j); if (A) for (let n = 0; n < A.length; n += 2) out.add(A[n] * 1e7 + A[n + 1]); } return [...out].map(v => [Math.floor(v / 1e7), v % 1e7]); };
+  const day = feats.filter(f => f.code === 'DAY'), road = feats.filter(f => ROADC.test(f.code));
+  let bench = feats.filter(f => BENCH.test(f.code));
+  // 0. titik ganda berurutan (XY sama) dalam satu garis dibuang; garis jenjang yang memotong dirinya: simpulnya dibuang
+  for (const f of [...bench, ...day]) { const out = [f.pts[0]]; for (let k = 1; k < f.pts.length; k++) { const a = out[out.length - 1], b = f.pts[k]; if (Math.hypot(b[0] - a[0], b[1] - a[1]) < 1e-3) continue; out.push(b); } f.pts = out; }
+  //    (juga garis tepi jalan di tikungan yang jari-jarinya lebih kecil dari setengah lebar jalan)
+  for (const f of [...bench, ...road]) { const R = f.pts.map((w, i) => ({ i, w, u: 0, gap: false })); removeLoops(R); if (R.length !== f.pts.length) { f.pts = R.map(q => q.w); st.loop = (st.loop || 0) + 1; } }
+  // 0a. dua garis tepi jalan bersilangan (sambungan pendek saat tanggul / parit muncul-hilang di peralihan galian-timbunan):
+  //     ruas yang lebih pendek dibuang (garisnya terbelah di situ)
+  for (let it = 0; it < 50; it++) {
+    const GR = idx(road); let X = null;
+    for (let a = 0; a < road.length && !X; a++) { const P = road[a].pts; for (let k = 1; k < P.length && !X; k++) for (const [b, m] of cand(GR, P[k - 1], P[k])) { if (b === a) continue; const Q = road[b].pts, h = hit(P[k - 1], P[k], Q[m - 1], Q[m]); if (!h) continue; if (Math.abs(P[k - 1][2] + (P[k][2] - P[k - 1][2]) * h.t - Q[m - 1][2] - (Q[m][2] - Q[m - 1][2]) * h.u) <= ZT) continue; X = { a, k, b, m }; break; } }
+    if (!X) break;
+    const sl = (f, k) => Math.hypot(f.pts[k][0] - f.pts[k - 1][0], f.pts[k][1] - f.pts[k - 1][1]);
+    const [ri, k] = sl(road[X.a], X.k) <= sl(road[X.b], X.m) ? [X.a, X.k] : [X.b, X.m];
+    const f = road[ri], A = f.pts.slice(0, k), B = f.pts.slice(k);
+    f.pts = A.length >= 2 ? A : B; if (A.length >= 2 && B.length >= 2) { const g = { ...f, pts: B }; road.push(g); feats.push(g); }
+    if (f.pts.length < 2) { f.pts = []; }
+    st.roadX = (st.roadX || 0) + 1;
+  }
+  // 0b. dua garis jenjang bersilangan dengan beda Z, atau crest & toe berm yang sama bersilangan (berm terbalik): ekor terpendek
+  //     dari titik silang dipotong (5 cm sebelum garis lain) — tidak ada breakline bersilang
+  for (let it = 0; it < 200; it++) {
+    const GB = idx(bench); let X = null;
+    for (let bi = 0; bi < bench.length && !X; bi++) { const P = bench[bi].pts; for (let k = 1; k < P.length && !X; k++) for (const [bj, m] of cand(GB, P[k - 1], P[k])) { if (bj === bi) continue; const Q = bench[bj].pts, h = hit(P[k - 1], P[k], Q[m - 1], Q[m]); if (!h) continue; const za = P[k - 1][2] + (P[k][2] - P[k - 1][2]) * h.t, zb = Q[m - 1][2] + (Q[m][2] - Q[m - 1][2]) * h.u; const sameBerm = bench[bi].code.replace(/^(CREST|TOE)/, '') === bench[bj].code.replace(/^(CREST|TOE)/, '') && bench[bi].code[0] !== bench[bj].code[0]; if (Math.abs(za - zb) <= ZT && !sameBerm) continue; X = { bi, k, t: h.t, bj, m, u: h.u }; break; } }
+    if (!X) break;
+    // panjang ekor tiap garis dari titik silang ke ujung terdekat
+    const tail = (P, k, t) => { let a = Math.hypot(P[k][0] - P[k - 1][0], P[k][1] - P[k - 1][1]) * t, b = Math.hypot(P[k][0] - P[k - 1][0], P[k][1] - P[k - 1][1]) * (1 - t); for (let q = 1; q < k; q++) a += Math.hypot(P[q][0] - P[q - 1][0], P[q][1] - P[q - 1][1]); for (let q = k + 1; q < P.length; q++) b += Math.hypot(P[q][0] - P[q - 1][0], P[q][1] - P[q - 1][1]); return a <= b ? { len: a, head: true } : { len: b, head: false }; };
+    const A = tail(bench[X.bi].pts, X.k, X.t), B = tail(bench[X.bj].pts, X.m, X.u);
+    const [ci, ck, ct, T] = A.len <= B.len ? [X.bi, X.k, X.t, A] : [X.bj, X.m, X.u, B];
+    const P = bench[ci].pts, a = P[ck - 1], b = P[ck], seg = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1;
+    if (T.head) { const t2 = Math.min(1, ct + 0.05 / seg); bench[ci].pts = [[a[0] + (b[0] - a[0]) * t2, a[1] + (b[1] - a[1]) * t2, a[2] + (b[2] - a[2]) * t2], ...P.slice(ck)]; }
+    else { const t2 = Math.max(0, ct - 0.05 / seg); bench[ci].pts = [...P.slice(0, ck), [a[0] + (b[0] - a[0]) * t2, a[1] + (b[1] - a[1]) * t2, a[2] + (b[2] - a[2]) * t2]]; }
+    if (bench[ci].pts.length < 2) bench.splice(ci, 1);
+    st.benchX = (st.benchX || 0) + 1;
+  }
+  // 1. jenjang × tepi jalan bersilangan → potong jenjang, simpan bagian terpanjang
+  { const GR = idx(road), out = [];
+    for (const f of bench) {
+      let pieces = [f.pts.slice()];
+      for (let guard = 0; guard < 6; guard++) {
+        let cut = null;
+        for (let pi = 0; pi < pieces.length && !cut; pi++) { const P = pieces[pi]; for (let k = 1; k < P.length && !cut; k++) for (const [ri, m] of cand(GR, P[k - 1], P[k])) { const Q = road[ri].pts, h = hit(P[k - 1], P[k], Q[m - 1], Q[m]); if (h) { cut = { pi, k, h }; break; } } }
+        if (!cut) break;
+        const P = pieces[cut.pi], a = P[cut.k - 1], b = P[cut.k], t = cut.h.t, X = [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t];
+        // titik potong digeser 5 cm ke sisi masing-masing bagian (tidak menempel garis jalan dengan Z berbeda)
+        const back = (from, to) => { const d = Math.hypot(to[0] - from[0], to[1] - from[1]) || 1, s0 = Math.min(0.05, d / 2) / d; return [X[0] + (from[0] - X[0]) * s0, X[1] + (from[1] - X[1]) * s0, X[2]]; };
+        pieces.splice(cut.pi, 1, [...P.slice(0, cut.k), back(a, X)], [back(b, X), ...P.slice(cut.k)]); st.roadCut++;
+      }
+      const len = (P) => { let l = 0; for (let k = 1; k < P.length; k++) l += Math.hypot(P[k][0] - P[k - 1][0], P[k][1] - P[k - 1][1]); return l; };
+      pieces.sort((x, y) => len(y) - len(x)); f.pts = pieces[0]; if (len(f.pts) > 0.5) out.push(f);
+    }
+    bench = out; }
+  // 2. titik jenjang yang menempel tepi jalan (≤ 1 mm) dengan beda Z > toleransi → geser 5 cm menjauh dari garis jalan
+  { const GR = idx(road);
+    for (const f of bench) f.pts.forEach((p, i) => { for (const [ri, m] of cand(GR, [p[0] - 1e-3, p[1] - 1e-3], [p[0] + 1e-3, p[1] + 1e-3])) { const Q = road[ri].pts, r = proj(p, Q[m - 1], Q[m]); if (r.d < 1e-3 && Math.abs(r.z - p[2]) > 0.3) { const o = f.pts[i === 0 ? 1 : i - 1]; if (!o) continue; const d = Math.hypot(o[0] - p[0], o[1] - p[1]) || 1, s0 = Math.min(0.05, d / 2) / d; f.pts[i] = [p[0] + (o[0] - p[0]) * s0, p[1] + (o[1] - p[1]) * s0, p[2]]; st.roadNudge++; break; } } }); }
+  // 3. jenjang × daylight: perpotongan & sentuhan di tengah ruas → titik bersama dengan Z jenjang
+  { const GB = idx(bench), ins = day.map(() => []);
+    day.forEach((D, di) => { const Q = D.pts; for (let m = 1; m < Q.length; m++) for (const [bi, k] of cand(GB, Q[m - 1], Q[m])) { const P = bench[bi].pts, h = hit(P[k - 1], P[k], Q[m - 1], Q[m]); if (!h) continue; const z = P[k - 1][2] + (P[k][2] - P[k - 1][2]) * h.t, zd = Q[m - 1][2] + (Q[m][2] - Q[m - 1][2]) * h.u; if (Math.abs(z - zd) <= ZT) continue; const X = [P[k - 1][0] + (P[k][0] - P[k - 1][0]) * h.t, P[k - 1][1] + (P[k][1] - P[k - 1][1]) * h.t, z]; ins[di].push({ m, u: h.u, X }); (bench[bi]._ins || (bench[bi]._ins = [])).push({ k, t: h.t, X }); st.dayX++; } });
+    // sentuhan: titik jenjang di ruas daylight
+    const GD = idx(day);
+    bench.forEach((f) => f.pts.forEach((p) => { for (const [di, m] of cand(GD, [p[0] - 1e-3, p[1] - 1e-3], [p[0] + 1e-3, p[1] + 1e-3])) { const Q = day[di].pts, r = proj(p, Q[m - 1], Q[m]); if (r.d < 1e-3 && Math.abs(r.z - p[2]) > ZT) { if (r.t < 1e-9) Q[m - 1] = [Q[m - 1][0], Q[m - 1][1], p[2]]; else if (r.t > 1 - 1e-9) Q[m] = [Q[m][0], Q[m][1], p[2]]; else ins[di].push({ m, u: r.t, X: [p[0], p[1], p[2]] }); st.dayTouch++; } } }));
+    // titik daylight di ruas jenjang → Z daylight = Z jenjang
+    day.forEach((D) => D.pts.forEach((q, qi) => { for (const [bi, k] of cand(GB, [q[0] - 1e-3, q[1] - 1e-3], [q[0] + 1e-3, q[1] + 1e-3])) { const P = bench[bi].pts, r = proj(q, P[k - 1], P[k]); if (r.d < 1e-3 && Math.abs(r.z - q[2]) > ZT) { D.pts[qi] = [q[0], q[1], r.z]; if (r.t > 1e-9 && r.t < 1 - 1e-9) (bench[bi]._ins || (bench[bi]._ins = [])).push({ k, t: r.t, X: [q[0], q[1], r.z] }); st.dayTouch++; break; } } }));
+    const apply = (P, L, kk, tt) => { if (!L || !L.length) return P; L.sort((a, b) => a[kk] - b[kk] || a[tt] - b[tt]); const out = [P[0]]; let li = 0; for (let k = 1; k < P.length; k++) { while (li < L.length && L[li][kk] === k) out.push(L[li++].X); out.push(P[k]); } return out; };
+    day.forEach((D, di) => { D.pts = apply(D.pts, ins[di], 'm', 'u'); });
+    bench.forEach((f) => { if (f._ins) { f.pts = apply(f.pts, f._ins, 'k', 't'); delete f._ins; } });
+  }
+  // 3b. titik daylight yang berimpit titik jenjang / jalan (XY sama, Z beda) → Z daylight disamakan
+  { const H = new Map(), kk = (p) => Math.round(p[0] * 1000) + ',' + Math.round(p[1] * 1000);
+    for (const f of [...road, ...bench]) for (const p of f.pts) if (!H.has(kk(p))) H.set(kk(p), p[2]);
+    for (const D of day) D.pts = D.pts.map(q => { const z = H.get(kk(q)); if (z != null && Math.abs(z - q[2]) > ZT) { st.dayDup = (st.dayDup || 0) + 1; return [q[0], q[1], z, ...q.slice(3)]; } return q; }); }
+  // 4. daylight × tepi jalan (daylight di garis engsel): titik daylight yang menempel / memotong garis jalan memakai Z jalan
+  { const GR = idx(road);
+    for (const D of day) {
+      const out = [D.pts[0]];
+      for (let m = 1; m < D.pts.length; m++) {
+        const a = D.pts[m - 1], b = D.pts[m], X = [];
+        for (const [ri, k] of cand(GR, a, b)) { const Q = road[ri].pts, h = hit(a, b, Q[k - 1], Q[k]); if (!h) continue; const zr = Q[k - 1][2] + (Q[k][2] - Q[k - 1][2]) * h.u, zd = a[2] + (b[2] - a[2]) * h.t; if (Math.abs(zr - zd) <= ZT) continue; X.push({ t: h.t, p: [a[0] + (b[0] - a[0]) * h.t, a[1] + (b[1] - a[1]) * h.t, zr], ri, k, u: h.u }); }
+        X.sort((x, y) => x.t - y.t); for (const x of X) { out.push(x.p); (road[x.ri]._ins || (road[x.ri]._ins = [])).push({ k: x.k, t: x.u, X: x.p }); st.dayRoad = (st.dayRoad || 0) + 1; }
+        out.push(b);
+      }
+      D.pts = out;
+      D.pts.forEach((q, qi) => { for (const [ri, k] of cand(GR, [q[0] - 1e-3, q[1] - 1e-3], [q[0] + 1e-3, q[1] + 1e-3])) { const Q = road[ri].pts, r = proj(q, Q[k - 1], Q[k]); if (r.d < 1e-3 && Math.abs(r.z - q[2]) > ZT) { D.pts[qi] = [q[0], q[1], r.z]; if (r.t > 1e-9 && r.t < 1 - 1e-9) (road[ri]._ins || (road[ri]._ins = [])).push({ k, t: r.t, X: [q[0], q[1], r.z] }); st.dayRoad = (st.dayRoad || 0) + 1; break; } } });
+    }
+    const apply = (P, L) => { L.sort((a, b) => a.k - b.k || a.t - b.t); const out = [P[0]]; let li = 0; for (let k = 1; k < P.length; k++) { while (li < L.length && L[li].k === k) out.push(L[li++].X); out.push(P[k]); } return out; };
+    for (const f of road) if (f._ins) { f.pts = apply(f.pts, f._ins); delete f._ins; }
+  }
+  // 4b. daylight yang berjalan sangat dekat (≤ 0,3 m) garis jenjang dengan Z berbeda → segitiga hampir tegak (spike).
+  //     Daylight ditempelkan ke garis jenjang (titik daylight dipindah ke garis jenjang, titik jenjang disisipkan ke daylight),
+  //     hanya bila ruas daylight yang baru tidak memotong garis jenjang / jalan / daylight lain
+  { const SN = opt.daySnap ?? 0.3, GB = idx(bench), GDy = idx(day), GRo = idx(road), dins = day.map(() => []);
+    const clear = (o, np, di, skipM) => {
+      for (const [G, list] of [[GB, bench], [GRo, road]]) for (const [li, k] of cand(G, o, np)) { const P = list[li].pts; if (k >= P.length) continue; const h = hit(o, np, P[k - 1], P[k]); if (h && h.t < 1 - 1e-6) return false; }
+      for (const [dj, m] of cand(GDy, o, np)) { const Q = day[dj].pts; if (m >= Q.length || (dj === di && Math.abs(m - skipM) <= 2)) continue; if (hit(o, np, Q[m - 1], Q[m])) return false; }
+      return true;
+    };
+    day.forEach((D, di) => D.pts.forEach((q, qi) => { let best = null; for (const [bi, k] of cand(GB, [q[0] - SN, q[1] - SN], [q[0] + SN, q[1] + SN])) { const P = bench[bi].pts; if (k >= P.length) continue; const r = proj(q, P[k - 1], P[k]); if (r.d <= SN && r.d > 1e-4 && Math.abs(r.z - q[2]) > ZT && (!best || r.d < best.r.d)) best = { r, P, k }; }
+      if (!best) return; const a = best.P[best.k - 1], b = best.P[best.k], t = best.r.t, np = [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, best.r.z, ...q.slice(3)];
+      if ([D.pts[qi - 1], D.pts[qi + 1]].filter(Boolean).every(o => clear(o, np, di, qi))) { D.pts[qi] = np; st.daySlv = (st.daySlv || 0) + 1; } }));
+    bench.forEach((f) => f.pts.forEach((p) => { for (const [di, m] of cand(GDy, [p[0] - SN, p[1] - SN], [p[0] + SN, p[1] + SN])) { const Q = day[di].pts; if (m >= Q.length) continue; const r = proj(p, Q[m - 1], Q[m]); if (r.d <= SN && r.d > 1e-4 && r.t > 1e-6 && r.t < 1 - 1e-6 && Math.abs(r.z - p[2]) > ZT && clear(Q[m - 1], p, di, m) && clear(Q[m], p, di, m)) { dins[di].push({ m, t: r.t, X: [p[0], p[1], p[2]] }); st.daySlv = (st.daySlv || 0) + 1; break; } } }));
+    day.forEach((D, di) => { const Lq = dins[di]; if (!Lq.length) return; Lq.sort((a, b) => a.m - b.m || a.t - b.t); const out = [D.pts[0]]; let q = 0; for (let k = 1; k < D.pts.length; k++) { while (q < Lq.length && Lq[q].m === k) out.push(Lq[q++].X); out.push(D.pts[k]); } D.pts = out; });
+    // simpul kecil daylight yang mungkin terbentuk dibuang
+    for (const D of day) { const R = D.pts.map((w, i) => ({ i, w, u: 0, gap: false })); removeLoops(R); if (R.length !== D.pts.length) { D.pts = R.map(q => q.w); st.dayLoop = (st.dayLoop || 0) + 1; } }
+  }
+  // 5. konsistensi titik: titik di XY yang sama memakai satu Z (Z jalan bila ada, lalu Z jenjang); titik yang menempel
+  //    di tengah ruas garis jalan / jenjang lain disisipkan ke ruas itu dengan Z yang sama
+  { const KEY = (p) => Math.round(p[0] * 1000) + ',' + Math.round(p[1] * 1000), Z = new Map();
+    for (const f of road) for (const p of f.pts) if (!Z.has(KEY(p))) Z.set(KEY(p), p[2]);
+    for (const f of bench) for (const p of f.pts) if (!Z.has(KEY(p))) Z.set(KEY(p), p[2]);
+    for (const f of [...bench, ...day]) f.pts = f.pts.map(p => { const z = Z.get(KEY(p)); if (z != null && Math.abs(z - p[2]) > ZT) { st.zfix = (st.zfix || 0) + 1; return [p[0], p[1], z, ...p.slice(3)]; } return p; });
+    const lines = [...road, ...bench], GL = idx(lines), ins = lines.map(() => []);
+    for (const f of [...bench, ...day]) f.pts = f.pts.map(p => {
+      for (const [li, k] of cand(GL, [p[0] - 1e-3, p[1] - 1e-3], [p[0] + 1e-3, p[1] + 1e-3])) { const g = lines[li]; if (g === f) continue; const Q = g.pts, r = proj(p, Q[k - 1], Q[k]); if (r.d >= 1e-3 || r.t < 1e-6 || r.t > 1 - 1e-6 || Math.abs(r.z - p[2]) <= ZT) continue; ins[li].push({ k, t: r.t, X: [p[0], p[1], r.z] }); st.onseg = (st.onseg || 0) + 1; return [p[0], p[1], r.z, ...p.slice(3)]; }
+      return p; });
+    lines.forEach((g, li) => { const Lq = ins[li]; if (!Lq.length) return; Lq.sort((a, b) => a.k - b.k || a.t - b.t); const out = [g.pts[0]]; let q = 0; for (let k = 1; k < g.pts.length; k++) { while (q < Lq.length && Lq[q].k === k) out.push(Lq[q++].X); out.push(g.pts[k]); } g.pts = out; });
+    // titik jenjang di tengah ruas daylight → disisipkan ke daylight dengan Z jenjang
+    const GDz = idx(day), dz = day.map(() => []);
+    for (const f of bench) for (const p of f.pts) for (const [di, m] of cand(GDz, [p[0] - 1e-3, p[1] - 1e-3], [p[0] + 1e-3, p[1] + 1e-3])) { const Q = day[di].pts, r = proj(p, Q[m - 1], Q[m]); if (r.d < 1e-3 && r.t > 1e-6 && r.t < 1 - 1e-6 && Math.abs(r.z - p[2]) > ZT) { dz[di].push({ k: m, t: r.t, X: [p[0], p[1], p[2]] }); st.onseg = (st.onseg || 0) + 1; break; } }
+    day.forEach((g, di) => { const Lq = dz[di]; if (!Lq.length) return; Lq.sort((a, b) => a.k - b.k || a.t - b.t); const out = [g.pts[0]]; let q = 0; for (let k = 1; k < g.pts.length; k++) { while (q < Lq.length && Lq[q].k === k) out.push(Lq[q++].X); out.push(g.pts[k]); } g.pts = out; });
+  }
+  if (opt.stat) Object.assign(opt.stat, st);
+  markHinge(feats);
+  return [...feats.filter(f => !BENCH.test(f.code) && f.pts.length >= 2), ...bench];
 }
 // domain koridor (untuk DTM): poligon antar stasiun berurutan per sisi (as → ujung penampang, lewat titik keluar-tanah garis
 // jenjang); titik diuji terhadap poligon di sekitar stasiun pemilik (as terdekat) → sama persis dengan garis daylight
