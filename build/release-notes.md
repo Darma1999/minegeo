@@ -1,3 +1,12 @@
+## MineGeo 6.5.9
+
+- **Tampilan bahasa Inggris dirapikan lagi.** Seluruh perintah, menu dan dialog diperiksa otomatis dalam bahasa Inggris, dan teks Indonesia yang masih tersisa kini diterjemahkan:
+  - petunjuk pilih objek pada Pindah, Salin, Putar, Skala, Cermin, Offset, Sembunyikan, Klip dan Ubah titik ("klik objek atau seret kotak, lalu Enter / klik kanan");
+  - pesan galat dengan rincian (mis. "Gagal membuat boundary: …", "Gagal membuka: …", "Pratinjau: …") — awalan dan rinciannya kini sama-sama diterjemahkan;
+  - pesan & dialog Solid (solid dibuat, belah solid, solid satu bagian), petunjuk Penampang dari garis, pilih nomor string / deskripsi ("Ada: …"), simpan & ekspor, overlay GIS, pratinjau plot (lanskap / potret), tingkat penghalusan kontur dan beberapa kata dalam teks bantuan.
+  - Nama solid hasil buatan (mis. "P1 di atas P2", "elevasi 100", "bagian 2") kini dibuat dalam bahasa yang sedang dipakai, tidak lagi campur.
+- Perbaikan: tooltip tombol label No. / Desk / Z di toolbar tidak lagi memanjang terus setiap kali pilihan berubah (bahasa Inggris).
+
 ## MineGeo 6.5.8
 
 - **Garis jenjang menyerong terhadap jalan: pengaruh ke kestabilan & pilihan garis sejajar jalan.**

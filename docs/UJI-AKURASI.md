@@ -1,6 +1,6 @@
 # Laporan uji akurasi MineGeo
 
-Tanggal: 2026-12-12 • 665/665 uji lulus
+Tanggal: 2026-12-12 • 670/670 uji lulus
 
 Setiap uji membandingkan hasil MineGeo dengan nilai teoretis yang diketahui pasti (rumus geometri, bidang analitik, nilai referensi UTM). Koordinat uji memakai angka UTM besar (E 538.000, N 9.935.000) untuk memastikan tidak ada kehilangan presisi.
 
@@ -35,7 +35,7 @@ Setiap uji membandingkan hasil MineGeo dengan nilai teoretis yang diketahui past
 
 | Uji | Nilai seharusnya | Hasil MineGeo | Deviasi | Toleransi | Status |
 |---|---|---|---|---|---|
-| Interpolasi Z pada bidang (200 titik acak, deviasi maks) | 0 m | 5.68434188608e-13 m | 5.7e-13 | 0.000001 | ✅ lulus |
+| Interpolasi Z pada bidang (200 titik acak, deviasi maks) | 0 m | 5.54223333893e-13 m | 5.5e-13 | 0.000001 | ✅ lulus |
 | Z sepanjang breakline crest (deviasi maks) | 0 m | 0 m | 0.0e+0 | 0.000001 | ✅ lulus |
 | Sisi segitiga yang memotong breakline | 0 buah | 0 buah | 0.0e+0 | 0 | ✅ lulus |
 | Persilangan breakline beda Z terdeteksi sebagai error | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
@@ -48,7 +48,7 @@ Setiap uji membandingkan hasil MineGeo dengan nilai teoretis yang diketahui past
 | Penyederhanaan 5 cm: vertex berkurang, bentuk menyimpang < 5 cm | benar 208 → 64 | benar 208 → 64 | 0.0e+0 | 0 | ✅ lulus |
 | Batas polygon: kontur tertutup terpotong jadi 1 busur di dalam batas | benar 1 | benar 1 | 0.0e+0 | 0 | ✅ lulus |
 | Panjang busur setengah lingkaran r 20 m | 62.8318530718 m | 62.8224029779 m | 9.5e-3 | 0.5 | ✅ lulus |
-| Kontur 500 rb segitiga, 99 level < 4 dtk (0.40 dtk) | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| Kontur 500 rb segitiga, 99 level < 4 dtk (0.39 dtk) | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
 
 ## 4. Volume (metode eksak segitiga TIN)
 
@@ -845,6 +845,11 @@ Setiap uji membandingkan hasil MineGeo dengan nilai teoretis yang diketahui past
 | Teks layar: pola toast dengan nilai (DTM dibuat …) | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
 | Teks layar: isi grup yang ada di kamus ikut diterjemahkan | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
 | Semua pola valid (berjangkar, $n ≤ jumlah grup, pola tahap 3 punya literal saringan) | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| Awalan kamus + pesan galat: keduanya diterjemahkan | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| Awalan kamus + pesan sistem asing: awalan diterjemahkan, pesan apa adanya | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| Awalan bukan kunci kamus (data pengguna): tidak disentuh | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| Petunjuk pilih objek per potongan | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| Pola baru: pratinjau galat, "Ada:" kosong, string tampil, elevasi | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
 | Kode bahasa tidak dikenal → Indonesia | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
 
 ## 47. Desain jalan: sambungan garis lereng (daylight menempel tepi jalan, jenjang berakhir di daylight, sejajar jalan)

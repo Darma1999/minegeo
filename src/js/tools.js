@@ -10,6 +10,7 @@ import * as SH from './shapes.js';
 import * as TR from './trim.js';
 import * as TE from './triedit.js';
 import { statsCached } from './solid.js';
+import { trS } from './i18n.js';
 
 let V = null;
 let tmp = [];             // titik sementara (digitize / ukur / penampang / klip)
@@ -1490,7 +1491,7 @@ export function pickStrings({ title = 'Pilih string', filter = null, hint = null
     const pre = selItems().filter(x => !filter || filter(x.item));
     pick = { title, filter, list: pre.slice(), resolve, hint, objects };
     tmp = []; S.tool = 'pick'; emit('tool', 'pick'); emit('pick'); V.render();
-    toast(title + ': ' + (hint || 'klik polygon di layar') + ', lalu Enter / klik kanan', 'info');
+    toast(`${trS(title)}: ${trS(hint || 'klik polygon di layar')}, ${trS('lalu Enter / klik kanan')}`, 'info');   // per potongan: judul & petunjuk tiap perintah berbeda-beda
   });
 }
 // pilih satu titik (dengan snap) di layar

@@ -7,7 +7,7 @@ import { boundaryChoices, resolveBoundaries } from './actions.js';
 import * as SO from './solid.js';
 import * as BO from './boolean.js';
 import { toast, esc, form, message, fmt } from './ui.js';
-import { numLoc } from './i18n.js';
+import { numLoc, trS } from './i18n.js';
 
 const api = typeof window !== 'undefined' ? window.mg : null;
 const SURF = [
@@ -206,7 +206,7 @@ export async function solidBetweenDialog() {
   try { localStorage.setItem('mg-solid-2dtm', JSON.stringify({ a: v.a, b: v.b, mode: v.mode, elev: v.elev, out: v.out, ca: v.ca, cb: v.cb, density: v.density })); } catch { }
   const A = getDTM(+v.a); if (!A) { toast('Pilih permukaan 1', 'warn'); return null; }
   let B, bName;
-  if (v.mode === 'elev') { if (!isFinite(+v.elev)) { toast('Isi elevasi', 'warn'); return null; } B = +v.elev; bName = `elevasi ${fmt(B, 2)}`; }
+  if (v.mode === 'elev') { if (!isFinite(+v.elev)) { toast('Isi elevasi', 'warn'); return null; } B = +v.elev; bName = trS(`elevasi ${fmt(B, 2)}`); }
   else { B = getDTM(+v.b); if (!B) { toast('Pilih permukaan 2', 'warn'); return null; } if (B === A) { toast('Permukaan 1 dan 2 tidak boleh sama', 'warn'); return null; } bName = B.name; }
   const bnds = resolveBoundaries(v.bnd) || [null];
   toast('Membuat solid (perpotongan segitiga kedua permukaan)…'); await tick();
@@ -216,11 +216,11 @@ export async function solidBetweenDialog() {
     const results = bnds.map(b => ({ b, r: SO.solidBetween(A, B, { boundary: b ? b.pts : null }) }));
     checkpoint();
     results.forEach(({ b, r }, k) => {
-      const suf = bnds.length > 1 ? ` (batas ${k + 1})` : '';
+      const suf = bnds.length > 1 ? ` (${trS(`batas ${k + 1}`)})` : '';
       for (const [key, lbl, col] of [['above', 'P1 di atas P2', v.ca], ['below', 'P1 di bawah P2', v.cb]]) {
         if (v.out !== 'both' && v.out !== key) continue;
         const so = r[key]; if (!so || !(so.stats.volume > 1e-9)) { empty++; continue; }
-        const d = addDTM(`${base} — ${lbl}${suf}`, so.pts, so.tris);
+        const d = addDTM(`${base} — ${trS(lbl)}${suf}`, so.pts, so.tris);
         d.solid = 'solid'; d.style = solidStyle(col); if (dens) d.density = dens;
         d.between = { a: A.name, b: bName, part: key };
         made.push({ d, st: so.stats, exact: key === 'above' ? r.volume.cut : r.volume.fill });
@@ -334,7 +334,7 @@ export async function splitSolid() {
   checkpoint();
   if (v.del) S.project.dtms = S.project.dtms.filter(x => x !== d);
   const col = dtmStyle(d).single;
-  parts.forEach((p, k) => { const nd = addDTM(`${d.name} — bagian ${k + 1}`, p.pts, p.tris); nd.solid = d.solid || 'solid'; nd.style = solidStyle(k === 0 ? col : SOLID_COLORS[k % SOLID_COLORS.length]); if (d.density) nd.density = d.density; });
+  parts.forEach((p, k) => { const nd = addDTM(`${d.name} — ${trS(`bagian ${k + 1}`)}`, p.pts, p.tris); nd.solid = d.solid || 'solid'; nd.style = solidStyle(k === 0 ? col : SOLID_COLORS[k % SOLID_COLORS.length]); if (d.density) nd.density = d.density; });
   emit('changed');
   toast(`${parts.length} bagian: ${parts.slice(0, 6).map((p, k) => `#${k + 1} ${f2(p.st.volume)} m³`).join(', ')}${parts.length > 6 ? ', …' : ''}`, 'ok');
 }
@@ -426,7 +426,7 @@ export async function splitSolidDialog() {
   let r, label;
   toast('Membelah solid…'); await tick();
   try {
-    if (v.by === 'elev') { if (v.z === '' || !isFinite(+v.z)) { toast('Isi elevasi', 'warn'); return null; } r = await BO.splitByElevation(A, +v.z); label = `elevasi ${fmt(+v.z, 2)}`; }
+    if (v.by === 'elev') { if (v.z === '' || !isFinite(+v.z)) { toast('Isi elevasi', 'warn'); return null; } r = await BO.splitByElevation(A, +v.z); label = trS(`elevasi ${fmt(+v.z, 2)}`); }
     else { const D = getDTM(+v.dtm); if (!D) { toast('Pilih permukaan', 'warn'); return null; } r = await BO.splitByDTM(A, D); label = D.name; }
   } catch (e) { toast('Gagal membelah: ' + e.message, 'error'); return null; }
   const st0 = SO.statsCached(A), made = [];
@@ -434,7 +434,7 @@ export async function splitSolidDialog() {
   checkpoint();
   for (const [k, lbl, col] of [['above', 'di atas', v.ca], ['below', 'di bawah', v.cb]]) {
     if (v.out !== 'both' && v.out !== k) continue; const x = r[k]; if (!okPart(x)) continue;
-    const d = addDTM(`${A.name} — ${lbl} ${label}`, x.pts, x.tris); d.solid = 'solid'; d.style = solidStyle(col); if (A.density) d.density = A.density; made.push({ d, st: x.stats, k });
+    const d = addDTM(`${A.name} — ${trS(lbl)} ${label}`, x.pts, x.tris); d.solid = 'solid'; d.style = solidStyle(col); if (A.density) d.density = A.density; made.push({ d, st: x.stats, k });
   }
   if (made.length && v.hide) A.visible = false;
   if (made.length) { S.dirty = true; emit('changed'); }

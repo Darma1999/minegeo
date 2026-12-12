@@ -4,6 +4,7 @@
 import { S, emit, addLayer, addItem, getDTM, activeLayer, checkpoint, selItems, setSel, getLayer } from './state.js';
 import { overlay, ALGS, kindOf } from './gisoverlay.js';
 import { toast, esc, fmt, floatPanel } from './ui.js';
+import { getLang } from './i18n.js';
 
 const st = {
   open: false, alg: 'intersection', z: 'source', dtm: '', zc: 0, name: '', out: 'new', preview: true,
@@ -121,7 +122,7 @@ export function render() {
   el.innerHTML = `<div class="sphead" title="Seret untuk memindah (bisa keluar jendela peta), tarik sudut kanan-bawah untuk ubah ukuran"><b>Overlay vektor</b><span class="spcmd">OV</span><button class="spx ib" data-ov="close" title="Tutup (Esc)">✕</button></div>
     <div class="ovbody">
     <div class="ovlab">Algoritma</div><div class="spchips ovops">${Object.entries(ALGS).map(([k, v]) => `<button class="chip ${st.alg === k ? 'on' : ''}" data-ov="alg" data-v="${k}" title="${esc(v.desc)}">${v.name}</button>`).join('')}</div>
-    <div class="ovdesc"><b>${a.name}</b> <span class="muted">(${a.id})</span> — ${esc(a.desc)} <span class="muted">Input: ${a.kinds}.</span></div>
+    <div class="ovdesc"><b>${a.name}</b>${getLang() === 'id' ? ` <span class="muted">(${a.id})</span>` : ''} — ${esc(a.desc)} <span class="muted">Input: ${a.kinds}.</span></div>
     ${srcHtml('A', 'Layer input', needPolyIn() ? 'polygon' : 'titik / garis / polygon', needPolyIn())}
     <div class="ovswap"><button class="btn" data-ov="swap" title="Tukar input dan overlay">⇅ Tukar</button></div>
     ${srcHtml('B', ovTitle, 'polygon', true)}

@@ -49,6 +49,15 @@ export function trText(core, depth = 0) {
     const out = rep.replace(/\$(\d)/g, (_, i) => { const v = m[+i] ?? ''; if (!g) return v; const c = v.trim(); if (!c) return v; if (D[c] != null) return v.replace(c, D[c]); if (depth < 2 && /[A-Za-z]{3}/.test(c) && /\s/.test(c)) { const r = trText(c, depth + 1); if (r != null) return v.replace(c, r); } return v; });
     if (out !== core) return out;   // pola umum yang tidak mengubah apa pun → coba pola / cara berikutnya
   }
+  // "Awalan: pesan" (mis. 'Gagal membuat boundary: ' + e.message) — awalan HARUS ada di kamus (data pengguna tidak tersentuh);
+  // pesan di belakangnya (galat modul hitung / sistem, nama file) diterjemahkan sendiri bila dikenal, selain itu apa adanya
+  if (depth < 2) {
+    const cm = /^([^:：\n]{2,80}?):\s+(\S[\s\S]*)$/.exec(core);
+    if (cm) {
+      const pre = D[cm[1]] != null ? D[cm[1]] : D[cm[1] + ':'] != null ? String(D[cm[1] + ':']).replace(/\s*:\s*$/, '') : null;
+      if (pre != null) { const rest = cm[2].trim(), r = D[rest] != null ? D[rest] : trText(rest, depth + 1); return pre + ': ' + (r != null ? r : rest); }
+    }
+  }
   // ikon / tanda di depan (⚠ ✓ ✗ ℹ ➜ • …) atau pemisah di belakang (" ·", " •", ",") — terjemahkan intinya
   if (depth < 2) {
     const pm = /^([^\p{L}\p{N}"'(\[{<>≤≥±−-]+)(\S[\s\S]*)$/u.exec(core);

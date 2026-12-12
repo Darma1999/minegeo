@@ -2,6 +2,18 @@
 // Cek teks yang belum diterjemahkan: node scripts/i18n-extract.mjs en
 // pola teks campuran angka: [regex, pengganti]
 export const PATTERNS = [
+  // audit bahasa Inggris v6.5.9 — teks rakitan yang terlewat
+  [/^Pratinjau:\s+([\s\S]+)$/, 'Preview: $1', 1, 'Pratinjau:'],
+  [/^Ada:\s*(.*)$/, 'Available: $1', 0, 'Ada:'],
+  [/^Ekspor:\s+(.+)$/, 'Export: $1', 0, 'Ekspor:'],
+  [/^(\d[\d.,]*) string tampil, (\d[\d.,]*) string disembunyikan$/, '$1 strings shown, $2 strings hidden', 0, 'string tampil'],
+  [/^(\d[\d.,]*) fitur garis\/titik input dilewati \((.*?) hanya untuk polygon\)$/, '$1 input line / point features skipped ($2 works on polygons only)', 0, 'input dilewati'],
+  [/^(.+) \(permukaan\)$/, '$1 (surface)', 0, ' (permukaan)'],
+  [/^elevasi (-?[\d.,]+)$/, 'elevation $1', 0, 'elevasi '],
+  [/^bagian (\d+)$/, 'part $1', 0, 'bagian '],
+  [/^kontur (-?[\d.,]+) m$/, 'contour $1 m', 0, 'kontur '],
+  [/^batas (\d+)$/, 'boundary $1', 0, 'batas '],
+  [/^(-?[\d.,]+) — (ringan|halus|sangat halus|ekstra|maksimum)$/, '$1 — $2', 1, ' — '],
   // Data Studio — pola
   // sisi kiri / kanan — pola
   // manual — didahulukan
@@ -628,7 +640,7 @@ export const PATTERNS = [
   [/^SCALE\s+(.*?)\s+—\s+gerakkan\s+kursor\s+\/\s+ketik\s+angka\s+\[C\s+=\s+salin(.*?),\s+Z\s+=\s+elevasi(.*?),\s+R\s+=\s+referensi\]$/, "SCALE $1 — move the cursor / type a number [C = copy$2, Z = elevation$3, R = reference]", 1, "— gerakkan kursor / ketik angka [C = salin"],
   [/^(.*?)\s+Waktu\s+hitung\s+(.*?)\s+dtk\.\s+Bandingkan\s+luas\s+cut\s+\/\s+fill\s+dengan\s+Surpac\s+memakai\s+baris$/, "$1 Calculation time $2 s. Compare cut / fill areas with Surpac using the row", 1, "dtk. Bandingkan luas cut / fill dengan Surpac memakai baris"],
   [/^(.*?):\s+klik\s+titik\s+dasar\s+\(snap\)\s+\/\s+ketik\s+x,y\[,z\]\s+\/\s+Enter\s+=\s+pusat\s+objek\s+terpilih$/, "$1: click the base point (snap) / type x,y[,z] / Enter = center of selected objects", 1, ": klik titik dasar (snap) / ketik x,y[,z] / Enter = pusat objek terpilih"],
-  [/^Pisahkan\s+dengan\s+koma\.\s+Rentang:\s+1-5\s+atau\s+1\.\.5;\s+banding:\s+>100,\s+<=3\.\s+Ada:\s+(\S*)(.*?)$/, "Separate with commas. Ranges: 1-5 or 1..5; comparisons: >100, <=3. Available: $1$2", 1, "Pisahkan dengan koma. Rentang: 1-5 atau 1..5; banding: >100, <=3. Ada:"],
+  [/^Pisahkan\s+dengan\s+koma\.\s+Rentang:\s+1-5\s+atau\s+1\.\.5;\s+banding:\s+>100,\s+<=3\.\s+Ada:\s*(\S*)(.*?)$/, "Separate with commas. Ranges: 1-5 or 1..5; comparisons: >100, <=3. Available: $1$2", 1, "Pisahkan dengan koma. Rentang: 1-5 atau 1..5; banding: >100, <=3. Ada:"],
   [/^Layer\s+"(.*?)"\s+berisi\s+beberapa\s+jenis\s+geometri\s+—\s+(.*?)\s+disimpan\s+ke\s+file\s+terpisah\s+\((.*?)\)$/, "Layer \"$1\" contains several geometry types — $2 saved to separate files ($3)", 1, "\" berisi beberapa jenis geometri —"],
   [/^Label\s+layer\s+"(.*?)":\s+(.*?)\s+nomor\s+string\s+diatur\s+khusus,\s+sisanya\s+mengikuti\s+layer$/, "Layer \"$1\" labels: $2 string numbers set individually, the rest follow the layer", 1, "nomor string diatur khusus, sisanya mengikuti layer"],
   [/^Klip\s+selesai:\s+(.*?)\s+string\/titik\s+terpotong\s+atau\s+terhapus,\s+(.*?)\s+potongan\s+baru$/, "Clip finished: $1 strings/points cut or deleted, $2 new pieces", 1, "string/titik terpotong atau terhapus,"],
@@ -5289,4 +5301,36 @@ export default {
   "kanan": "right",
   // Data Studio
   "String/Northing/Easting/Elevasi": "String/Northing/Easting/Elevation",
+  // audit bahasa Inggris v6.5.9 — teks yang terlewat
+  "lalu Enter / klik kanan": "then Enter / right-click",
+  "Penampang — klik garis / string yang dijadikan garis penampang": "Section — click the lines / strings to use as section lines",
+  "Layer aktif bukan layer kontur. Klik layer kontur di panel Layer dulu.": "The active layer is not a contour layer. Click a contour layer in the Layer panel first.",
+  "Solid dibuat": "Solid created",
+  "Laporan lengkap (per jenjang)…": "Full report (per bench)…",
+  "Laporan terakhir": "Latest reports",
+  "Solid antara 2 permukaan": "Solid between 2 surfaces",
+  "Solid ini hanya satu bagian": "This solid has only one part",
+  "Solid dibelah menjadi bagian": "The solid is split into the parts",
+  "di peta (garis tertutup). Hasilnya tampil di panel": "on the map (closed lines). The result appears in the panel",
+  "Bidang dasar dari batas (Z dari DTM)": "Base plane from boundary (Z from DTM)",
+  "Bidang dasar dari batas (Z string)": "Base plane from boundary (string Z)",
+  "lanskap": "landscape",
+  "potret": "portrait",
+  "asli": "original",
+  "maupun": "and the",
+  "batas": "boundary",
+  "jenjang": "benches",
+  "kemiringan": "slope",
+  "ringan": "light",
+  "halus": "smooth",
+  "ekstra": "extra",
+  "maksimum": "maximum",
+  "garis,": "line,",
+  "pindah,": "move,",
+  "putar,": "rotate,",
+  "persegi,": "rectangle,",
+  "lingkaran,": "circle,",
+  "busur,": "arc,",
+  "poligon,": "polygon,",
+  "elips,": "ellipse,",
 };

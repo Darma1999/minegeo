@@ -1877,7 +1877,7 @@ export async function plotMap(ctx = {}) {
   for (;;) {
     const body = document.createElement('div'); body.className = 'plotprev'; body.innerHTML = res.svg;
     const svgEl = body.querySelector('svg'); svgEl.removeAttribute('width'); svgEl.removeAttribute('height'); svgEl.style.width = '100%'; svgEl.style.height = 'auto';
-    const act = await message(`Pratinjau plot — ${o.paper} ${o.orient === 'landscape' ? 'lanskap' : 'potret'}, skala 1:${o.scale.toLocaleString(numLoc())}`, '', { body, xwide: true, buttons: [{ label: 'Pengaturan…', value: 'set' }, { label: 'Simpan sebagai template…', value: 'tpl' }, { label: 'Ekspor PDF', primary: true, value: 'pdf' }, { label: 'Tutup', value: null }] });
+    const act = await message(`Pratinjau plot — ${o.paper} ${trS(o.orient === 'landscape' ? 'lanskap' : 'potret')}, skala 1:${o.scale.toLocaleString(numLoc())}`, '', { body, xwide: true, buttons: [{ label: 'Pengaturan…', value: 'set' }, { label: 'Simpan sebagai template…', value: 'tpl' }, { label: 'Ekspor PDF', primary: true, value: 'pdf' }, { label: 'Tutup', value: null }] });
     if (act === 'set') { for (;;) { const r = await settings(); if (r === false) break; if (r === true) { res = build(); break; } } continue; }
     if (act === 'tpl') { const v = await form('Simpan template tata letak', [{ key: 'n', label: 'Nama template', value: o.title }]); if (v && v.n) { const t = plotTemplates(); const { title: _t, ...keep } = o; t[v.n] = { ...keep, title: o.title }; localStorage.setItem(PLOT_TPL_KEY, JSON.stringify(t)); toast(`Template "${v.n}" disimpan — bisa dipakai ulang di proyek lain`, 'ok'); } continue; }
     if (act === 'pdf') { await savePlotPDF(res.svg, o); continue; }
@@ -2792,7 +2792,7 @@ export async function autoUpdateDTMs() {
         const nd = { ...d, pts: r.pts, tris: r.tris, srcSig: sig };   // objek baru -> cache indeks ikut diperbarui
         S.project.dtms[i] = nd; n++;
         S.dtmErrors = r.errors.map((e, k) => ({ ...e, n: k + 1 }));
-      } catch (e) { d.srcSig = sig; toast(`DTM "${d.name}": ${e.message}`, 'error'); }   // sekali per perubahan sumber
+      } catch (e) { d.srcSig = sig; toast(`DTM "${d.name}": ${trS(e.message)}`, 'error'); }   // sekali per perubahan sumber
     }
     const nc = refreshContours();
     if (nc) emit('changed');

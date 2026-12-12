@@ -1719,6 +1719,14 @@ sec('46. Bahasa tampilan (i18n tahap 1): kamus Inggris lengkap untuk menu & tool
     const maxRef = Math.max(0, ...[...rep.matchAll(/\$(\d)/g)].map(m => +m[1]));
     return re.source.startsWith('^') && re.source.endsWith('$') && maxRef <= n && (!g || (typeof lit === 'string' && lit.length > 0));
   }) && EN_PATTERNS.length >= 250);
+  // audit bahasa Inggris: teks rakitan "awalan: pesan galat", petunjuk pilih objek, pola baru
+  checkTrue('Awalan kamus + pesan galat: keduanya diterjemahkan', I18N.trText('Gagal membuat boundary: Butuh minimal 3 titik berbeda') === 'Failed to create boundary: At least 3 distinct points needed');
+  checkTrue('Awalan kamus + pesan sistem asing: awalan diterjemahkan, pesan apa adanya', I18N.trText('Gagal membuat boundary: ENOENT x.str') === 'Failed to create boundary: ENOENT x.str');
+  checkTrue('Awalan bukan kunci kamus (data pengguna): tidak disentuh', I18N.trText('Pit Utara: Blok 7') === null);
+  checkTrue('Petunjuk pilih objek per potongan', I18N.trS('Putar — pilih objek') === 'Rotate — select objects' && I18N.trS('lalu Enter / klik kanan') === 'then Enter / right-click');
+  checkTrue('Pola baru: pratinjau galat, "Ada:" kosong, string tampil, elevasi', I18N.trText('Pratinjau: Minimal 3 titik untuk membuat DTM') === 'Preview: At least 3 points are needed to create a DTM'
+    && /Available:\s*$/.test(I18N.trText('Pisahkan dengan koma. Rentang: 1-5 atau 1..5; banding: >100, <=3. Ada:'))
+    && I18N.trText('2 string tampil, 0 string disembunyikan') === '2 strings shown, 0 strings hidden' && I18N.trS('elevasi 12.50') === 'elevation 12.50');
   checkTrue('Kode bahasa tidak dikenal → Indonesia', I18N.setLang('xx') === 'id');
   I18N.setLang('id');
 }
