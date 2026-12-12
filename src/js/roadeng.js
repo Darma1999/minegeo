@@ -346,6 +346,48 @@ export function smoothProfile(S, Z, Ls = 100, G = Infinity) {
 }
 // sederhanakan profil (s,z) menjadi VPI
 export function profileVPI(S, Z, tol = 0.1) { const P = S.map((s, i) => [s, Z[i]]); return simplifyIdx(P, tol).map(i => P[i]); }
+// VPI dengan syarat lengkung vertikal WAJIB (seperti batasan K minimum Softree Optimal / Civil 3D): setiap lengkung
+// L = maks(Lmin, K·|A|) harus muat penuh di antara PVI tetangga (tidak dipendekkan). PVI yang terlalu rapat digabung:
+// pasangan PVI diganti satu PVI di perpotongan tangen luarnya (grade masuk & keluar tetap); bila tangen tidak
+// berpotongan di dalam rentang, PVI dengan perubahan grade terkecil dibuang. Perubahan grade < Amin % juga dibuang.
+// VPI [[s, z]] (ujung tetap) → VPI baru; K = { crest, sag } (m per %)
+export function fitVerticalK(VPI, K = { crest: 10, sag: 10 }, Lmin = 10, o = {}) {
+  const Amin = o.Amin ?? 0.3, V = VPI.map(p => [p[0], p[1]]);
+  const gr = (a, b) => (b[1] - a[1]) / Math.max(1e-9, b[0] - a[0]);
+  const Aof = (i) => (gr(V[i], V[i + 1]) - gr(V[i - 1], V[i])) * 100;
+  const Lof = (i) => { const A = Aof(i); return Math.max(Lmin, (A < 0 ? K.crest : K.sag) * Math.abs(A)); };
+  for (let guard = 0; guard < 10000 && V.length > 2; guard++) {
+    // perubahan grade sangat kecil → PVI tidak perlu
+    let rm = -1; for (let i = 1; i < V.length - 1; i++) if (Math.abs(Aof(i)) < Amin) { rm = i; break; }
+    if (rm > 0) { V.splice(rm, 1); continue; }
+    // cari konflik terburuk: kebutuhan panjang / ruang yang tersedia
+    let worst = 1 + 1e-9, wi = -1, kind = '';
+    for (let i = 1; i < V.length - 1; i++) {
+      const L = Lof(i);
+      if (i === 1 && L / 2 / (V[1][0] - V[0][0]) > worst) { worst = L / 2 / (V[1][0] - V[0][0]); wi = 1; kind = 'start'; }
+      if (i === V.length - 2 && L / 2 / (V[i + 1][0] - V[i][0]) > worst) { worst = L / 2 / (V[i + 1][0] - V[i][0]); wi = i; kind = 'end'; }
+      if (i < V.length - 2) { const r = (L / 2 + Lof(i + 1) / 2) / (V[i + 1][0] - V[i][0]); if (r > worst) { worst = r; wi = i; kind = 'pair'; } }
+    }
+    if (wi < 0) break;
+    if (kind !== 'pair') { V.splice(wi, 1); continue; }
+    // gabung PVI wi & wi+1 di perpotongan tangen V[wi-1]→V[wi] dan V[wi+1]→V[wi+2]
+    const a = V[wi - 1], b = V[wi], c = V[wi + 1], d = V[wi + 2], g1 = gr(a, b), g2 = gr(c, d);
+    let ok = false;
+    if (Math.abs(g1 - g2) > 1e-6) {
+      const s = (d[1] - g2 * d[0] - (a[1] - g1 * a[0])) / (g1 - g2);
+      if (s > a[0] + 1e-3 && s < d[0] - 1e-3) { V.splice(wi, 2, [s, a[1] + g1 * (s - a[0])]); ok = true; }
+    }
+    if (!ok) V.splice(Math.abs(Aof(wi)) <= Math.abs(Aof(wi + 1)) ? wi : wi + 1, 1);
+  }
+  return V;
+}
+// periksa lengkung vertikal profil hasil: jumlah PVI yang lengkungnya harus dipendekkan (K tidak terpenuhi)
+export function checkVerticalK(VPI, K, Lmin = 10) {
+  let bad = 0, worst = Infinity; const gr = (a, b) => (b[1] - a[1]) / Math.max(1e-9, b[0] - a[0]);
+  const L = VPI.map((p, i) => { if (i === 0 || i === VPI.length - 1) return 0; const A = (gr(VPI[i], VPI[i + 1]) - gr(VPI[i - 1], VPI[i])) * 100; return Math.max(Lmin, (A < 0 ? K.crest : K.sag) * Math.abs(A)); });
+  for (let i = 1; i < VPI.length - 1; i++) { const room = Math.min(VPI[i][0] - VPI[i - 1][0] - (i > 1 ? L[i - 1] / 2 : 0), VPI[i + 1][0] - VPI[i][0] - (i < VPI.length - 2 ? L[i + 1] / 2 : 0)); if (L[i] / 2 > room + 1e-6) { bad++; worst = Math.min(worst, room / (L[i] / 2)); } }
+  return { bad, n: VPI.length - 2, worst: isFinite(worst) ? worst : 1 };
+}
 // OPTIMASI profil (dynamic programming): minimalkan galian/timbunan dengan grade maks, ujung tetap / bebas
 // zg: elevasi tanah di as tiap stasiun S; o: { G, zs, ze (null = bebas), W, aCut, aFill, wCut, wFill, dz }
 export function optimizeProfile(S, zg, o = {}) {
@@ -363,7 +405,19 @@ export function optimizeProfile(S, zg, o = {}) {
   // pada lereng curam yang tidak pernah bertemu tanah (tanah turun lebih curam dari lereng timbunan) mendapat penalti besar,
   // jadi profil memilih memotong ke bukit (full bench) seperti praktik di lapangan
   const xs = o.xs || null, maxD = o.maxD ?? 150, b = W / 2, pen = o.pen ?? 10;
+  // full bench (praktik jalan hutan / tambang, mis. Softree, FS Road Handbook): bila tanah turun ke luar lebih curam dari
+  // o.fullBench (mis. 0,55 = 55 %), tepi jalan di sisi itu TIDAK boleh di atas tanah (timbunan di lereng curam tidak
+  // bertemu tanah / longsor) → penalti besar, jalan dipotong masuk ke tanah asli
+  // diukur di engsel luar = tepi + o.fbEdge (kaki tanggul / parit), bukan hanya tepi perkerasan
+  const fbT = o.fullBench > 0 ? o.fullBench : null, wFA = o.wFillAt || null, fbE = Math.max(0, o.fbEdge ?? 0);
   const side = (d, g, eh, go) => {
+    if (fbT != null && g < -fbT) {
+      const f1 = d - g * (b + fbE);
+      if (f1 > -0.2) { const r = sideBase(d, g, eh, go); r[2] += (Math.max(0, f1) + 0.2) * (b + maxD) * pen; return r; }
+    }
+    return sideBase(d, g, eh, go);
+  };
+  const sideBase = (d, g, eh, go) => {
     let cu = 0, fi = 0;
     // badan jalan 0..b: f(u) = d − g·u
     const f0 = d, f1 = d - g * b;
@@ -379,7 +433,7 @@ export function optimizeProfile(S, zg, o = {}) {
   };
   let curI = 0;
   const cf = xs ? (d) => { const X = xs[curI], l = side(d, X[0], X.e?.[0], X.k?.[0]), r = side(d, X[1], X.e?.[1], X.k?.[1]); return [l[0] + r[0], l[1] + r[1], l[2] + r[2]]; } : (d) => (d < 0 ? [W * -d + d * d / tC, 0, 0] : [0, W * d + d * d / tF, 0]);
-  const area = (d) => { const v = cf(d); return wC * v[0] + wF * v[1] + v[2]; };
+  const area = (d) => { const v = cf(d); return wC * v[0] + wF * (wFA ? wFA[curI] ?? 1 : 1) * v[1] + v[2]; };
   let cost = new Float64Array(M).fill(Infinity); const from = [];
   if (zs != null) cost[clamp(kOf(zs), 0, M - 1)] = 0; else for (let k = 0; k < M; k++) cost[k] = area(lev(k) - zg[0]) * 0.5 * ((S[1] ?? 1) - S[0]);
   for (let i = 1; i < n; i++) {
@@ -408,9 +462,94 @@ export function optimizeProfile(S, zg, o = {}) {
   if (zs != null) Z[0] = zs; if (ze != null && Math.abs(Z[n - 1] - ze) <= dz * 1.01) Z[n - 1] = ze;
   const out = gradeClip(S, Z, G, zs != null, ze != null);
   // perkiraan volume galian / timbunan (tanpa bobot, penalti termasuk) — dipakai untuk menyeimbangkan
-  let vc = 0, vf = 0; for (let i = 0; i < n; i++) { curI = i; const ds = ((S[Math.min(n - 1, i + 1)] - S[Math.max(0, i - 1)]) / 2), v = cf(out[i] - zg[i]); vc += v[0] * ds; vf += v[1] * ds; }
+  // out.A[i] = [luas galian, luas timbunan] (m², tanpa penalti); out.fb = stasiun full bench yang tetap timbunan
+  let vc = 0, vf = 0; out.A = []; out.fb = [];
+  for (let i = 0; i < n; i++) {
+    curI = i; const ds = ((S[Math.min(n - 1, i + 1)] - S[Math.max(0, i - 1)]) / 2), v = cf(out[i] - zg[i]); vc += v[0] * ds; vf += v[1] * ds; out.A.push([v[0], v[1]]);
+    if (fbT != null && xs && xs[i]) { const d = out[i] - zg[i]; if ([0, 1].some(sd => xs[i][sd] < -fbT && d - xs[i][sd] * (b + fbE) > 0.05)) out.fb.push(i); }
+  }
   out.cut = vc; out.fill = vf;
   return out;
+}
+
+// ALOKASI GALIAN → TIMBUNAN TERDEKAT (timbunan hanya dari galian jalan): pasangan stasiun galian–timbunan diurutkan dari
+// jarak terpendek (penampang yang sama dulu = jarak 0), volume dipindah sampai habis; jarak > dmax tidak dipakai.
+// S: stasiun, cutV / fillV: volume per stasiun (m³ bank / m³ padat), swell: m³ padat per m³ bank galian
+// → { moves: [{ from, to, v (padat), d }], borrow[] (timbunan tanpa sumber), waste[] (galian sisa, bank), avgD, used }
+export function allocateNearest(S, cutV, fillV, o = {}) {
+  const n = S.length, sw = o.swell ?? 1, dmax = o.dmax ?? 250;
+  const av = cutV.map(v => Math.max(0, v) * sw), nd = fillV.map(v => Math.max(0, v));
+  const pairs = [];
+  for (let i = 0; i < n; i++) if (av[i] > 1e-9) for (let j = 0; j < n; j++) if (nd[j] > 1e-9) { const d = Math.abs(S[i] - S[j]); if (d <= dmax + 1e-9) pairs.push([d, i, j]); }
+  pairs.sort((a, b) => a[0] - b[0]);
+  const moves = []; let used = 0, dv = 0;
+  for (const [d, i, j] of pairs) { const v = Math.min(av[i], nd[j]); if (v <= 1e-9) continue; av[i] -= v; nd[j] -= v; used += v; dv += v * d; moves.push({ from: i, to: j, v, d }); }
+  return { moves, borrow: nd, waste: av.map(v => v / sw), used, avgD: used > 0 ? dv / used : 0, borrowTot: nd.reduce((a, b) => a + b, 0), wasteTot: av.reduce((a, b) => a + b, 0) / sw };
+}
+// PROFIL "UTAMAKAN TANAH ASLI" (cut-first): optimasi galian / timbunan dengan
+//   • full bench di lereng samping curam (≥ o.fullBench, default 55 %): jalan dipotong ke tanah asli, bukan timbunan;
+//   • timbunan lebih mahal dari galian (wFill 2), dan
+//   • timbunan HANYA dari galian jalan terdekat (≤ dmax m): stasiun timbunan yang tidak punya sumber galian (borrow) dinaikkan
+//     bobot timbunannya di sekitarnya, lalu dioptimasi ulang — sampai borrow ≈ 0 atau iterasi habis.
+// → Z (array) + Z.alloc (allocateNearest), Z.iter, Z.fb (stasiun full bench yang tetap timbunan, mis. grade terkunci)
+export function cutFirstProfile(S, zg, opt = {}, o = {}) {
+  const n = S.length, sw = o.swell ?? 1.2, dmax = o.dmax ?? 250, iters = o.iters ?? 6;
+  const base = { wFill: 2, fullBench: 0.55, ...opt };
+  const wFA = new Array(n).fill(1);
+  const vols = (Z) => { const cv = [], fv = []; for (let i = 0; i < n; i++) { const ds = (S[Math.min(n - 1, i + 1)] - S[Math.max(0, i - 1)]) / 2; cv.push(Z.A[i][0] * ds); fv.push(Z.A[i][1] * ds); } return [cv, fv]; };
+  let best = null, it = 0;
+  for (; it < iters; it++) {
+    const Z = optimizeProfile(S, zg, { ...base, wFillAt: wFA.slice() });
+    if (!Z) break;
+    const [cv, fv] = vols(Z), al = allocateNearest(S, cv, fv, { swell: sw, dmax });
+    Z.alloc = al; Z.iter = it + 1;
+    if (!best || al.borrowTot < best.alloc.borrowTot - 1e-6) best = Z;
+    if (al.borrowTot <= Math.max(1, 0.01 * Z.fill)) break;
+    // naikkan bobot timbunan di sekitar stasiun tanpa sumber (lebar ± dmax / 2) → profil turun ke tanah asli di sana
+    let any = false;
+    for (let j = 0; j < n; j++) if (al.borrow[j] > 0.5) { any = true; for (let k = 0; k < n; k++) if (Math.abs(S[k] - S[j]) <= dmax / 2) wFA[k] = Math.min(200, wFA[k] * 3); }
+    if (!any) break;
+  }
+  if (best) best.iters = it + 1;
+  return best;
+}
+
+// GESER JALAN KE ARAH BUKIT di tebing curam (praktik full bench: jalan dipotong masuk ke lereng, bukan ditimbun di atas
+// tebing). Di stasiun yang tepi luarnya (tepi + o.edge, mis. kaki tanggul) masih di atas tanah pada sisi yang turun lebih
+// curam dari o.slope (default 0,55) dan sisi seberangnya naik, as digeser tegak lurus ke arah bukit sejauh yang dibutuhkan
+// agar tepi luar itu ≥ 0,2 m di bawah tanah (maks o.maxShift). Geseran dilebarkan (±o.taper/2) lalu dirata-rata (±o.taper)
+// agar alinemen tetap mulus; ujung awal / akhir tetap. → { P: [[x, y, sLama]], S, off, n (stasiun digeser), max, partial }
+export function hillShift(AL, prof, zAt, o = {}) {
+  const W = o.W ?? 20, b = W / 2 + (o.edge ?? 0), maxS = Math.max(0, o.maxShift ?? W), step = o.step ?? 5, thr = o.slope ?? 0.55, Lw = o.taper ?? 60;
+  const S = [], raw = [], N = [];
+  for (let s = 0; ; s = Math.min(AL.length, s + step)) { S.push(s); if (s >= AL.length) break; }
+  let partial = 0;
+  for (const s of S) {
+    const a = alignAt(AL, s), nx = -Math.sin(a.h), ny = Math.cos(a.h), Z = prof(s), at = (u) => zAt(a.x + nx * u, a.y + ny * u);
+    N.push([a.x, a.y, nx, ny]);
+    let best = 0;
+    for (const sd of [1, -1]) {
+      const ze = at(sd * b), zo = at(sd * (b + 15)), zu = at(-sd * b);
+      if (ze == null || zo == null || zu == null) continue;
+      if (Z - ze <= 0.3 || (zo - ze) / 15 > -thr || zu <= ze + 0.1 * b) continue;      // bukan timbunan di tebing curam / seberang tidak naik (bukan bukit)
+      let need = null;
+      for (let u = 1; u <= maxS + 1e-9; u += 1) { const z2 = at(sd * (b - u)); if (z2 == null) break; if (z2 >= Z + 0.2) { need = u; break; } }
+      if (need == null) { need = maxS; partial++; }
+      if (need > Math.abs(best)) best = -sd * need;
+    }
+    raw.push(best);
+  }
+  const n = S.length, hw = Math.max(1, Math.round(Lw / 2 / step)), dil = raw.slice();
+  // lebarkan (nilai absolut terbesar di jendela, tanda ikut) → lalu rata-rata bergerak → geseran halus
+  for (let i = 0; i < n; i++) { let v = raw[i]; for (let j = Math.max(0, i - 2 * hw); j <= Math.min(n - 1, i + 2 * hw); j++) if (Math.abs(raw[j]) > Math.abs(v)) v = raw[j]; dil[i] = v; }
+  // (lebar lebarkan 2× jendela rata-rata → di stasiun yang butuh, hasil rata-rata ≥ kebutuhannya)
+  const off = new Array(n).fill(0);
+  for (let i = 0; i < n; i++) { let sum = 0, c = 0; for (let j = Math.max(0, i - hw); j <= Math.min(n - 1, i + hw); j++) { sum += dil[j]; c++; } off[i] = sum / c; }
+  // ujung tetap: geseran diredam ke 0 dalam taper meter dari ujung
+  for (let i = 0; i < n; i++) { const d = Math.min(S[i], AL.length - S[i]), t = Math.min(1, d / Math.max(1, Lw)); off[i] *= t * t * (3 - 2 * t); }
+  const P = S.map((s, i) => [N[i][0] + N[i][2] * off[i], N[i][1] + N[i][3] * off[i], s]);
+  let cnt = 0, mx = 0; raw.forEach(v => { if (v) cnt++; }); off.forEach(v => { mx = Math.max(mx, Math.abs(v)); });
+  return { P, S, off, raw, n: cnt, max: mx, partial };
 }
 
 // kemiringan melintang tanah di tiap stasiun (naik ke luar, per m) dari sampel di tepi jalan + 25 m
@@ -579,7 +718,18 @@ function slopeTemplate(start, side, cfg, cut, maxD) {
   }
   return out;
 }
-// st: { x, y, h, z, gL, gR, wL, wR }; T: template { W, bund:'fill'|'both'|'none', bundH, bundM, ditch:'cut'|'none', ditchD, ditchW (atas), ditchB (dasar), cut, fill, maxD }
+// GEOMETRI TANGGUL PENGAMAN (trapesium): tinggi H, lebar atas top (0 = segitiga), lalu lebar bawah base ATAU sudut sisi a (°).
+// Kedua sisi sama miring: base = top + 2·H / tan a. Base yang tidak lebih besar dari top tidak dipakai (bad = true, ikut sudut).
+// → { H, top, base, run (jarak datar satu sisi), m (run / H), a (°), bad }
+export function bundGeom(H, o = {}) {
+  H = Math.max(0, +H || 0); const top = Math.max(0, +o.top || 0);
+  let run, bad = false;
+  const hasBase = o.base !== '' && o.base != null && isFinite(+o.base);
+  if (hasBase && +o.base > top + 1e-6) run = (+o.base - top) / 2;
+  else { if (hasBase) bad = true; const a = clamp(+o.a || 33.69, 5, 85); run = H / Math.tan(a * D2R); }
+  return { H, top, base: top + 2 * run, run, m: H > 0 ? run / H : 1.5, a: H > 0 ? Math.atan2(H, run) / D2R : +o.a || 33.69, bad };
+}
+// st: { x, y, h, z, gL, gR, wL, wR }; T: template { W, bund:'fill'|'both'|'none', bundH, bundM (datar/tegak sisi), bundTop (lebar atas), ditch:'cut'|'none', ditchD, ditchW (atas), ditchB (dasar), cut, fill, maxD }
 export function buildSection(st, T, zAt) {
   const nx = -Math.sin(st.h), ny = Math.cos(st.h);                    // normal kiri
   const gz = (u) => zAt(st.x - nx * u, st.y - ny * u);                // u: + kanan, − kiri
@@ -593,9 +743,12 @@ export function buildSection(st, T, zAt) {
     const fc = side < 0 ? st.forceL : st.forceR;   // status galian/timbunan dipaksa (perataan status antar stasiun)
     const isCut = fc != null ? !!fc : zg != null && (zp ?? zg) >= eop.z;
     if (T.bundH > 0 && ((!isCut && (T.bund === 'fill' || T.bund === 'both')) || (isCut && T.bund === 'both'))) {
-      const b = T.bundH * (T.bundM || 1.5);
-      pts.push({ code: 'BUND', u: eop.u + side * b, z: eop.z + T.bundH }, { code: 'BUNDO', u: eop.u + side * 2 * b, z: eop.z });
-      hinge = { u: eop.u + side * 2 * b, z: eop.z };
+      // tanggul: BUND = puncak sisi jalan, BUNDT = puncak sisi luar (hanya bila lebar atas > 0), BUNDO = kaki luar
+      const b = T.bundH * (T.bundM || 1.5), tw = Math.max(0, +T.bundTop || 0);
+      pts.push({ code: 'BUND', u: eop.u + side * b, z: eop.z + T.bundH });
+      if (tw > 1e-3) pts.push({ code: 'BUNDT', u: eop.u + side * (b + tw), z: eop.z + T.bundH });
+      pts.push({ code: 'BUNDO', u: eop.u + side * (2 * b + tw), z: eop.z });
+      hinge = { u: eop.u + side * (2 * b + tw), z: eop.z };
     } else if (isCut && T.ditch === 'cut' && T.ditchD > 0) {
       // parit trapesium: lebar atas dw, lebar dasar db (0 = bentuk V), kedalaman ditchD
       const dw = Math.max(0.2, T.ditchW || 1.5), db = clamp(+T.ditchB || 0, 0, dw - 0.1), sl = (dw - db) / 2;
@@ -649,7 +802,7 @@ export function buildCorridor(o) {
   // meruncing ke titik tepi jalan, garis jenjang berakhir TEPAT di tepi jalan (bukan menggantung di antara stasiun)
   const LV = [levSpec(T.cut), levSpec(T.fill)].filter(Boolean);
   if (LV.length && LV.some(l => l.taper > 0) && o.levelStations !== false) {
-    const hingeZ = (st, sd) => { const L = st.sec.line, iC = L.findIndex(p => p.code === 'CL'), side = sd === 'L' ? L.slice(0, iC).reverse() : L.slice(iC + 1); let z = st.z; for (const p of side) { if (/^(EOP|BUND|BUNDO|DITCH|DITCHB|DITCHO)$/.test(p.code)) z = p.code === 'BUNDO' || p.code === 'DITCHO' || p.code === 'EOP' ? p.z : z; else break; } return z; };
+    const hingeZ = (st, sd) => { const L = st.sec.line, iC = L.findIndex(p => p.code === 'CL'), side = sd === 'L' ? L.slice(0, iC).reverse() : L.slice(iC + 1); let z = st.z; for (const p of side) { if (/^(EOP|BUND|BUNDT|BUNDO|DITCH|DITCHB|DITCHO)$/.test(p.code)) z = p.code === 'BUNDO' || p.code === 'DITCHO' || p.code === 'EOP' ? p.z : z; else break; } return z; };
     const mkSt = (s) => { const a = alignAt(AL, s), z = prof(s), sp = superAt(SC, s, o.mode || 'crown'); const st = { s, x: a.x, y: a.y, h: a.h, k: a.k, z, gL: sp.gL, gR: sp.gR, wL: sp.wL, wR: sp.wR, e: sp.e, dir: sp.dir, lvl: true }; st.sec = buildSection(st, T, zAt); st.zg = zAt(a.x, a.y); return st; };
     const extra = [];
     for (let i = 0; i + 1 < stations.length; i++) for (const sd of ['L', 'R']) {
@@ -722,7 +875,7 @@ export function buildCorridor(o) {
   // titik tepat garis jenjang (crest / toe) keluar / masuk tanah di antara dua stasiun, dari templat lereng maya →
   // garis berakhir rapi di daylight (tanpa gerigi), dan garis daylight melewati titik-titik itu
   const sideLine = (st, sd) => { const L = st.sec.line, iC = L.findIndex(p => p.code === 'CL'); return sd === 'L' ? L.slice(0, iC) : L.slice(iC + 1); };
-  const cross = new Map(), isSlope = (c) => /^(CREST|TOE)/.test(c), isEdge = (c) => /^(DITCH|DITCHB|DITCHO|BUND|BUNDO)$/.test(c), mid3 = (a, b) => [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2, (a[2] + b[2]) / 2];   // parit / tanggul meruncing ke satu titik di tepi jalan
+  const cross = new Map(), isSlope = (c) => /^(CREST|TOE)/.test(c), isEdge = (c) => /^(DITCH|DITCHB|DITCHO|BUND|BUNDT|BUNDO)$/.test(c), mid3 = (a, b) => [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2, (a[2] + b[2]) / 2];   // parit / tanggul meruncing ke satu titik di tepi jalan
   for (let i = 0; i + 1 < stations.length; i++) {
     const A = stations[i], B = stations[i + 1];
     for (const sd of ['L', 'R']) {
@@ -954,7 +1107,7 @@ function removeLoops(R) {
   }
 }
 function corridorSurface(AL, stations, F, zAt, o = {}) {
-  const ROAD = /^(EOP|BUND|BUNDO|DITCH|DITCHB|DITCHO)$/;
+  const ROAD = /^(EOP|BUND|BUNDT|BUNDO|DITCH|DITCHB|DITCHO)$/;
   const S = stations.map(st => st.s);
   // profil per stasiun per sisi: |u| naik → z, sampai engsel (badan jalan) lalu templat lereng
   const prof = stations.map(st => {
@@ -1387,7 +1540,7 @@ function corridorSurface(AL, stations, F, zAt, o = {}) {
 //     Z = Z garis jenjang) → tidak ada ujung menggantung, tidak ada breakline bersilangan (sumber spike DTM).
 export function stitchCorridor(feats, opt = {}) {
   const snapTol = opt.snapTol ?? 2.5, cs = 8, RV = opt.replaceTol ?? 0.6, exactTol = opt.exactTol ?? 1;
-  const ROADC = /^(EOP|BUND|BUNDO|DITCH|DITCHB|DITCHO)_(L|R)$/, BENCH = /^(CREST|TOE)/;
+  const ROADC = /^(EOP|BUND|BUNDT|BUNDO|DITCH|DITCHB|DITCHO)_(L|R)$/, BENCH = /^(CREST|TOE)/;
   const day = feats.filter(f => f.code === 'DAY'), road = feats.filter(f => ROADC.test(f.code)), bench = feats.filter(f => BENCH.test(f.code));
   if (!day.length) return feats;
   const key = (i, j) => i + ',' + j;
@@ -1619,7 +1772,7 @@ export function stitchCorridor(feats, opt = {}) {
 // memotong garis lain. Titik sambung disisipkan ke garis sasaran (titik bersama). Z: di daylight dipakai Z jenjang; ke
 // garis jenjang / tepi jalan hanya bila beda Z kecil (jenjang datar tetap datar).
 export function closeBenchEnds(feats, opt = {}) {
-  const ROADC = /^(EOP|BUND|BUNDO|DITCH|DITCHB|DITCHO)_(L|R)$/, BENCH = /^(CREST|TOE)/;
+  const ROADC = /^(EOP|BUND|BUNDT|BUNDO|DITCH|DITCHB|DITCHO)_(L|R)$/, BENCH = /^(CREST|TOE)/;
   const L = feats.map(f => ({ f, k: f.code === 'DAY' ? 'day' : ROADC.test(f.code) ? 'road' : BENCH.test(f.code) ? 'bench' : null })).filter(q => q.k);
   const capTol = opt.capTol ?? 8, cs = 6, EPS = 1e-3;
   const isLev = (f) => /@/.test(f.code), kindOf = (f) => f.code.startsWith('CREST') ? 'C' : 'T';
@@ -1706,7 +1859,7 @@ export function closeBenchEnds(feats, opt = {}) {
 }
 // tanda titik daylight di garis engsel (menempel garis tepi jalan, Z desain) disusun ulang setelah titik disisipkan
 export function markHinge(feats) {
-  const ROADC = /^(EOP|BUND|BUNDO|DITCH|DITCHB|DITCHO)_(L|R)$/, cs = 6, G = new Map();
+  const ROADC = /^(EOP|BUND|BUNDT|BUNDO|DITCH|DITCHB|DITCHO)_(L|R)$/, cs = 6, G = new Map();
   for (const f of feats) if (ROADC.test(f.code)) for (let k = 1; k < f.pts.length; k++) { const a = f.pts[k - 1], b = f.pts[k]; for (let i = Math.floor(Math.min(a[0], b[0]) / cs); i <= Math.floor(Math.max(a[0], b[0]) / cs); i++) for (let j = Math.floor(Math.min(a[1], b[1]) / cs); j <= Math.floor(Math.max(a[1], b[1]) / cs); j++) { const kk = i * 100003 + j; let A = G.get(kk); if (!A) G.set(kk, A = []); A.push([a, b]); } }
   const on = (p) => { const A = G.get(Math.floor(p[0] / cs) * 100003 + Math.floor(p[1] / cs)) || []; for (const [a, b] of A) { const dx = b[0] - a[0], dy = b[1] - a[1], L2 = dx * dx + dy * dy, t = L2 > 1e-18 ? clamp(((p[0] - a[0]) * dx + (p[1] - a[1]) * dy) / L2, 0, 1) : 0; if (Math.hypot(p[0] - a[0] - dx * t, p[1] - a[1] - dy * t) < 1e-3) return 1; } return 0; };
   // tanda lama (mis. ujung koridor) dipertahankan menurut koordinat; titik baru ditandai bila menempel garis jalan
@@ -1717,7 +1870,7 @@ export function markHinge(feats) {
 // bersilangan → jenjang dipotong, bagian terpanjang dipertahankan; titik jenjang yang menempel tepi jalan dengan beda Z
 // besar digeser 5 cm menjauh.
 export function fixBenchConflicts(feats, opt = {}) {
-  const ROADC = /^(EOP|BUND|BUNDO|DITCH|DITCHB|DITCHO)_(L|R)$/, BENCH = /^(CREST|TOE)/, ZT = opt.ztol ?? 0.05, cs = 6;
+  const ROADC = /^(EOP|BUND|BUNDT|BUNDO|DITCH|DITCHB|DITCHO)_(L|R)$/, BENCH = /^(CREST|TOE)/, ZT = opt.ztol ?? 0.05, cs = 6;
   const st = { dayX: 0, dayTouch: 0, roadCut: 0, roadNudge: 0 };
   const hit = (a, b, c, d) => { const r0 = b[0] - a[0], r1 = b[1] - a[1], q0 = d[0] - c[0], q1 = d[1] - c[1], den = r0 * q1 - r1 * q0; if (Math.abs(den) < 1e-12) return null; const t = ((c[0] - a[0]) * q1 - (c[1] - a[1]) * q0) / den, u = ((c[0] - a[0]) * r1 - (c[1] - a[1]) * r0) / den; return t > 1e-9 && t < 1 - 1e-9 && u > 1e-9 && u < 1 - 1e-9 ? { t, u } : null; };
   const proj = (p, a, b) => { const dx = b[0] - a[0], dy = b[1] - a[1], L2 = dx * dx + dy * dy; const t = L2 > 1e-18 ? clamp(((p[0] - a[0]) * dx + (p[1] - a[1]) * dy) / L2, 0, 1) : 0; return { t, d: Math.hypot(p[0] - a[0] - dx * t, p[1] - a[1] - dy * t), z: a[2] + (b[2] - a[2]) * t }; };

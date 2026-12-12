@@ -1,3 +1,14 @@
+## MineGeo 6.6.0
+
+- **Profil jalan tidak lagi bergelombang.** Setiap lengkung vertikal kini wajib sepanjang K × perubahan grade (jarak pandang henti), seperti batasan K minimum di Softree / Civil 3D. PVI yang terlalu rapat digabung di perpotongan tangennya — dulu lengkung dipendekkan agar muat sehingga profil naik-turun pendek. Berlaku di semua mode profil (bisa dimatikan: *Lengkung vertikal wajib memenuhi K*).
+- **Profil baru: Utamakan tanah asli — timbunan hanya dari galian jalan.**
+  - Full bench: di lereng samping lebih curam dari batas (default 55 %), tepi luar jalan (termasuk kaki tanggul) di sisi turun harus di tanah asli, bukan timbunan.
+  - Timbunan lebih mahal dari galian, dan hanya boleh diambil dari galian jalan terdekat (≤ jarak angkut maks, default 250 m). Bagian timbunan yang tidak punya sumber galian diturunkan ke tanah asli dan dioptimasi ulang.
+  - Laporan earthwork memuat **tabel alokasi**: setiap bagian timbunan, dari galian sta berapa, volume, jarak rata-rata, dan timbunan yang tetap tanpa sumber.
+- **Geser ke arah bukit di tebing curam** (Alinemen, maks m). Di tempat tepi jalan masih di atas tanah pada lereng curam, as jalan digeser masuk ke bukit sampai tepi luarnya di tanah asli. Geseran dihaluskan, alinemen dirapikan ulang dengan jari-jari minimum, ujung tetap, lalu profil dihitung ulang.
+- **Tanggul pengaman trapesium**: tinggi, lebar atas, lebar bawah atau kemiringan sisi (nilai turunannya ditampilkan). Lebar atas 0 = tanggul segitiga seperti sebelumnya. Puncak luar tanggul dibuat sebagai string tersendiri.
+- **Rute otomatis** kini memakai sudut lereng dari templat panel (bukan 60° / 37° tetap), profil *Utamakan tanah asli* dan lengkung K, dan menawarkan *Geser ke arah bukit*.
+
 ## MineGeo 6.5.9
 
 - **Tampilan bahasa Inggris dirapikan lagi.** Seluruh perintah, menu dan dialog diperiksa otomatis dalam bahasa Inggris, dan teks Indonesia yang masih tersisa kini diterjemahkan:

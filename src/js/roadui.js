@@ -19,7 +19,7 @@ export const RW = {
   open: false, src: null, res: null, err: '', follow: true, preview: true, sta: 0,
   inp: { vehicle: 'hd785', speed: 30, lanes: 2, surface: 'gravel', veh: {}, ...(L0.inp || {}) },
   man: { ...(L0.man || {}) },
-  cfg: { interval: 5, tol: 0.25, mode: 'crown', superOn: true, widen: true, profMode: 'string', profSmooth: 0, grade: 8, zs: '', zeMode: 'string', swell: 1.2,
+  cfg: { interval: 5, tol: 0.25, mode: 'crown', superOn: true, widen: true, bundTop: 0, bundBase: '', bundA: 33.7, profMode: 'string', profSmooth: 0, profK: true, fbSlope: 55, haulMax: 250, shiftMax: 0, grade: 8, zs: '', zeMode: 'string', swell: 1.2,
     cutBench: true, fillBench: true, cutRows: [{ h: 10, a: 60, w: 5 }], fillRows: [{ h: 10, a: 37, w: 5 }], cutA: 60, fillA: 37, maxD: 150,
     bund: 'fill', ditch: 'cut', ditchD: 1, ditchW: 3, ditchB: 1, dtm: '', straighten: 'off', benchMode: 'rel', benchRef: 0, benchHc: 10, benchHf: 10, benchMinH: 1, benchTaper: '', fillMaxH: 30, wallA: 70, autoFix: false, ...(L0.cfg || {}),
     ew: { ...EW.EW_DEF, factor: '', ...((L0.cfg || {}).ew || {}) },
@@ -43,12 +43,28 @@ const srcOk = () => { const s = RW.src; if (!s) return false; if (s.layer.items.
 function takeSelection() { const a = selItems().filter(x => x.item.type === 'line' && !x.item.closed && x.item.pts.length >= 2 && !x.layer.road); /* abaikan string hasil desain jalan */ if (a.length) { const s = a[a.length - 1]; if (!RW.src || RW.src.item !== s.item) { RW.src = s; return true; } } return false; }
 
 // ---------- hitung ----------
+// lebar kaki tanggul (dari tepi jalan ke kaki luar)
+export const bundOf = (c, P) => RE.bundGeom(P.bund, { top: c.bundTop, base: c.bundBase, a: c.bundA });
+export const bundFoot = (c, P) => bundOf(c, P).base;
+// profil sumber (Z garis) untuk alinemen baru: chainage baru → chainage lama lewat titik terdekat pada jalur rapat
+// dense [[x, y, sLama]] (pencarian maju searah dengan jendela)
+function remapSrc(A1, dense, src0) {
+  const step = 2, map = []; let k = 0;
+  for (let sn = 0; ; sn = Math.min(A1.length, sn + step)) {
+    const p = RE.alignAt(A1, sn); let best = Infinity, bk = k;
+    for (let j = Math.max(0, k - 20); j < Math.min(dense.length, k + 200); j++) { const d = (dense[j][0] - p.x) ** 2 + (dense[j][1] - p.y) ** 2; if (d < best) { best = d; bk = j; } }
+    k = bk; map.push(dense[bk][2]); if (sn >= A1.length) break;
+  }
+  for (let i = 1; i < map.length; i++) map[i] = Math.max(map[i], map[i - 1]);
+  const old = (sn) => { const f = Math.max(0, Math.min(map.length - 1, sn / step)), i = Math.min(map.length - 2, Math.floor(f)); return i < 0 ? map[0] : map[i] + (map[i + 1] - map[i]) * (f - i); };
+  return { ...src0, at: (sn) => src0.at(old(sn)) };
+}
 // ovr: pengaturan pengganti untuk menghitung ALTERNATIF tanpa mengubah pengaturan / hasil pengguna
 export function compute(ovr = null) {
-  if (ovr) { const keep = { err: RW.err, res: RW.res, si: RW.straightInfo }; try { return compute0(ovr); } finally { RW.err0 = RW.err; RW.err = keep.err; RW.res = keep.res; RW.straightInfo = keep.si; } }
+  if (ovr) { const keep = { err: RW.err, res: RW.res, si: RW.straightInfo, sh: RW.shiftInfo }; try { return compute0(ovr); } finally { RW.err0 = RW.err; RW.err = keep.err; RW.res = keep.res; RW.straightInfo = keep.si; RW.shiftInfo = keep.sh; } }
   return compute0(null);
 }
-const ewOpts = (c) => { const e = { ...EW.EW_DEF, ...(c.ew || {}) }; return { ...e, factor: e.factor === '' || e.factor == null ? null : +e.factor }; };
+const ewOpts = (c) => { const e = { ...EW.EW_DEF, ...(c.ew || {}) }; return { ...e, factor: e.factor === '' || e.factor == null ? null : +e.factor, nearest: c.profMode === 'cutfirst', haulMax: Math.max(10, +c.haulMax || 250) }; };
 function compute0(ovr) {
   RW.err = ''; RW.res = null;
   if (!srcOk()) { RW.err = 'Pilih garis as jalan (garis terbuka)'; return null; }
@@ -88,44 +104,74 @@ function compute0(ovr) {
       }
     } catch (e) { RW.straightInfo = 'pelurusan gagal: ' + e.message; }
   }
-  // profil
+  // profil (fungsi: dihitung ulang bila alinemen digeser ke arah bukit)
   const G = P.maxGrade / 100, K = { crest: P.Kc, sag: P.Ks }, Lvc = Math.max(10, P.V / 2);
-  const zs = c.zs !== '' && isFinite(+c.zs) ? +c.zs : src.at(0);
-  let prof, profInfo = '', noFillBad = null, smInfo = '';
-  const smoothNote = (Z0, Z1) => { let m = 0; for (let i = 0; i < Z0.length; i++) m = Math.max(m, Math.abs(Z1[i] - Z0[i])); return ` • dihaluskan ${fmt(+c.profSmooth, 0)} m (ΔZ maks ${fmt(m, 2)} m)`; };
-  if (c.profMode === 'grade') { const g = (+c.grade || 0) / 100; prof = (s) => zs + g * s; profInfo = `grade tetap ${fmt(+c.grade, 2)} %`; }
-  else if (c.profMode === 'optimal' || c.profMode === 'balance' || c.profMode === 'ground' || c.profMode === 'nofill') {
-    const iv = Math.max(5, +c.interval || 5), Ss = []; for (let s = 0; s < AL.length; s += iv) Ss.push(s); Ss.push(AL.length);
-    const zg = Ss.map(s => { const a = RE.alignAt(AL, s); return zAt(a.x, a.y) ?? src.at(s); });
-    const ze = c.zeMode === 'string' ? src.at(AL.length) : null;
-    // sudut lereng keseluruhan (dengan berm) + kemiringan melintang tanah → profil menghindari timbunan yang tidak bertemu tanah
-    const opt = { G, zs, ze, W: P.width, aCut: c.cutBench ? RE.overallAngle(c.cutRows, 60) : c.cutA, aFill: c.fillBench ? RE.overallAngle(c.fillRows, 37) : c.fillA, xs: RE.crossSlopes(AL, Ss, zAt, P.width), maxD: Math.max(5, +c.maxD || 150) };
-    if (c.profMode === 'ground') opt.xs = null;     // ikut tanah asli: selisih di as minimum, tanpa memperhitungkan lereng samping
-    let Z = c.profMode === 'nofill' ? null : RE.optimizeProfile(Ss, zg, opt);
-    if (c.profMode === 'nofill') {
-      // tanpa timbunan: Z ≤ tanah terendah di zona jalan + tanggul, dibatasi kelandaian maks; titik tak layak dilaporkan
-      const gzs = (s, u) => { const a = RE.alignAt(AL, s), nx = -Math.sin(a.h), ny = Math.cos(a.h); return zAt(a.x - nx * u, a.y - ny * u); };
-      const NF = EW.noFillProfile(Ss, gzs, { G, W: P.width, bundH: c.bund === 'none' ? 0 : P.bund, edge: c.bund === 'none' ? 1 : 1.5 * 2 * P.bund + 0.5, cross: P.nc / 100, zs, ze: ze ?? null });
-      Z = NF.Z; noFillBad = NF.bad.map(i => Ss[i]);
+  let prof, profInfo = '', noFillBad = null, smInfo = '', kInfo = '', cfAlloc = null;
+  const mkProf = () => {
+    profInfo = ''; noFillBad = null; smInfo = ''; kInfo = ''; cfAlloc = null;
+    const zs = c.zs !== '' && isFinite(+c.zs) ? +c.zs : src.at(0);
+    // lengkung vertikal WAJIB memenuhi K (PVI rapat digabung, bukan lengkung dipendekkan → tidak bergelombang)
+    const vcFit = (Sx, Zx, tol) => {
+      const v0 = RE.profileVPI(Sx, Zx, tol); if (c.profK === false) return RE.vcProfile(v0, K, Lvc);
+      const v1 = RE.fitVerticalK(v0, K, Lvc), vp = RE.vcProfile(v1, K, Lvc);
+      let m = 0; for (let i = 0; i < Sx.length; i++) m = Math.max(m, Math.abs(vp.zAt(Sx[i]) - Zx[i]));
+      kInfo = ` • K terpenuhi: ${v0.length - 2} → ${v1.length - 2} PVI (ΔZ maks ${fmt(m, 2)} m)`; return vp;
+    };
+    const smoothNote = (Z0, Z1) => { let m = 0; for (let i = 0; i < Z0.length; i++) m = Math.max(m, Math.abs(Z1[i] - Z0[i])); return ` • dihaluskan ${fmt(+c.profSmooth, 0)} m (ΔZ maks ${fmt(m, 2)} m)`; };
+    if (c.profMode === 'grade') { const g = (+c.grade || 0) / 100; prof = (s) => zs + g * s; profInfo = `grade tetap ${fmt(+c.grade, 2)} %`; }
+    else if (c.profMode === 'optimal' || c.profMode === 'balance' || c.profMode === 'ground' || c.profMode === 'nofill' || c.profMode === 'cutfirst') {
+      const iv = Math.max(5, +c.interval || 5), Ss = []; for (let s = 0; s < AL.length; s += iv) Ss.push(s); Ss.push(AL.length);
+      const zg = Ss.map(s => { const a = RE.alignAt(AL, s); return zAt(a.x, a.y) ?? src.at(s); });
+      const ze = c.zeMode === 'string' ? src.at(AL.length) : null;
+      // sudut lereng keseluruhan (dengan berm) + kemiringan melintang tanah → profil menghindari timbunan yang tidak bertemu tanah
+      const opt = { G, zs, ze, W: P.width, aCut: c.cutBench ? RE.overallAngle(c.cutRows, 60) : c.cutA, aFill: c.fillBench ? RE.overallAngle(c.fillRows, 37) : c.fillA, xs: RE.crossSlopes(AL, Ss, zAt, P.width), maxD: Math.max(5, +c.maxD || 150) };
+      if (c.profMode === 'ground') opt.xs = null;     // ikut tanah asli: selisih di as minimum, tanpa memperhitungkan lereng samping
+      let Z = c.profMode === 'nofill' ? null
+        : c.profMode === 'cutfirst' ? RE.cutFirstProfile(Ss, zg, { ...opt, fullBench: Math.max(0, +c.fbSlope || 0) / 100, fbEdge: c.bund === 'none' ? 0.5 : bundFoot(c, P) + 0.5 }, { swell: +c.swell || 1, dmax: Math.max(10, +c.haulMax || 250) })
+        : RE.optimizeProfile(Ss, zg, opt);
+      if (Z && c.profMode === 'cutfirst') cfAlloc = { alloc: Z.alloc, fb: Z.fb.map(i => Ss[i]), iters: Z.iters };
+      if (c.profMode === 'nofill') {
+        // tanpa timbunan: Z ≤ tanah terendah di zona jalan + tanggul, dibatasi kelandaian maks; titik tak layak dilaporkan
+        const gzs = (s, u) => { const a = RE.alignAt(AL, s), nx = -Math.sin(a.h), ny = Math.cos(a.h); return zAt(a.x - nx * u, a.y - ny * u); };
+        const NF = EW.noFillProfile(Ss, gzs, { G, W: P.width, bundH: c.bund === 'none' ? 0 : P.bund, edge: c.bund === 'none' ? 1 : bundFoot(c, P) + 0.5, cross: P.nc / 100, zs, ze: ze ?? null });
+        Z = NF.Z; noFillBad = NF.bad.map(i => Ss[i]);
+      }
+      if (Z && c.profMode === 'balance') {
+        const vol = (Zx) => Zx.cut * (+c.swell || 1) - Zx.fill;
+        let lo = -0.9, hi = 0.9; for (let k = 0; k < 14; k++) { const m = (lo + hi) / 2, Zm = RE.optimizeProfile(Ss, zg, { ...opt, wCut: 1 + m, wFill: 1 - m, dz: 0.1 }); if (!Zm) break; Z = Zm; if (vol(Zm) > 0) lo = m; else hi = m; }
+      }
+      if (!Z) { RW.err = `Profil tidak bisa dibuat: beda tinggi terlalu besar untuk grade ${P.maxGrade} % pada panjang ${fmt(AL.length, 0)} m`; Z = RE.gradeClip(Ss, Ss.map(s => src.at(s)), G, true, false); }
+      if (c.profMode !== 'nofill' && +c.profSmooth > 0) { const Z0 = Z; Z = RE.smoothProfile(Ss, Z, +c.profSmooth, G); smInfo = smoothNote(Z0, Z); }
+      const vp = c.profMode === 'nofill' ? null : vcFit(Ss, Z, 0.1);
+      if (vp) prof = vp.zAt; else { const Zn = Z; prof = (s) => { let i = Math.min(Ss.length - 2, Math.max(0, Math.floor(s / iv))); while (i > 0 && Ss[i] > s) i--; while (i < Ss.length - 2 && Ss[i + 1] < s) i++; const t = (s - Ss[i]) / Math.max(1e-9, Ss[i + 1] - Ss[i]); return Zn[i] + (Zn[i + 1] - Zn[i]) * Math.max(0, Math.min(1, t)); }; }
+      profInfo = c.profMode === 'nofill' ? `tanpa timbunan (galian penuh)${noFillBad.length ? ` — ${noFillBad.length} titik tidak bisa dipenuhi kelandaian` : ''}` : c.profMode === 'cutfirst' ? `utamakan tanah asli • ${vp.vc.length} lengkung vertikal` : c.profMode === 'ground' ? `ikut tanah asli • ${vp.vc.length} lengkung vertikal` : `optimal${c.profMode === 'balance' ? ' seimbang' : ''} • ${vp.vc.length} lengkung vertikal`;
+    } else {
+      const Sx = [], Zx = []; const step = Math.max(2, AL.length / 600); for (let s = 0; s < AL.length; s += step) { Sx.push(s); Zx.push(src.at(s)); } Sx.push(AL.length); Zx.push(src.at(AL.length));
+      if (c.zs !== '' && isFinite(+c.zs)) { const dz0 = zs - Zx[0]; for (let i = 0; i < Zx.length; i++) Zx[i] += dz0; }
+      // haluskan: batas grade = maks(grade desain, grade garis) agar ujung tetap tercapai
+      if (+c.profSmooth > 0) { let g0 = G; for (let i = 1; i < Zx.length; i++) g0 = Math.max(g0, Math.abs(Zx[i] - Zx[i - 1]) / Math.max(1e-9, Sx[i] - Sx[i - 1])); const Z0 = Zx.slice(), Zs = RE.smoothProfile(Sx, Zx, +c.profSmooth, g0); Zx.splice(0, Zx.length, ...Zs); smInfo = smoothNote(Z0, Zx); }
+      const vp = vcFit(Sx, Zx, 0.05); prof = vp.zAt; profInfo = `ikut Z string • ${vp.vc.length} lengkung vertikal`;
     }
-    if (Z && c.profMode === 'balance') {
-      const vol = (Zx) => Zx.cut * (+c.swell || 1) - Zx.fill;
-      let lo = -0.9, hi = 0.9; for (let k = 0; k < 14; k++) { const m = (lo + hi) / 2, Zm = RE.optimizeProfile(Ss, zg, { ...opt, wCut: 1 + m, wFill: 1 - m, dz: 0.1 }); if (!Zm) break; Z = Zm; if (vol(Zm) > 0) lo = m; else hi = m; }
-    }
-    if (!Z) { RW.err = `Profil tidak bisa dibuat: beda tinggi terlalu besar untuk grade ${P.maxGrade} % pada panjang ${fmt(AL.length, 0)} m`; Z = RE.gradeClip(Ss, Ss.map(s => src.at(s)), G, true, false); }
-    if (c.profMode !== 'nofill' && +c.profSmooth > 0) { const Z0 = Z; Z = RE.smoothProfile(Ss, Z, +c.profSmooth, G); smInfo = smoothNote(Z0, Z); }
-    const vp = c.profMode === 'nofill' ? null : RE.vcProfile(RE.profileVPI(Ss, Z, 0.1), K, Lvc);
-    if (vp) prof = vp.zAt; else { const Zn = Z; prof = (s) => { let i = Math.min(Ss.length - 2, Math.max(0, Math.floor(s / iv))); while (i > 0 && Ss[i] > s) i--; while (i < Ss.length - 2 && Ss[i + 1] < s) i++; const t = (s - Ss[i]) / Math.max(1e-9, Ss[i + 1] - Ss[i]); return Zn[i] + (Zn[i + 1] - Zn[i]) * Math.max(0, Math.min(1, t)); }; }
-    profInfo = c.profMode === 'nofill' ? `tanpa timbunan (galian penuh)${noFillBad.length ? ` — ${noFillBad.length} titik tidak bisa dipenuhi kelandaian` : ''}` : c.profMode === 'ground' ? `ikut tanah asli • ${vp.vc.length} lengkung vertikal` : `optimal${c.profMode === 'balance' ? ' seimbang' : ''} • ${vp.vc.length} lengkung vertikal`;
-  } else {
-    const Sx = [], Zx = []; const step = Math.max(2, AL.length / 600); for (let s = 0; s < AL.length; s += step) { Sx.push(s); Zx.push(src.at(s)); } Sx.push(AL.length); Zx.push(src.at(AL.length));
-    if (c.zs !== '' && isFinite(+c.zs)) { const dz0 = zs - Zx[0]; for (let i = 0; i < Zx.length; i++) Zx[i] += dz0; }
-    // haluskan: batas grade = maks(grade desain, grade garis) agar ujung tetap tercapai
-    if (+c.profSmooth > 0) { let g0 = G; for (let i = 1; i < Zx.length; i++) g0 = Math.max(g0, Math.abs(Zx[i] - Zx[i - 1]) / Math.max(1e-9, Sx[i] - Sx[i - 1])); const Z0 = Zx.slice(), Zs = RE.smoothProfile(Sx, Zx, +c.profSmooth, g0); Zx.splice(0, Zx.length, ...Zs); smInfo = smoothNote(Z0, Zx); }
-    const vp = RE.vcProfile(RE.profileVPI(Sx, Zx, 0.05), K, Lvc); prof = vp.zAt; profInfo = `ikut Z string • ${vp.vc.length} lengkung vertikal`;
+  };
+  mkProf();
+  // geser jalan ke arah bukit di tebing curam (full bench): alinemen dirapikan ulang dengan R min, profil dihitung ulang
+  RW.shiftInfo = '';
+  if (+c.shiftMax > 0 && c.profMode !== 'grade') {
+    try {
+      let tot = 0, mx = 0, part = 0;
+      for (let pass = 0; pass < 2; pass++) {
+        const HS = RE.hillShift(AL, prof, zAt, { W: P.width, edge: c.bund === 'none' ? 0.5 : bundFoot(c, P) + 0.5, maxShift: Math.max(0, +c.shiftMax - mx), slope: Math.max(1, +c.fbSlope || 55) / 100, taper: Math.max(40, 2 * P.Rmin) });
+        if (!HS.n || HS.max < 0.5) break;
+        const sm = RE.smoothAlign(HS.P, { Rmin: P.Rmin, Rsw: P.Rsw, maxMove: Math.max(2, P.Rmin * 0.15), lockStart: true, lockEnd: true });
+        if (!sm.AL) break;
+        src = remapSrc(sm.AL, HS.P, src); AL = sm.AL; mkProf();
+        tot = Math.max(tot, HS.n); mx += HS.max; part = HS.partial;
+      }
+      if (tot) RW.shiftInfo = `digeser ke bukit: ${tot} stasiun, maks ${fmt(mx, 1)} m${part ? ` (${part} stasiun masih timbunan — batas geser)` : ''}`;
+    } catch (e) { RW.shiftInfo = 'geser ke bukit gagal: ' + e.message; }
   }
   const T = {
-    W: P.width, bund: c.bund, bundH: P.bund, bundM: 1.5, ditch: c.ditch, ditchD: +c.ditchD || 0, ditchW: +c.ditchW || 1.5, ditchB: Math.max(0, +c.ditchB || 0), maxD: Math.max(5, +c.maxD || 150),
+    W: P.width, bund: c.bund, bundH: P.bund, bundM: bundOf(c, P).m, bundTop: bundOf(c, P).top, ditch: c.ditch, ditchD: +c.ditchD || 0, ditchW: +c.ditchW || 1.5, ditchB: Math.max(0, +c.ditchB || 0), maxD: Math.max(5, +c.maxD || 150),
     // perbaikan otomatis HANYA bila diizinkan pengguna (mengubah lereng dari parameter): tanpa berm / dinding / batas tinggi
     fallback: !!c.autoFix, fillMaxH: c.autoFix ? Math.max(0, +c.fillMaxH || 0) : 0, wallFill: c.autoFix ? Math.max(0, Math.min(89, +c.wallA || 0)) : 0,
     cut: c.cutBench ? { rows: c.cutRows.filter(r => +r.h > 0 || c.benchMode === 'abs') } : { a: +c.cutA || 60 }, fill: c.fillBench ? { rows: c.fillRows.filter(r => +r.h > 0 || c.benchMode === 'abs') } : { a: +c.fillA || 37 }
@@ -144,7 +190,7 @@ function compute0(ovr) {
   let ew = null; try { ew = EW.analyzeEarthwork(C, T, ewOpts(c), +c.swell || 1); } catch (e) { console.warn('analisa earthwork', e); }
   let skew = null; if (c.benchMode === 'abs') { try { skew = RE.benchSkew(C); } catch (e) { console.warn('serong jenjang', e); } }
   let rv = null; try { rv = RV.reviewRoad({ P, AL, C, prof, T, ew, cfg: c, skew }, c.rv || {}); } catch (e) { console.warn('tinjauan desain', e); }
-  const res = { P, AL, C, prof, profInfo: trS(profInfo) + trS(smInfo), waves: profWaves(prof, AL.length), T, zAt, dtm: d, ew, rv, noFillBad, skew, cfg: c };
+  const res = { P, AL, C, prof, profInfo: trS(profInfo) + trS(smInfo) + trS(kInfo), cfAlloc, waves: profWaves(prof, AL.length), T, zAt, dtm: d, ew, rv, noFillBad, skew, cfg: c };
   RW.res = res;
   return res;
 }
@@ -154,7 +200,7 @@ const CODE = (code) => {
   const m = /^(.*)@([-\d.]+)$/.exec(code.replace(/_(L|R)$/, ''));
   if (m) { const r = CODE(m[1]); return [r[0], r[1] + ' ' + m[2]]; }      // jenjang elevasi tetap: "crest 110"
   const c = code.replace(/_(L|R)$/, ''); const o = RW.out.sn;
-  if (c === 'CL') return [o.cl, 'as']; if (c === 'EOP') return [o.eop, 'tepi']; if (c === 'BUND') return [o.bund, 'tanggul']; if (c === 'BUNDO') return [o.bund, 'kaki tanggul'];
+  if (c === 'CL') return [o.cl, 'as']; if (c === 'EOP') return [o.eop, 'tepi']; if (c === 'BUND') return [o.bund, 'tanggul']; if (c === 'BUNDT') return [o.bund, 'tanggul sisi luar']; if (c === 'BUNDO') return [o.bund, 'kaki tanggul'];
   if (c === 'DITCH' || c === 'DITCHB') return [o.ditch, 'dasar parit']; if (c === 'DITCHO') return [o.ditch, 'tepi parit']; if (c === 'DAY') return [o.day, 'daylight']; if (c === 'WALL') return [o.bund, 'dinding penahan'];
   if (/^CREST/.test(c)) return [o.crest, 'crest']; if (/^TOE/.test(c)) return [o.toe, 'toe']; return [o.cl, c.toLowerCase()];
 };
@@ -253,7 +299,7 @@ export function render() {
     const C = R.C, cv = R.AL.curves, bad = cv.filter(x => x.below && !x.switchback).length;
     summary = `<div class="rsum"><div><b>${fmt(R.AL.length, 1)} m</b> panjang • ${cv.length} tikungan${bad ? ` (<span class="rerr">${bad} di bawah R min</span>)` : ''} • grade maks <b>${fmt(Math.abs(C.gradeMax), 2)} %</b></div>
       <div>Galian <b>${fmt(C.cut, 0)} m³</b> • timbunan <b>${fmt(C.fill, 0)} m³</b> • netto ${fmt(C.cut * (+c.swell || 1) - C.fill, 0)} m³ (swell ${fmt(+c.swell || 1, 2)})</div>
-      <div class="muted small">${C.stations.length} stasiun • profil ${esc(R.profInfo)}${RW.straightInfo ? ' • ' + esc(RW.straightInfo) : ''} • ${ms.toFixed(0)} ms</div>
+      <div class="muted small">${C.stations.length} stasiun • profil ${esc(R.profInfo)}${RW.straightInfo ? ' • ' + esc(RW.straightInfo) : ''}${RW.shiftInfo ? ' • ' + esc(trS(RW.shiftInfo)) : ''} • ${ms.toFixed(0)} ms</div>
       ${C.issues.length ? `<ul class="rissues">${C.issues.slice(0, 6).map(x => `<li>⚠ ${esc(x.msg)}</li>`).join('')}${C.issues.length > 6 ? `<li class="muted">… ${C.issues.length - 6} lainnya (lihat laporan)</li>` : ''}</ul>` : '<div class="rok">✓ Semua tikungan, grade dan lereng memenuhi parameter</div>'}
       ${R.rv ? rvSummary(R) : ''}${R.ew ? ewSummary(R) : ''}</div>`;
   } else summary = `<div class="rsum"><span class="rerr">${esc(RW.err)}</span></div>`;
@@ -285,23 +331,28 @@ export function render() {
         <label class="rf" title="Toleransi penyederhanaan garis sumber menjadi titik PI">Toleransi PI (m) ${num('cfg.tol', c.tol)}</label>
         <label class="rf">Crossfall normal ${sel('cfg.mode', c.mode, [['crown', 'Punggung (dua arah)'], ['left', 'Satu arah — miring ke kiri'], ['right', 'Satu arah — miring ke kanan']])}</label>
         <label class="rf" title="Tikungan / belokan kecil diganti garis lurus selama jalan baru tetap dekat garis asli — lebih mudah dibuat di lapangan">Luruskan lekukan kecil ${sel('cfg.straighten', c.straighten, [['off', 'Tidak (ikuti garis)'], ['low', 'Sedikit (< 8°, geser ≤ ¼ lebar)'], ['mid', 'Sedang (< 15°, geser ≤ ½ lebar)'], ['high', 'Kuat (< 30°, geser ≤ 1 lebar jalan)']])}</label>
+        <label class="rf" title="Di tebing curam (lereng samping ≥ batas full bench) tepi jalan yang masih di atas tanah digeser masuk ke bukit sampai tepi luarnya di tanah asli. Geseran dihaluskan dan alinemen dirapikan ulang dengan jari-jari minimum; ujung tetap. 0 = tidak">Geser ke arah bukit di tebing curam — maks (m) ${num('cfg.shiftMax', c.shiftMax, 'placeholder="0 = tidak"')}</label>
         <div class="rf">${chk('cfg.superOn', c.superOn, 'Superelevasi di tikungan')}${chk('cfg.widen', c.widen, 'Pelebaran di tikungan')}</div>
       </div>
       ${curvesTab}
     </details>
     <details data-sec="prof" ${openSec.prof ? 'open' : ''}><summary>Profil memanjang</summary>
       <div class="rgrid">
-        <label class="rf">Profil ${sel('cfg.profMode', c.profMode, [['string', 'Ikut Z garis (+ lengkung vertikal)'], ['optimal', 'Optimal — galian / timbunan minimum'], ['balance', 'Optimal seimbang (cut = fill)'], ['ground', 'Ikut tanah asli (selisih di as minimum)'], ['nofill', 'Tanpa timbunan (galian penuh)'], ['grade', 'Grade tetap']])}</label>
+        <label class="rf">Profil ${sel('cfg.profMode', c.profMode, [['string', 'Ikut Z garis (+ lengkung vertikal)'], ['optimal', 'Optimal — galian / timbunan minimum'], ['balance', 'Optimal seimbang (cut = fill)'], ['ground', 'Ikut tanah asli (selisih di as minimum)'], ['nofill', 'Tanpa timbunan (galian penuh)'], ['cutfirst', 'Utamakan tanah asli — timbunan hanya dari galian jalan'], ['grade', 'Grade tetap']])}</label>
         ${c.profMode === 'grade' ? `<label class="rf">Grade (%) — negatif turun ${num('cfg.grade', c.grade)}</label>` : ''}
         <label class="rf">Z awal (kosong = dari garis) ${num('cfg.zs', c.zs)}</label>
         ${c.profMode !== 'grade' && c.profMode !== 'nofill' ? `<label class="rf" title="Menghapus naik-turun pendek pada profil; ujung tetap, grade tidak melebihi batas. Dengan profil halus, jenjang datar di jalan lurus ikut lurus. 0 = tidak">Haluskan naik-turun — panjang (m) ${num('cfg.profSmooth', c.profSmooth, 'placeholder="0 = tidak"')}</label>` : ''}
-        ${['optimal', 'balance', 'ground', 'nofill'].includes(c.profMode) ? `<label class="rf">Z akhir ${sel('cfg.zeMode', c.zeMode, [['string', 'Tetap = Z ujung garis'], ['free', 'Bebas (dioptimalkan)']])}</label>` : ''}
+        ${c.profMode !== 'grade' && c.profMode !== 'nofill' ? `<div class="rf">${chk('cfg.profK', c.profK !== false, 'Lengkung vertikal wajib memenuhi K (tanpa gelombang)', 'Setiap lengkung vertikal dibuat sepanjang K × perubahan grade (jarak pandang henti). PVI yang terlalu rapat digabung di perpotongan tangennya, jadi profil tidak naik-turun pendek. Mati = cara lama (lengkung dipendekkan agar muat).')}</div>` : ''}
+        ${c.profMode === 'cutfirst' ? `<label class="rf" title="Lereng samping lebih curam dari ini: tepi jalan di sisi turun harus di tanah asli (full bench), bukan timbunan. Praktik umum 50–60 %">Full bench bila lereng samping ≥ (%) ${num('cfg.fbSlope', c.fbSlope)}</label><label class="rf" title="Timbunan hanya diambil dari galian jalan, terdekat dulu, sampai jarak ini">Jarak angkut galian → timbunan maks (m) ${num('cfg.haulMax', c.haulMax)}</label>` : ''}
+        ${['optimal', 'balance', 'ground', 'nofill', 'cutfirst'].includes(c.profMode) ? `<label class="rf">Z akhir ${sel('cfg.zeMode', c.zeMode, [['string', 'Tetap = Z ujung garis'], ['free', 'Bebas (dioptimalkan)']])}</label>` : ''}
         <label class="rf">Faktor kembang (swell) ${num('cfg.swell', c.swell)}</label>
       </div>
     </details>
     <details data-sec="sec" ${openSec.sec ? 'open' : ''}><summary>Penampang: tanggul, parit, lereng samping</summary>
       <div class="rgrid">
         <label class="rf">Tanggul pengaman ${sel('cfg.bund', c.bund, [['fill', 'Di sisi timbunan (tepi jurang)'], ['both', 'Kedua sisi'], ['none', 'Tidak ada']])}</label>
+        ${c.bund !== 'none' ? (() => { const g = bundOf(c, P); return `<label class="rf" title="Lebar puncak tanggul; 0 = tanggul segitiga (cara lama)">Lebar atas tanggul (m) ${num('cfg.bundTop', c.bundTop)}</label><label class="rf" title="Lebar kaki tanggul (dasar). Kosong = dihitung dari kemiringan sisi">Lebar bawah tanggul (m) ${num('cfg.bundBase', c.bundBase, 'placeholder="dari kemiringan"')}</label><label class="rf" title="Sudut sisi tanggul terhadap bidang datar (dipakai bila lebar bawah kosong). 33,7° = 1 : 1,5">Kemiringan sisi tanggul (°) ${num('cfg.bundA', c.bundA)}</label>
+        <div class="rf small ${g.bad ? 'rwarn' : 'muted'}">${g.bad ? '<span>⚠ Lebar bawah harus lebih besar dari lebar atas — dipakai kemiringan.</span> ' : ''}<span>Tanggul: tinggi ${fmt(g.H, 2)} m • atas ${fmt(g.top, 2)} m • bawah ${fmt(g.base, 2)} m • sisi ${fmt(g.a, 1)}° (1 : ${fmt(g.m, 2)})</span></div>`; })() : ''}
         <label class="rf">Parit ${sel('cfg.ditch', c.ditch, [['cut', 'Di sisi galian'], ['none', 'Tidak ada']])}</label>
         ${c.ditch === 'cut' ? `<label class="rf">Kedalaman parit (m) ${num('cfg.ditchD', c.ditchD)}</label><label class="rf" title="Lebar bukaan parit di permukaan jalan">Lebar atas parit (m) ${num('cfg.ditchW', c.ditchW)}</label><label class="rf" title="Lebar dasar parit (trapesium); 0 = bentuk V">Lebar dasar parit (m) ${num('cfg.ditchB', c.ditchB)}</label>` : ''}
         <label class="rf">DTM tanah ${sel('cfg.dtm', c.dtm, [['', ds.length ? 'DTM tampil pertama' : '— belum ada DTM —'], ...ds.map(d => [d.id, d.name])])}</label>
@@ -420,7 +471,7 @@ export const RZONE = {
 };
 export const ZONE = {
   gantung: { col: '#ef4444', sn: 91 }, fk1: { col: '#f97316', sn: 92 }, fk2: { col: '#fbbf24', sn: 93 }, angkut: { col: '#e879f9', sn: 94 },
-  buang: { col: '#a78bfa', sn: 95 }, kurang: { col: '#38bdf8', sn: 96 }, dinding: { col: '#94a3b8', sn: 97 }
+  buang: { col: '#a78bfa', sn: 95 }, kurang: { col: '#38bdf8', sn: 96 }, dinding: { col: '#94a3b8', sn: 97 }, tanpasumber: { col: '#0ea5e9', sn: 99 }
 };
 export function drawPreview(ctx, v) {
   if (!RW.open || !RW.preview || !RW.res) return;
@@ -461,7 +512,7 @@ export async function report() {
     return `<svg viewBox="0 0 ${w} ${h}" class="rsvg"><rect x="0" y="0" width="${w}" height="${h}" fill="none"/>
       <polyline points="${gpts.map(p => `${X(p[0]).toFixed(1)},${Y(p[1]).toFixed(1)}`).join(' ')}" fill="none" stroke="#a16207" stroke-width="1.6"/>
       <polyline points="${L.map(p => `${X(p.u).toFixed(1)},${Y(p.z).toFixed(1)}`).join(' ')}" fill="none" stroke="#38bdf8" stroke-width="2"/>
-      ${L.filter(p => /CREST|TOE|DAY|EOP|BUND$|DITCH$/.test(p.code)).map(p => `<circle cx="${X(p.u).toFixed(1)}" cy="${Y(p.z).toFixed(1)}" r="2.6" fill="${COL(p.code)[0]}"/>`).join('')}
+      ${L.filter(p => /CREST|TOE|DAY|EOP|BUNDT?$|DITCH$/.test(p.code)).map(p => `<circle cx="${X(p.u).toFixed(1)}" cy="${Y(p.z).toFixed(1)}" r="2.6" fill="${COL(p.code)[0]}"/>`).join('')}
       <line x1="${X(0)}" y1="10" x2="${X(0)}" y2="${h - 12}" stroke="#64748b" stroke-dasharray="3 3"/>
       <text x="${w - 8}" y="14" text-anchor="end" font-size="9" fill="currentColor">Sta ${fmt(s.s, 2)} • Z desain ${fmt(s.z, 2)} • tanah ${fmt(s.zg, 2)} • e ${fmt(s.e * 100, 1)} %</text>
       <text x="8" y="${h - 3}" font-size="8.5" fill="currentColor">galian ${fmt(s.sec.cutA, 2)} m² • timbunan ${fmt(s.sec.fillA, 2)} m² (VE ×${fmt((h - 30) / (z1 - z0) / sx, 1)})</text></svg>`;
@@ -488,6 +539,7 @@ function ewSummary(R) {
   return `<div class="rew"><div class="${A.verdict.ok ? 'rok' : 'rerr'}"><b>${A.verdict.ok ? '✓' : '✗'} ${esc(A.verdict.text)}</b></div>
     <div class="small">Material: ${st} (galian ${fmt(b.cut, 0)} m³ × ${fmt(b.factor, 2)} : timbunan ${fmt(b.fillBuild, 0)} m³${b.fillBad > 1 ? `, <span class="rerr">${fmt(b.fillBad, 0)} m³ menggantung</span>` : ''})${A.opt.haul === 'none' ? ` • dozer ≤ ${fmt(A.opt.push, 0)} m: dipakai ${fmt(L.usedSame + L.usedPush, 0)}, buang samping ${fmt(L.waste, 0)}${L.wasteNoSite > 1 ? `, <span class="rerr">tanpa tempat ${fmt(L.wasteNoSite, 0)}</span>` : ''} m³` : ` • angkut rata-rata ±${fmt(b.avgHaul, 0)} m`}</div>
     <div class="small">Lereng samping: seimbang ${fmt(A.classes.bal, 0)} m • galian penuh ${fmt(A.classes.bench, 0)} m • wajib angkut ${fmt(A.classes.haul, 0)} m • FK batter ${fmt(A.fsSingle, 2)} / keseluruhan ${fmt(A.fsOverall, 2)}</div>
+    ${A.near ? `<div class="small">Timbunan dari galian jalan (≤ ${fmt(A.opt.haulMax, 0)} m, terdekat dulu): ${fmt(A.near.used, 0)} m³ terpenuhi, angkut rata-rata ±${fmt(A.near.avgD, 0)} m${A.near.borrowTot > 1 ? ` • <span class="rwarn">tanpa sumber ${fmt(A.near.borrowTot, 0)} m³</span>` : ' • <span class="rok">tanpa borrow</span>'}${R.cfAlloc && R.cfAlloc.fb.length ? ` • <span class="rwarn">full bench tidak tercapai di ${R.cfAlloc.fb.length} stasiun (grade terkunci) — geser jalan ke bukit di Alinemen</span>` : ''}</div>` : ''}
     ${chips ? `<div class="rzones">${chips}</div>` : ''}
     ${A.fsSingle < A.opt.fsSingle || A.fsOverall < A.opt.fsMin ? `<div class="small rwarn">⚠ Lereng timbunan di bawah FK target — <button class="chip" data-a="slopeRec">Rekomendasi lereng…</button></div>` : ''}</div>`;
 }
@@ -533,10 +585,11 @@ function massSvg(R) {
 const ALTS = [
   { id: 'nofill', name: 'Tanpa timbunan (galian penuh)', ovr: { profMode: 'nofill', autoFix: false }, why: 'profil diturunkan di bawah tanah terendah di zona jalan' },
   { id: 'ground', name: 'Ikut tanah asli', ovr: { profMode: 'ground', autoFix: false }, why: 'profil mengikuti tanah di as (selisih minimum)' },
+  { id: 'cutfirst', name: 'Utamakan tanah asli', ovr: { profMode: 'cutfirst', autoFix: false }, why: 'full bench di lereng curam, timbunan hanya dari galian jalan terdekat' },
   { id: 'balance', name: 'Optimal seimbang', ovr: { profMode: 'balance', autoFix: false }, why: 'profil dicari agar galian × faktor ≈ timbunan' },
   { id: 'auto', name: 'Parameter Anda + perbaikan otomatis', ovr: { autoFix: true }, why: 'lereng tanpa berm / dinding penahan di tempat lereng tidak bertemu tanah' }
 ];
-const PROFN = { string: 'Ikut Z garis', optimal: 'Optimal', balance: 'Optimal seimbang', ground: 'Ikut tanah asli', nofill: 'Tanpa timbunan', grade: 'Grade tetap' };
+const PROFN = { string: 'Ikut Z garis', optimal: 'Optimal', balance: 'Optimal seimbang', ground: 'Ikut tanah asli', nofill: 'Tanpa timbunan', cutfirst: 'Utamakan tanah asli', grade: 'Grade tetap' };
 function altRow(name, change, R, extra = '') {
   if (!R) return `<tr><td>${esc(name)}</td><td>${esc(change)}</td><td colspan="7" class="rerr">tidak bisa dihitung: ${esc(RW.err0 || '')}</td><td>${extra}</td></tr>`;
   const A = R.ew, z = (k) => A.zones.find(q => q.kind === k)?.length || 0, nb = R.noFillBad ? R.noFillBad.length : 0;
@@ -562,6 +615,10 @@ export async function ewReport() {
       <tr><td>Timbunan tanpa sumber galian dekat</td><td class="${L.borrow > 1 ? 'rwarn' : ''}">${fmt(L.borrow, 0)}</td></tr>`
       : `<tr><td>Volume seimbang (dipindah)</td><td>${fmt(Math.min(b.cut * b.factor, b.fillBuild), 0)}</td></tr><tr><td>Jarak angkut rata-rata</td><td>±${fmt(b.avgHaul, 0)} m</td></tr>
       <tr><td>${b.net > 0 ? 'Buangan ke disposal' : 'Borrow (ambil dari luar)'}</td><td>${fmt(Math.abs(b.net), 0)}</td></tr>`}</table></div>
+    ${A.near ? `<div><b>Alokasi timbunan dari galian jalan (terdekat dulu, ≤ ${fmt(o.haulMax, 0)} m)</b><div class="rrep-tab"><table class="rtab"><tr><th>Timbunan sta</th><th>Timbunan m³</th><th>Dari galian sta</th><th>Dipindah m³</th><th>Jarak rata-rata</th><th>Tanpa sumber m³</th></tr>
+      ${A.near.table.map(t => `<tr><td>${fmt(t.s0, 0)}–${fmt(t.s1, 0)}</td><td>${fmt(t.fill, 0)}</td><td>${t.src0 == null ? '—' : `${fmt(t.src0, 0)}–${fmt(t.src1, 0)}`}</td><td>${fmt(t.v, 0)}</td><td>±${fmt(t.avgD, 0)} m</td><td class="${t.borrow > 1 ? 'rwarn' : ''}">${fmt(t.borrow, 0)}</td></tr>`).join('')}
+      <tr><td><b>Total</b></td><td><b>${fmt(A.near.table.reduce((a, t) => a + t.fill, 0), 0)}</b></td><td></td><td><b>${fmt(A.near.used, 0)}</b></td><td>±${fmt(A.near.avgD, 0)} m</td><td><b>${fmt(A.near.borrowTot, 0)}</b></td></tr></table></div>
+      <div class="muted small">Sisa galian (bank) setelah alokasi: ${fmt(A.near.wasteTot, 0)} m³ — dibuang ke tempat stabil / disposal.</div></div>` : ''}
     <div class="rrep-sec"><b>Diagram mass haul</b>${massSvg(R)}</div>
     <div><b>Lereng samping → metode kerja</b><table class="rtab"><tr><th>Kelas</th><th>Metode di lapangan</th><th>Panjang</th></tr>
       <tr><td>&lt; ${o.clsBal} %</td><td style="text-align:left">galian-timbunan seimbang (cut & fill), cukup dozer</td><td>${fmt(A.classes.bal, 0)} m</td></tr>
@@ -811,6 +868,8 @@ export async function runRoute(A, B, vias = [], d = curDTM(), preset = null, ext
     { key: 'straight', label: 'Luruskan lekukan kecil (lebih mudah dibuat di lapangan)', type: 'select', value: 'high', options: [{ value: 'high', label: 'Kuat — belokan < 30° diluruskan (disarankan)' }, { value: 'mid', label: 'Sedang — belokan < 15°' }, { value: 'low', label: 'Sedikit — belokan < 8°' }, { value: 'off', label: 'Tidak' }] },
     { key: 'avoid', label: 'Hindari galian / timbunan', type: 'select', value: 'mid', options: [{ value: 'low', label: 'Sedikit — rute lebih pendek' }, { value: 'mid', label: 'Sedang (disarankan)' }, { value: 'high', label: 'Kuat — ikut kontur, rute lebih panjang' }] },
     ...(extra.guide ? [{ key: 'guideW', label: `Seberapa ketat mengikuti garis panduan (${esc(extra.srcName || 'garis')})`, type: 'select', value: 'mid', options: [{ value: 'low', label: 'Longgar — boleh menjauh demi galian / timbunan kecil' }, { value: 'mid', label: 'Sedang (disarankan)' }, { value: 'high', label: 'Ketat — sedekat mungkin dengan garis' }] }] : []),
+    { key: 'prof', label: 'Profil rute', type: 'select', value: 'cutfirst', options: [{ value: 'cutfirst', label: 'Utamakan tanah asli — full bench di tebing, timbunan hanya dari galian terdekat (disarankan)' }, { value: 'optimal', label: 'Optimal — galian / timbunan minimum (cara lama)' }] },
+    { key: 'shift', label: 'Geser ke arah bukit di tebing curam — maks (m, 0 = tidak)', type: 'number', value: RW.cfg.shiftMax > 0 ? RW.cfg.shiftMax : P.width },
     { key: 'margin', label: 'Lebar koridor pencarian (m, 0 = otomatis)', type: 'number', value: 0 },
     ...(cA && cA.type === 'end' ? [{ key: 'merge', label: `Gabungkan dengan as jalan lama (string ${cA.item.sn}) jadi satu string`, type: 'checkbox', value: false }] : []),
     { key: 'open', label: 'Lanjutkan ke panel Desain jalan', type: 'checkbox', value: true }
@@ -839,8 +898,15 @@ export async function runRoute(A, B, vias = [], d = curDTM(), preset = null, ext
   const AL = RE.alignFromEls(RE.mergeEls(els));
   const iv = Math.max(2, Math.min(10, AL.length / 300)); const Ss = []; for (let s = 0; s < AL.length; s += iv) Ss.push(s); Ss.push(AL.length);
   const zg = Ss.map(s => { const a = RE.alignAt(AL, s); return zAt(a.x, a.y) ?? zA; });
-  let Z = RE.optimizeProfile(Ss, zg, { G: G * 0.999, zs: zA, ze: zB, W: P.width, xs: RE.crossSlopes(AL, Ss, zAt, P.width) }) || RE.gradeClip(Ss, Ss.map((s) => zA + (zB - zA) * s / AL.length), G, true, true);
-  const prof = (s) => { let i = 1; while (i < Ss.length - 1 && Ss[i] < s) i++; const t = Ss[i] > Ss[i - 1] ? (s - Ss[i - 1]) / (Ss[i] - Ss[i - 1]) : 0; return Z[i - 1] + (Z[i] - Z[i - 1]) * Math.max(0, Math.min(1, t)); };
+  // sudut lereng dari templat panel (bukan default 60° / 37°), full bench + timbunan dari galian terdekat, lalu lengkung K
+  const c = RW.cfg, popt = { G: G * 0.999, zs: zA, ze: zB, W: P.width, xs: RE.crossSlopes(AL, Ss, zAt, P.width), maxD: Math.max(5, +c.maxD || 150),
+    aCut: c.cutBench ? RE.overallAngle(c.cutRows, 60) : +c.cutA || 60, aFill: c.fillBench ? RE.overallAngle(c.fillRows, 37) : +c.fillA || 37 };
+  let Z = (v.prof === 'optimal' ? RE.optimizeProfile(Ss, zg, popt)
+    : RE.cutFirstProfile(Ss, zg, { ...popt, fullBench: Math.max(1, +c.fbSlope || 55) / 100, fbEdge: c.bund === 'none' ? 0.5 : bundFoot(c, P) + 0.5 }, { swell: +c.swell || 1, dmax: Math.max(10, +c.haulMax || 250) }))
+    || RE.gradeClip(Ss, Ss.map((s) => zA + (zB - zA) * s / AL.length), G, true, true);
+  const K = { crest: P.Kc, sag: P.Ks }, Lvc = Math.max(10, P.V / 2);
+  const prof = RE.vcProfile(RE.fitVerticalK(RE.profileVPI(Ss, Z, 0.1), K, Lvc), K, Lvc).zAt;
+  { const Zk = Ss.map(prof); Z = Zk; }
   const dens = RE.densify(AL, prof, 5);
   dens[0][0] = A.p[0]; dens[0][1] = A.p[1]; dens[dens.length - 1][0] = B.p[0]; dens[dens.length - 1][1] = B.p[1];   // ujung tepat di titik klik
   checkpoint();
@@ -860,7 +926,8 @@ export async function runRoute(A, B, vias = [], d = curDTM(), preset = null, ext
   let gmax = 0; for (let i = 1; i < Ss.length; i++) gmax = Math.max(gmax, Math.abs(Z[i] - Z[i - 1]) / Math.max(1e-9, Ss[i] - Ss[i - 1]));
   const msg = `Rute ${fmt(AL.length, 1)} m (lurus ${fmt(D, 1)} m) • Z ${fmt(Z[0], 2)} → ${fmt(Z[Z.length - 1], 2)} (target ${fmt(zB, 2)}) • grade maks ${fmt(gmax * 100, 2)} % • R terkecil ${fmt(isFinite(info.minR) ? info.minR : 0, 1)} m${info.overlaps.length ? ' • ⚠ ada bagian jalan yang berdekatan (cek tumpang tindih badan jalan)' : ''}${extra.guide ? (info.guideW === 0 ? ' • ⚠ garis panduan tidak bisa diikuti dengan grade ini — rute dicari bebas' : ' • mengikuti garis panduan') : ''}`;
   toast(msg, 'ok'); emitLog('Rute otomatis: ' + msg);
-  if (v.open !== false) { RW.src = { layer: ly, item: it }; RW.cfg.profMode = 'string'; RW.cfg.zs = ''; save(); open(); }
+  if (+v.shift >= 0 && v.shift !== '') RW.cfg.shiftMax = +v.shift;
+  if (v.open !== false) { RW.src = { layer: ly, item: it }; RW.cfg.profMode = v.prof === 'optimal' ? 'string' : 'cutfirst'; RW.cfg.zeMode = 'string'; RW.cfg.zs = ''; save(); open(); }
   return { layer: ly, item: it, AL, Z, Ss, info, iter: totalIter };
 }
 function emitLog(m) { try { emit('log', m); } catch { } }

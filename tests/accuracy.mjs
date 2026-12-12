@@ -1875,6 +1875,59 @@ sec('51. Garis jenjang menyerong terhadap jalan: ukur serong & pengaruh ke sudut
   check('Serong 30°: berm 3 m sebenarnya', 3 * Math.cos(Math.PI / 6), t.w, 1e-9, 'm');
 }
 
+sec('52. Desain jalan: profil K wajib, utamakan tanah asli (full bench, timbunan dari galian terdekat), geser ke bukit, tanggul trapesium');
+{
+  // (a) K wajib: PVI rapat (gigi gergaji tiap 20 m) digabung sampai setiap lengkung L = K·|A| muat penuh
+  const K = { crest: 3, sag: 4.6 }, V0 = []; for (let s = 0; s <= 600; s += 20) V0.push([s, 100 + 0.08 * s + (s % 40 ? 1.2 : -1.2) * (s > 0 && s < 600 ? 1 : 0)]);
+  const c0 = RE.checkVerticalK(V0, K, 15), V1 = RE.fitVerticalK(V0, K, 15), c1 = RE.checkVerticalK(V1, K, 15);
+  checkTrue(`Sebelum: lengkung dipendekkan (${c0.bad} dari ${c0.n} PVI)`, c0.bad >= 10);
+  checkTrue(`Sesudah fitVerticalK: semua lengkung memenuhi K (${c1.bad} dipendekkan, ${c0.n} → ${c1.n} PVI)`, c1.bad === 0 && c1.n < c0.n);
+  check('Ujung awal profil tetap', V0[0][1], V1[0][1], 1e-9, 'm'); check('Ujung akhir profil tetap', V0.at(-1)[1], V1.at(-1)[1], 1e-9, 'm');
+  { const gr = (V) => Math.max(...V.slice(1).map((p, i) => Math.abs(p[1] - V[i][1]) / (p[0] - V[i][0]))); checkTrue(`Grade tidak naik karena penggabungan (${(gr(V0) * 100).toFixed(1)} % → ${(gr(V1) * 100).toFixed(1)} %)`, gr(V1) <= gr(V0) + 1e-9); }
+  { const vp = RE.vcProfile(V1, K, 15); let flips = 0, last = 0; for (let x = 0; x < 600; x += 5) { const g = vp.zAt(x + 5) - vp.zAt(x), sg = Math.abs(g) < 1e-4 ? 0 : Math.sign(g); if (sg && last && sg !== last) flips++; if (sg) last = sg; } checkTrue(`Profil hasil tanpa naik-turun pendek (${flips} pembalikan grade)`, flips === 0); }
+
+  // (b) alokasi terdekat: penampang sama dulu, lalu jarak terpendek; di luar dmax → borrow / buangan
+  { const al = RE.allocateNearest([0, 50, 100, 400], [100, 0, 30, 0], [0, 60, 10, 60], { swell: 1, dmax: 250 });
+    check('Galian sta 100 dipakai di penampang sama dulu', 10, al.moves.find(m => m.from === 2 && m.to === 2)?.v ?? 0, 1e-9, 'm³');
+    check('Timbunan sta 50 dari galian terdekat (sta 100 sisa 20 + sta 0 40)', 60, al.moves.filter(m => m.to === 1).reduce((a, m) => a + m.v, 0), 1e-9, 'm³');
+    check('Timbunan sta 400 di luar 250 m dari sisa galian → borrow', 60, al.borrowTot, 1e-9, 'm³'); check('Sisa galian (buangan)', 60, al.wasteTot, 1e-9, 'm³'); }
+
+  // (c) lereng samping 70 % dengan punggungan & lembah: profil utamakan tanah asli vs optimal lama
+  { const W = 20, zA = (x, y) => 600 + 0.06 * x + 12 * Math.sin(x / 60) + 4 * Math.sin(x / 19) + 0.7 * y;
+    const AL = RE.fitAlignment([[0, 0], [1500, 0]], 40, { Rmin: 40 }), Ss = []; for (let s = 0; s < AL.length; s += 5) Ss.push(s); Ss.push(AL.length);
+    const zg = Ss.map(s => zA(s, 0)), o = { G: 0.10, zs: zg[0], ze: zg.at(-1), W, aCut: 60, aFill: 37, xs: RE.crossSlopes(AL, Ss, zA, W), maxD: 150, fbEdge: 5 };
+    const edge = (Z) => { let L = 0; for (let i = 0; i < Ss.length; i++) if (Z[i] - zA(Ss[i], -(W / 2 + 5)) > 0.3) L += 5; return L; };
+    const Z0 = RE.optimizeProfile(Ss, zg, o), Z1 = RE.cutFirstProfile(Ss, zg, o, { swell: 1.2, dmax: 250 });
+    checkTrue(`Full bench: tepi luar di atas tanah pada lereng 70 % berkurang (${edge(Z0)} m → ${edge(Z1)} m)`, edge(Z1) < 0.5 * edge(Z0));
+    checkTrue(`Timbunan berkurang (${Math.round(Z0.fill)} → ${Math.round(Z1.fill)} m³)`, Z1.fill < Z0.fill);
+    checkTrue(`Alokasi terdekat ada (${Z1.alloc.moves.length} pemindahan, borrow ${Math.round(Z1.alloc.borrowTot)} m³, iterasi ${Z1.iters})`, Z1.alloc && Z1.iters >= 1);
+    let gm = 0; for (let i = 1; i < Ss.length; i++) gm = Math.max(gm, Math.abs(Z1[i] - Z1[i - 1]) / (Ss[i] - Ss[i - 1])); checkTrue(`Grade ≤ 10 % (${(gm * 100).toFixed(2)} %)`, gm <= 0.10 + 1e-6); }
+
+  // (d) geser ke bukit: tanah naik 70 % ke kiri, jalan 3 m di atas tanah di as → digeser ke kiri sampai tepi kanan di tanah
+  { const W = 20, zH = (x, y) => 100 + 0.7 * y, AL = RE.fitAlignment([[0, 0], [600, 0]], 40, { Rmin: 40 });
+    const H1 = RE.hillShift(AL, () => 103, zH, { W, edge: 0, maxShift: 30, slope: 0.55, taper: 60 }), mid = H1.off[Math.round(H1.off.length / 2)];
+    checkTrue(`Geser ke arah bukit (kiri, +) sejauh yang dibutuhkan (${mid.toFixed(1)} m ≥ 14,6 m)`, mid >= 14.6 - 1e-6 && mid <= 16);
+    checkTrue('Ujung awal & akhir tidak bergeser', Math.abs(H1.off[0]) < 1e-9 && Math.abs(H1.off.at(-1)) < 1e-9);
+    const H2 = RE.hillShift(AL, () => 103, zH, { W, edge: 0, maxShift: 10, slope: 0.55 });
+    checkTrue(`Batas geser dipatuhi & stasiun yang belum cukup dilaporkan (maks ${H2.max.toFixed(1)} m, ${H2.partial} stasiun)`, H2.max <= 10 + 1e-9 && H2.partial > 0);
+    const H3 = RE.hillShift(AL, () => 92, zH, { W, edge: 0, maxShift: 30 }); checkTrue('Jalan di galian penuh (tepi bawah di tanah): tidak digeser', H3.n === 0); }
+
+  // (e) tanggul trapesium: tinggi, lebar atas, lebar bawah / kemiringan
+  { const g1 = RE.bundGeom(2, { top: 1, a: 33.69 }); check('Lebar bawah dari kemiringan (1 + 2·2/tan 33,69°)', 7, g1.base, 0.01, 'm');
+    const g2 = RE.bundGeom(2, { top: 1, base: 5 }); check('Kemiringan dari lebar bawah (atan(2/2))', 45, g2.a, 1e-6, '°');
+    checkTrue('Lebar bawah ≤ lebar atas → ditandai, pakai kemiringan', RE.bundGeom(2, { top: 3, base: 2, a: 45 }).bad && Math.abs(RE.bundGeom(2, { top: 3, base: 2, a: 45 }).base - 7) < 1e-9);
+    checkTrue('Default (tanpa lebar atas) = tanggul segitiga lama 1 : 1,5', Math.abs(RE.bundGeom(1.35, {}).m - 1.5) < 1e-3 && RE.bundGeom(1.35, {}).top === 0);
+    const P = RE.designParams({ vehicle: 'hd785', speed: 30 }), zG = (x, y) => 100 + 0.45 * y + 3 * Math.sin(x / 23) + 1.5 * Math.cos(y / 17);
+    const AL = RE.fitAlignment([[0, 0], [300, 0], [450, 120]], 40, { Rmin: 40 }), g = RE.bundGeom(2, { top: 1.5, a: 40 });
+    const T = { W: 20, bund: 'both', bundH: 2, bundM: g.m, bundTop: g.top, ditch: 'none', cut: { rows: [{ h: 10, a: 60, w: 5 }] }, fill: { rows: [{ h: 10, a: 37, w: 5 }] }, maxD: 120 };
+    const C = RE.buildCorridor({ AL, zAt: zG, P, T, profile: (s) => 100 + 0.08 * s, interval: 5 });
+    const sec0 = C.stations[20].sec, L = sec0.line, e = L.find(p => p.code === 'EOP' && p.u > 0), b1 = L.find(p => p.code === 'BUND' && p.u > 0), b2 = L.find(p => p.code === 'BUNDT' && p.u > 0), bo = L.find(p => p.code === 'BUNDO' && p.u > 0);
+    checkTrue('Penampang: EOP → BUND → BUNDT → BUNDO', !!(e && b1 && b2 && bo));
+    if (e && b1 && b2 && bo) { check('Lebar atas tanggul', 1.5, b2.u - b1.u, 1e-9, 'm'); check('Lebar bawah tanggul', g.base, bo.u - e.u, 1e-9, 'm'); check('Tinggi tanggul', 2, b1.z - e.z, 1e-9, 'm'); }
+    checkTrue('String puncak luar tanggul (BUNDT) dibuat', C.feats.some(f => /^BUNDT_/.test(f.code)));
+    const tin = RE.corridorTIN(C.feats, C); checkTrue(`DTM desain dengan tanggul trapesium tanpa breakline bersilangan (${tin.errors.length} galat)`, tin.errors.length === 0); }
+}
+
 const pass = R.filter(r => r.ok).length;
 const fmtN = (v) => typeof v === 'number' ? (Math.abs(v) >= 1e6 ? v.toFixed(3) : +v.toPrecision(12)).toString() : String(v);
 let md = `# Laporan uji akurasi MineGeo\n\nTanggal: ${new Date().toISOString().slice(0, 10)} • ${pass}/${R.length} uji lulus\n\n`;

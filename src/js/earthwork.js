@@ -30,7 +30,9 @@ export const EW_DEF = {
   clsBench: 55,      // batas (%) galian penuh → wajib angkut
   keySlope: 20,      // tanah asli lebih curam dari ini (%) di bawah timbunan → wajib undakan kunci (benching / keyway)
   factor: null,      // galian bank → timbunan padat (kosong = faktor kembang profil)
-  cutHmax: 30        // tinggi lereng galian di atas ini (m) → perlu kajian geoteknik lereng galian
+  cutHmax: 30,       // tinggi lereng galian di atas ini (m) → perlu kajian geoteknik lereng galian
+  nearest: false,    // profil 'utamakan tanah asli': timbunan hanya dari galian jalan terdekat (tabel alokasi)
+  haulMax: 250       // jarak angkut maks galian → timbunan untuk alokasi terdekat (m)
 };
 
 export const waterK = (w) => (w === 'sat' ? (20 - 9.81) / 20 : 1);
@@ -62,6 +64,7 @@ export function runsOf(flags, S, gap = 1) {
 const lenOf = (runs, S, ds) => runs.reduce((t, r) => { let L = 0; for (let i = r.i0; i <= r.i1; i++) L += ds[i]; return t + L; }, 0);
 export const fmtRuns = (runs, max = 6) => runs.slice(0, max).map(r => (Math.abs(r.s1 - r.s0) < 0.5 ? `${r.s0.toFixed(0)}` : `${r.s0.toFixed(0)}–${r.s1.toFixed(0)}`)).join(', ') + (runs.length > max ? `, … (+${runs.length - max})` : '');
 import { trS, numLoc } from './i18n.js';
+import { allocateNearest } from './roadeng.js';
 const n0 = (v) => Math.round(v).toLocaleString(numLoc());
 const n1 = (v, d = 1) => (+v).toLocaleString(numLoc(), { minimumFractionDigits: d, maximumFractionDigits: d });
 
@@ -138,6 +141,12 @@ export function analyzeEarthwork(C, T, opt = {}, swell = 1) {
   let waste = 0, wasteNoSite = 0, borrow = 0; const noSite = rows.map(() => false), short = rows.map(() => false);
   for (let i = 0; i < n; i++) { if (rem[i] > 1e-6) { if (site[i] && site[i].d <= o.push + 1e-6) waste += rem[i]; else { wasteNoSite += rem[i]; noSite[i] = rem[i] > 0.5 * Math.max(1, ds[i]); } } if (need[i] > 1e-6) { borrow += need[i]; short[i] = need[i] > 0.5 * Math.max(1, ds[i]); } }
   const local = { usedSame, usedPush, waste, wasteNoSite, borrow, rem, need, site };
+  // ---- timbunan hanya dari galian jalan, terdekat dulu (≤ haulMax) — tabel alokasi per bagian timbunan ----
+  let near = null;
+  if (o.nearest) {
+    const al = allocateNearest(S, rows.map(r => r.cutV), fillN, { swell: f, dmax: o.haulMax });
+    near = { ...al, table: allocTable(S, ds, fillN, al), same: al.moves.reduce((a, m) => a + (m.from === m.to ? m.v : 0), 0) };
+  }
   // ---- panjang per kelas / zona ----
   const len = (fl) => rows.reduce((a, r, i) => a + (fl(r, i) ? ds[i] : 0), 0);
   const classes = { bal: len(r => r.cls === 'bal'), bench: len(r => r.cls === 'bench'), haul: len(r => r.cls === 'haul'), none: len(r => r.cls == null) };
@@ -149,6 +158,7 @@ export function analyzeEarthwork(C, T, opt = {}, swell = 1) {
     ['angkut', o.haul === 'none' ? 'error' : 'info', `Lereng samping > ${o.clsBench} % — galian penuh, sisa galian wajib diangkut`, (r) => r.cls === 'haul'],
     ['buang', o.haul === 'none' ? 'error' : 'info', `Sisa galian tanpa tempat buang stabil dalam ${n0(o.push)} m`, (r, i) => noSite[i]],
     ['kurang', o.haul === 'none' ? 'warn' : 'info', `Timbunan tanpa sumber galian dalam ${n0(o.push)} m`, (r, i) => short[i]],
+    ['tanpasumber', 'warn', `Timbunan tanpa sumber galian jalan dalam ${n0(o.haulMax)} m`, (r, i) => !!near && near.borrow[i] > 0.5 * Math.max(1, ds[i])],
     ['dinding', 'warn', 'Perbaikan otomatis: dinding penahan / timbunan batu', (r) => r.wall]
   ];
   const zones = zdef.map(([kind, level, label, fn]) => { const runs = runsOf(rows.map((r, i) => !!fn(r, i)), S, 2); return { kind, level, label: trS(label), runs, length: lenOf(runs, S, ds) }; }).filter(z => z.runs.length);
@@ -171,6 +181,10 @@ export function analyzeEarthwork(C, T, opt = {}, swell = 1) {
   } else {
     add('info', 'angkut', `Dengan alat angkut: volume seimbang ${n0(Math.min(totCutE, totFillN))} m³, jarak angkut rata-rata ±${n0(bal.avgHaul)} m (garis seimbang mass haul); ${bal.net > 0 ? `buangan ke disposal ${n0(bal.net)} m³` : `borrow ${n0(-bal.net)} m³`}.`);
   }
+  if (near) {
+    const zt = Z('tanpasumber');
+    add(near.borrowTot > 1 ? 'warn' : 'ok', 'terdekat', `Timbunan hanya dari galian jalan (terdekat dulu, ≤ ${n0(o.haulMax)} m): ${n0(near.same)} m³ dari galian di penampang yang sama, ${n0(near.used - near.same)} m³ dipindah dari galian terdekat (jarak rata-rata ±${n0(near.avgD)} m)${near.borrowTot > 1 ? trS(`; ${n0(near.borrowTot)} m³ timbunan TIDAK punya sumber galian jalan (sta ${fmtRuns(zt?.runs || [])}) — turunkan profil / geser jalan ke bukit di sana`) : trS('; semua timbunan terpenuhi dari galian jalan')}; sisa galian ${n0(near.wasteTot)} m³ bank.`);
+  }
   if (rows.some(r => r.cutH > o.cutHmax)) { const cr = runsOf(rows.map(r => r.cutH > o.cutHmax), S, 2); add('warn', 'galian', `Lereng galian lebih tinggi dari ${o.cutHmax} m (maks ${n1(Math.max(...rows.map(r => r.cutH)), 1)} m) di sta ${fmtRuns(cr)} — kestabilan galian bergantung massa batuan; perlu kajian geoteknik lereng galian.`); }
   if (Z('dinding')) add('warn', 'dinding', `Perbaikan otomatis membuat dinding penahan / timbunan batu sepanjang ${n0(Z('dinding').length)} m (sta ${fmtRuns(Z('dinding').runs)}) — ini MENGUBAH lereng dari parameter Anda; struktur ini perlu desain tersendiri.`);
   // ---- putusan ----
@@ -178,7 +192,20 @@ export function analyzeEarthwork(C, T, opt = {}, swell = 1) {
   const verdict = o.haul === 'none'
     ? (blockers.length ? { ok: false, text: trS(`TIDAK BISA dikerjakan sepenuhnya dengan dozer saja: ${blockers.map(z => `${z.label.charAt(0).toLowerCase() + z.label.slice(1)} ${n0(z.length)} m`).join('; ')}.`) } : { ok: true, text: trS('Bisa dikerjakan dengan dozer saja: semua lereng bertemu tanah, alas timbunan stabil, sisa galian punya tempat buang dalam jarak dorong.') })
     : (blockers.length ? { ok: false, text: trS(`Ada bagian yang tidak bisa dibangun / tidak stabil: ${blockers.map(z => `${z.label.charAt(0).toLowerCase() + z.label.slice(1)} ${n0(z.length)} m`).join('; ')}.`) } : { ok: true, text: trS('Bisa dikerjakan dengan alat angkut: semua lereng bertemu tanah dan alas timbunan stabil.') });
-  return { opt: o, k, rows, S, ds, bal, local, classes, zones, findings: F, verdict, fillA, cutA, fsSingle, fsOverall, aSpoil };
+  return { opt: o, k, rows, S, ds, bal, local, near, classes, zones, findings: F, verdict, fillA, cutA, fsSingle, fsOverall, aSpoil };
+}
+
+// tabel alokasi: bagian timbunan berurutan (runs) → volume, sumber galian (rentang sta), jarak rata-rata, kekurangan
+export function allocTable(S, ds, fillN, al) {
+  const runs = runsOf(fillN.map((v, i) => v > 0.5 * Math.max(1, ds[i])), S, 2), out = [];
+  for (const r of runs) {
+    const inR = (i) => S[i] >= r.s0 - 1e-6 && S[i] <= r.s1 + 1e-6;
+    let v = 0, dv = 0, s0 = Infinity, s1 = -Infinity, fv = 0, bw = 0;
+    for (const m of al.moves) if (inR(m.to)) { v += m.v; dv += m.v * m.d; s0 = Math.min(s0, S[m.from]); s1 = Math.max(s1, S[m.from]); }
+    for (let i = 0; i < S.length; i++) if (inR(i)) { fv += fillN[i]; bw += al.borrow[i]; }
+    out.push({ s0: r.s0, s1: r.s1, fill: fv, v, src0: isFinite(s0) ? s0 : null, src1: isFinite(s1) ? s1 : null, avgD: v > 0 ? dv / v : 0, borrow: bw });
+  }
+  return out;
 }
 
 // profil tanpa timbunan: batas atas Z tiap stasiun = tanah terendah di zona jalan (± W/2 + tepi tanggul) dikurangi

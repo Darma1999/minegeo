@@ -1,6 +1,6 @@
 # Laporan uji akurasi MineGeo
 
-Tanggal: 2026-12-12 • 670/670 uji lulus
+Tanggal: 2026-12-12 • 698/698 uji lulus
 
 Setiap uji membandingkan hasil MineGeo dengan nilai teoretis yang diketahui pasti (rumus geometri, bidang analitik, nilai referensi UTM). Koordinat uji memakai angka UTM besar (E 538.000, N 9.935.000) untuk memastikan tidak ada kehilangan presisi.
 
@@ -35,7 +35,7 @@ Setiap uji membandingkan hasil MineGeo dengan nilai teoretis yang diketahui past
 
 | Uji | Nilai seharusnya | Hasil MineGeo | Deviasi | Toleransi | Status |
 |---|---|---|---|---|---|
-| Interpolasi Z pada bidang (200 titik acak, deviasi maks) | 0 m | 5.54223333893e-13 m | 5.5e-13 | 0.000001 | ✅ lulus |
+| Interpolasi Z pada bidang (200 titik acak, deviasi maks) | 0 m | 5.68434188608e-13 m | 5.7e-13 | 0.000001 | ✅ lulus |
 | Z sepanjang breakline crest (deviasi maks) | 0 m | 0 m | 0.0e+0 | 0.000001 | ✅ lulus |
 | Sisi segitiga yang memotong breakline | 0 buah | 0 buah | 0.0e+0 | 0 | ✅ lulus |
 | Persilangan breakline beda Z terdeteksi sebagai error | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
@@ -48,7 +48,7 @@ Setiap uji membandingkan hasil MineGeo dengan nilai teoretis yang diketahui past
 | Penyederhanaan 5 cm: vertex berkurang, bentuk menyimpang < 5 cm | benar 208 → 64 | benar 208 → 64 | 0.0e+0 | 0 | ✅ lulus |
 | Batas polygon: kontur tertutup terpotong jadi 1 busur di dalam batas | benar 1 | benar 1 | 0.0e+0 | 0 | ✅ lulus |
 | Panjang busur setengah lingkaran r 20 m | 62.8318530718 m | 62.8224029779 m | 9.5e-3 | 0.5 | ✅ lulus |
-| Kontur 500 rb segitiga, 99 level < 4 dtk (0.39 dtk) | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| Kontur 500 rb segitiga, 99 level < 4 dtk (0.23 dtk) | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
 
 ## 4. Volume (metode eksak segitiga TIN)
 
@@ -929,3 +929,36 @@ Setiap uji membandingkan hasil MineGeo dengan nilai teoretis yang diketahui past
 | Elevasi tetap pada jalan naik-turun: garis jenjang menyerong terukur (46 % panjang timbunan > 10°, persentil 95 27.4°) | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
 | Serong 30°: muka timbunan 34° sebenarnya | 37.9134324606 ° | 37.9134324606 ° | 0.0e+0 | 1e-9 | ✅ lulus |
 | Serong 30°: berm 3 m sebenarnya | 2.59807621135 m | 2.59807621135 m | 0.0e+0 | 1e-9 | ✅ lulus |
+
+## 52. Desain jalan: profil K wajib, utamakan tanah asli (full bench, timbunan dari galian terdekat), geser ke bukit, tanggul trapesium
+
+| Uji | Nilai seharusnya | Hasil MineGeo | Deviasi | Toleransi | Status |
+|---|---|---|---|---|---|
+| Sebelum: lengkung dipendekkan (29 dari 29 PVI) | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| Sesudah fitVerticalK: semua lengkung memenuhi K (0 dipendekkan, 29 → 7 PVI) | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| Ujung awal profil tetap | 100 m | 100 m | 0.0e+0 | 1e-9 | ✅ lulus |
+| Ujung akhir profil tetap | 148 m | 148 m | 0.0e+0 | 1e-9 | ✅ lulus |
+| Grade tidak naik karena penggabungan (20.0 % → 14.0 %) | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| Profil hasil tanpa naik-turun pendek (0 pembalikan grade) | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| Galian sta 100 dipakai di penampang sama dulu | 10 m³ | 10 m³ | 0.0e+0 | 1e-9 | ✅ lulus |
+| Timbunan sta 50 dari galian terdekat (sta 100 sisa 20 + sta 0 40) | 60 m³ | 60 m³ | 0.0e+0 | 1e-9 | ✅ lulus |
+| Timbunan sta 400 di luar 250 m dari sisa galian → borrow | 60 m³ | 60 m³ | 0.0e+0 | 1e-9 | ✅ lulus |
+| Sisa galian (buangan) | 60 m³ | 60 m³ | 0.0e+0 | 1e-9 | ✅ lulus |
+| Full bench: tepi luar di atas tanah pada lereng 70 % berkurang (940 m → 255 m) | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| Timbunan berkurang (241405 → 153423 m³) | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| Alokasi terdekat ada (88 pemindahan, borrow 14586 m³, iterasi 7) | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| Grade ≤ 10 % (9.57 %) | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| Geser ke arah bukit (kiri, +) sejauh yang dibutuhkan (15.0 m ≥ 14,6 m) | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| Ujung awal & akhir tidak bergeser | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| Batas geser dipatuhi & stasiun yang belum cukup dilaporkan (maks 10.0 m, 121 stasiun) | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| Jalan di galian penuh (tepi bawah di tanah): tidak digeser | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| Lebar bawah dari kemiringan (1 + 2·2/tan 33,69°) | 7 m | 7.00001532119 m | 1.5e-5 | 0.01 | ✅ lulus |
+| Kemiringan dari lebar bawah (atan(2/2)) | 45 ° | 45 ° | 0.0e+0 | 0.000001 | ✅ lulus |
+| Lebar bawah ≤ lebar atas → ditandai, pakai kemiringan | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| Default (tanpa lebar atas) = tanggul segitiga lama 1 : 1,5 | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| Penampang: EOP → BUND → BUNDT → BUNDO | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| Lebar atas tanggul | 1.5 m | 1.5 m | 0.0e+0 | 1e-9 | ✅ lulus |
+| Lebar bawah tanggul | 6.26701437038 m | 6.26701437038 m | 1.8e-15 | 1e-9 | ✅ lulus |
+| Tinggi tanggul | 2 m | 2 m | 0.0e+0 | 1e-9 | ✅ lulus |
+| String puncak luar tanggul (BUNDT) dibuat | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| DTM desain dengan tanggul trapesium tanpa breakline bersilangan (0 galat) | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
