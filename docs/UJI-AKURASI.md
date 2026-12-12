@@ -1,6 +1,6 @@
 # Laporan uji akurasi MineGeo
 
-Tanggal: 2026-12-12 • 768/768 uji lulus
+Tanggal: 2026-12-12 • 776/776 uji lulus
 
 Setiap uji membandingkan hasil MineGeo dengan nilai teoretis yang diketahui pasti (rumus geometri, bidang analitik, nilai referensi UTM). Koordinat uji memakai angka UTM besar (E 538.000, N 9.935.000) untuk memastikan tidak ada kehilangan presisi.
 
@@ -48,7 +48,7 @@ Setiap uji membandingkan hasil MineGeo dengan nilai teoretis yang diketahui past
 | Penyederhanaan 5 cm: vertex berkurang, bentuk menyimpang < 5 cm | benar 208 → 64 | benar 208 → 64 | 0.0e+0 | 0 | ✅ lulus |
 | Batas polygon: kontur tertutup terpotong jadi 1 busur di dalam batas | benar 1 | benar 1 | 0.0e+0 | 0 | ✅ lulus |
 | Panjang busur setengah lingkaran r 20 m | 62.8318530718 m | 62.8224029779 m | 9.5e-3 | 0.5 | ✅ lulus |
-| Kontur 500 rb segitiga, 99 level < 4 dtk (0.47 dtk) | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| Kontur 500 rb segitiga, 99 level < 4 dtk (0.36 dtk) | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
 
 ## 4. Volume (metode eksak segitiga TIN)
 
@@ -1047,3 +1047,16 @@ Setiap uji membandingkan hasil MineGeo dengan nilai teoretis yang diketahui past
 | Kotak 2× lebih besar → teks 2× | 2  | 2  | 0.0e+0 | 1e-12 | ✅ lulus |
 | Teks proporsional mati → ×1 | 1  | 1  | 0.0e+0 | 0 | ✅ lulus |
 | Label lama tanpa opsi → tetap ×1 | 1  | 1  | 0.0e+0 | 0 | ✅ lulus |
+
+## 56. DTM akhir (topo + desain jalan): garis situasi topo tetap utuh, desain persis, jaring valid
+
+| Uji | Nilai seharusnya | Hasil MineGeo | Deviasi | Toleransi | Status |
+|---|---|---|---|---|---|
+| DTM akhir tanpa galat breakline (0) | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| Segitiga topo asli di luar desain dipakai apa adanya (1704 dari 1991) | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| Ruas garis situasi di luar desain yang hilang (dari 891) | 0  | 0  | 0.0e+0 | 0 | ✅ lulus |
+| Z di luar desain (≥ 20 m dari tepi, 5872 titik) = topo asli | 0 m | 1.42108547152e-14 m | 1.4e-14 | 1e-9 | ✅ lulus |
+| Z 3–20 m dari tepi desain sama dengan topo (≤ 1 cm) pada 606/612 titik (sisa: titik desain yang tidak tepat di tanah, mis. ujung jalan) | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| Z di dalam desain (segitiga yang tidak menempel tepi, 627 titik) = DTM desain | 0 m | 0 m | 0.0e+0 | 1e-9 | ✅ lulus |
+| Jaring valid: 0 segitiga gepeng, 0 sisi dipakai > 2 segitiga | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| Luas DTM akhir = luas topo + desain di luar topo (tanpa tumpang-tindih / lubang) | 299799.190928 m² | 299799.190928 m² | 9.9e-10 | 0.5 | ✅ lulus |

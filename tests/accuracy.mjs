@@ -2035,6 +2035,48 @@ sec('55. Laporan grade jalan & tata letak: ruas grade, panjang per kelas, tanjak
   const lab = LT.makeItem('label', { w: 50, h: 10 }); check('Label lama tanpa opsi → tetap ×1', 1, LT.kText(lab), 0);
 }
 
+sec('56. DTM akhir (topo + desain jalan): garis situasi topo tetap utuh, desain persis, jaring valid');
+{
+  // situasi tambang lama: jenjang 10 m (muka 68°), garis crest / toe dengan titik tiap 15 m sebagai breakline
+  const zF = (x, y) => { const b = 100 + 0.25 * y + 4 * Math.sin(x / 50), k = Math.floor(b / 10), r = b - 10 * k; return 10 * k + (r < 6 ? 0 : (r - 6) * 2.5); };
+  const sit = [];
+  for (let k = 9; k <= 19; k++) for (const lev of [10 * k + 6, 10 * k + 10 - 1e-6]) { const pts = []; for (let x = -100; x <= 700; x += 15) { let lo = -200, hi = 400; for (let i = 0; i < 50; i++) { const m = (lo + hi) / 2; (100 + 0.25 * m + 4 * Math.sin(x / 50) < lev ? (lo = m) : (hi = m)); } const y = (lo + hi) / 2; if (y > -150 && y < 350) pts.push([x, y, zF(x, y + (lev % 10 > 9 ? -1e-6 : 1e-6))]); } if (pts.length > 2) sit.push({ pts, closed: false, hard: true }); }
+  const T0 = buildCDT([], sit, { ztol: 0.01 }), topo = { pts: T0.pts, tris: T0.tris }, ix = new G.TinIndex(topo);
+  const P = RE.designParams({ vehicle: 'hd785', speed: 30 }), AL = RE.fitAlignment([[0, 60], [300, 90], [600, 70]], 50, {});
+  const vp = RE.vcProfile([[0, 116], [300, 126], [AL.length, 120]], { crest: 10, sag: 10 }, 10);
+  const C = RE.buildCorridor({ AL, zAt: (x, y) => ix.zAt(x, y), P, T: { W: 20, bund: 'none', bundH: 0, ditch: 'none', cut: { rows: [{ h: 10, a: 70, w: 5 }] }, fill: { rows: [{ h: 10, a: 37, w: 5 }] }, maxD: 120 }, profile: vp.zAt, interval: 20 });
+  const M = RE.mergedTIN(C.feats, C, topo), D = RE.corridorTIN(C.feats, C), mix = new G.TinIndex(M), dix = new G.TinIndex(D);
+  checkTrue(`DTM akhir tanpa galat breakline (${M.errors.length})`, M.errors.length === 0);
+  checkTrue(`Segitiga topo asli di luar desain dipakai apa adanya (${M.keptTopo} dari ${topo.tris.length / 3})`, M.keptTopo > 0.8 * topo.tris.length / 3);
+  // garis situasi di luar desain (tidak memotong tepi desain) tetap jadi sisi segitiga
+  const key = (p) => p[0].toFixed(3) + ',' + p[1].toFixed(3), EM = new Set(), ET = new Set();
+  for (const [Q, ES] of [[M, EM], [topo, ET]]) for (let i = 0; i < Q.tris.length; i += 3) for (let k = 0; k < 3; k++) { const a = key(Q.pts[Q.tris[i + k]]), b = key(Q.pts[Q.tris[i + (k + 1) % 3]]); ES.add(a + '|' + b); ES.add(b + '|' + a); }
+  const own = new Map(), k2 = (i, j) => (i < j ? i + ',' + j : j + ',' + i); for (let t = 0; t < D.tris.length; t += 3) for (let k = 0; k < 3; k++) { const kk = k2(D.tris[t + k], D.tris[t + (k + 1) % 3]); own.set(kk, (own.get(kk) || 0) + 1); }
+  const bd = [...own].filter(([, c]) => c === 1).map(([kk]) => kk.split(',').map(Number)).map(([i, j]) => [D.pts[i], D.pts[j]]);
+  const o = (a, b, c) => (b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0]), X = (p, q, a, b) => o(p, q, a) * o(p, q, b) <= 0 && o(a, b, p) * o(a, b, q) <= 0;
+  const dB = (x, y) => { let m = 1e9; for (const [a, b] of bd) { const dx = b[0] - a[0], dy = b[1] - a[1], L = dx * dx + dy * dy, t = L ? Math.max(0, Math.min(1, ((x - a[0]) * dx + (y - a[1]) * dy) / L)) : 0; m = Math.min(m, Math.hypot(a[0] + t * dx - x, a[1] + t * dy - y)); } return m; };
+  let segs = 0, lost = 0; for (const l of sit) for (let i = 0; i + 1 < l.pts.length; i++) { const a = l.pts[i], b = l.pts[i + 1]; if (!ET.has(key(a) + '|' + key(b)) || dix.zAt(a[0], a[1]) != null || dix.zAt(b[0], b[1]) != null || bd.some(([p, q]) => X(p, q, a, b))) continue; segs++; if (!EM.has(key(a) + '|' + key(b))) lost++; }
+  check(`Ruas garis situasi di luar desain yang hilang (dari ${segs})`, 0, lost, 0);
+  // Z: di luar desain ≥ 20 m dari tepi = topo persis; di dalam desain ≥ 1 m dari tepi = DTM desain persis
+  // segitiga desain yang menempel tepi (titik potong di tepinya diberi Z tanah asli tepat) dikecualikan dari uji "persis"
+  const bT = new Set(); for (let t = 0; t < D.tris.length; t += 3) for (let k = 0; k < 3; k++) if (own.get(k2(D.tris[t + k], D.tris[t + (k + 1) % 3])) === 1) bT.add(t);
+  const edgeTri = (x, y) => { for (const t of bT) { const a = D.pts[D.tris[t]], b = D.pts[D.tris[t + 1]], c = D.pts[D.tris[t + 2]], d1 = o(a, b, [x, y]), d2 = o(b, c, [x, y]), d3 = o(c, a, [x, y]); if ((d1 >= 0 && d2 >= 0 && d3 >= 0) || (d1 <= 0 && d2 <= 0 && d3 <= 0)) return true; } return false; };
+  let dOut = 0, nOut = 0, dIn = 0, nIn = 0, near3 = 0, near3ok = 0;
+  for (let x = -90; x <= 690; x += 6.7) for (let y = -140; y <= 340; y += 5.9) { const zm = mix.zAt(x, y); if (zm == null) continue; const zd = dix.zAt(x, y), e = dB(x, y);
+    if (zd == null) { const zt = ix.zAt(x, y); if (zt == null) continue; if (e >= 20) { nOut++; dOut = Math.max(dOut, Math.abs(zt - zm)); } else if (e >= 3) { near3++; if (Math.abs(zt - zm) <= 0.01) near3ok++; } }
+    else if (e >= 1 && !edgeTri(x, y)) { nIn++; dIn = Math.max(dIn, Math.abs(zd - zm)); } }
+  check(`Z di luar desain (≥ 20 m dari tepi, ${nOut} titik) = topo asli`, 0, dOut, 1e-9, 'm');
+  checkTrue(`Z 3–20 m dari tepi desain sama dengan topo (≤ 1 cm) pada ${near3ok}/${near3} titik (sisa: titik desain yang tidak tepat di tanah, mis. ujung jalan)`, near3ok >= 0.97 * near3);
+  check(`Z di dalam desain (segitiga yang tidak menempel tepi, ${nIn} titik) = DTM desain`, 0, dIn, 1e-9, 'm');
+  // jaring valid: tanpa segitiga gepeng, sisi dipakai ≤ 2 segitiga, tanpa tumpang-tindih
+  const ec = new Map(); let degen = 0; for (let i = 0; i < M.tris.length; i += 3) { const a = M.pts[M.tris[i]], b = M.pts[M.tris[i + 1]], c = M.pts[M.tris[i + 2]]; if (Math.abs(o(a, b, c)) < 2e-6) degen++; for (let k = 0; k < 3; k++) { const kk = k2(M.tris[i + k], M.tris[i + (k + 1) % 3]); ec.set(kk, (ec.get(kk) || 0) + 1); } }
+  const A = (Q) => { let s = 0; for (let i = 0; i < Q.tris.length; i += 3) s += Math.abs(o(Q.pts[Q.tris[i]], Q.pts[Q.tris[i + 1]], Q.pts[Q.tris[i + 2]])) / 2; return s; };
+  checkTrue(`Jaring valid: ${degen} segitiga gepeng, ${[...ec.values()].filter(c => c > 2).length} sisi dipakai > 2 segitiga`, degen === 0 && ![...ec.values()].some(c => c > 2));
+  // luas = luas topo + luas desain di luar cakupan topo (tanpa tumpang-tindih / lubang): bandingkan dengan luas cakupan topo ∪ desain
+  let aOut = 0; for (let i = 0; i < D.tris.length; i += 3) { const a = D.pts[D.tris[i]], b = D.pts[D.tris[i + 1]], c = D.pts[D.tris[i + 2]]; if (ix.zAt((a[0] + b[0] + c[0]) / 3, (a[1] + b[1] + c[1]) / 3) == null) aOut += Math.abs(o(a, b, c)) / 2; }
+  check('Luas DTM akhir = luas topo + desain di luar topo (tanpa tumpang-tindih / lubang)', A(topo) + aOut, A(M), 0.5, 'm²');
+}
+
 const pass = R.filter(r => r.ok).length;
 const fmtN = (v) => typeof v === 'number' ? (Math.abs(v) >= 1e6 ? v.toFixed(3) : +v.toPrecision(12)).toString() : String(v);
 let md = `# Laporan uji akurasi MineGeo\n\nTanggal: ${new Date().toISOString().slice(0, 10)} • ${pass}/${R.length} uji lulus\n\n`;

@@ -2263,16 +2263,95 @@ export function corridorTIN(feats, C = null) {
   return { pts: T.pts, tris, errors: T.errors };
 }
 
-// DTM AKHIR = topo di luar daerah yang diubah + desain di dalamnya (tanpa lubang, siap untuk volume / kontur / pit):
-// titik topo yang jatuh di daerah desain dibuang, garis desain + daylight jadi breakline, lalu dibatasi kulit topo asli
+// DTM AKHIR = topo di luar daerah desain + desain di dalamnya (tanpa lubang, siap untuk volume / kontur / pit).
+// Dulu hanya TITIK topo yang diambil lalu ditriangulasi ulang bersama garis desain: garis situasi topo (kontur, crest / toe,
+// jalan lama, breakline) hilang — titiknya tersambung sembarang sehingga permukaan di luar desain bergeser.
+// Sekarang seperti "paste surface": segitiga DESAIN dipakai persis (= DTM desain), segitiga TOPO yang tidak bersentuhan
+// dengan desain dipakai persis (garis situasi utuh), dan hanya celah di antaranya yang ditriangulasi dengan breakline:
+// tepi desain, tepi topo yang dipertahankan, sisi topo di celah, dan sisi topo yang terpotong tepi desain (dari ujung luar
+// sampai titik potong; Z titik potong = Z tepi desain). Titik potong di tepi desain memecah segitiga desain tanpa mengubah
+// bidangnya.
 export function mergedTIN(feats, C, topo) {
-  const lines = feats.filter(f => f.pts.length >= 2 && !/^WALL/.test(f.code)).map(f => ({ pts: f.pts.map(p => [p[0], p[1], p[2]]), closed: false, hard: true }));
-  const pts = []; for (const p of topo.pts) if (!C.inside(p[0], p[1])) pts.push([p[0], p[1], p[2]]);
-  const T = buildCDT(pts, lines, { ztol: 0.05 });
-  // buang segitiga di luar cakupan topo asli (CDT mengisi cekungan kulit luar) kecuali di daerah desain
-  const ix = new TinIndex(topo), keep = [];
-  for (let i = 0; i < T.tris.length; i += 3) { const a = T.pts[T.tris[i]], b = T.pts[T.tris[i + 1]], c = T.pts[T.tris[i + 2]], x = (a[0] + b[0] + c[0]) / 3, y = (a[1] + b[1] + c[1]) / 3; if (C.inside(x, y) || ix.zAt(x, y) != null) keep.push(T.tris[i], T.tris[i + 1], T.tris[i + 2]); }
-  return { pts: T.pts, tris: keep, errors: T.errors };
+  const D = corridorTIN(feats, C), DP = D.pts, DT = D.tris, P = topo.pts, Tt = topo.tris, nT = Tt.length / 3;
+  const dix = new TinIndex({ pts: DP, tris: DT }), ix = new TinIndex(topo);
+  // tepi daerah desain = sisi segitiga desain yang hanya dimiliki satu segitiga
+  const ND = DP.length + 1, ekD = (i, j) => (i < j ? i * ND + j : j * ND + i), own = new Map();
+  for (let t = 0; t < DT.length / 3; t++) for (let k = 0; k < 3; k++) { const key = ekD(DT[3 * t + k], DT[3 * t + (k + 1) % 3]); const o = own.get(key); own.set(key, o == null ? t : -1); }
+  const segs = []; for (const [key, t] of own) if (t >= 0) segs.push({ a: Math.floor(key / ND), b: key % ND, t });
+  let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+  for (const g of segs) for (const v of [DP[g.a], DP[g.b]]) { x0 = Math.min(x0, v[0]); y0 = Math.min(y0, v[1]); x1 = Math.max(x1, v[0]); y1 = Math.max(y1, v[1]); }
+  const cs = Math.max(2, Math.sqrt(Math.max(1, (x1 - x0) * (y1 - y0)) / Math.max(1, segs.length)) * 2), nx = Math.max(1, Math.ceil((x1 - x0) / cs) + 1), ny = Math.max(1, Math.ceil((y1 - y0) / cs) + 1);
+  const grid = new Map(), cellsOf = (ax, ay, bx, by, f) => { if (!segs.length) return; const i0 = Math.max(0, Math.floor((Math.min(ax, bx) - x0) / cs)), i1 = Math.min(nx - 1, Math.floor((Math.max(ax, bx) - x0) / cs)), j0 = Math.max(0, Math.floor((Math.min(ay, by) - y0) / cs)), j1 = Math.min(ny - 1, Math.floor((Math.max(ay, by) - y0) / cs)); for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) f(j * nx + i); };
+  segs.forEach((g, k) => cellsOf(DP[g.a][0], DP[g.a][1], DP[g.b][0], DP[g.b][1], (c) => { let L = grid.get(c); if (!L) grid.set(c, (L = [])); L.push(k); }));
+  const E = 1e-9, orient = (a, b, c) => (b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0]);
+  const segX = (p, q, a, b) => { const d1 = orient(p, q, a), d2 = orient(p, q, b), d3 = orient(a, b, p), d4 = orient(a, b, q); if (((d1 > E && d2 < -E) || (d1 < -E && d2 > E)) && ((d3 > E && d4 < -E) || (d3 < -E && d4 > E))) return true;
+    const on = (u, v, w, d) => Math.abs(d) <= E * Math.max(1, Math.hypot(v[0] - u[0], v[1] - u[1])) && Math.min(u[0], v[0]) - 1e-6 <= w[0] && w[0] <= Math.max(u[0], v[0]) + 1e-6 && Math.min(u[1], v[1]) - 1e-6 <= w[1] && w[1] <= Math.max(u[1], v[1]) + 1e-6;
+    return on(p, q, a, d1) || on(p, q, b, d2) || on(a, b, p, d3) || on(a, b, q, d4); };
+  const inTri = (p, a, b, c) => { const d1 = orient(a, b, p), d2 = orient(b, c, p), d3 = orient(c, a, p); return !((d1 < -E || d2 < -E || d3 < -E) && (d1 > E || d2 > E || d3 > E)); };
+  const near = (ax, ay, bx, by, f) => { const seen = new Set(); let stop = false; cellsOf(ax, ay, bx, by, (cell) => { if (stop) return; const L = grid.get(cell); if (L) for (const k of L) { if (seen.has(k)) continue; seen.add(k); if (f(k) === true) { stop = true; return; } } }); };
+  const hitDesign = (a, b, c) => { let hit = false; near(Math.min(a[0], b[0], c[0]), Math.min(a[1], b[1], c[1]), Math.max(a[0], b[0], c[0]), Math.max(a[1], b[1], c[1]), (k) => { const p = DP[segs[k].a], q = DP[segs[k].b]; if (inTri(p, a, b, c) || inTri(q, a, b, c) || segX(p, q, a, b) || segX(p, q, b, c) || segX(p, q, c, a)) return (hit = true); }); return hit; };
+  // 1) segitiga topo yang dipertahankan: tidak ada titik di daerah desain & tidak tersentuh tepi desain
+  const inP = new Uint8Array(P.length); for (let i = 0; i < P.length; i++) inP[i] = dix.zAt(P[i][0], P[i][1]) != null ? 1 : 0;
+  const keepT = new Uint8Array(nT);
+  for (let t = 0; t < nT; t++) { const ia = Tt[3 * t], ib = Tt[3 * t + 1], ic = Tt[3 * t + 2]; if (inP[ia] || inP[ib] || inP[ic]) continue; const a = P[ia], b = P[ib], c = P[ic];
+    if (dix.zAt((a[0] + b[0] + c[0]) / 3, (a[1] + b[1] + c[1]) / 3) != null) continue; if (hitDesign(a, b, c)) continue; keepT[t] = 1; }
+  const N = P.length + 1, ek = (i, j) => (i < j ? i * N + j : j * N + i), cnt = new Map();
+  for (let t = 0; t < nT; t++) if (keepT[t]) for (let k = 0; k < 3; k++) { const key = ek(Tt[3 * t + k], Tt[3 * t + (k + 1) % 3]); cnt.set(key, (cnt.get(key) || 0) + 1); }
+  const lines = []; const L2 = (a, b) => lines.push({ pts: [[a[0], a[1], a[2]], [b[0], b[1], b[2]]], closed: false, hard: true });
+  for (const [key, c] of cnt) if (c === 1) L2(P[Math.floor(key / N)], P[key % N]);          // tepi topo yang dipertahankan
+  // 2) sisi topo di celah: utuh bila tidak terpotong desain, atau dari ujung luar sampai titik potong pertama di tepi desain
+  const steiner = new Map(), ins = new Set();
+  // titik desain yang tepat di tanah asli (daylight); tepi desain di luar tanah (tepi jalan di ujung, engsel) memakai Z desain
+  const onG = DP.map(p => { const z = ix.zAt(p[0], p[1]); return z != null && Math.abs(z - p[2]) <= 0.05; });
+  const cross = (pa, pb) => { const X = []; near(pa[0], pa[1], pb[0], pb[1], (k) => { const p = DP[segs[k].a], q = DP[segs[k].b];
+      const dx = pb[0] - pa[0], dy = pb[1] - pa[1], ex = q[0] - p[0], ey = q[1] - p[1], den = dx * ey - dy * ex; if (Math.abs(den) < 1e-12) { if (segX(p, q, pa, pb)) X.push({ bad: true }); return; }
+      const t = ((p[0] - pa[0]) * ey - (p[1] - pa[1]) * ex) / den, u = ((p[0] - pa[0]) * dy - (p[1] - pa[1]) * dx) / den;
+      if (t >= -1e-9 && t <= 1 + 1e-9 && u >= -1e-9 && u <= 1 + 1e-9) X.push({ t, u: Math.min(1, Math.max(0, u)), k }); }); return X; };
+  for (let t = 0; t < nT; t++) if (!keepT[t]) for (let k = 0; k < 3; k++) { const i = Tt[3 * t + k], j = Tt[3 * t + (k + 1) % 3]; if (inP[i] && inP[j]) continue; const key = ek(i, j); if (cnt.has(key) || ins.has(key)) continue; ins.add(key);
+    const pa = P[i], pb = P[j], X = cross(pa, pb);
+    if (!X.length) { if (!inP[i] && !inP[j] && dix.zAt((pa[0] + pb[0]) / 2, (pa[1] + pb[1]) / 2) == null) L2(pa, pb); continue; }
+    if (X.some(x => x.bad)) continue;
+    const len = Math.hypot(pb[0] - pa[0], pb[1] - pa[1]);
+    const piece = (v, x, t0) => { if (Math.abs(x.t - t0) * len < 0.02) return; const g = segs[x.k], p = DP[g.a], q = DP[g.b];
+      if (x.u * Math.hypot(q[0] - p[0], q[1] - p[1]) < 0.02 || (1 - x.u) * Math.hypot(q[0] - p[0], q[1] - p[1]) < 0.02) { L2(v, x.u < 0.5 ? p : q); return; }   // dekat titik tepi desain → ke titik itu
+      const pt = [p[0] + (q[0] - p[0]) * x.u, p[1] + (q[1] - p[1]) * x.u, p[2] + (q[2] - p[2]) * x.u];
+      if (onG[g.a] && onG[g.b]) { const zg = ix.zAt(pt[0], pt[1]); if (zg != null) pt[2] = zg; }   // tepi di tanah (daylight): Z = tanah asli tepat
+      if (dix.zAt((v[0] + pt[0]) / 2, (v[1] + pt[1]) / 2) != null) return; L2(v, pt);
+      let A = steiner.get(x.k); if (!A) steiner.set(x.k, (A = [])); A.push({ u: x.u, p: pt }); };
+    if (!inP[i]) piece(pa, X.reduce((a, x) => (x.t < a.t ? x : a)), 0);
+    if (!inP[j]) piece(pb, X.reduce((a, x) => (x.t > a.t ? x : a)), 1); }
+  for (let k = 0; k < segs.length; k++) { const g = segs[k], A = (steiner.get(k) || []).sort((m, n) => m.u - n.u); lines.push({ pts: [DP[g.a], ...A.map(q => q.p), DP[g.b]].map(p => [p[0], p[1], p[2]]), closed: false, hard: true }); }   // tepi desain
+  const gapPts = []; const usedK = new Uint8Array(P.length); for (let t = 0; t < nT; t++) if (keepT[t]) { usedK[Tt[3 * t]] = 1; usedK[Tt[3 * t + 1]] = 1; usedK[Tt[3 * t + 2]] = 1; }
+  for (let i = 0; i < P.length; i++) if (!inP[i] && !usedK[i]) gapPts.push([P[i][0], P[i][1], P[i][2]]);
+  const G = buildCDT(gapPts, lines, { ztol: 0.05 });
+  // 3) rakit: titik digabung per XY (desain dulu, lalu topo, lalu celah)
+  const out = [], xy = new Map(), kxy = (p) => Math.round(p[0] * 1e4) + ',' + Math.round(p[1] * 1e4);
+  const add = (p) => { const k = kxy(p), e = xy.get(k); if (e != null) return e; out.push([p[0], p[1], p[2]]); xy.set(k, out.length - 1); return out.length - 1; };
+  const dmap = DP.map(p => add(p)), tris = [];
+  const kmap = new Int32Array(P.length).fill(-1); for (let t = 0; t < nT; t++) if (keepT[t]) for (let k = 0; k < 3; k++) { const v = Tt[3 * t + k]; if (kmap[v] < 0) kmap[v] = add(P[v]); tris.push(kmap[v]); }
+  const nKeep = tris.length / 3, kept = { pts: P, tris: [] }; for (let t = 0; t < nT; t++) if (keepT[t]) kept.tris.push(Tt[3 * t], Tt[3 * t + 1], Tt[3 * t + 2]);
+  const kix = new TinIndex(kept), gmap = new Int32Array(G.pts.length).fill(-1);
+  const gi = (v) => { if (gmap[v] < 0) { const p = G.pts[v], k = kxy(p); if (!xy.has(k)) {   // titik baru tepat di tepi desain → pecah segitiga desain
+        near(p[0] - 1e-6, p[1] - 1e-6, p[0] + 1e-6, p[1] + 1e-6, (s) => { const g = segs[s], a = DP[g.a], b = DP[g.b], L = Math.hypot(b[0] - a[0], b[1] - a[1]); if (L < 1e-9) return; const u = ((p[0] - a[0]) * (b[0] - a[0]) + (p[1] - a[1]) * (b[1] - a[1])) / (L * L);
+          if (u <= 1e-9 || u >= 1 - 1e-9 || Math.abs(orient(a, b, p)) / L > 1e-5) return; let A = steiner.get(s); if (A && A.some(q => Math.abs(q.p[0] - p[0]) < 1e-6 && Math.abs(q.p[1] - p[1]) < 1e-6)) return true; if (!A) steiner.set(s, (A = [])); A.push({ u, p: [p[0], p[1], p[2]] }); return true; }); }
+      gmap[v] = add(p); } return gmap[v]; };
+  for (let i = 0; i < G.tris.length; i += 3) { const a = G.pts[G.tris[i]], b = G.pts[G.tris[i + 1]], c = G.pts[G.tris[i + 2]], x = (a[0] + b[0] + c[0]) / 3, y = (a[1] + b[1] + c[1]) / 3;
+    if (dix.zAt(x, y) != null || kix.zAt(x, y) != null || ix.zAt(x, y) == null) continue;
+    const p = gi(G.tris[i]), q = gi(G.tris[i + 1]), r = gi(G.tris[i + 2]); if (p === q || q === r || p === r) continue; tris.push(p, q, r); }
+  const nGap = tris.length / 3 - nKeep;
+  // segitiga desain; yang tepinya mendapat titik potong dipecah (rekursif per sisi: kipas dari sudut seberang) — bidang sama
+  const onE = new Map(), eKey = (i, j) => (i < j ? i + ',' + j : j + ',' + i);
+  for (const [s, A] of steiner) { const g = segs[s], ia = dmap[g.a], ib = dmap[g.b], pts = [...new Set(A.sort((m, n) => m.u - n.u).map(q => add(q.p)))].filter(v => v !== ia && v !== ib); onE.set(eKey(ia, ib), { a: ia, list: pts }); }
+  const along = (i, j) => { const e = onE.get(eKey(i, j)); if (!e) return []; return e.a === i ? e.list : e.list.slice().reverse(); };
+  const splitTri = (a, b, c, depth) => {
+    for (const [p, q, r] of [[a, b, c], [b, c, a], [c, a, b]]) { const m = along(p, q); if (!m.length || depth > 3) continue;
+      const seq = [p, ...m, q]; for (let k = 0; k + 1 < seq.length; k++) splitTri(seq[k], seq[k + 1], r, depth + 1);   // sisi anak (titik, titik) tidak terpecah lagi
+      return; }
+    if (a !== b && b !== c && a !== c) tris.push(a, b, c); };
+  for (let t = 0; t < DT.length / 3; t++) { const a = dmap[DT[3 * t]], b = dmap[DT[3 * t + 1]], c = dmap[DT[3 * t + 2]];
+    if (!onE.has(eKey(a, b)) && !onE.has(eKey(b, c)) && !onE.has(eKey(c, a))) { tris.push(a, b, c); continue; }
+    splitTri(a, b, c, 0); }
+  return { pts: out, tris, errors: G.errors.concat(D.errors || []), keptTopo: nKeep, gapTris: nGap };
 }
 
 // =====================================================================================================
