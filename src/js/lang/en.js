@@ -2,6 +2,15 @@
 // Cek teks yang belum diterjemahkan: node scripts/i18n-extract.mjs en
 // pola teks campuran angka: [regex, pengganti]
 export const PATTERNS = [
+  // tambahan panel jalan — pola
+  // jenjang menyerong — tambahan — pola
+  // jenjang menyerong — pengaruh kestabilan — pola
+  [/^Garis\s+jenjang\s+(.*?)\s+menyerong\s+terhadap\s+jalan\s+\(jenjang\s+elevasi\s+tetap\s+pada\s+jalan\s+naik-turun\s+\/\s+menanjak\):\s+(.*?)\s+%\s+panjang\s+garis\s+>\s+10°,\s+95\s+%\s+di\s+bawah\s+(.*?)°\.\s+Muka\s+lereng\s+sebenarnya\s+(.*?)°\s+→\s+±(.*?)°(\S*)(.*?)\.\s+Pilih\s+elevasi\s+jenjang\s+"Ikut\s+elevasi\s+jalan"\s+agar\s+garis\s+sejajar\s+jalan\.$/, 'The $1 bench lines run skewed to the road (fixed-elevation benches on a road that goes up and down / climbs): $2 % of the line length > 10°, 95 % below $3°. Actual slope face $4° → ±$5°$6$7. Choose the bench elevation "Follow road elevation" so the lines run parallel to the road.', 1, 'naik-turun'],
+  [/^⚠\s+Jenjang\s+elevasi\s+tetap:\s+garis\s+jenjang\s+datar\s+mengikuti\s+kontur,\s+jadi\s+ikut\s+berkelok\s+bila\s+jalan\s+naik-turun\s+dan\s+menyerong\s+bila\s+jalan\s+menanjak\s+\(grade\s+sampai\s+(.*?)\s+%\)\s+—\s+geometri\s+jenjang\s+datar,\s+bukan\s+galat\.$/, '⚠ Fixed-elevation benches: flat bench lines follow the contours, so they wind where the road goes up and down and run skewed where the road climbs (grade up to $1 %) — this is the geometry of flat benches, not an error.', 1, 'naik-turun'],
+  [/^(.*?):\s+(.*?)\s+%\s+panjang\s+garis\s+menyerong\s+>\s+10°\s+\(95\s+%\s+di\s+bawah\s+(.*?)°\)\s+→\s+muka\s+(.*?)°\s+menjadi\s+±(.*?)°(.*?)$/, '$1: $2 % of the line length skewed > 10° (95 % below $3°) → face $4° becomes ±$5°$6', 1, 'menyerong'],
+  [/^melewati\s+φ\s+timbunan\s+(.*?)°:\s+tidak\s+stabil$/, 'exceeds the fill φ of $1°: unstable', 1, 'melewati'],
+  [/^,\s+melewati\s+φ\s+timbunan\s+(.*?)°\s+\(FK\s+<\s+1\)$/, ', exceeds the fill φ of $1° (FoS < 1)', 1, 'melewati'],
+  [/^,\s+berm\s+(.*?)\s+m\s+tinggal\s+±(.*?)\s+m$/, ', berm $1 m reduced to ±$2 m', 1, 'tinggal'],
   // tahap 5 — lencana — pola
   // tahap 4 — tambahan — pola
   // manual — didahulukan
@@ -5129,4 +5138,25 @@ export default {
   // tahap 5 — lencana
   "dihitung": "computed",
   "perhatian": "warning",
+  // jenjang menyerong — pengaruh kestabilan
+  "Ubah elevasi jenjang ke \"Ikut elevasi jalan\": garis crest / toe sejajar jalan dengan jarak tetap dari tepi jalan, sudut muka & lebar berm persis sesuai parameter (berm ikut kelandaian jalan).": "Change the bench elevation to \"Follow road elevation\": crest / toe lines parallel to the road at a fixed distance from the road edge, face angle & berm width exactly as in the parameters (berms follow the road grade).",
+  "Pakai Ikut elevasi jalan — garis sejajar jalan": "Use Follow road elevation — lines parallel to the road",
+  "garis crest / toe sejajar jalan dengan jarak tetap; sudut muka & berm persis sesuai parameter; berm ikut kelandaian jalan": "crest / toe lines parallel to the road at a fixed distance; face angle & berm exactly as in the parameters; berms follow the road grade",
+  "Pengaruh ke kestabilan": "Effect on stability",
+  "templat lereng dibuat tegak lurus jalan; di tempat garis menyerong, muka lereng sebenarnya lebih curam dan berm lebih sempit:": "the slope template is built perpendicular to the road; where the lines run skewed, the actual slope face is steeper and the berm narrower:",
+  "Elevasi jenjang: Ikut elevasi jalan — garis jenjang sejajar jalan": "Bench elevation: Follow road elevation — bench lines parallel to the road",
+  "Ubah ke Ikut elevasi jalan…": "Change to Follow road elevation…",
+  "Ubah elevasi jenjang?": "Change the bench elevation?",
+  "Garis crest / toe sejajar jalan dengan jarak tetap dari tepi jalan — tidak berkelok mengikuti naik-turun profil.": "Crest / toe lines parallel to the road at a fixed distance from the road edge — they no longer wind with the ups and downs of the profile.",
+  "Sudut muka lereng & lebar berm persis sesuai parameter di semua tempat.": "Slope face angle & berm width exactly as in the parameters everywhere.",
+  "Berm tidak lagi datar: ikut kelandaian jalan (air mengalir sepanjang berm — buat saluran / tanggul kecil di berm bila perlu).": "Berms are no longer flat: they follow the road grade (water flows along the berms — add a drain / small bund on the berm if needed).",
+  "Parameter lain tidak berubah. Jalan belum dibuat — tekan \"Buat jalan\" setelah memeriksa hasilnya.": "Other parameters stay the same. The road is not created yet — press \"Create road\" after checking the result.",
+  "Ubah": "Change",
+  "galian": "cut",
+  "timbunan": "fill",
+  // jenjang menyerong — tambahan
+  "Timbunan": "Fill",
+  // tambahan panel jalan
+  "pelanggaran": "violation",
+  "berjenjang": "benched",
 };

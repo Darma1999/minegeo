@@ -1,3 +1,11 @@
+## MineGeo 6.5.8
+
+- **Garis jenjang menyerong terhadap jalan: pengaruh ke kestabilan & pilihan garis sejajar jalan.**
+  - Dengan *Elevasi tetap* (jenjang datar), garis jenjang mengikuti kontur: berkelok bila jalan naik-turun, menyerong bila jalan menanjak.
+  - Panel Desain jalan kini mengukur serong garis crest / toe terhadap jalan dan menampilkan akibatnya: di tempat garis menyerong, muka lereng sebenarnya lebih curam dan berm lebih sempit (mis. serong 20°: timbunan 34° → ±35,7°, berm 3 m → ±2,8 m). Bila timbunan jadi melewati φ, ditandai tidak stabil.
+  - Tinjauan desain ikut memuat temuan ini.
+  - Tombol **Pakai Ikut elevasi jalan — garis sejajar jalan**: garis crest / toe sejajar jalan dengan jarak tetap, sudut muka & berm persis sesuai parameter; berm ikut kelandaian jalan. Parameter Anda tidak diubah tanpa menekan tombol ini.
+
 ## MineGeo 6.5.7
 
 - **Desain jalan otomatis: garis lereng lebih rapi dan spike DTM jauh berkurang.**

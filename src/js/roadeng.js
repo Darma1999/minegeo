@@ -1943,6 +1943,42 @@ function dedupIssues(list) {
 }
 
 // DTM desain dari feature line (breakline) dibatasi poligon daylight kiri + kanan
+// Kemiringan (serong) garis jenjang terhadap jalan: sudut θ antara tiap ruas crest / toe dan ruas as jalan terdekat.
+// Lereng dibentuk dengan templat yang tegak lurus jalan; bila garis jenjang menyerong θ, muka lereng sebenarnya
+// (tegak lurus garis jenjang) lebih curam: tan(a') = tan(a) / cos θ, dan berm sebenarnya lebih sempit: w' = w · cos θ.
+// Hasil per sisi (galian = di atas as, timbunan = di bawah as): panjang, bagian > 10° / > 20°, persentil 95 θ (berbobot panjang).
+export function benchSkew(C) {
+  const CL = (C.feats || []).find(f => f.code === 'CL'); if (!CL || CL.pts.length < 2) return null;
+  const Q = CL.pts, cs = 25, G = new Map(), key = (i, j) => i + ',' + j;
+  for (let k = 1; k < Q.length; k++) { const a = Q[k - 1], b = Q[k]; for (let i = Math.floor(Math.min(a[0], b[0]) / cs); i <= Math.floor(Math.max(a[0], b[0]) / cs); i++) for (let j = Math.floor(Math.min(a[1], b[1]) / cs); j <= Math.floor(Math.max(a[1], b[1]) / cs); j++) { const kk = key(i, j); if (!G.has(kk)) G.set(kk, []); G.get(kk).push(k); } }
+  const nearest = (x, y) => { let best = -1, bd = Infinity, bt = 0;
+    for (let R = 2; R <= 14 && best < 0; R += 4) for (let i = Math.floor(x / cs) - R; i <= Math.floor(x / cs) + R; i++) for (let j = Math.floor(y / cs) - R; j <= Math.floor(y / cs) + R; j++) for (const k of G.get(key(i, j)) || []) {
+      const a = Q[k - 1], b = Q[k], dx = b[0] - a[0], dy = b[1] - a[1], L2 = dx * dx + dy * dy; let t = L2 ? ((x - a[0]) * dx + (y - a[1]) * dy) / L2 : 0; t = Math.max(0, Math.min(1, t));
+      const d = (a[0] + dx * t - x) ** 2 + (a[1] + dy * t - y) ** 2; if (d < bd) { bd = d; best = k; bt = t; } }
+    return best < 0 ? null : { k: best, t: bt }; };
+  const acc = { cut: [], fill: [] };
+  for (const f of C.feats) {
+    if (!/^(CREST|TOE)/.test(f.code) || f.minor) continue; const P = f.pts;
+    const cum = [0]; for (let i = 1; i < P.length; i++) cum.push(cum[i - 1] + Math.hypot(P[i][0] - P[i - 1][0], P[i][1] - P[i - 1][1])); const tot = cum[cum.length - 1];
+    if (tot < 10) continue;                                                       // potongan pendek / penutup berm tidak dinilai
+    for (let i = 1; i < P.length; i++) {
+      const a = P[i - 1], b = P[i], L = Math.hypot(b[0] - a[0], b[1] - a[1]); if (L < 0.05) continue;
+      if (cum[i] < 3 || cum[i - 1] > tot - 3) continue;                           // 3 m di ujung (sambungan ke daylight / tepi jalan)
+      const nb = nearest((a[0] + b[0]) / 2, (a[1] + b[1]) / 2); if (!nb) continue;
+      const c0 = Q[nb.k - 1], c1 = Q[nb.k], ex = c1[0] - c0[0], ey = c1[1] - c0[1], eL = Math.hypot(ex, ey); if (eL < 1e-9) continue;
+      const sn = Math.abs(ex * (b[1] - a[1]) - ey * (b[0] - a[0])) / (eL * L), th = Math.asin(Math.min(1, sn)) * 180 / Math.PI;
+      const zc = c0[2] + (c1[2] - c0[2]) * nb.t; acc[(a[2] + b[2]) / 2 >= zc ? 'cut' : 'fill'].push([th, L]);
+    }
+  }
+  const sum = (arr) => { const len = arr.reduce((t, v) => t + v[1], 0); if (len < 50) return null; const s = arr.slice().sort((p, q) => p[0] - q[0]);
+    let c = 0, p95 = 0; for (const [th, L] of s) { c += L; if (c >= 0.95 * len) { p95 = th; break; } }
+    const fr = (lim) => arr.reduce((t, v) => t + (v[0] > lim ? v[1] : 0), 0) / len;
+    return { len, f10: fr(10), f20: fr(20), p95 }; };
+  return { cut: sum(acc.cut), fill: sum(acc.fill) };
+}
+// sudut muka lereng & lebar berm sebenarnya bila garis jenjang menyerong θ° terhadap arah templat
+export const skewTrue = (a, w, th) => { const c = Math.cos(Math.min(89, th) * Math.PI / 180); return { a: Math.atan(Math.tan(Math.min(89.9, a) * Math.PI / 180) / c) * 180 / Math.PI, w: w * c }; };
+
 export function corridorTIN(feats, C = null) {
   const lines = feats.filter(f => f.pts.length >= 2 && !/^WALL/.test(f.code)).map(f => ({ pts: f.pts.map(p => [p[0], p[1], p[2]]), closed: false, hard: true }));
   const dl = feats.filter(f => f.code === 'DAY_L').sort((a, b) => b.pts.length - a.pts.length)[0], dr = feats.filter(f => f.code === 'DAY_R').sort((a, b) => b.pts.length - a.pts.length)[0];

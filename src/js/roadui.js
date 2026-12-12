@@ -142,8 +142,9 @@ function compute0(ovr) {
   try { C = RE.buildCorridor({ AL, zAt, P, T, profile: prof, interval: c.interval, mode: c.mode, superOn: c.superOn, widen: c.widen, swell: +c.swell || 1 }); }
   catch (e) { RW.err = 'Koridor gagal: ' + e.message; return null; }
   let ew = null; try { ew = EW.analyzeEarthwork(C, T, ewOpts(c), +c.swell || 1); } catch (e) { console.warn('analisa earthwork', e); }
-  let rv = null; try { rv = RV.reviewRoad({ P, AL, C, prof, T, ew, cfg: c }, c.rv || {}); } catch (e) { console.warn('tinjauan desain', e); }
-  const res = { P, AL, C, prof, profInfo: profInfo + smInfo, waves: profWaves(prof, AL.length), T, zAt, dtm: d, ew, rv, noFillBad, cfg: c };
+  let skew = null; if (c.benchMode === 'abs') { try { skew = RE.benchSkew(C); } catch (e) { console.warn('serong jenjang', e); } }
+  let rv = null; try { rv = RV.reviewRoad({ P, AL, C, prof, T, ew, cfg: c, skew }, c.rv || {}); } catch (e) { console.warn('tinjauan desain', e); }
+  const res = { P, AL, C, prof, profInfo: trS(profInfo) + trS(smInfo), waves: profWaves(prof, AL.length), T, zAt, dtm: d, ew, rv, noFillBad, skew, cfg: c };
   RW.res = res;
   return res;
 }
@@ -208,17 +209,24 @@ function profWaves(prof, len) {
   let n = 0, amp = 0; for (let i = 1; i < ext.length; i++) { const d = Math.abs(ext[i][1] - ext[i - 1][1]); if (ext[i][0] - ext[i - 1][0] < 250 && d >= 1) { n++; amp = Math.max(amp, d); } }
   return { n, amp };
 }
-// jenjang elevasi tetap pada jalan bergrade: garis jenjang datar pasti menyerong terhadap jalan (geometri, bukan galat):
-// offset kaki lereng pertama berubah g / tan(a) per meter jalan → sudut atan(g / tan a). Ditampilkan apa adanya, pilihan tetap di pengguna.
+// jenjang elevasi tetap: garis jenjang datar = kontur, jadi ikut maju-mundur bila tepi jalan naik-turun (profil bergelombang)
+// dan menyerong bila jalan menanjak (offset kaki lereng pertama berubah g / tan(a) per meter jalan). Templat lereng dibuat
+// tegak lurus jalan, jadi di tempat garis menyerong θ muka lereng sebenarnya lebih curam (tan a / cos θ) dan berm lebih
+// sempit (w · cos θ) — diukur dari hasil (R.skew) dan ditampilkan apa adanya; pilihan tetap di pengguna (tombol).
 function absSkewNote(R, c) {
   if (c.benchMode !== 'abs' || !R || !R.C) return '';
-  const g = Math.abs(R.C.gradeMax || 0) / 100; if (g < 0.01) return '';
-  const minA = (rows, a0) => rows && rows.length ? Math.min(...rows.map(r => +r.a || 45)) : a0;
-  const ang = (a) => Math.atan(g / Math.tan(Math.max(1, Math.min(89.9, a)) * Math.PI / 180)) * 180 / Math.PI;
-  const aF = ang(c.fillBench ? minA(c.fillRows, 37) : +c.fillA || 37), aC = ang(c.cutBench ? minA(c.cutRows, 60) : +c.cutA || 60);
+  const g = Math.abs(R.C.gradeMax || 0) / 100, K = R.skew;
+  const f10 = Math.max(K?.cut?.f10 || 0, K?.fill?.f10 || 0);
+  if (g < 0.01 && f10 < 0.05) return '';
+  const phi = +(c.ew && c.ew.phi) || EW.EW_DEF.phi;
+  const side = (nm, k, bench, rows, a0, isFill) => {
+    if (!k || k.f10 < 0.02) return '';
+    const r = (bench && rows && rows[0]) || { a: a0, w: 0 }, a = +r.a || a0, w = +r.w || 0, t = RE.skewTrue(a, w, k.p95), bad = isFill && a < phi && t.a >= phi;
+    return `<li>${nm}: ${fmt(k.f10 * 100, 0)} % panjang garis menyerong &gt; 10° (95 % di bawah ${fmt(k.p95, 0)}°) → muka ${fmt(a, 0)}° menjadi ±${fmt(t.a, 1)}°${w ? `, berm ${fmt(w, 1)} m tinggal ±${fmt(t.w, 1)} m` : ''}${bad ? ` — <b>melewati φ timbunan ${fmt(phi, 0)}°: tidak stabil</b>` : ''}</li>`; };
+  const li = K ? side('Galian', K.cut, c.cutBench, c.cutRows, +c.cutA || 60, false) + side('Timbunan', K.fill, c.fillBench, c.fillRows, +c.fillA || 37, true) : '';
   const W = R.waves, wv = W && W.n && !(+c.profSmooth > 0) && c.profMode !== 'grade' && c.profMode !== 'nofill'
     ? `<br>Profil naik-turun ${W.n}× dalam jarak pendek (beda tinggi sampai ${fmt(W.amp, 1)} m), jadi garis jenjang datar ikut berkelok walau jalannya lurus. <button class="chip" data-a="smooth150">Haluskan profil 150 m</button>` : '';
-  return `<div class="rwarn small">⚠ Grade jalan sampai ${fmt(g * 100, 1)} %: garis jenjang datar menyerong ±${fmt(aF, 1)}° (timbunan) dan ±${fmt(aC, 1)}° (galian) terhadap jalan — geometri jenjang datar pada jalan menanjak, bukan galat. Untuk garis sejajar jalan pilih <b>Ikut elevasi jalan</b>.${wv}</div>`;
+  return `<div class="rwarn small">⚠ Jenjang elevasi tetap: garis jenjang datar mengikuti kontur, jadi ikut berkelok bila jalan naik-turun dan menyerong bila jalan menanjak (grade sampai ${fmt(g * 100, 1)} %) — geometri jenjang datar, bukan galat.${li ? `<br><b>Pengaruh ke kestabilan:</b> templat lereng dibuat tegak lurus jalan; di tempat garis menyerong, muka lereng sebenarnya lebih curam dan berm lebih sempit:<ul class="rfind">${li}</ul>` : ''}<button class="chip" data-a="benchrel">Pakai Ikut elevasi jalan — garis sejajar jalan</button> <span class="muted">garis crest / toe sejajar jalan dengan jarak tetap; sudut muka & berm persis sesuai parameter; berm ikut kelandaian jalan</span>${wv}</div>`;
 }
 let openSec = { veh: true, al: false, prof: false, sec: false, out: false };
 export function render() {
@@ -399,6 +407,7 @@ async function onClick(e) {
   else if (a === 'ewreport') ewReport();
   else if (a === 'slopeRec') slopeRec();
   else if (a === 'smooth150') { RW.cfg.profSmooth = 150; openSec.prof = true; save(); render(); }
+  else if (a === 'benchrel') { RW.cfg.benchMode = 'rel'; openSec.sec = true; save(); render(); toast('Elevasi jenjang: Ikut elevasi jalan — garis jenjang sejajar jalan', 'ok'); }
   else if (a === 'rvreport') rvReport();
   else if (a === 'route') routeTool();
 }
@@ -609,13 +618,13 @@ export async function rvReport() {
     <div><b>Parameter vs kebutuhan kendaraan</b><table class="rtab"><tr><th>Parameter</th><th>Desain</th><th>Kebutuhan / kaidah</th></tr>
       <tr><td>Kelandaian maks</td><td>${fmt(V.gMax, 2)} %</td><td>≤ ${fmt(V.opt.gCo, 0)} % (perusahaan), ≤ ${fmt(V.opt.gLaw, 0)} % (regulasi)</td></tr>
       <tr><td>Jari-jari tikungan terkecil</td><td>${fmt(Math.min(Infinity, ...(R.AL.curves || []).map(c => c.R)), 1)} m</td><td>≥ ${fmt(P.auto.Rmin, 0)} m (tikungan balik ≥ ${fmt(P.auto.Rsw, 0)} m)</td></tr>
-      <tr><td>Lebar jalan lurus</td><td>${fmt(P.width, 2)} m</td><td>≥ ${fmt(P.auto.width, 2)} m (${P.lanes === 2 ? '3,5' : '2'} × lebar truk)</td></tr>
+      <tr><td>Lebar jalan lurus</td><td>${fmt(P.width, 2)} m</td><td>≥ ${fmt(P.auto.width, 2)} m (${P.lanes === 2 ? fmt(3.5, 1) : '2'} × lebar truk)</td></tr>
       <tr><td>Lebar di tikungan</td><td>${fmt(P.width, 2)} m + pelebaran</td><td>≥ ${fmt(P.cornerWidth, 2)} m</td></tr>
       <tr><td>Crossfall</td><td>${fmt(P.nc, 1)} %</td><td>${fmt(V.opt.cfMin, 0)}–${fmt(V.opt.cfMax, 0)} %</td></tr>
       <tr><td>Superelevasi maks</td><td>${fmt(P.emax, 1)} %</td><td>≤ ${fmt(V.opt.eMax, 0)} %</td></tr>
       <tr><td>Tinggi tanggul pengaman</td><td>${RW.cfg.bund === 'none' ? 'tidak ada' : fmt(P.bund, 2) + ' m'}</td><td>≥ ${fmt((P.veh?.tyre || 0) / 2, 2)} m (½ diameter ban)</td></tr></table></div>
     ${V.zones.length ? `<div><b>Zona</b><div class="rrep-tab"><table class="rtab"><tr><th>Zona</th><th>Status</th><th>Panjang</th><th style="text-align:left">Stasiun</th></tr>${V.zones.map(z => `<tr><td><span class="rzone dash" style="--zc:${RZONE[z.kind]?.col}">${esc(z.label)}</span></td><td class="${LV[z.level][1]}">${z.level === 'error' ? 'pelanggaran' : z.level === 'warn' ? 'perhatian' : 'info'}</td><td>${fmt(z.length, 0)} m</td><td class="small" style="text-align:left">${esc(EW.fmtRuns(z.runs, 40))}</td></tr>`).join('')}</table></div></div>` : ''}
-    ${V.fixes.length ? `<div class="rrep-sec"><b>Rekomendasi perbaikan</b><ul class="rfind">${V.fixes.map(f => `<li>➜ ${esc(f.text)} <button class="chip" data-fix="${f.id}">${f.id === 'reroute' ? 'Buat rute ulang…' : 'Pakai nilai otomatis…'}</button></li>`).join('')}</ul><div class="rcmp"></div></div>` : ''}
+    ${V.fixes.length ? `<div class="rrep-sec"><b>Rekomendasi perbaikan</b><ul class="rfind">${V.fixes.map(f => `<li>➜ ${esc(f.text)} <button class="chip" data-fix="${f.id}">${f.id === 'reroute' ? 'Buat rute ulang…' : f.id === 'benchrel' ? 'Ubah ke Ikut elevasi jalan…' : 'Pakai nilai otomatis…'}</button></li>`).join('')}</ul><div class="rcmp"></div></div>` : ''}
     <p class="muted small">Kaidah: kelandaian ≤ 12 % (Kepmen ESDM 1827), lebar 2 lajur 3,5× / 1 lajur 2× lebar truk, tikungan ±4× / 2,5×, tanggul ≥ ½ diameter ban, jarak pandang henti dari kecepatan & kelandaian. Jarak antar kaki = ruang lereng pada sudut keseluruhan + berm penangkap. Semua perbaikan hanya dijalankan setelah Anda setuju; rute lama tidak dihapus.</p>`;
   el.addEventListener('click', async (e) => {
     const bt = e.target.closest('button[data-fix]'); if (!bt) return;
@@ -624,6 +633,13 @@ export async function rvReport() {
       const ok = await message('Pakai nilai otomatis kendaraan?', `<p>Isian manual berikut akan dihapus dan diganti nilai otomatis dari kendaraan rencana:</p><ul>${keys.map(k => `<li>${esc(k)}: ${esc(String(RW.man[k]))} → ${esc(String(P.auto[k] ?? 'otomatis'))}</li>`).join('') || '<li>(tidak ada isian manual)</li>'}</ul>${RW.cfg.bund === 'none' ? '<p>Tanggul pengaman: tidak ada → <b>di sisi timbunan</b>.</p>' : ''}`, { buttons: [{ label: 'Batal', value: false }, { label: 'Pakai', primary: true, value: true }] });
       if (ok !== true) return;
       RW.man = {}; if (RW.cfg.bund === 'none') RW.cfg.bund = 'fill'; save(); render(); toast('Nilai otomatis kendaraan dipakai', 'ok');
+      el.querySelector('.rcmp').innerHTML = '<span class="rok">✓ Dipakai — ringkasan & analisa di panel sudah diperbarui.</span>';
+      return;
+    }
+    if (bt.dataset.fix === 'benchrel') {
+      const ok = await message('Ubah elevasi jenjang?', `<p>Elevasi jenjang: <b>Elevasi tetap</b> → <b>Ikut elevasi jalan</b>.</p><ul><li>Garis crest / toe sejajar jalan dengan jarak tetap dari tepi jalan — tidak berkelok mengikuti naik-turun profil.</li><li>Sudut muka lereng & lebar berm persis sesuai parameter di semua tempat.</li><li>Berm tidak lagi datar: ikut kelandaian jalan (air mengalir sepanjang berm — buat saluran / tanggul kecil di berm bila perlu).</li></ul><p class="muted small">Parameter lain tidak berubah. Jalan belum dibuat — tekan "Buat jalan" setelah memeriksa hasilnya.</p>`, { buttons: [{ label: 'Batal', value: false }, { label: 'Ubah', primary: true, value: true }] });
+      if (ok !== true) return;
+      RW.cfg.benchMode = 'rel'; openSec.sec = true; save(); render(); toast('Elevasi jenjang: Ikut elevasi jalan — garis jenjang sejajar jalan', 'ok');
       el.querySelector('.rcmp').innerHTML = '<span class="rok">✓ Dipakai — ringkasan & analisa di panel sudah diperbarui.</span>';
       return;
     }

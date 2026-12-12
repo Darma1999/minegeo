@@ -1807,7 +1807,7 @@ sec('49. Profil dihaluskan: naik-turun pendek hilang, jenjang elevasi tetap luru
   let gm = 0; for (let i = 1; i < Zs.length; i++) gm = Math.max(gm, Math.abs(Zs[i] - Zs[i - 1]) / 5); checkTrue(`Grade tidak melebihi batas (${(gm * 100).toFixed(2)} % ≤ 14,6 %)`, gm <= 0.146 + 1e-9);
   let dt = 0; for (let i = 60; i < S.length - 60; i++) dt = Math.max(dt, Math.abs(Zs[i] - (100 + 0.03 * S[i]))); checkTrue(`Kecenderungan panjang (grade 3 %) tetap (simpangan ${dt.toFixed(2)} m < 1,5 m)`, dt < 1.5);
   // jalan lurus di lereng bukit datar-miring: garis jenjang elevasi tetap dengan profil gigi gergaji vs dihaluskan
-  const P = RE.designParams({ vehicle: 'hd785', speed: 30 }), zG = (x, y) => 100 + 0.55 * y;
+  const P = RE.designParams({ vehicle: 'hd785', speed: 30 }), zG = (x, y) => 100 + 0.08 * x + 0.55 * (y + 40);
   const AL = RE.fitAlignment([[0, 0], [1500, 0]], 40, { Rmin: 40 });
   const prof = (ZZ) => (s) => { const i = Math.max(0, Math.min(S.length - 2, Math.floor(s / 5))), t = (s - S[i]) / 5; return ZZ[i] + (ZZ[i + 1] - ZZ[i]) * Math.max(0, Math.min(1, t)); };
   const T = { W: 20, bund: 'none', bundH: 0, ditch: 'none', cut: { rows: [{ h: 10, a: 60, w: 5 }], lev: { ref: 0, H: 10, minH: 0, taper: 5 } }, fill: { rows: [{ h: 10, a: 37, w: 5 }], lev: { ref: 0, H: 10, minH: 0, taper: 5 } }, maxD: 120 };
@@ -1850,6 +1850,21 @@ sec('50. Jenjang elevasi tetap di tikungan tajam: kontur permukaan gabungan (tan
   const DV = []; for (const f of B) { const g = C0.feats.filter(q => q.code === f.code); for (const p of f.pts) { if (!(p[0] > 20 && p[0] < 100 && p[1] < -45)) continue; let m = 1e9; for (const q of g) for (let i = 1; i < q.pts.length; i++) m = Math.min(m, dps(p, q.pts[i - 1], q.pts[i])); if (m < 1e9) DV.push(m); } }
   DV.sort((a, b) => a - b); const p50 = DV[DV.length >> 1] ?? 9, p90 = DV[Math.floor(DV.length * 0.9)] ?? 9;
   checkTrue(`Di ruas lurus kontur berimpit garis templat (median ${(p50 * 100).toFixed(1)} cm, persentil 90 ${(p90 * 100).toFixed(1)} cm, ${DV.length} titik)`, DV.length > 10 && p50 < 0.05 && p90 < 0.15);
+}
+
+sec('51. Garis jenjang menyerong terhadap jalan: ukur serong & pengaruh ke sudut muka / berm');
+{
+  const P = RE.designParams({ vehicle: 'hd785', speed: 30 }), zG = (x, y) => 100 + 0.08 * x + 0.55 * (y + 40);
+  const AL = RE.fitAlignment([[0, -40], [400, -40]], 22, { Rmin: 22 });
+  const prof = (s) => 100 + 0.08 * s + 4 * Math.sin(s / 25);                 // jalan menanjak + naik-turun pendek
+  const mk = (lev) => ({ W: 20, bund: 'none', bundH: 0, ditch: 'none', cut: { rows: [{ h: 10, a: 70, w: 5 }], ...(lev ? { lev: { ref: 0, H: 10, minH: 0, taper: 5 } } : {}) }, fill: { rows: [{ h: 10, a: 34, w: 3 }], ...(lev ? { lev: { ref: 0, H: 10, minH: 0, taper: 5 } } : {}) }, maxD: 120 });
+  const Ka = RE.benchSkew(RE.buildCorridor({ AL, zAt: zG, P, T: mk(true), profile: prof, interval: 5 }));
+  const Kr = RE.benchSkew(RE.buildCorridor({ AL, zAt: zG, P, T: mk(false), profile: prof, interval: 5 }));
+  checkTrue(`Ikut elevasi jalan: garis jenjang sejajar jalan (serong persentil 95: galian ${Kr.cut.p95.toFixed(1)}°, timbunan ${Kr.fill.p95.toFixed(1)}°)`, Kr.cut.p95 < 3 && Kr.fill.p95 < 3);
+  checkTrue(`Elevasi tetap pada jalan naik-turun: garis jenjang menyerong terukur (${(Ka.fill.f10 * 100).toFixed(0)} % panjang timbunan > 10°, persentil 95 ${Ka.fill.p95.toFixed(1)}°)`, Ka.fill.f10 > 0.2 && Ka.fill.p95 > 10);
+  const t = RE.skewTrue(34, 3, 30);
+  check('Serong 30°: muka timbunan 34° sebenarnya', Math.atan(Math.tan(34 * Math.PI / 180) / Math.cos(Math.PI / 6)) * 180 / Math.PI, t.a, 1e-9, '°');
+  check('Serong 30°: berm 3 m sebenarnya', 3 * Math.cos(Math.PI / 6), t.w, 1e-9, 'm');
 }
 
 const pass = R.filter(r => r.ok).length;

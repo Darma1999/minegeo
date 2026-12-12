@@ -9,6 +9,7 @@
 //  • galian tinggi / tembus punggungan (dari analisa earthwork)
 // Hasil: temuan (prioritas), zona per stasiun, rekomendasi perbaikan.
 import { trS, numLoc } from './i18n.js';
+import { skewTrue } from './roadeng.js';
 
 const D2R = Math.PI / 180;
 export const RV_DEF = { gLaw: 12, gCo: 10, gLong: 8, lLong: 500, cfMin: 2, cfMax: 4, eMax: 8, cutH: 30, legGap: 4.5 };
@@ -113,10 +114,21 @@ export function reviewRoad(R, opt = {}) {
   }
   // ---- 7. clip penampang oleh ruas lain (lereng saling memotong) ----
   { const clip = st.map(s => !!(s.sec.clipL || s.sec.clipR)); const rc = runsOf(clip, S); if (rc.length) add('info', 'clip', `Lereng dipotong oleh ruas jalan lain di sta ${fmtR(rc)} — periksa penampang di area tikungan balik.`); }
+  // ---- 8. garis jenjang menyerong terhadap jalan (jenjang elevasi tetap) ----
+  // templat lereng tegak lurus jalan: bila garis jenjang menyerong θ, muka sebenarnya tan(a)/cos θ dan berm w·cos θ
+  if (R.skew && R.cfg && R.cfg.benchMode === 'abs') {
+    const c = R.cfg, phi = +(c.ew && c.ew.phi) || 37;
+    for (const [sd, k, bench, rows, a0] of [['galian', R.skew.cut, c.cutBench, c.cutRows, +c.cutA || 60], ['timbunan', R.skew.fill, c.fillBench, c.fillRows, +c.fillA || 37]]) {
+      if (!k || k.f10 < 0.05) continue;
+      const r = (bench && rows && rows[0]) || { a: a0, w: 0 }, a = +r.a || a0, w = +r.w || 0, t = skewTrue(a, w, k.p95), bad = sd === 'timbunan' && a < phi && t.a >= phi;   // serong yang membuat timbunan melewati φ (bila sudut rencana sudah ≥ φ, analisa earthwork yang menandai)
+      add(bad ? 'error' : 'warn', 'serong', `Garis jenjang ${sd} menyerong terhadap jalan (jenjang elevasi tetap pada jalan naik-turun / menanjak): ${n0(k.f10 * 100)} % panjang garis > 10°, 95 % di bawah ${n0(k.p95)}°. Muka lereng sebenarnya ${n0(a)}° → ±${n1(t.a)}°${w ? trS(`, berm ${n1(w)} m → ±${n1(t.w)} m`) : ''}${bad ? trS(`, melewati φ timbunan ${n0(phi)}° (FK < 1)`) : ''}. Pilih elevasi jenjang "Ikut elevasi jalan" agar garis sejajar jalan.`, 'benchrel');
+    }
+  }
   // ---- rekomendasi ----
   const fixes = [];
   if (F.some(f => f.fix === 'reroute' && f.level !== 'ok')) fixes.push({ id: 'reroute', text: `Buat rute ulang antara titik awal & akhir yang sama dengan kelandaian ≤ ${o.gCo} %, R min ${n1(A.Rmin, 0)} m, tikungan balik ${n1(A.Rsw, 0)} m, mengikuti kontur (hindari galian / timbunan kuat) dan lekukan kecil diluruskan.` });
   if (F.some(f => f.fix === 'auto' && f.level !== 'ok')) fixes.push({ id: 'auto', text: `Kembalikan lebar, crossfall, superelevasi, tanggul & jari-jari ke nilai otomatis kendaraan ${veh.name || ''} (isian manual dihapus).` });
+  if (F.some(f => f.fix === 'benchrel')) fixes.push({ id: 'benchrel', text: 'Ubah elevasi jenjang ke "Ikut elevasi jalan": garis crest / toe sejajar jalan dengan jarak tetap dari tepi jalan, sudut muka & lebar berm persis sesuai parameter (berm ikut kelandaian jalan).' });
   const nE = F.filter(f => f.level === 'error').length, nW = F.filter(f => f.level === 'warn').length;
   const verdict = nE ? { ok: false, text: `${nE} pelanggaran kaidah, ${nW} perhatian — desain perlu diperbaiki sebelum dibangun.` } : nW ? { ok: true, text: `Memenuhi kaidah utama; ${nW} hal perlu perhatian.` } : { ok: true, text: 'Desain memenuhi semua kaidah yang diperiksa.' };
   fixes.forEach(f => { f.text = trS(f.text); }); verdict.text = trS(verdict.text);
