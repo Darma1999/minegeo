@@ -6,6 +6,7 @@
 import { buildCDT } from './cdt.js';
 import { TinIndex } from './geom.js';
 import { cleanOpen } from './expand.js';
+import { trS } from './i18n.js';
 const D2R = Math.PI / 180, TAU = Math.PI * 2;
 const lerp = (a, b, t) => a + (b - a) * t;
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
@@ -806,7 +807,7 @@ export function buildCorridor(o) {
   const miss = stations.filter(st => st.sec.missL || st.sec.missR);
   if (miss.length) issues.push({ kind: 'daylight', s: miss[0].s, msg: `${miss.length} stasiun: lereng samping tidak mencapai tanah dalam ${T.maxD ?? 150} m (atau keluar DTM)` });
   const fbRuns = (kind) => { const out = []; for (const sd of ['L', 'R']) { let a = null; stations.forEach((st, i) => { const on = st.sec['fb' + sd] === kind; if (on && !a) a = { s0: st.s, s1: st.s, sd, n: 0 }; if (on) { a.s1 = st.s; a.n++; } if ((!on || i === stations.length - 1) && a) { out.push(a); a = null; } }); } return out.sort((p, q) => p.s0 - q.s0); };
-  const fmtRuns = (R) => R.slice(0, 6).map(r => `${r.s0.toFixed(0)}–${r.s1.toFixed(0)} ${r.sd === 'L' ? 'kiri' : 'kanan'}`).join(', ') + (R.length > 6 ? ', …' : '');
+  const fmtRuns = (R) => R.slice(0, 6).map(r => `${r.s0.toFixed(0)}–${r.s1.toFixed(0)} ${r.sd === 'L' ? trS('kiri') : trS('kanan')}`).join(', ') + (R.length > 6 ? ', …' : '');
   const fl = fbRuns('flat'), wl = fbRuns('wall');
   if (fl.length) issues.push({ kind: 'fallback', s: fl[0].s0, msg: `${fl.reduce((a, r) => a + r.n, 0)} penampang: lereng berjenjang tidak bertemu tanah (tanah lebih curam) → dibuat lereng menerus tanpa berm (sta ${fmtRuns(fl)})` });
   if (wl.length) issues.push({ kind: 'wall', s: wl[0].s0, msg: `${wl.reduce((a, r) => a + r.n, 0)} penampang: tanah lebih curam dari lereng timbunan → perlu dinding penahan / timbunan batu ${T.wallFill ?? 70}° atau jalan digeser ke arah bukit (sta ${fmtRuns(wl)})` });
