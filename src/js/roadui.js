@@ -10,6 +10,7 @@ import * as EW from './earthwork.js';
 import * as RV from './roadreview.js';
 import { hybridRoute } from './roadroute.js';
 import { trS } from './i18n.js';
+import { gradeReportUI } from './roadgradeui.js';
 
 const LS = 'mg-road';
 const load = () => { try { return JSON.parse(localStorage.getItem(LS) || '{}') || {}; } catch { return {}; } };
@@ -21,7 +22,8 @@ export const RW = {
   man: { ...(L0.man || {}) },
   cfg: { interval: 5, tol: 0.25, mode: 'crown', superOn: true, widen: true, bundTop: 0, bundBase: '', bundA: 33.7, profMode: 'string', profSmooth: 0, profK: true, fbSlope: 55, haulMax: 250, shiftMax: 0, grade: 8, zs: '', zeMode: 'string', swell: 1.2,
     cutBench: true, fillBench: true, cutRows: [{ h: 10, a: 60, w: 5 }], fillRows: [{ h: 10, a: 37, w: 5 }], cutA: 60, fillA: 37, maxD: 150,
-    bund: 'fill', ditch: 'cut', ditchD: 1, ditchW: 3, ditchB: 1, dtm: '', straighten: 'off', benchMode: 'rel', benchRef: 0, benchHc: 10, benchHf: 10, benchMinH: 1, benchTaper: '', fillMaxH: 30, wallA: 70, autoFix: false, ...(L0.cfg || {}),
+    bund: 'fill', ditch: 'cut', ditchD: 1, ditchW: 3, ditchB: 1, dtm: '', straighten: 'off', benchMode: 'rel', benchRef: 0, benchHc: 10, benchHf: 10, benchMinH: 1, benchTaper: '', fillMaxH: 30, wallA: 70, autoFix: false,
+    depOn: false, depCutD: 3, depCutA: 34, depFillD: 1.5, depFillA: 14, rockDtm: '', rockRows: [{ h: 10, a: 75, w: 3 }], rockWC: 2, pave: [], ...(L0.cfg || {}),
     ew: { ...EW.EW_DEF, factor: '', ...((L0.cfg || {}).ew || {}) },
     rv: { ...RV.RV_DEF, ...((L0.cfg || {}).rv || {}) },
     rec: { cutMat: 'hardsoil', ...EW.MAT_CUT.hardsoil, fillMat: 'compact', phiF: EW.MAT_FILL.compact.phi, hc: 10, hf: 10, Ht: '', ...((L0.cfg || {}).rec || {}) } },
@@ -38,6 +40,7 @@ const PARAMS = [
   { k: 'bund', label: 'Tinggi tanggul pengaman', u: 'm', d: 2, hint: '≈ ½ diameter ban (setinggi as roda)' }
 ];
 const surfaces = () => S.project.dtms.filter(d => !d.solid && d.tris && d.tris.length);
+const rockDTM = (c) => (c.rockDtm !== '' && c.rockDtm != null ? surfaces().find(d => String(d.id) === String(c.rockDtm)) : null) || null;
 const curDTM = () => { const ds = surfaces(); return (RW.cfg.dtm !== '' ? ds.find(d => String(d.id) === String(RW.cfg.dtm)) : null) || ds.find(d => d.visible) || ds[0] || null; };
 const srcOk = () => { const s = RW.src; if (!s) return false; if (s.layer.items.includes(s.item) && S.project.layers.includes(s.layer)) return true; const L = S.project.layers.find(l => l.id === s.layer.id), it = L && L.items.find(i => i.id === s.item.id); if (L && it) { RW.src = { layer: L, item: it }; return true; } return false; };
 function takeSelection() { const a = selItems().filter(x => x.item.type === 'line' && !x.item.closed && x.item.pts.length >= 2 && !x.layer.road); /* abaikan string hasil desain jalan */ if (a.length) { const s = a[a.length - 1]; if (!RW.src || RW.src.item !== s.item) { RW.src = s; return true; } } return false; }
@@ -176,6 +179,12 @@ function compute0(ovr) {
     fallback: !!c.autoFix, fillMaxH: c.autoFix ? Math.max(0, +c.fillMaxH || 0) : 0, wallFill: c.autoFix ? Math.max(0, Math.min(89, +c.wallA || 0)) : 0,
     cut: c.cutBench ? { rows: c.cutRows.filter(r => +r.h > 0 || c.benchMode === 'abs') } : { a: +c.cutA || 60 }, fill: c.fillBench ? { rows: c.fillRows.filter(r => +r.h > 0 || c.benchMode === 'abs') } : { a: +c.fillA || 37 }
   };
+  // B. lereng bersyarat kedalaman: galian dangkal / timbunan rendah pakai lereng tunggal yang lebih landai
+  if (c.depOn) { if (+c.depCutD > 0) T.cut.depth = [{ d: +c.depCutD, a: +c.depCutA || 34 }]; if (+c.depFillD > 0) T.fill.depth = [{ d: +c.depFillD, a: +c.depFillA || 14 }]; }
+  // B. DTM batuan: muka batuan di bawah permukaan batuan, lereng tanah di atasnya (tidak untuk jenjang elevasi tetap)
+  { const rd = rockDTM(c); if (rd && c.benchMode !== 'abs') { const rix = tinIndexOf(rd); T.rock = { zAt: (x, y) => rix.zAt(x, y), cut: { rows: (c.rockRows || []).filter(r => +r.h > 0) }, wC: Math.max(0, +c.rockWC || 0) }; if (!T.rock.cut.rows.length) T.rock.cut = { a: 75 }; } }
+  // C. lapisan perkerasan: galian / timbunan sampai dasar perkerasan, volume per lapisan
+  { const pv = (c.pave || []).filter(q => +q.t > 0); if (pv.length) T.pave = pv.map(q => ({ name: q.name, t: +q.t, f: +q.f || 1 })); }
   // jenjang datar di elevasi tetap (ref + n·interval) atau relatif terhadap tepi jalan (ΔZ tetap)
   if (c.benchMode === 'abs') {
     const ref = isFinite(+c.benchRef) ? +c.benchRef : 0, minH = Math.max(0, +c.benchMinH || 0);
@@ -212,6 +221,12 @@ export function apply() {
   if (!ly) { ly = addLayer(RW.out.name || 'Desain jalan'); ly.road = { inp: structuredClone(RW.inp), man: structuredClone(RW.man), cfg: structuredClone(RW.cfg) }; }
   const made = [];
   for (const f of r.C.feats) { if (f.minor) continue; /* potongan sangat pendek hanya untuk DTM */ const [sn, desc] = CODE(f.code); made.push(addItem(ly, { type: 'line', sn: +sn || 1, closed: false, pts: f.pts.map(p => [p[0], p[1], p[2], desc]) })); }
+  // C. dasar perkerasan (subgrade): tepi kiri, as, tepi kanan diturunkan setebal perkerasan → string terpisah (no. string 17)
+  if (r.C.pave) {
+    const sub = r.C.pave.depth, Lp = [], Cp = [], Rp = [];
+    for (const st of r.C.stations) { const e = st.sec.line.filter(p => p.code === 'EOP'); if (e.length < 2) continue; const w = st.sec.world; const a = w(e[0]), b = w(e[e.length - 1]); Lp.push([a[0], a[1], a[2] - sub, 'SUBGRADE']); Cp.push([st.x, st.y, st.z - sub, 'SUBGRADE']); Rp.push([b[0], b[1], b[2] - sub, 'SUBGRADE']); }
+    for (const P of [Lp, Cp, Rp]) if (P.length > 1) made.push(addItem(ly, { type: 'line', sn: 17, closed: false, pts: P }));
+  }
   let dtm = null, fin = null;
   if (RW.out.dtm) { try { const T = RE.corridorTIN(r.C.feats, r.C); if (T.tris.length) dtm = addDTM(`DTM ${ly.name}`, T.pts, T.tris); } catch (e) { toast('DTM desain gagal: ' + e.message, 'warn'); } }
   // DTM akhir = topo + desain (tanpa lubang: di luar daerah desain tetap permukaan topo)
@@ -299,6 +314,8 @@ export function render() {
     const C = R.C, cv = R.AL.curves, bad = cv.filter(x => x.below && !x.switchback).length;
     summary = `<div class="rsum"><div><b>${fmt(R.AL.length, 1)} m</b> panjang • ${cv.length} tikungan${bad ? ` (<span class="rerr">${bad} di bawah R min</span>)` : ''} • grade maks <b>${fmt(Math.abs(C.gradeMax), 2)} %</b></div>
       <div>Galian <b>${fmt(C.cut, 0)} m³</b> • timbunan <b>${fmt(C.fill, 0)} m³</b> • netto ${fmt(C.cut * (+c.swell || 1) - C.fill, 0)} m³ (swell ${fmt(+c.swell || 1, 2)})</div>
+      ${C.rock != null ? `<div>Galian batuan <b>${fmt(C.rock, 0)} m³</b> (${fmt(C.cut > 0 ? C.rock / C.cut * 100 : 0, 1)} % dari galian) • galian tanah ${fmt(C.cut - C.rock, 0)} m³</div>` : ''}
+      ${C.pave ? `<div>Perkerasan ${fmt(C.pave.depth, 2)} m: ${C.pave.map(q => `<span><span class="lname">${esc(q.name || '—')}</span> <b>${fmt(q.vol, 0)} m³</b> <span>padat / ${fmt(q.loose, 0)} m³ lepas</span></span>`).join(' • ')} <span class="muted small">(galian / timbunan dihitung sampai dasar perkerasan)</span></div>` : ''}
       <div class="muted small">${C.stations.length} stasiun • profil ${esc(R.profInfo)}${RW.straightInfo ? ' • ' + esc(RW.straightInfo) : ''}${RW.shiftInfo ? ' • ' + esc(trS(RW.shiftInfo)) : ''} • ${ms.toFixed(0)} ms</div>
       ${C.issues.length ? `<ul class="rissues">${C.issues.slice(0, 6).map(x => `<li>⚠ ${esc(x.msg)}</li>`).join('')}${C.issues.length > 6 ? `<li class="muted">… ${C.issues.length - 6} lainnya (lihat laporan)</li>` : ''}</ul>` : '<div class="rok">✓ Semua tikungan, grade dan lereng memenuhi parameter</div>'}
       ${R.rv ? rvSummary(R) : ''}${R.ew ? ewSummary(R) : ''}</div>`;
@@ -372,6 +389,17 @@ export function render() {
       <div class="rrec"><button class="btn" data-a="slopeRec">Rekomendasi lereng…</button><span class="muted small">sudut batter, tinggi jenjang & lebar berm ideal dari material dan FK target — dihitung sebelum generate</span></div>
       <div class="rsides"><div class="rside"><b>Lereng GALIAN</b> ${chk('cfg.cutBench', c.cutBench, 'berjenjang')}${c.cutBench ? rowsTab('cut', c.cutRows, c.benchMode === 'abs') : `<label class="rf">Sudut (°) ${num('cfg.cutA', c.cutA)}</label>`}</div>
       <div class="rside"><b>Lereng TIMBUNAN</b> ${chk('cfg.fillBench', c.fillBench, 'berjenjang')}${c.fillBench ? rowsTab('fill', c.fillRows, c.benchMode === 'abs') : `<label class="rf">Sudut (°) ${num('cfg.fillA', c.fillA)}</label>`}</div></div>
+      <div class="rcond">${chk('cfg.depOn', c.depOn, '<b>Lereng bersyarat kedalaman</b> (galian dangkal / timbunan rendah)', 'Seperti Conditional Cut/Fill di Civil 3D: bila lereng tunggal sudut ini sudah bertemu tanah dalam tinggi tersebut, dipakai lereng tunggal (tanpa jenjang). Lebih dalam = templat biasa.')}
+        ${c.depOn ? `<div class="rgrid"><label class="rf" title="Kosong / 0 = tidak dipakai">Galian dangkal ≤ (m) ${num('cfg.depCutD', c.depCutD)}</label><label class="rf">… pakai sudut (°) ${num('cfg.depCutA', c.depCutA)}</label>
+        <label class="rf" title="Kosong / 0 = tidak dipakai">Timbunan rendah ≤ (m) ${num('cfg.depFillD', c.depFillD)}</label><label class="rf" title="4 : 1 = 14°, 3 : 1 = 18,4°, 2 : 1 = 26,6°">… pakai sudut (°) ${num('cfg.depFillA', c.depFillA)}</label></div>
+        <span class="muted small">Contoh: timbunan ≤ 1,5 m pakai 4 : 1 (14°) agar landai dan aman; galian ≤ 3 m tanpa jenjang.</span>` : ''}</div>
+      <div class="rcond"><label class="rf" title="Permukaan atas batuan (DTM terpisah). Di bawahnya lereng galian memakai muka batuan; di atasnya lereng galian biasa (tanah)">DTM batuan ${sel('cfg.rockDtm', c.rockDtm, [['', '— tidak ada (semua tanah) —'], ...ds.filter(d => String(d.id) !== String(curDTM()?.id)).map(d => [d.id, d.name])])}</label>
+        ${c.rockDtm !== '' && c.rockDtm != null ? (c.benchMode === 'abs' ? '<div class="small rwarn">⚠ DTM batuan tidak dipakai pada jenjang elevasi tetap — pilih "Ikut elevasi jalan".</div>' : `<div><b>Muka BATUAN</b> (di bawah permukaan batuan)</div>${rowsTab('rock', c.rockRows, false)}
+        <label class="rf" title="Berm di garis batas batuan–tanah; 0 = langsung berganti sudut">Berm di batas batuan (m) ${num('cfg.rockWC', c.rockWC)}</label>
+        <span class="muted small">Di atas batas batuan dipakai lereng GALIAN di atas (tanah) mulai jenjang pertama. Volume galian batuan dilaporkan terpisah.</span>`) : ''}</div>
+      <div class="rcond"><b>Lapisan perkerasan</b> <span class="muted small">(jalan terbatu — dari atas ke bawah)</span>
+        ${(c.pave || []).length ? `<table class="rtab"><tr><th>#</th><th>Nama lapisan</th><th>Tebal padat (m)</th><th title="Volume lepas = volume padat × faktor">Faktor lepas</th><th></th></tr>${c.pave.map((q, i) => `<tr><td>${i + 1}</td><td><input type="text" data-pave="${i}:name" value="${esc(q.name || '')}" data-noi18n></td><td><input type="number" step="any" data-pave="${i}:t" value="${q.t}"></td><td><input type="number" step="any" data-pave="${i}:f" value="${q.f}"></td><td><button class="ib" data-pdel="${i}" title="Hapus lapisan">✕</button></td></tr>`).join('')}</table>` : ''}
+        <button class="chip" data-padd="1">+ Lapisan</button> <span class="muted small">${(c.pave || []).length ? `tebal total ${fmt((c.pave || []).reduce((a, q) => a + (+q.t || 0), 0), 2)} m — galian / timbunan badan jalan sampai dasar perkerasan` : 'kosong = desain langsung di permukaan jadi'}</span></div>
     </details>
     <details data-sec="rv" ${openSec.rv ? 'open' : ''}><summary>Tinjauan desain (kaidah jalan tambang)</summary>
       <div class="rgrid">
@@ -414,7 +442,7 @@ export function render() {
       ${chk('out.zones', RW.out.zones, 'Buat string zona tidak sesuai + titik tempat buang (layer analisa terpisah)')}
     </details>
     ${summary}
-    <div class="rbtns"><button class="btn" data-a="rvreport" ${R && R.rv ? '' : 'disabled'}>Tinjauan desain…</button><button class="btn" data-a="ewreport" ${R && R.ew ? '' : 'disabled'}>Analisa earthwork…</button><button class="btn" data-a="report" ${R ? '' : 'disabled'}>Laporan & penampang…</button><button class="btn primary" data-a="apply" ${R ? '' : 'disabled'}>Buat jalan</button></div>
+    <div class="rbtns"><button class="btn" data-a="rvreport" ${R && R.rv ? '' : 'disabled'}>Tinjauan desain…</button><button class="btn" data-a="ewreport" ${R && R.ew ? '' : 'disabled'}>Analisa earthwork…</button><button class="btn" data-a="report" ${R ? '' : 'disabled'}>Laporan & penampang…</button><button class="btn" data-a="grade" ${R ? '' : 'disabled'}>Laporan grade…</button><button class="btn primary" data-a="apply" ${R ? '' : 'disabled'}>Buat jalan</button></div>
   </div>`;
   const bd = el.querySelector('.rbody'); if (bd) bd.scrollTop = sc;
   if (foc) { const i = el.querySelector(`[data-k="${foc}"],[data-row="${foc}"]`); if (i) { i.focus(); try { const n = String(i.value).length; i.setSelectionRange?.(n, n); } catch { } } }
@@ -438,6 +466,7 @@ function setPath(k, v) {
 function val(t) { if (t.type === 'checkbox') return t.checked; if (t.type === 'number') { if (t.value === '') return ''; const v = parseFloat(t.value); return isFinite(v) ? v : null; } return t.value; }
 function onChange(e) {
   const t = e.target;
+  if (t.dataset.pave) { const [i, f] = t.dataset.pave.split(':'), q = RW.cfg.pave[+i]; if (!q) return; if (f === 'name') q.name = t.value; else { const v = parseFloat(t.value); if (!isFinite(v)) return; q[f] = v; } save(); render(); return; }
   if (t.dataset.row) { const [key, i, f] = t.dataset.row.split(':'); const v = parseFloat(t.value); if (!isFinite(v)) return; RW.cfg[key + 'Rows'][+i][f] = v; save(); render(); return; }
   const k = t.dataset.k; if (!k) return; const v = val(t); if (v === null) return;
   if (k === 'inp.vehicle' && v === 'custom' && !Object.keys(RW.inp.veh || {}).length) { const p = RE.VEHICLES.find(x => x.id === RW.inp.vehicle) || RE.VEHICLES[0]; RW.inp.veh = { width: p.width, wb: p.wb, turnR: p.turnR, tyre: p.tyre }; }
@@ -449,12 +478,15 @@ async function onClick(e) {
   const b = e.target.closest('button'); if (!b) return;
   if (b.dataset.reset) { delete RW.man[b.dataset.reset]; save(); render(); return; }
   if (b.dataset.add) { const k = b.dataset.add + 'Rows'; const last = RW.cfg[k][RW.cfg[k].length - 1]; RW.cfg[k].push({ ...last }); save(); render(); return; }
+  if (b.dataset.padd) { const L = RW.cfg.pave || (RW.cfg.pave = []); L.push(L.length ? { name: 'Lapisan ' + (L.length + 1), t: 0.2, f: 1.3 } : { name: 'Lapisan aus (sirtu)', t: 0.3, f: 1.25 }); save(); render(); return; }
+  if (b.dataset.pdel != null && b.dataset.pdel !== '') { RW.cfg.pave.splice(+b.dataset.pdel, 1); save(); render(); return; }
   if (b.dataset.del) { const [key, i] = b.dataset.del.split(':'); RW.cfg[key + 'Rows'].splice(+i, 1); save(); render(); return; }
   const a = b.dataset.a;
   if (a === 'close') close();
   else if (a === 'usesel') { RW.src = null; takeSelection(); render(); }
   else if (a === 'apply') { if (await gateApply()) apply(); }
   else if (a === 'report') report();
+  else if (a === 'grade') gradeReport();
   else if (a === 'ewreport') ewReport();
   else if (a === 'slopeRec') slopeRec();
   else if (a === 'smooth150') { RW.cfg.profSmooth = 150; openSec.prof = true; save(); render(); }
@@ -494,40 +526,88 @@ export function drawPreview(ctx, v) {
   ctx.restore();
 }
 
+// ---------- laporan grade jalan (ke tata letak) ----------
+export function gradeReport() { const R = RW.res || (RW.open || srcOk() ? compute() : null); if (!R) { toast(RW.err || 'Buka Desain jalan dan pilih garis as dulu', 'warn'); return; } return gradeReportUI(R); }
 // ---------- laporan & penampang ----------
 export async function report() {
   const R = RW.res || compute(); if (!R) { toast(RW.err || 'Belum ada desain', 'warn'); return; }
   const C = R.C, st = C.stations, P = R.P;
   const el = document.createElement('div'); el.className = 'road-report';
   let k = Math.min(RW.sta || 0, st.length - 1);
+  // A + E: tanda stasiun (PC/PT, PVC/PVT, puncak/lembah, peralihan G↔T) & stasiun bermasalah untuk navigasi
+  const MK = RE.stationMarks(C, R.AL, R.prof), PR = RE.problemRuns(C, [R.rv && R.rv.zones, R.ew && R.ew.zones]);
+  const MKN = { HP: 'PUNCAK', LP: 'LEMBAH', GT: 'G↔T' }, mkName = (m) => MKN[m] || m;
+  const byGrp = (g) => MK.map((m, i) => m.some(x => RE.MARK_INFO[x].grp === g) ? i : -1).filter(i => i >= 0);
+  const FL = { all: null, prob: [...new Set(PR.map(p => p.i))].sort((a, b) => a - b), v: byGrp('v'), h: byGrp('h'), t: byGrp('t') };
+  let filt = RW.staFilt && FL[RW.staFilt] && FL[RW.staFilt].length ? RW.staFilt : 'all';
+  const probAt = (i) => PR.filter(p => i >= p.i0 && i <= p.i1);
   const svgSec = (i) => {
     const s = st[i], L = s.sec.line, w = 640, h = 240;
     const nx = s.sec.nx, ny = s.sec.ny;
     const u0 = L[0].u - 5, u1 = L[L.length - 1].u + 5;
     const gpts = []; for (let u = u0; u <= u1; u += (u1 - u0) / 160) { const z = R.zAt(s.x - nx * u, s.y - ny * u); if (z != null) gpts.push([u, z]); }
-    const zs = [...L.map(p => p.z), ...gpts.map(p => p[1])]; let z0 = Math.min(...zs), z1 = Math.max(...zs); const pad = (z1 - z0) * 0.15 + 1; z0 -= pad; z1 += pad;
+    const rpts = []; if (s.sec.rz) for (let u = u0; u <= u1; u += (u1 - u0) / 160) { const z = s.sec.rz(u); if (z != null) rpts.push([u, z]); }
+    const eo = L.filter(p => p.code === 'EOP'), spts = s.sec.sub > 0 && eo.length > 1 ? L.filter(p => p.u >= eo[0].u - 1e-9 && p.u <= eo[eo.length - 1].u + 1e-9).map(p => [p.u, p.z - s.sec.sub]) : [];
+    const zs = [...L.map(p => p.z), ...gpts.map(p => p[1]), ...rpts.map(p => p[1])]; let z0 = Math.min(...zs), z1 = Math.max(...zs); const pad = (z1 - z0) * 0.15 + 1; z0 -= pad; z1 += pad;
     const sx = (w - 40) / (u1 - u0), sy = (h - 30) / (z1 - z0), sc = Math.min(sx, sy * 4);
     const X = (u) => 20 + (u - u0) * sx, Y = (z) => h - 15 - (z - z0) * (h - 30) / (z1 - z0);
     void sc;
-    return `<svg viewBox="0 0 ${w} ${h}" class="rsvg"><rect x="0" y="0" width="${w}" height="${h}" fill="none"/>
+    const pb = probAt(i), lv = pb.some(p => p.level === 'error') ? '#ef4444' : pb.length ? '#f59e0b' : 'none';
+    return `<svg viewBox="0 0 ${w} ${h}" class="rsvg"><rect x="1" y="1" width="${w - 2}" height="${h - 2}" fill="none" stroke="${lv}" stroke-width="2" rx="4"/>
+      ${MK[i].length ? `<text x="8" y="14" font-size="10" font-weight="700" fill="#38bdf8">${MK[i].map(m => esc(trS(mkName(m)))).join(' · ')}</text>` : ''}
       <polyline points="${gpts.map(p => `${X(p[0]).toFixed(1)},${Y(p[1]).toFixed(1)}`).join(' ')}" fill="none" stroke="#a16207" stroke-width="1.6"/>
+      ${rpts.length > 1 ? `<polyline points="${rpts.map(p => `${X(p[0]).toFixed(1)},${Y(p[1]).toFixed(1)}`).join(' ')}" fill="none" stroke="#e11d48" stroke-width="1.3" stroke-dasharray="6 3"/><text x="${X(rpts[0][0]) + 2}" y="${Y(rpts[0][1]) + 11}" font-size="8.5" fill="#e11d48">batuan</text>` : ''}
+      ${spts.length > 1 ? `<polyline points="${spts.map(p => `${X(p[0]).toFixed(1)},${Y(p[1]).toFixed(1)}`).join(' ')}" fill="none" stroke="#a3a3a3" stroke-width="1.2" stroke-dasharray="3 2"/>` : ''}
       <polyline points="${L.map(p => `${X(p.u).toFixed(1)},${Y(p.z).toFixed(1)}`).join(' ')}" fill="none" stroke="#38bdf8" stroke-width="2"/>
       ${L.filter(p => /CREST|TOE|DAY|EOP|BUNDT?$|DITCH$/.test(p.code)).map(p => `<circle cx="${X(p.u).toFixed(1)}" cy="${Y(p.z).toFixed(1)}" r="2.6" fill="${COL(p.code)[0]}"/>`).join('')}
       <line x1="${X(0)}" y1="10" x2="${X(0)}" y2="${h - 12}" stroke="#64748b" stroke-dasharray="3 3"/>
       <text x="${w - 8}" y="14" text-anchor="end" font-size="9" fill="currentColor">Sta ${fmt(s.s, 2)} • Z desain ${fmt(s.z, 2)} • tanah ${fmt(s.zg, 2)} • e ${fmt(s.e * 100, 1)} %</text>
-      <text x="8" y="${h - 3}" font-size="8.5" fill="currentColor">galian ${fmt(s.sec.cutA, 2)} m² • timbunan ${fmt(s.sec.fillA, 2)} m² (VE ×${fmt((h - 30) / (z1 - z0) / sx, 1)})</text></svg>`;
+      <text x="8" y="${h - 3}" font-size="8.5" fill="currentColor">${esc([`${trS('galian')} ${fmt(s.sec.cutA, 2)} m²${s.sec.rz ? ` (${trS('batuan')} ${fmt(s.sec.rockA || 0, 2)} m²)` : ''}`, `${trS('timbunan')} ${fmt(s.sec.fillA, 2)} m²`, s.sec.sub > 0 ? `${trS('dasar perkerasan')} −${fmt(s.sec.sub, 2)} m` : '', s.sec.depL || s.sec.depR ? trS('lereng bersyarat kedalaman') : ''].filter(Boolean).join(' • '))} (VE ×${fmt((h - 30) / (z1 - z0) / sx, 1)})</text></svg>`;
   };
   const rows = st.filter((s, i) => i % Math.max(1, Math.ceil(st.length / 400)) === 0).map(s => `<tr><td>${fmt(s.s, 2)}</td><td>${fmt(s.z, 2)}</td><td>${s.zg == null ? '-' : fmt(s.zg, 2)}</td><td>${fmt(s.gL * 100, 1)} / ${fmt(s.gR * 100, 1)}</td><td>${fmt(s.sec.cutA, 2)}</td><td>${fmt(s.sec.fillA, 2)}</td><td>${fmt(s.cumCut, 0)}</td><td>${fmt(s.cumFill, 0)}</td><td>${fmt(s.mass, 0)}</td><td>${s.sec.missL || s.sec.missR ? '⚠' : ''}${s.sec.fbL === 'wall' || s.sec.fbR === 'wall' ? ' dinding' : s.sec.fbL === 'flat' || s.sec.fbR === 'flat' ? ' tanpa berm' : ''}</td></tr>`).join('');
   const draw = () => {
     el.innerHTML = `<div class="rrep-top"><div><b>Panjang</b> ${fmt(R.AL.length, 2)} m • <b>tikungan</b> ${R.AL.curves.length} • <b>galian</b> ${fmt(C.cut, 0)} m³ • <b>timbunan</b> ${fmt(C.fill, 0)} m³ • <b>grade maks</b> ${fmt(Math.abs(C.gradeMax), 2)} %</div>
       <div class="muted small">Kendaraan: ${esc(P.veh.name)} • ${fmt(P.V, 0)} km/jam • lebar ${fmt(P.width, 2)} m • R min ${fmt(P.Rmin, 1)} m • superelevasi maks ${fmt(P.emax, 1)} % • crossfall ${fmt(P.nc, 1)} %</div></div>
       ${C.issues.length ? `<ul class="rissues">${C.issues.map(x => `<li>⚠ ${esc(x.msg)}</li>`).join('')}</ul>` : ''}
-      <div class="rrep-sec"><input type="range" min="0" max="${st.length - 1}" value="${k}" data-sta class="rsl"><div class="rsecwrap">${svgSec(k)}</div></div>
+      <div class="rrep-sec">
+        <div class="rnav"><button class="btn sm" data-nav="first" title="Stasiun pertama">⏮</button><button class="btn sm" data-nav="prev" title="Stasiun sebelumnya (sesuai pilihan Lompat ke)">◀</button>
+          <label class="small">Sta <input type="number" step="any" data-stain value="${(+st[k].s).toFixed(2)}" title="Ketik stasiun lalu Enter"></label>
+          <button class="btn sm" data-nav="next" title="Stasiun berikutnya (sesuai pilihan Lompat ke)">▶</button><button class="btn sm" data-nav="last" title="Stasiun terakhir">⏭</button>
+          <label class="small">Lompat ke <select data-filt>
+            <option value="all" ${filt === 'all' ? 'selected' : ''}>Semua stasiun (${st.length})</option>
+            <option value="prob" ${filt === 'prob' ? 'selected' : ''} ${FL.prob.length ? '' : 'disabled'}>Stasiun bermasalah (${FL.prob.length})</option>
+            <option value="v" ${filt === 'v' ? 'selected' : ''} ${FL.v.length ? '' : 'disabled'}>Lengkung vertikal: PVC / PVT / puncak / lembah (${FL.v.length})</option>
+            <option value="h" ${filt === 'h' ? 'selected' : ''} ${FL.h.length ? '' : 'disabled'}>Tikungan: PC / PT (${FL.h.length})</option>
+            <option value="t" ${filt === 't' ? 'selected' : ''} ${FL.t.length ? '' : 'disabled'}>Peralihan galian ↔ timbunan (${FL.t.length})</option></select></label>
+          <span class="rnavpos muted small"></span></div>
+        <input type="range" min="0" max="${st.length - 1}" value="${k}" data-sta class="rsl"><div class="rsecwrap">${svgSec(k)}</div><div class="rmarkinfo small"></div>
+        ${PR.length ? `<details class="rprob"><summary>Daftar masalah (${PR.length}) — klik untuk melompat ke penampang terparah</summary><div class="rproblist">${PR.map((p, j) => `<div class="rprow ${p.level === 'error' ? 'rerr' : 'rwarn'}" data-go="${p.i}" data-pj="${j}">${p.level === 'error' ? '✗' : '⚠'} <b>Sta ${fmt(p.s0, 0)}${p.s1 - p.s0 > 0.5 ? '–' + fmt(p.s1, 0) : ''}</b> <span>${esc(trS(p.label))}</span></div>`).join('')}</div></details>` : '<div class="small rok">✓ Tidak ada stasiun bermasalah</div>'}
+      </div>
       <div class="rrep-tab"><table class="rtab"><tr><th>Sta</th><th>Z desain</th><th>Z tanah</th><th>Kemiringan L / R (%)</th><th>Luas galian</th><th>Luas timbunan</th><th>Σ galian</th><th>Σ timbunan</th><th>Mass haul</th><th></th></tr>${rows}</table></div>`;
   };
   draw();
-  el.addEventListener('input', (e) => { if (e.target.dataset.sta != null) { k = +e.target.value; RW.sta = k; el.querySelector('.rsecwrap').innerHTML = svgSec(k); } });
-  await message('Laporan desain jalan', '', { wide: true, xwide: true, body: el, buttons: [{ label: 'Tutup', primary: true, value: true }] });
+  const go = (i) => {
+    k = Math.max(0, Math.min(st.length - 1, i)); RW.sta = k;
+    el.querySelector('.rsecwrap').innerHTML = svgSec(k); el.querySelector('[data-sta]').value = k; el.querySelector('[data-stain]').value = (+st[k].s).toFixed(2);
+    const L = FL[filt], pos = L ? L.indexOf(k) : k;
+    el.querySelector('.rnavpos').textContent = L ? (pos >= 0 ? `${pos + 1} / ${L.length}` : `– / ${L.length}`) : `${k + 1} / ${st.length}`;
+    const info = [...MK[k].map(m => `<span class="rmark">${esc(RE.MARK_INFO[m].label)}</span>`), ...probAt(k).map(p => `<span class="${p.level === 'error' ? 'rerr' : 'rwarn'}">${p.level === 'error' ? '✗' : '⚠'} ${esc(trS(p.label))}</span>`)];
+    el.querySelector('.rmarkinfo').innerHTML = info.join(' ');
+    el.querySelectorAll('.rprow').forEach(r => r.classList.toggle('on', +r.dataset.go === k));
+  };
+  const step = (d) => { const L = FL[filt]; if (!L) return go(k + d); if (!L.length) return; const j = d > 0 ? L.find(i => i > k) : [...L].reverse().find(i => i < k); go(j ?? (d > 0 ? L[0] : L[L.length - 1])); };
+  go(k);
+  el.addEventListener('input', (e) => { if (e.target.dataset.sta != null) go(+e.target.value); });
+  el.addEventListener('change', (e) => {
+    if (e.target.dataset.filt != null) { filt = e.target.value; RW.staFilt = filt; const L = FL[filt]; if (L && L.length && !L.includes(k)) step(1); else go(k); }
+    else if (e.target.dataset.stain != null) { const v = +e.target.value; let b = 0; st.forEach((s, i) => { if (Math.abs(s.s - v) < Math.abs(st[b].s - v)) b = i; }); go(b); }
+  });
+  el.addEventListener('click', (e) => {
+    const b = e.target.closest('[data-nav]'); if (b) { const n = b.dataset.nav; if (n === 'first') go(0); else if (n === 'last') go(st.length - 1); else step(n === 'next' ? 1 : -1); return; }
+    const r = e.target.closest('[data-go]'); if (r) go(+r.dataset.go);
+  });
+  el.addEventListener('keydown', (e) => { if (e.target.tagName === 'INPUT' && e.target.type === 'number') return; if (e.key === 'PageDown') { step(1); e.preventDefault(); } else if (e.key === 'PageUp') { step(-1); e.preventDefault(); } });
+  await message('Laporan desain jalan', '', { wide: true, xwide: true, noEnter: true, body: el, buttons: [{ label: 'Tutup', primary: true, value: true }] });
 }
 
 // ---------- ANALISA EARTHWORK: ringkasan panel, persetujuan, laporan + alternatif ----------

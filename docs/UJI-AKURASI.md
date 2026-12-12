@@ -1,6 +1,6 @@
 # Laporan uji akurasi MineGeo
 
-Tanggal: 2026-12-12 • 698/698 uji lulus
+Tanggal: 2026-12-12 • 768/768 uji lulus
 
 Setiap uji membandingkan hasil MineGeo dengan nilai teoretis yang diketahui pasti (rumus geometri, bidang analitik, nilai referensi UTM). Koordinat uji memakai angka UTM besar (E 538.000, N 9.935.000) untuk memastikan tidak ada kehilangan presisi.
 
@@ -35,7 +35,7 @@ Setiap uji membandingkan hasil MineGeo dengan nilai teoretis yang diketahui past
 
 | Uji | Nilai seharusnya | Hasil MineGeo | Deviasi | Toleransi | Status |
 |---|---|---|---|---|---|
-| Interpolasi Z pada bidang (200 titik acak, deviasi maks) | 0 m | 5.68434188608e-13 m | 5.7e-13 | 0.000001 | ✅ lulus |
+| Interpolasi Z pada bidang (200 titik acak, deviasi maks) | 0 m | 5.54223333893e-13 m | 5.5e-13 | 0.000001 | ✅ lulus |
 | Z sepanjang breakline crest (deviasi maks) | 0 m | 0 m | 0.0e+0 | 0.000001 | ✅ lulus |
 | Sisi segitiga yang memotong breakline | 0 buah | 0 buah | 0.0e+0 | 0 | ✅ lulus |
 | Persilangan breakline beda Z terdeteksi sebagai error | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
@@ -48,7 +48,7 @@ Setiap uji membandingkan hasil MineGeo dengan nilai teoretis yang diketahui past
 | Penyederhanaan 5 cm: vertex berkurang, bentuk menyimpang < 5 cm | benar 208 → 64 | benar 208 → 64 | 0.0e+0 | 0 | ✅ lulus |
 | Batas polygon: kontur tertutup terpotong jadi 1 busur di dalam batas | benar 1 | benar 1 | 0.0e+0 | 0 | ✅ lulus |
 | Panjang busur setengah lingkaran r 20 m | 62.8318530718 m | 62.8224029779 m | 9.5e-3 | 0.5 | ✅ lulus |
-| Kontur 500 rb segitiga, 99 level < 4 dtk (0.23 dtk) | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| Kontur 500 rb segitiga, 99 level < 4 dtk (0.47 dtk) | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
 
 ## 4. Volume (metode eksak segitiga TIN)
 
@@ -615,7 +615,7 @@ Setiap uji membandingkan hasil MineGeo dengan nilai teoretis yang diketahui past
 | Mode ikut jalan: crest 1 naik sejajar ramp (ΔZ ujung = 8 % × 400 m) | 32 m | 32 m | 1.4e-14 | 0.000001 | ✅ lulus |
 | Feature line: CL, EOP kiri/kanan, CREST/TOE jenjang & daylight tersambung antar stasiun | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
 | Tanpa spike: jarak titik berurutan feature line ≤ 40 m (maks 10.0 m) | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
-| Volume kumulatif = total galian | 118677.019409 m³ | 118677.019409 m³ | 0.0e+0 | 1e-9 | ✅ lulus |
+| Volume kumulatif = total galian | 118674.987268 m³ | 118674.987268 m³ | 0.0e+0 | 1e-9 | ✅ lulus |
 | DTM desain dari feature line (CDT) terbentuk | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
 | Profil optimal: grade ≤ 8 % (maks 8.000 %) & ujung tetap | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
 | Profil optimal lebih dekat ke tanah dari grade tetap | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
@@ -647,10 +647,10 @@ Setiap uji membandingkan hasil MineGeo dengan nilai teoretis yang diketahui past
 | Pelurusan: ujung awal & akhir tetap | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
 | Pelurusan "tidak": alinemen tetap mengikuti lekukan | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
 | Kemiringan melintang & pelebaran berubah mulus di tikungan berbalik (lompatan maks 1.4e-4 per 5 cm) | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
-| Setiap titik lereng milik as jalan terdekatnya — tidak menyeberang ke kaki serpentin / pusat tikungan (0 dari 1534 melanggar) | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| Setiap titik lereng milik as jalan terdekatnya — tidak menyeberang ke kaki serpentin / pusat tikungan (0 dari 1578 melanggar) | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
 | Feature line tanpa lipatan / silang diri (0) | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
 | Garis daylight menyambung utuh (1 garis tertutup mengelilingi koridor) | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
-| Titik daylight tepat di tanah (selisih maks 0.000 m; 91 titik di garis engsel memakai Z desain, 32 titik bersama / menempel garis jenjang) | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| Titik daylight tepat di tanah (selisih maks 0.000 m; 96 titik di garis engsel memakai Z desain, 32 titik bersama / menempel garis jenjang) | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
 | Garis jenjang halus — tidak ada patahan tajam (belokan maks 4.7° per titik) | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
 | DTM desain menutup koridor tanpa lubang (600/600 titik acak di dalam penampang tertutup segitiga) | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
 | Lebar dasar parit | 1 m | 1 m | 0.0e+0 | 1e-9 | ✅ lulus |
@@ -693,7 +693,7 @@ Setiap uji membandingkan hasil MineGeo dengan nilai teoretis yang diketahui past
 | Neraca lokal: dipakai + dibuang + tanpa tempat = galian × faktor | 8659.25125206 m³ | 8659.25125206 m³ | 1.5e-11 | 0.00866025125205618 | ✅ lulus |
 | Neraca lokal: dipakai + kurang = timbunan yang bisa dibangun | 7634.34724158 m³ | 7634.34724158 m³ | 0.0e+0 | 0.007635347241584724 | ✅ lulus |
 | Mass haul: ordinat akhir = galian × faktor − timbunan | 1024.90401047 m³ | 1024.90401047 m³ | 1.4e-11 | 0.00866025125205618 | ✅ lulus |
-| Jarak dorong 10 m → 300 m: galian terpakai naik (271 → 14221 m³) | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| Jarak dorong 10 m → 300 m: galian terpakai naik (236 → 14208 m³) | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
 | Dengan alat angkut: jarak angkut rata-rata mass haul > 0 (83 m) | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
 | Lereng 70 %: kelas wajib angkut 300 m, putusan "TIDAK BISA" tanpa alat angkut | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
 | Lereng 50°: zona menggantung 300 m, 2694949 m³ timbunan tidak dihitung, temuan galat | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
@@ -962,3 +962,88 @@ Setiap uji membandingkan hasil MineGeo dengan nilai teoretis yang diketahui past
 | Tinggi tanggul | 2 m | 2 m | 0.0e+0 | 1e-9 | ✅ lulus |
 | String puncak luar tanggul (BUNDT) dibuat | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
 | DTM desain dengan tanggul trapesium tanpa breakline bersilangan (0 galat) | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+
+## 53. Desain jalan ala Civil 3D: stasiun PVC/PVT/puncak/lembah & peralihan galian-timbunan, lereng bersyarat kedalaman, DTM batuan, lapisan perkerasan, navigasi stasiun bermasalah
+
+| Uji | Nilai seharusnya | Hasil MineGeo | Deviasi | Toleransi | Status |
+|---|---|---|---|---|---|
+| PVC lengkung 1 di PVI − L/2 | 150 m | 150 m | 0.0e+0 | 1e-9 | ✅ lulus |
+| Titik lembah lengkung 2 (x = −g1·L/(g2−g1)) | 415 m | 415 m | 0.0e+0 | 1e-9 | ✅ lulus |
+| Daftar PVI untuk laporan grade | 4  | 4  | 0.0e+0 | 0 | ✅ lulus |
+| Stasiun tepat di semua PVC / PVT / puncak / lembah | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| Di lengkung vertikal stasiun lebih rapat (½ interval): 9 stasiun dalam 100 m | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| Stasiun peralihan galian ↔ timbunan berpasangan (4) | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| Pasangan peralihan berjarak 1 m dengan status galian/timbunan berbeda | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| DTM desain dengan stasiun tambahan tanpa breakline bersilangan (0 galat) | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| Opsi mati: tanpa stasiun tambahan (31 < 49) | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| Tanda stasiun geometri vertikal (PVC/PVT/puncak/lembah) | 6  | 6  | 0.0e+0 | 0 | ✅ lulus |
+| Tanda G↔T di stasiun peralihan | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| Daftar stasiun bermasalah: zona error masuk, info tidak; lompat ke stasiun terparah di rentang | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| Titik batas batuan (CREST, rock) di sisi galian | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| Muka batuan 75° | 75 ° | 75 ° | 1.4e-14 | 0.000001 | ✅ lulus |
+| Titik batas tepat di permukaan batuan | 96.4248559619 m | 96.4248559619 m | 1.1e-13 | 0.001 | ✅ lulus |
+| Berm di batas batuan 2 m (datar) | 2 m | 2 m | 0.0e+0 | 1e-9 | ✅ lulus |
+| Di atas batuan lereng tanah 45° | 45 ° | 45 ° | 0.0e+0 | 0.000001 | ✅ lulus |
+| Volume galian batuan dilaporkan (2827 m³ dari 42686 m³) | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| DTM desain dengan lereng batuan tanpa breakline bersilangan (0 galat) | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| Lereng bersyarat dipakai di stasiun timbunan rendah (22/31), yang lebih tinggi pakai templat biasa | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| Setiap stasiun: aturan kedalaman ⇔ timbunan 14° setinggi ≤ 1,5 m | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| Galian dangkal memakai 34° | 31  | 31  | 0.0e+0 | 0 | ✅ lulus |
+| Timbunan rendah memakai 14° | 14 ° | 14 ° | 5.3e-15 | 0.000001 | ✅ lulus |
+| … dan tingginya ≤ 1,5 m | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| Volume lapisan 1 = lebar × panjang × tebal | 1800 m³ | 1800 m³ | 0.0e+0 | 0.000001 | ✅ lulus |
+| Volume lepas = padat × faktor | 2250 m³ | 2250 m³ | 0.0e+0 | 1e-9 | ✅ lulus |
+| Tebal perkerasan total | 0.5 m | 0.5 m | 0.0e+0 | 1e-12 | ✅ lulus |
+| Galian badan jalan bertambah sampai dasar perkerasan (jalan seluruhnya di galian: +lebar × panjang × tebal) | 3000 m³ | 2919.25619303 m³ | 8.1e+1 | 240 | ✅ lulus |
+
+## 54. Edit citra / raster: potong, klip poligon, warna, transparansi tepi, gabung (mosaik), GeoTIFF / world file / .prj
+
+| Uji | Nilai seharusnya | Hasil MineGeo | Deviasi | Toleransi | Status |
+|---|---|---|---|---|---|
+| GeoTIFF (deflate) dibaca ulang: selisih piksel | 0  | 0  | 0.0e+0 | 0 | ✅ lulus |
+| GeoTIFF (deflate) pojok kiri-atas X | 500000 m | 500000 m | 0.0e+0 | 1e-9 | ✅ lulus |
+| GeoTIFF (deflate) ukuran piksel | 0.5 m | 0.5 m | 0.0e+0 | 1e-12 | ✅ lulus |
+| GeoTIFF (deflate) EPSG UTM 50S | 32750  | 32750  | 0.0e+0 | 0 | ✅ lulus |
+| GeoTIFF (none) dibaca ulang: selisih piksel | 0  | 0  | 0.0e+0 | 0 | ✅ lulus |
+| GeoTIFF (none) pojok kiri-atas X | 500000 m | 500000 m | 0.0e+0 | 1e-9 | ✅ lulus |
+| GeoTIFF (none) ukuran piksel | 0.5 m | 0.5 m | 0.0e+0 | 1e-12 | ✅ lulus |
+| GeoTIFF (none) EPSG UTM 50S | 32750  | 32750  | 0.0e+0 | 0 | ✅ lulus |
+| World file ditulis → dibaca kembali (affine sama) | 0  | 0  | 0.0e+0 | 1e-9 | ✅ lulus |
+| File .prj WGS 84 / UTM 50S (meridian 117°, false northing 10.000.000) | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| Jendela piksel kotak potong | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| Potong: piksel pertama = piksel (20,20) asli | 20  | 20  | 0.0e+0 | 0 | ✅ lulus |
+| Potong: affine baru X0 | 500010 m | 500010 m | 0.0e+0 | 1e-9 | ✅ lulus |
+| Klip poligon segitiga: piksel tersisa = luas / piksel² | 20800 px | 20800 px | 0.0e+0 | 1 | ✅ lulus |
+| Pangkas tepi transparan setelah klip | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| Bingkai hitam dibuat transparan (hanya dari tepi, hitam di tengah tetap) | 40000 px | 40000 px | 0.0e+0 | 0 | ✅ lulus |
+| Semua hitam dibuat transparan | 40400 px | 40400 px | 0.0e+0 | 0 | ✅ lulus |
+| Hitam-putih + negatif | 114  | 114  | 0.0e+0 | 1 | ✅ lulus |
+| … tiga kanal sama | 114  | 114  | 0.0e+0 | 0 | ✅ lulus |
+| Gabung 2 citra berdampingan: 300 × 100 px tanpa celah (0 piksel transparan) | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| Gabung: nilai piksel ikut citra kedua di x = 500.200 | 100  | 100  | 0.0e+0 | 2 | ✅ lulus |
+| Grid keluaran diperkecil bila melebihi batas piksel | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| GeoTIFF menolak citra berputar (harus diluruskan ke utara) | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+
+## 55. Laporan grade jalan & tata letak: ruas grade, panjang per kelas, tanjakan menerus, CSV, teks proporsional
+
+| Uji | Nilai seharusnya | Hasil MineGeo | Deviasi | Toleransi | Status |
+|---|---|---|---|---|---|
+| Ruas tangen 1: grade 5 % | 5 % | 5 % | 0.0e+0 | 0.000001 | ✅ lulus |
+| Ruas tangen 2: grade 10 % | 10 % | 10 % | 0.0e+0 | 0.000001 | ✅ lulus |
+| Ruas tangen 3: datar | 0 % | 0 % | 0.0e+0 | 0.000001 | ✅ lulus |
+| Jumlah ruas (3 tangen + 2 lengkung) | 5  | 5  | 0.0e+0 | 0 | ✅ lulus |
+| Panjang total semua kelas = panjang jalan | 900 m | 900 m | 0.0e+0 | 0.000001 | ✅ lulus |
+| Panjang di atas batas perusahaan (8–12 %) ≈ tangen 10 % + bagian lengkung | 300 m | 265 m | 3.5e+1 | 40 | ✅ lulus |
+| Grade maks | 10 % | 10 % | 2.3e-12 | 0.05 | ✅ lulus |
+| Tanjakan menerus > 8 % (grade 8 % di lengkung sag sta 305 s.d. lengkung crest sta 570) | 265 m | 265 m | 0.0e+0 | 2 | ✅ lulus |
+| Naik total | 45 m | 45 m | 0.0e+0 | 0.000001 | ✅ lulus |
+| Tabel per 100 m: 10 baris (0 … 900) | 10  | 10  | 0.0e+0 | 0 | ✅ lulus |
+| ΔZ terhadap tanah di sta 600 (PVI crest: Z = 145 − A·L/800) | 13.75 m | 13.75 m | 0.0e+0 | 0.000001 | ✅ lulus |
+| Kelas: 9 % di atas batas perusahaan, 13 % di atas regulasi | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| CSV: tabel interval + ruas | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| Data grafik ringkas ≤ 601 titik | 1  | 1  | 0.0e+0 | 0 | ✅ lulus |
+| Profil tanpa PVI: satu ruas 7 % | 7 % | 7 % | 8.9e-16 | 0.000001 | ✅ lulus |
+| Teks proporsional: ukuran awal ×1 | 1  | 1  | 0.0e+0 | 1e-12 | ✅ lulus |
+| Kotak 2× lebih besar → teks 2× | 2  | 2  | 0.0e+0 | 1e-12 | ✅ lulus |
+| Teks proporsional mati → ×1 | 1  | 1  | 0.0e+0 | 0 | ✅ lulus |
+| Label lama tanpa opsi → tetap ×1 | 1  | 1  | 0.0e+0 | 0 | ✅ lulus |

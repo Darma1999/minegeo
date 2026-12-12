@@ -26,6 +26,7 @@ import { fC, fD, fA, fAz, fDeg, fCraw } from './prec.js';
 import { dist2, dist3, azimuth } from './geom.js';
 import { isDirty, dirtyLayers, FORMATS } from './layerfile.js';
 import * as IMG from './imagery.js';
+import * as RXU from './rastereditui.js';
 import * as LE from './layoutedit.js';
 import * as LT from './layout.js';
 import * as UPD from './updateui.js';
@@ -253,7 +254,7 @@ const MENUS = [
     { h: 'Objek terpilih' },
     { label: 'Pindah dengan 2 titik (dari → ke)', cmd: 'move2' }, { label: 'Salin dengan 2 titik', cmd: 'copy2' }, { label: 'Geser ΔX ΔY ΔZ…', cmd: 'movexyz' },
     { label: 'Putar (sudut, titik pusat)…', cmd: 'rotate' }, { label: 'Putar dengan referensi (titik pusat + titik kedua → titik tujuan)…', cmd: 'rotref' }, { label: 'Skala (faktor, titik dasar)…', cmd: 'scale' }, { label: 'Cermin (garis 2 titik)…', cmd: 'mirror' },
-    { label: 'Offset / Expand string (jenjang, berm, ke elevasi, ke DTM)…', cmd: 'offset' }, { label: 'Desain lereng berjenjang (pit / timbunan)…', cmd: 'design' }, { label: 'Desain jalan (kendaraan, tikungan, superelevasi, lereng berjenjang)…', cmd: 'design-road' }, { label: 'Rute jalan otomatis — klik titik awal & akhir…', cmd: 'route' }, { label: 'Jalan sederhana (lebar & grade tetap)…', cmd: 'design-road-simple' }, { label: 'Pit / disposal dari batas & target volume…', cmd: 'tvol' },
+    { label: 'Offset / Expand string (jenjang, berm, ke elevasi, ke DTM)…', cmd: 'offset' }, { label: 'Desain lereng berjenjang (pit / timbunan)…', cmd: 'design' }, { label: 'Desain jalan (kendaraan, tikungan, superelevasi, lereng berjenjang)…', cmd: 'design-road' }, { label: 'Laporan grade jalan (ke tata letak)…', cmd: 'road-grade' }, { label: 'Rute jalan otomatis — klik titik awal & akhir…', cmd: 'route' }, { label: 'Jalan sederhana (lebar & grade tetap)…', cmd: 'design-road-simple' }, { label: 'Pit / disposal dari batas & target volume…', cmd: 'tvol' },
     { h: 'Boundary & klip' },
     { label: 'Buat boundary otomatis (titik terluar / tepi DTM)…', cmd: 'bnd' }, { label: 'Klip dengan string batas terpilih…', cmd: 'clip-sel' }, { label: 'Klip manual (digitize batas)', cmd: 'tool-clip' }] },
   { label: 'DTM', items: [
@@ -292,7 +293,7 @@ const MENUS = [
   { label: 'GIS & Citra', items: [
     { h: 'Foto & citra' },
     { label: 'Foto udara — overlay desain di foto drone (jendela terpisah)', cmd: 'photo' },
-    { label: 'Muat orthophoto / citra (GeoTIFF, JPG + world file)…', cmd: 'ortho' }, { label: 'Georeferensi citra dengan 2 titik', cmd: 'georef' },
+    { label: 'Muat orthophoto / citra (GeoTIFF, JPG + world file)…', cmd: 'ortho' }, { label: 'Georeferensi citra dengan 2 titik', cmd: 'georef' }, { label: 'Edit citra / raster: potong, warna, gabung, ekspor…', cmd: 'imgedit' },
     { label: 'Citra satelit online (Esri / Google / OSM)…', cmd: 'sat' },
     { label: 'Cache citra & tile satelit (lihat / hapus)…', cmd: 'imgcache' },
     { h: 'GIS — analisis vektor' },
@@ -493,7 +494,7 @@ async function run(cmd) {
     case 'tb-all': { const v = {}; $$('#toolbar .tgroup[data-name]').forEach(g => v[g.dataset.name] = true); try { localStorage.setItem(TB_VIS_KEY, JSON.stringify(v)); } catch { } applyTbVis(); return toast('Semua kelompok toolbar ditampilkan'); }
     case 'tb-reset': { try { localStorage.removeItem(TB_VIS_KEY); } catch { } applyTbVis(); return toast('Toolbar kembali ke bawaan'); }
     case 'route': return RUI.routeTool(); case 'route-old': return DUI.autoRouteDialog(); case 'tvol': return DUI.targetVolumeDialog();
-    case 'design': return DSG.openDesign('bench'); case 'design-road': return RUI.open(); case 'design-road-simple': return DSG.openDesign('road');
+    case 'design': return DSG.openDesign('bench'); case 'design-road': return RUI.open(); case 'road-grade': return RUI.gradeReport(); case 'design-road-simple': return DSG.openDesign('road');
     case 'dig-follow': { if (!['line', 'point', 'poly'].includes(S.tool)) setTool('line'); T.toggleFollow(true); renderRight(); return; }
     case 'section-pick': {
       let list = S.sel.length === 1 ? selItems().filter(x => x.item.type === 'line' && x.item.pts.length > 1) : [];
@@ -502,7 +503,7 @@ async function run(cmd) {
       const it = list[0].item, P = it.pts.map(p => [p[0], p[1]]);
       S.section = { A: P[0], B: P[P.length - 1], pts: P, name: `${list[0].layer.name}/${it.sn}`, src: it }; emit('section'); return;
     }
-    case 'overlay': return OVP.openOverlayPanel(); case 'ov-intersection': case 'ov-union': case 'ov-clip': case 'ov-difference': case 'ov-symdifference': return OVP.openOverlayPanel(cmd.slice(3)); case 'overlay-old': return A.overlayDialog(); case 'ortho': return A.loadOrtho(); case 'georef': V.setView('plan'); return A.georef2(); case 'sat': return A.loadSatellite(V); case 'imgcache': return A.imageCacheDialog();
+    case 'overlay': return OVP.openOverlayPanel(); case 'ov-intersection': case 'ov-union': case 'ov-clip': case 'ov-difference': case 'ov-symdifference': return OVP.openOverlayPanel(cmd.slice(3)); case 'overlay-old': return A.overlayDialog(); case 'ortho': return A.loadOrtho(); case 'imgedit': return RXU.openRasterEdit(V); case 'georef': V.setView('plan'); return A.georef2(); case 'sat': return A.loadSatellite(V); case 'imgcache': return A.imageCacheDialog();
     case 'pnl-cmd': return togglePanel('cmd'); case 'cmd-col': LY.col.cmd = !LY.col.cmd; return applyLayout();
     case 'pnl-layers': return togglePanel('layers'); case 'pnl-dtm': return togglePanel('dtm'); case 'pnl-img': return togglePanel('img'); case 'pnl-props': return togglePanel('props'); case 'panels': return panelDialog(); case 'pin-left': return togglePin('left'); case 'pin-right': return togglePin('right'); case 'crs': return A.crsDialog();
     case 'layer-new': return A.newLayer();
@@ -1131,6 +1132,7 @@ function renderImages() {
       <div class="lmeta"><small class="${gr === 'none' ? 'warnc' : ''}">${img.w}×${img.h} px • ${gname[gr] || gr}</small>
       ${img.kind === 'file' ? `<button class="ib geo" title="Georeferensi 2 titik (klik titik di citra lalu posisi sebenarnya) — Shift+klik = isi angka">${ICON.pin}</button>` : ''}
       <button class="ib zm" title="Zoom ke citra">${ICON.fit}</button>
+      <button class="ib ied" title="Edit citra: potong, warna, transparansi, gabung, ekspor">${ICON.clip}</button>
       <button class="ib del" title="Hapus citra">${ICON.trash}</button></div>
       <div class="dline"><button class="chip mode" title="Bidang datar / drape di atas DTM — klik untuk ganti">${img.mode === 'drape' ? 'Drape DTM' : 'Datar'}</button><small>Opasitas</small><input type="range" class="op" min="0.05" max="1" step="0.05" value="${img.opacity ?? 1}"><small class="opv">${Math.round((img.opacity ?? 1) * 100)}%</small></div>`;
     $('.vis', row).onclick = () => { img.visible = img.visible === false; S.dirty = true; emit('images'); };
@@ -1144,6 +1146,7 @@ function renderImages() {
     if ($('.geo', row)) $('.geo', row).onclick = (e) => { if (e.shiftKey) A.georefNumeric(img.id); else { V.setView('plan'); A.georef2(img.id); } };
     $('.zm', row).onclick = () => { const a = img.affine; if (!a || img.kind === 'xyz') { if (img.xyz && img.xyz.b) V.fit([...img.xyz.b, 0, 1]); return; } const c = [[0, 0], [img.w, 0], [img.w, img.h], [0, img.h]].map(([u, v]) => [a[0] + a[1] * u + a[2] * v, a[3] + a[4] * u + a[5] * v]); V.fit(bboxOf(c.map(p => [p[0], p[1], 0]))); };
     $('.del', row).onclick = () => A.removeImage(img.id);
+    $('.ied', row).onclick = () => RXU.openRasterEdit(V, img.id);
     msRow(row, 'img', img.id);
     $('.op', row).oninput = (e) => { img.opacity = +e.target.value; $('.opv', row).textContent = Math.round(img.opacity * 100) + '%'; V.setImageOpacity(img, img.opacity); };
     $('.op', row).onchange = () => { S.dirty = true; V.needsRebuild = true; V.render(); };
@@ -1562,6 +1565,7 @@ const CMDS = [
   [['ROUTE', 'RUTE', 'AUTOROAD'], 'route', 'Rute jalan otomatis: klik titik awal, akhir (+ titik lewat) — tikungan & switchback otomatis, bisa menyambung ke jalan lama'],
   [['ROADS', 'JALANS'], 'design-road-simple', 'Jalan sederhana: lebar, grade & lereng tetap dari satu garis'],
   [['TVOL', 'PITVOL', 'DUMPVOL', 'TARGETVOL'], 'tvol', 'Desain pit / disposal dari polygon batas + DTM + volume target (kedalaman / tinggi dicari otomatis)'],
+  [['GRADEJALAN', 'RGRADE'], 'road-grade', 'Laporan grade jalan: ruas grade, panjang per kelas (batas perusahaan / regulasi), PVI, tabel per interval, CSV / PDF, tampil di tata letak dengan teks proporsional'],
   [['ROAD', 'JALAN', 'DSGR'], 'design-road', 'Desain jalan: kendaraan & kecepatan rencana → R min, superelevasi, pelebaran, tanggul, parit, lereng berjenjang, volume & penampang'],
   [['FL', 'FOLLOW', 'IKUTI'], 'dig-follow', 'Digitasi ikuti garis (edge follow) — saat menggambar garis / titik / polygon'],
   [['DS', 'DELSEG', 'DELETESEGMENT'], 'brk-del', 'Hapus segmen — opsi Break "Hapus segmen"'],
@@ -1638,6 +1642,7 @@ const CMDS = [
   [['OV', 'OVERLAY', 'GIS'], 'overlay', 'Overlay vektor ala QGIS: Intersection / Union / Clip / Difference / Symmetrical Difference, layer input & overlay (bisa hanya objek terpilih), atribut ikut'],
   [['ATTR', 'TABEL', 'ATRIBUT', 'AT'], 'attr', 'Tabel atribut layer (lihat / edit / kolom / kalkulator / pilih ekspresi / statistik)'],
   [['ORTHO', 'IMG'], 'ortho', 'Muat orthophoto / citra'],
+  [['RASTER', 'IMGEDIT', 'EDITCITRA'], 'imgedit', 'Edit citra / raster: potong (kotak / poligon / tampilan), warna, transparansi, resolusi, gabung (mosaik), ekspor GeoTIFF / PNG / JPEG + world file'],
   [['FOTO', 'PHOTO', 'FU', 'OBLIQUE'], 'photo', 'Jendela foto udara: overlay desain di foto drone sudut bebas'],
   [['GEOREF', 'GR'], 'georef', 'Georeferensi citra dengan 2 titik'],
   [['SAT', 'SATELIT', 'BASEMAP'], 'sat', 'Citra satelit online'],

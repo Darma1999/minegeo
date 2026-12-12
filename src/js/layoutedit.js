@@ -922,7 +922,7 @@ function refreshPick() {
   const sel = E.root.querySelector('.ly-pick'); const list = layouts();
   sel.innerHTML = list.map((l, i) => `<option value="${i}" ${l === E.L ? 'selected' : ''}>${esc(l.name)}</option>`).join('');
 }
-const TYPE_IC = { map: 'map', label: 'label', picture: 'picture', north: 'north', scalebar: 'scalebar', legend: 'legend', table: 'table', rect: 'rect', ellipse: 'ellipse', line: 'polyline', polyline: 'polyline', polygon: 'polygon', arrow: 'arrow' };
+const TYPE_IC = { map: 'map', label: 'label', picture: 'picture', north: 'north', scalebar: 'scalebar', legend: 'legend', table: 'table', roadgrade: 'legend', rect: 'rect', ellipse: 'ellipse', line: 'polyline', polyline: 'polyline', polygon: 'polygon', arrow: 'arrow' };
 function refreshList() {
   if (!E) return;
   const arr = items().slice().reverse();   // atas daftar = item paling atas (seperti QGIS)
@@ -1055,6 +1055,16 @@ function itemProps(it) {
       <div class="row2">${F('num', 'size', 'Ukuran huruf', { ...o, unit: 'pt', step: 0.5 })}${F('check', 'header', 'Baris 1 tebal', o)}</div>
       <div class="row2">${F('color', 'border', 'Warna garis', o)}${F('num', 'bw', 'Tebal garis', { ...o, unit: 'mm', step: 0.05 })}</div>${F('color', 'color', 'Warna teks', o)}`);
   }
+  if (t === 'roadgrade') h += grp('Profil & grade jalan', `${F('text', 'title', 'Judul (kosong = otomatis, satu spasi = tanpa judul)', o)}
+    <div class="row2">${F('num', 'titleSize', 'Huruf judul', { ...o, unit: 'pt', step: 0.5, min: 1 })}${F('num', 'size', 'Huruf label', { ...o, unit: 'pt', step: 0.5, min: 1 })}</div>
+    <div class="row2">${F('num', 'axisSize', 'Huruf sumbu', { ...o, unit: 'pt', step: 0.5, min: 1 })}${F('num', 'vex', 'Skala vertikal (×, 0 = otomatis)', { ...o, step: 1, min: 0 })}</div>
+    <div class="row2">${F('check', 'ground', 'Tanah asli', o)}${F('check', 'gradeLabels', 'Label grade tiap ruas', o)}</div>
+    <div class="row2">${F('check', 'pvi', 'Tanda PVI', o)}${F('check', 'band', 'Pita grade', o)}</div>
+    <div class="row2">${F('check', 'legend', 'Legenda & ringkasan', o)}${F('color', 'groundColor', 'Warna tanah', o)}</div>
+    <div class="muted" style="font-size:11px">${it.data ? `Data: ${esc(it.data.name || '')} • ${Math.round(it.data.L)} m • batas ${it.data.co} / ${it.data.law} %` : 'Belum ada data — buka Desain jalan → Laporan grade jalan → Tampilkan di Layout.'}</div>`);
+  if (['label', 'legend', 'table', 'scalebar', 'roadgrade'].includes(t)) h += grp('Ukuran teks', `${F('check', 'autoText', 'Teks proporsional (ikut ukuran kotak)', o)}
+    <div class="muted" style="font-size:11px">${it.autoText ? `Skala teks sekarang ×${LT.kText(it).toFixed(2)} — perbesar / perkecil kotak, tulisan ikut. Ukuran dasar (pt) diatur di atas.` : 'Mati: ukuran huruf tetap (pt) berapa pun ukuran kotak.'}</div>
+    ${it.autoText ? '<button class="lb" data-act="text-base">Jadikan ukuran sekarang acuan (skala ×1)</button>' : ''}`);
   if (t === 'rect' || t === 'ellipse' || POLY.has(t)) {
     h += grp('Simbol', `<div class="row2">${F('color', 'stroke', 'Warna garis', o)}${F('num', 'width', 'Tebal garis', { ...o, unit: 'mm', step: 0.05, min: 0 })}</div>
       ${F('select', 'dash', 'Jenis garis', { ...o, options: DASHES })}
@@ -1135,6 +1145,7 @@ function bindProps() {
     if (a === 'map-iso' && it) { pushUndo(); it.az = 35; it.el = 35; E.cache.delete(it.id); refreshProps(); draw(); }
     if (a === 'pic-file' && it) { const p = api?.pickFile ? await api.pickFile({ title: 'Pilih gambar / logo', filters: [{ name: 'Gambar', extensions: ['png', 'jpg', 'jpeg', 'svg', 'gif', 'webp'] }] }) : null; if (!p) return; const src = await LT.fileDataURL(p); if (!src) { toast('Gambar tidak terbaca', 'error'); return; } pushUndo(); it.src = src; if (it.name === 'Gambar' || it.name === 'Logo') it.name = p.split(/[\\/]/).pop(); refreshProps(); refreshList(); draw(); }
     if (a === 'pic-clear' && it) { pushUndo(); it.src = ''; refreshProps(); draw(); }
+    if (a === 'text-base' && it) { pushUndo(); it.w0 = it.w; it.h0 = it.h; refreshProps(); draw(); }
     if (a === 'le-up' || a === 'le-dn') { if (!it) return; pushUndo(); const ks = LT.legendAuto(E.L, it).map(x => x.key); const i = ks.indexOf(b.dataset.key), j = a === 'le-up' ? i - 1 : i + 1; if (i < 0 || j < 0 || j >= ks.length) return; [ks[i], ks[j]] = [ks[j], ks[i]]; it.order = ks; refreshProps(); draw(); }
     if (a === 'le-all' && it) { pushUndo(); const en = { ...(it.ents || {}) }; for (const k of Object.keys(en)) en[k] = { ...en[k], on: true }; it.ents = en; refreshProps(); draw(); }
     if (a === 'le-reset' && it) { pushUndo(); it.ents = {}; it.order = []; refreshProps(); draw(); }
@@ -1163,6 +1174,7 @@ export function applyItem(it, p, v, inp, final = true) {
   else if (p.startsWith('overview.')) { if (!it.overview) return; setP(it, p, v); }
   else if (p === 'view') { it.view = v; if (v === '3d') { LT.ensureZ(it); if (it.az === undefined) it.az = 35; if (it.el === undefined) it.el = 35; if (!(it.zex > 0)) it.zex = 1; } E.cache.delete(it.id); if (final) refreshProps(); }
   else if (p === 'mapId') it.mapId = v || null;
+  else if (p === 'autoText') { it.autoText = !!v; if (v) { it.w0 = it.w; it.h0 = it.h; } if (final) refreshProps(); }
   else if (p === 'style' && it.type === 'north') it.style = +v;
   else if (p.startsWith('center.')) { if (!it.center) it.center = [0, 0]; it.center[+p.slice(7)] = v; }
   else setP(it, p, v);

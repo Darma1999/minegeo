@@ -1928,6 +1928,113 @@ sec('52. Desain jalan: profil K wajib, utamakan tanah asli (full bench, timbunan
     const tin = RE.corridorTIN(C.feats, C); checkTrue(`DTM desain dengan tanggul trapesium tanpa breakline bersilangan (${tin.errors.length} galat)`, tin.errors.length === 0); }
 }
 
+sec('53. Desain jalan ala Civil 3D: stasiun PVC/PVT/puncak/lembah & peralihan galian-timbunan, lereng bersyarat kedalaman, DTM batuan, lapisan perkerasan, navigasi stasiun bermasalah');
+{
+  const P = RE.designParams({ vehicle: 'hd785', speed: 30 });
+  const AL = RE.fitAlignment([[0, 0], [600, 0]], 50, {});
+  const vp = RE.vcProfile([[0, 100], [200, 110], [400, 100], [600, 104]], { crest: 10, sag: 10 }, 10);
+  check('PVC lengkung 1 di PVI − L/2', 150, vp.geo.find(g => g.kind === 'PVC').s, 1e-9, 'm');
+  check('Titik lembah lengkung 2 (x = −g1·L/(g2−g1))', 415, vp.geo.find(g => g.kind === 'LP').s, 1e-9, 'm');
+  check('Daftar PVI untuk laporan grade', 4, vp.zAt.pvi.length, 0);
+  const zG = (x, y) => 102 + 0.3 * y + 3 * Math.sin(x / 40);
+  const base = { W: 20, bund: 'none', bundH: 0, ditch: 'none', cut: { rows: [{ h: 10, a: 70, w: 5 }] }, fill: { rows: [{ h: 10, a: 37, w: 5 }] }, maxD: 120 };
+  const C = RE.buildCorridor({ AL, zAt: zG, P, T: base, profile: vp.zAt, interval: 20 });
+  checkTrue('Stasiun tepat di semua PVC / PVT / puncak / lembah', vp.geo.every(g => C.stations.some(s => Math.abs(s.s - g.s) < 0.01)));
+  const vc0 = C.stations.filter(s => s.s > 150 && s.s < 250).length; checkTrue(`Di lengkung vertikal stasiun lebih rapat (½ interval): ${vc0} stasiun dalam 100 m`, vc0 >= 9);
+  const tr = C.stations.filter(s => s.trans); checkTrue(`Stasiun peralihan galian ↔ timbunan berpasangan (${tr.length})`, tr.length >= 2 && tr.length % 2 === 0);
+  { let ok = true; for (let i = 0; i + 1 < tr.length; i += 2) { const a = tr[i], b = tr[i + 1]; if (Math.abs(b.s - a.s - 1) > 1e-6 || (a.sec.cutL === b.sec.cutL && a.sec.cutR === b.sec.cutR)) ok = false; } checkTrue('Pasangan peralihan berjarak 1 m dengan status galian/timbunan berbeda', ok); }
+  checkTrue(`DTM desain dengan stasiun tambahan tanpa breakline bersilangan (${RE.corridorTIN(C.feats, C).errors.length} galat)`, RE.corridorTIN(C.feats, C).errors.length === 0);
+  const C0 = RE.buildCorridor({ AL, zAt: zG, P, T: base, profile: vp.zAt, interval: 20, vStations: false, transStations: false });
+  checkTrue(`Opsi mati: tanpa stasiun tambahan (${C0.stations.length} < ${C.stations.length})`, C0.stations.length < C.stations.length && !C0.stations.some(s => s.trans));
+  const MK = RE.stationMarks(C, AL, vp.zAt), nV = MK.filter(m => m.some(k => RE.MARK_INFO[k].grp === 'v')).length;
+  check('Tanda stasiun geometri vertikal (PVC/PVT/puncak/lembah)', vp.geo.length, nV, 0);
+  checkTrue('Tanda G↔T di stasiun peralihan', MK.some(m => m.includes('GT')));
+  { const z = [{ kind: 'x', level: 'error', label: 'uji', runs: [{ i0: 3, i1: 6, s0: 0, s1: 0 }] }, { kind: 'y', level: 'info', label: 'abaikan', runs: [{ i0: 1, i1: 1 }] }];
+    const PR = RE.problemRuns(C, [z]); checkTrue('Daftar stasiun bermasalah: zona error masuk, info tidak; lompat ke stasiun terparah di rentang', PR.length === 1 && PR[0].i >= 3 && PR[0].i <= 6 && PR[0].s0 === C.stations[3].s); }
+  // B. DTM batuan
+  const zG2 = (x, y) => 100 + 0.35 * y + 2 * Math.sin(x / 40), zR = (x, y) => zG2(x, y) - 6, AL2 = RE.fitAlignment([[0, 0], [300, 0]], 50, {});
+  const Tb = { ...base, cut: { rows: [{ h: 10, a: 45, w: 4 }] }, rock: { zAt: zR, cut: { rows: [{ h: 10, a: 75, w: 3 }] }, wC: 2 } };
+  const Cr = RE.buildCorridor({ AL: AL2, zAt: zG2, P, T: Tb, profile: () => 96, interval: 10 });
+  const st = Cr.stations[Math.floor(Cr.stations.length / 2)], Lh = st.sec.line.filter(p => p.u < 0).reverse(), ci = Lh.findIndex(p => p.rock);
+  checkTrue('Titik batas batuan (CREST, rock) di sisi galian', ci > 0);
+  if (ci > 0) { const a = Lh[ci - 1], b = Lh[ci]; check('Muka batuan 75°', 75, Math.atan2(b.z - a.z, Math.abs(b.u - a.u)) * 180 / Math.PI, 1e-6, '°'); check('Titik batas tepat di permukaan batuan', st.sec.rz(b.u), b.z, 1e-3, 'm');
+    const c = Lh[ci + 1]; check('Berm di batas batuan 2 m (datar)', 2, Math.abs(c.u - b.u), 1e-9, 'm'); const d = Lh[ci + 2]; if (d && d.code !== 'DAY') check('Di atas batuan lereng tanah 45°', 45, Math.atan2(d.z - c.z, Math.abs(d.u - c.u)) * 180 / Math.PI, 1e-6, '°'); }
+  checkTrue(`Volume galian batuan dilaporkan (${Math.round(Cr.rock)} m³ dari ${Math.round(Cr.cut)} m³)`, Cr.rock > 100 && Cr.rock < Cr.cut);
+  checkTrue(`DTM desain dengan lereng batuan tanpa breakline bersilangan (${RE.corridorTIN(Cr.feats, Cr).errors.length} galat)`, RE.corridorTIN(Cr.feats, Cr).errors.length === 0);
+  // B. lereng bersyarat kedalaman
+  const zF = (x, y) => 96 + 0.1 * y + 0.5 * Math.sin(x / 40);
+  const Td = { ...base, fill: { ...base.fill, depth: [{ d: 1.5, a: 14 }] }, cut: { ...base.cut, depth: [{ d: 3, a: 34 }] } };
+  const Cd = RE.buildCorridor({ AL: AL2, zAt: zF, P, T: Td, profile: () => 96, interval: 10 });
+  const nD = Cd.stations.filter(s => s.sec.depR).length; checkTrue(`Lereng bersyarat dipakai di stasiun timbunan rendah (${nD}/${Cd.stations.length}), yang lebih tinggi pakai templat biasa`, nD >= 5 && nD < Cd.stations.length);
+  { let ok = true; for (const q of Cd.stations) { const R1 = q.sec.line.filter(p => p.u > 0), e = R1[0], dy = R1[R1.length - 1], hh = e.z - dy.z, a = Math.atan2(hh, dy.u - e.u) * 180 / Math.PI; if (q.sec.depR ? (hh > 1.5 + 1e-6 || Math.abs(a - 14) > 1e-6) : Math.abs(a - 14) < 1e-6) ok = false; } checkTrue('Setiap stasiun: aturan kedalaman ⇔ timbunan 14° setinggi ≤ 1,5 m', ok); }
+  check('Galian dangkal memakai 34°', Cd.stations.filter(s => s.sec.depL).length, Cd.stations.length, 0);
+  { const sd = Cd.stations.find(s => s.sec.depR).sec, R1 = sd.line.filter(p => p.u > 0), e = R1[0], dy = R1[R1.length - 1]; check('Timbunan rendah memakai 14°', 14, Math.atan2(e.z - dy.z, dy.u - e.u) * 180 / Math.PI, 1e-6, '°'); checkTrue('… dan tingginya ≤ 1,5 m', e.z - dy.z <= 1.5 + 1e-6); }
+  // C. lapisan perkerasan
+  const Tp = { ...base, pave: [{ name: 'Sirtu', t: 0.3, f: 1.25 }, { name: 'Base', t: 0.2, f: 1.3 }] };
+  const Cp = RE.buildCorridor({ AL: AL2, zAt: zG2, P, T: Tp, profile: () => 96, interval: 10 }), Cq = RE.buildCorridor({ AL: AL2, zAt: zG2, P, T: base, profile: () => 96, interval: 10 });
+  check('Volume lapisan 1 = lebar × panjang × tebal', 20 * 300 * 0.3, Cp.pave[0].vol, 1e-6, 'm³'); check('Volume lepas = padat × faktor', Cp.pave[0].vol * 1.25, Cp.pave[0].loose, 1e-9, 'm³');
+  check('Tebal perkerasan total', 0.5, Cp.pave.depth, 1e-12, 'm');
+  check('Galian badan jalan bertambah sampai dasar perkerasan (jalan seluruhnya di galian: +lebar × panjang × tebal)', 20 * 300 * 0.5, Cp.cut - Cq.cut, 20 * 300 * 0.5 * 0.08, 'm³');
+}
+
+sec('54. Edit citra / raster: potong, klip poligon, warna, transparansi tepi, gabung (mosaik), GeoTIFF / world file / .prj');
+{
+  const RX = await import('../src/js/rasteredit.js');
+  const { fromArrayBuffer } = await import('geotiff');
+  const w = 300, h = 200, data = new Uint8ClampedArray(w * h * 4);
+  for (let r = 0; r < h; r++) for (let c = 0; c < w; c++) { const j = (r * w + c) * 4; data[j] = c % 256; data[j + 1] = r; data[j + 2] = (c + r) % 256; data[j + 3] = 255; }
+  const px = { data, w, h }, A = [500000, 0.5, 0, 9900100, 0, -0.5];
+  for (const compress of ['deflate', 'none']) {
+    const u8 = await RX.writeGeoTIFF(px, A, { epsg: RX.utmEPSG(50, true), compress });
+    const im = await (await fromArrayBuffer(u8.buffer)).getImage(), rgb = await im.readRasters({ interleave: true });
+    let diff = 0; for (let i = 0; i < data.length; i++) diff = Math.max(diff, Math.abs(rgb[i] - data[i]));
+    check(`GeoTIFF (${compress}) dibaca ulang: selisih piksel`, 0, diff, 0); check(`GeoTIFF (${compress}) pojok kiri-atas X`, 500000, im.getOrigin()[0], 1e-9, 'm'); check(`GeoTIFF (${compress}) ukuran piksel`, 0.5, im.getResolution()[0], 1e-12, 'm');
+    check(`GeoTIFF (${compress}) EPSG UTM 50S`, 32750, im.getGeoKeys().ProjectedCSTypeGeoKey, 0);
+  }
+  const wfA = IMG.parseWorldFile(RX.worldFileText(A)); check('World file ditulis → dibaca kembali (affine sama)', 0, Math.max(...wfA.map((v, i) => Math.abs(v - A[i]))), 1e-9);
+  checkTrue('File .prj WGS 84 / UTM 50S (meridian 117°, false northing 10.000.000)', /UTM zone 50S/.test(RX.prjWKT(50, true)) && /central_meridian",117/.test(RX.prjWKT(50, true)) && /false_northing",10000000/.test(RX.prjWKT(50, true)));
+  const win = RX.pixelWindow(A, w, h, [500010, 9900050, 500060, 9900090]); checkTrue('Jendela piksel kotak potong', JSON.stringify(win) === JSON.stringify([20, 20, 120, 100]));
+  const cr = RX.cropPixels(px, win), A2 = RX.subAffine(A, win[0], win[1]); check('Potong: piksel pertama = piksel (20,20) asli', data[(20 * w + 20) * 4], cr.data[0], 0); check('Potong: affine baru X0', 500010, A2[0], 1e-9, 'm');
+  const p2 = { data: data.slice(), w, h }, cut = RX.maskPolygons(p2, A, [[[500010, 9900090], [500140, 9900090], [500010, 9900010]]]);
+  check('Klip poligon segitiga: piksel tersisa = luas / piksel²', 0.5 * 130 * 80 / 0.25, w * h - cut, 1, 'px');
+  checkTrue('Pangkas tepi transparan setelah klip', JSON.stringify(RX.opaqueWindow(p2)) === JSON.stringify([20, 20, 279, 180]));
+  const p3 = { data: new Uint8ClampedArray(w * h * 4), w, h }; for (let i = 0; i < w * h; i++) p3.data[i * 4 + 3] = 255;
+  for (let r = 50; r < 150; r++) for (let c = 50; c < 250; c++) p3.data[(r * w + c) * 4] = 200; for (let r = 90; r < 110; r++) for (let c = 140; c < 160; c++) p3.data[(r * w + c) * 4] = 0;
+  check('Bingkai hitam dibuat transparan (hanya dari tepi, hitam di tengah tetap)', w * h - 200 * 100, RX.colorToAlpha({ data: p3.data.slice(), w, h }, [0, 0, 0], 5, true), 0, 'px');
+  check('Semua hitam dibuat transparan', w * h - 200 * 100 + 400, RX.colorToAlpha({ data: p3.data.slice(), w, h }, [0, 0, 0], 5, false), 0, 'px');
+  const adj = RX.adjustPixels({ data: new Uint8ClampedArray([100, 150, 200, 255]), w: 1, h: 1 }, { gray: true, invert: true });
+  check('Hitam-putih + negatif', 255 - Math.round(0.299 * 100 + 0.587 * 150 + 0.114 * 200), adj.data[0], 1); check('… tiga kanal sama', adj.data[0], adj.data[2], 0);
+  const B = [500150, 0.5, 0, 9900100, 0, -0.5], g = RX.gridFor(RX.unionBox([RX.bboxOf(A, w, h), RX.bboxOf(B, w, h)]), 1);
+  const m = RX.warpMerge([{ px, toPix: RX.invAffine(A) }, { px, toPix: RX.invAffine(B) }], g); let tr = 0; for (let i = 0; i < m.w * m.h; i++) if (m.data[i * 4 + 3] < 255) tr++;
+  checkTrue(`Gabung 2 citra berdampingan: ${m.w} × ${m.h} px tanpa celah (${tr} piksel transparan)`, m.w === 300 && m.h === 100 && tr === 0);
+  check('Gabung: nilai piksel ikut citra kedua di x = 500.200', ((200 - 150) * 2) % 256, m.data[(50 * m.w + 200) * 4], 2);
+  checkTrue('Grid keluaran diperkecil bila melebihi batas piksel', RX.gridFor([0, 0, 100000, 100000], 0.1).scaled > 1);
+  let thrown = false; try { await RX.writeGeoTIFF(px, [0, 1, 0.2, 0, 0.2, -1]); } catch { thrown = true; } checkTrue('GeoTIFF menolak citra berputar (harus diluruskan ke utara)', thrown);
+}
+
+sec('55. Laporan grade jalan & tata letak: ruas grade, panjang per kelas, tanjakan menerus, CSV, teks proporsional');
+{
+  const RG = await import('../src/js/roadgrade.js');
+  const vp = RE.vcProfile([[0, 100], [300, 115], [600, 145], [900, 145]], { crest: 10, sag: 10 }, 20);   // 5 % → 10 % → 0 %
+  const G = RG.gradeReport({ L: 900, prof: vp.zAt, ground: (s) => 100 + s * 0.05 }, { co: 8, law: 12, step: 100 });
+  const tg = G.segs.filter(q => q.kind === 'tangen');
+  check('Ruas tangen 1: grade 5 %', 5, tg[0].g, 1e-6, '%'); check('Ruas tangen 2: grade 10 %', 10, tg[1].g, 1e-6, '%'); check('Ruas tangen 3: datar', 0, tg[2].g, 1e-6, '%');
+  check('Jumlah ruas (3 tangen + 2 lengkung)', 5, G.segs.length, 0);
+  check('Panjang total semua kelas = panjang jalan', 900, G.cls.ok + G.cls.warn + G.cls.bad, 1e-6, 'm');
+  const L2 = vp.zAt.pvi[2].L; check('Panjang di atas batas perusahaan (8–12 %) ≈ tangen 10 % + bagian lengkung', 300, G.cls.warn, 40, 'm');
+  check('Grade maks', 10, G.gMax, 0.05, '%'); check('Tanjakan menerus > 8 % (grade 8 % di lengkung sag sta 305 s.d. lengkung crest sta 570)', 265, G.run.s1 - G.run.s0, 2, 'm');
+  check('Naik total', 45, G.rise, 1e-6, 'm'); check('Tabel per 100 m: 10 baris (0 … 900)', 10, G.rows.length, 0); check('ΔZ terhadap tanah di sta 600 (PVI crest: Z = 145 − A·L/800)', 145 - 1.25 - 130, G.rows[6].dz, 1e-6, 'm');
+  checkTrue('Kelas: 9 % di atas batas perusahaan, 13 % di atas regulasi', RG.gradeClass(9, G.opt) === 'warn' && RG.gradeClass(-13, G.opt) === 'bad' && RG.gradeClass(8, G.opt) === 'ok');
+  const csv = RG.gradeCSV(G); checkTrue('CSV: tabel interval + ruas', csv.split('\r\n').length > 15 && /Sta \(m\);Z desain/.test(csv));
+  check('Data grafik ringkas ≤ 601 titik', 1, G.chart.length <= 602 ? 1 : 0, 0);
+  const lin = RG.gradeReport({ L: 200, prof: (s) => 50 + 0.07 * s }); check('Profil tanpa PVI: satu ruas 7 %', 7, lin.segs.length === 1 ? lin.segs[0].g : -1, 1e-6, '%');
+  const LT = await import('../src/js/layout.js');
+  const it = LT.makeItem('roadgrade', { w: 200, h: 100, data: null }); check('Teks proporsional: ukuran awal ×1', 1, LT.kText(it), 1e-12);
+  it.w = 400; it.h = 200; check('Kotak 2× lebih besar → teks 2×', 2, LT.kText(it), 1e-12);
+  it.autoText = false; check('Teks proporsional mati → ×1', 1, LT.kText(it), 0);
+  const lab = LT.makeItem('label', { w: 50, h: 10 }); check('Label lama tanpa opsi → tetap ×1', 1, LT.kText(lab), 0);
+}
+
 const pass = R.filter(r => r.ok).length;
 const fmtN = (v) => typeof v === 'number' ? (Math.abs(v) >= 1e6 ? v.toFixed(3) : +v.toPrecision(12)).toString() : String(v);
 let md = `# Laporan uji akurasi MineGeo\n\nTanggal: ${new Date().toISOString().slice(0, 10)} • ${pass}/${R.length} uji lulus\n\n`;

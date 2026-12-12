@@ -8,7 +8,7 @@ import { effStyle, layerStyleSrc, styleListOf, usesStyle } from './styles.js';
 import { dtmStyle, paletteColor, slopeDeg, faceColor } from './dtmstyle.js';
 import { toast, form, message, esc, holdModal } from './ui.js';
 import { PAPERS, niceIv, parseQPT } from './plot.js';
-import { numLoc } from './i18n.js';
+import { numLoc, t as tr } from './i18n.js';
 
 const api = typeof window !== 'undefined' ? window.mg : null;
 const PT = 0.352778;   // 1 pt = mm
@@ -116,7 +116,7 @@ function applyTr(c, t) {   // dukung "translate(x y) rotate(a cx cy)" sederhana
 // ======================================================================
 export const ITEM_TYPES = {
   map: 'Peta', label: 'Label / teks', picture: 'Gambar', north: 'Panah utara', scalebar: 'Skala batang', legend: 'Legenda',
-  table: 'Tabel', rect: 'Persegi', ellipse: 'Elips', line: 'Garis', polyline: 'Polyline', polygon: 'Polygon', arrow: 'Panah'
+  table: 'Tabel', roadgrade: 'Profil & grade jalan', rect: 'Persegi', ellipse: 'Elips', line: 'Garis', polyline: 'Polyline', polygon: 'Polygon', arrow: 'Panah'
 };
 export function newLayout(name = 'Tata letak 1', paper = 'A3', orient = 'landscape') {
   let [w, h] = PAPERS[paper] || PAPERS.A3; if (orient === 'portrait') [w, h] = [h, w];
@@ -133,6 +133,7 @@ export function makeItem(type, o = {}) {
     scalebar: { w: 70, h: 9, mapId: null, segs: 4, segLen: 0, units: 'm', height: 2, style: 'box', size: 7, color: '#000000', font: 'Segoe UI' },
     legend: { w: 70, h: 50, mapId: null, title: 'Legenda', size: 7, titleSize: 9, auto: true, manual: '', columns: 1, sym: 7, frame: { on: false, color: '#000000', width: 0.3 } },
     table: { w: 90, h: 24, rows: 3, cols: 3, cells: [['Dibuat oleh', 'Diperiksa oleh', 'Disetujui oleh'], ['', '', ''], ['', '', '']], rowH: [1, 3, 1], size: 6, color: '#000000', border: '#000000', bw: 0.3, header: true },
+    roadgrade: { w: 240, h: 110, data: null, title: '', size: 6, titleSize: 9, axisSize: 5.5, autoText: true, ground: true, gradeLabels: true, pvi: true, band: true, legend: true, vex: 0, color: '#1e3a8a', groundColor: '#92400e', frame: { on: true, color: '#000000', width: 0.3 } },
     rect: { w: 40, h: 25, stroke: '#000000', width: 0.4, dash: 'solid', fill: '#ffffff', fillOn: false, radius: 0 },
     ellipse: { w: 30, h: 20, stroke: '#000000', width: 0.4, dash: 'solid', fill: '#ffffff', fillOn: false },
     line: { w: 40, h: 0.01, pts: [[0, 0], [40, 0]], stroke: '#000000', width: 0.4, dash: 'solid' },
@@ -142,6 +143,7 @@ export function makeItem(type, o = {}) {
   }[type] || {};
   const it = { ...clone(BASE), ...clone(d), ...clone(o), id: uid(), type };
   if (!it.name) it.name = ITEM_TYPES[type] || type;
+  if (it.autoText && !(it.w0 > 0)) { it.w0 = it.w; it.h0 = it.h; }
   return it;
 }
 // templat standar A3 (mirip contoh QGIS: peta di kiri, panel judul / legenda / tanda tangan di kanan)
@@ -523,6 +525,9 @@ function northShape(g, it, rot = 0) {
   if (it.label) g.text('N', cx, top - 0.8, { size: Math.min(h * 0.22, w * 0.5), anchor: 'middle', base: 'bottom', weight: 700, color: c });
   g.pop();
 }
+// TEKS PROPORSIONAL: bila it.autoText, semua ukuran huruf item dikali √(luas kotak / luas acuan) — perbesar / perkecil
+// kotak = tulisan ikut membesar / mengecil; ukuran dasar tetap diatur di properti (pt)
+export const kText = (it) => (it && it.autoText && it.w0 > 0 && it.h0 > 0 ? Math.sqrt(Math.max(1e-6, Math.abs(it.w * it.h)) / (it.w0 * it.h0)) : 1);
 export function drawItem(g, it, L, opt = {}) {
   const w = it.w, h = it.h;
   const T = `translate(${+it.x.toFixed(4)} ${+it.y.toFixed(4)})${it.rot ? ` rotate(${it.rot} ${w / 2} ${h / 2})` : ''}`;
@@ -535,7 +540,7 @@ export function drawItem(g, it, L, opt = {}) {
       break;
     }
     case 'label': {
-      const size = (it.size || 10) * PT; const lh = size * 1.25; const o = { font: it.font, bold: it.bold, italic: it.italic, wrap: it.wrap !== false };
+      const size = (it.size || 10) * PT * kText(it); const lh = size * 1.25; const o = { font: it.font, bold: it.bold, italic: it.italic, wrap: it.wrap !== false };
       const mg = it.margin ?? 1;
       const lines = []; for (const ln of evalText(it.text, L, it).split(/\r?\n/)) lines.push(...wrapText(ln, size, w - 2 * mg, o));
       const th = lines.length * lh;
@@ -564,7 +569,7 @@ export function drawItem(g, it, L, opt = {}) {
     }
     case 'scalebar': {
       const m = mapFor(L, it); if (!m) { if (!opt.export) g.text('Hubungkan ke peta', 2, h / 2, { size: 2.5, base: 'middle', color: '#94a3b8' }); break; }
-      const k = 1000 / m.scale; const unit = it.units === 'km' ? 1000 : 1; const fs = (it.size || 7) * PT;
+      const k = 1000 / m.scale; const unit = it.units === 'km' ? 1000 : 1; const fs = (it.size || 7) * PT * kText(it);
       const avail = w - textWidth('0000 ' + (it.units || 'm'), fs) * 0.7 - 2;
       const segs = Math.max(1, it.segs || 4);
       let segM = it.segLen > 0 ? it.segLen * unit : niceIv(avail / k / segs / 1.05);
@@ -582,7 +587,7 @@ export function drawItem(g, it, L, opt = {}) {
       break;
     }
     case 'legend': {
-      const es = legendEntries(L, it); const fs = (it.size || 7) * PT, ts = (it.titleSize || 9) * PT; const sym = it.sym || 7; const lh = Math.max(fs * 1.55, 3);
+      const es = legendEntries(L, it), kt = kText(it); const fs = (it.size || 7) * PT * kt, ts = (it.titleSize || 9) * PT * kt; const sym = it.sym || 7; const lh = Math.max(fs * 1.55, 3);
       let y = 1.5; const pad = 1.5;
       if (it.title) { g.text(it.title, pad, y + ts * 0.5, { size: ts, weight: 700, base: 'middle' }); y += ts * 1.5; }
       const cols = Math.max(1, it.columns || 1); const cw = (w - pad * 2) / cols; const perCol = Math.ceil(es.length / cols);
@@ -604,7 +609,7 @@ export function drawItem(g, it, L, opt = {}) {
       const R = Math.max(1, it.rows | 0), C = Math.max(1, it.cols | 0);
       const rh = Array.from({ length: R }, (_, i) => +(it.rowH && it.rowH[i]) || 1); const rs = rh.reduce((a, b) => a + b, 0);
       const cwR = Array.from({ length: C }, (_, i) => +(it.colW && it.colW[i]) || 1); const cs = cwR.reduce((a, b) => a + b, 0);
-      const fs = (it.size || 6) * PT; let yy = 0;
+      const fs = (it.size || 6) * PT * kText(it); let yy = 0;
       const lines = [];
       for (let r = 0; r < R; r++) {
         const hh = rh[r] / rs * h; let xx = 0;
@@ -622,6 +627,7 @@ export function drawItem(g, it, L, opt = {}) {
       g.rect(0, 0, w, h, { stroke: it.border || '#000', width: it.bw ?? 0.3 });
       break;
     }
+    case 'roadgrade': drawRoadGrade(g, it, opt); break;
     case 'rect': g.rect(0, 0, w, h, { stroke: it.stroke, width: it.width, dash: it.dash === 'solid' ? null : it.dash, fill: it.fillOn ? it.fill : null }, it.radius || 0); break;
     case 'ellipse': g.ellipse(w / 2, h / 2, w / 2, h / 2, { stroke: it.stroke, width: it.width, dash: it.dash === 'solid' ? null : it.dash, fill: it.fillOn ? it.fill : null }); break;
     case 'line': case 'polyline': case 'polygon': case 'arrow': {
@@ -639,6 +645,71 @@ export function drawItem(g, it, L, opt = {}) {
   }
   if (it.frame && it.frame.on && !['line', 'polyline', 'arrow'].includes(it.type)) g.rect(0, 0, w, h, { stroke: it.frame.color || '#000', width: it.frame.width || 0.3, join: 'miter' });
   g.pop();
+}
+// PROFIL & GRADE JALAN (data snapshot dari laporan grade, jadi tetap ada saat proyek dibuka ulang): garis desain berwarna
+// per kelas grade, tanah asli, label grade tiap ruas, PVI, pita grade di bawah, legenda. Ukuran huruf: size / titleSize /
+// axisSize (pt) × kText (proporsional).
+const GCOL = { ok: '#16a34a', warn: '#f59e0b', bad: '#dc2626' };
+function drawRoadGrade(g, it, opt) {
+  const D = it.data, w = it.w, h = it.h, kt = kText(it);
+  if (!D || !D.chart || D.chart.length < 2) { if (!opt.export) g.text(tr('Buka Laporan grade jalan lalu "Tampilkan di Layout"'), w / 2, h / 2, { size: 3, anchor: 'middle', base: 'middle', color: '#94a3b8' }); return; }
+  const fs = (it.size || 6) * PT * kt, ts = (it.titleSize || 9) * PT * kt, as = (it.axisSize || 5.5) * PT * kt, co = D.co ?? 8, law = D.law ?? 12;
+  const cls = (v) => (Math.abs(v) <= co + 1e-9 ? 'ok' : Math.abs(v) <= law + 1e-9 ? 'warn' : 'bad');
+  const C = D.chart, L = D.L;
+  let z0 = Infinity, z1 = -Infinity; for (const q of C) { z0 = Math.min(z0, q[1]); z1 = Math.max(z1, q[1]); if (it.ground && q[2] != null) { z0 = Math.min(z0, q[2]); z1 = Math.max(z1, q[2]); } }
+  const pad = Math.max(1, (z1 - z0) * 0.08); z0 -= pad; z1 += pad;
+  const zl = (v) => fN(v, 0), labW = Math.max(textWidth(zl(z1), as), textWidth(zl(z0), as));
+  const top = (it.title !== '' ? ts * 1.6 : 1) + 1, bandH = it.band ? Math.max(fs * 2.2, 4) : 0, legH = it.legend ? fs * 1.8 : 0;
+  const x0 = labW + as * 2.4, x1 = w - 2, y0 = top, y1 = h - as * 3.2 - bandH - legH;
+  if (x1 - x0 < 10 || y1 - y0 < 8) { g.text(tr('Perbesar kotak grafik'), 2, h / 2, { size: 2.5, base: 'middle', color: '#ef4444' }); return; }
+  let zr = z1 - z0; if (it.vex > 0) { const need = (L / it.vex) * (y1 - y0) / (x1 - x0); if (need > zr) { const m = (z0 + z1) / 2; z0 = m - need / 2; z1 = m + need / 2; zr = need; } }
+  const X = (s) => x0 + s / L * (x1 - x0), Y = (z) => y1 - (z - z0) / zr * (y1 - y0);
+  if (it.title !== '') g.text(it.title || (tr('PROFIL MEMANJANG & GRADE JALAN') + (D.name ? ' — ' + D.name : '')), w / 2, 1 + ts * 0.8, { size: ts, anchor: 'middle', base: 'middle', weight: 700 });
+  // grid & sumbu
+  const ivS = niceIv(L / Math.max(2, (x1 - x0) / (textWidth('0000', as) * 2.2))), ivZ = niceIv(zr / Math.max(2, (y1 - y0) / (as * 3.2)));
+  const gl = [];
+  for (let s = 0; s <= L + 1e-6; s += ivS) gl.push([[[X(s), y0], [X(s), y1]], false]);
+  for (let z = Math.ceil(z0 / ivZ) * ivZ; z <= z1; z += ivZ) gl.push([[[x0, Y(z)], [x1, Y(z)]], false]);
+  g.paths(gl, { stroke: '#cbd5e1', width: 0.12 });
+  for (let s = 0; s <= L + 1e-6; s += ivS) g.text(fN(s, 0), X(s), y1 + 0.8, { size: as, anchor: 'middle', base: 'top', color: '#334155' });
+  for (let z = Math.ceil(z0 / ivZ) * ivZ; z <= z1; z += ivZ) g.text(zl(z), x0 - 0.8, Y(z), { size: as, anchor: 'end', base: 'middle', color: '#334155' });
+  g.text(tr('Stasiun (m)'), (x0 + x1) / 2, y1 + as * 2.2, { size: as, anchor: 'middle', base: 'top', color: '#334155' });
+  g.text(tr('Elevasi (m)'), as * 0.9, (y0 + y1) / 2, { size: as, anchor: 'middle', base: 'middle', rot: -90, color: '#334155' });
+  g.rect(x0, y0, x1 - x0, y1 - y0, { stroke: '#475569', width: 0.2 });
+  // tanah asli
+  if (it.ground) { const P = []; const flush = () => { if (P.length > 1) g.path(P.splice(0), false, { stroke: it.groundColor || '#92400e', width: 0.3 }); else P.length = 0; }; for (const q of C) { if (q[2] == null) flush(); else P.push([X(q[0]), Y(q[2])]); } flush(); }
+  // garis desain per kelas grade lokal
+  let run = [[X(C[0][0]), Y(C[0][1])]], rc = cls(C[0][3]);
+  for (let i = 1; i < C.length; i++) { const c2 = cls(C[i - 1][3]), p = [X(C[i][0]), Y(C[i][1])]; if (c2 !== rc) { g.path(run, false, { stroke: GCOL[rc], width: 0.55 }); run = [run[run.length - 1]]; rc = c2; } run.push(p); }
+  g.path(run, false, { stroke: GCOL[rc], width: 0.55 });
+  // label grade tiap ruas tangen (hanya yang muat) + PVI
+  if (it.gradeLabels) for (const q of D.segs || []) {
+    if (q.kind !== 'tangen') continue; const t = (q.g >= 0 ? '+' : '') + fN(q.g, 2) + ' %', tw = textWidth(t, fs);
+    if (X(q.s1) - X(q.s0) < tw + 1) continue;
+    const sm = (q.s0 + q.s1) / 2, zm = (q.z0 + q.z1) / 2, ang = Math.atan2(Y(q.z1) - Y(q.z0), X(q.s1) - X(q.s0)) * 180 / Math.PI;
+    g.text(t, X(sm), Y(zm) - fs * 0.6, { size: fs, anchor: 'middle', base: 'bottom', rot: ang, color: GCOL[q.cls] || '#000', weight: 600, halo: fs * 0.25 });
+  }
+  if (it.pvi) for (const p of D.pvi || []) {
+    if (p.s <= 1e-6 || p.s >= L - 1e-6) continue; const x = X(p.s), y = Y(p.z), r = Math.max(0.6, fs * 0.35);
+    g.path([[x, y - r * 1.6], [x - r, y], [x + r, y]], true, { fill: '#ffffff', stroke: '#0f172a', width: 0.15 });
+    g.text(`PVI ${fN(p.s, 0)}${p.L > 0 ? ' • L ' + fN(p.L, 0) : ''}`, x, y - r * 2, { size: fs * 0.8, anchor: 'start', base: 'bottom', rot: -90, color: '#0f172a', halo: fs * 0.2 });
+  }
+  // pita grade
+  if (it.band) {
+    const by = h - bandH - legH; g.text(tr('Grade'), x0 - 0.8, by + bandH / 2, { size: as, anchor: 'end', base: 'middle', weight: 700 });
+    for (const q of D.segs || []) {
+      const a = X(q.s0), b = X(q.s1), c = q.kind === 'tangen' ? GCOL[q.cls] : '#94a3b8';
+      g.rect(a, by, Math.max(0.05, b - a), bandH * 0.92, { fill: c, fillOpacity: q.kind === 'tangen' ? 0.85 : 0.35, stroke: '#ffffff', width: 0.1 });
+      const t = q.kind === 'tangen' ? fN(q.g, 1) + '%' : 'VC'; if (b - a > textWidth(t, fs) + 0.6) g.text(t, (a + b) / 2, by + bandH * 0.46, { size: fs, anchor: 'middle', base: 'middle', color: '#ffffff', weight: 700 });
+    }
+  }
+  if (it.legend) {
+    const ly = h - legH / 2; let lx = x0;
+    for (const [k, lab] of [['ok', `≤ ${fN(co, 0)} %`], ['warn', `${fN(co, 0)}–${fN(law, 0)} %`], ['bad', `> ${fN(law, 0)} %`]]) { g.path([[lx, ly], [lx + fs * 2.2, ly]], false, { stroke: GCOL[k], width: 0.7 }); g.text(lab, lx + fs * 2.6, ly, { size: fs, base: 'middle' }); lx += fs * 2.6 + textWidth(lab, fs) + fs * 1.6; }
+    if (it.ground) { g.path([[lx, ly], [lx + fs * 2.2, ly]], false, { stroke: it.groundColor || '#92400e', width: 0.3 }); g.text(tr('Tanah asli'), lx + fs * 2.6, ly, { size: fs, base: 'middle' }); lx += fs * 2.6 + textWidth(tr('Tanah asli'), fs) + fs * 1.6; }
+    const sm = `${tr('Grade maks')} ${fN(D.gMax, 2)} % • ${tr('rata-rata')} ${fN(D.gAvg, 2)} % • ${tr('panjang')} ${fN(L, 0)} m`;
+    g.text(sm, x1, ly, { size: fs, anchor: 'end', base: 'middle', color: '#334155' });
+  }
 }
 const picCache = new Map();
 function pictureImage(it) {

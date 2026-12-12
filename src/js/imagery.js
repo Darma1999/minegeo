@@ -531,3 +531,32 @@ export async function refreshDetails(view, api, onUpdate, onBusy) {
 // buang data citra yang tidak lagi ada di proyek (mis. setelah membuka proyek lain)
 export function pruneImages() { const ids = new Set(S.images.map(i => i.id)); for (const M of [canvases, tiffs]) for (const id of [...M.keys()]) if (!ids.has(id)) M.delete(id); for (const id of [...details.keys()]) if (!ids.has(id)) dropDetail(id); }
 export function clearDetails() { for (const id of [...details.keys()]) dropDetail(id); }
+
+// ---------- untuk EDIT RASTER (rasteredit.js / rastereditui.js) ----------
+// piksel RGBA jendela [c0, r0, c1, r1] (piksel citra penuh) dalam ukuran tw × th: GeoTIFF dibaca langsung dari file pada
+// level overview yang cukup tajam; citra lain dari tekstur dasar (resolusi maks MAXTEX)
+export async function readPixels(img, win, tw, th, onProgress) {
+  const [c0, r0, c1, r1] = win, t = tiffs.get(img.id);
+  if (t) {
+    const L = pickLevel(t, Math.min(1, tw / Math.max(1, c1 - c0))), kx = L.w / t.W, ky = L.h / t.H;
+    const lw = [Math.floor(c0 * kx), Math.floor(r0 * ky), Math.min(L.w, Math.ceil(c1 * kx)), Math.min(L.h, Math.ceil(r1 * ky))];
+    return { data: await readScaled(t, L, lw, tw, th, { onProgress }), w: tw, h: th };
+  }
+  const cv = canvases.get(img.id); if (!cv) throw new Error(`Piksel citra "${img.name}" belum dimuat`);
+  const sx = (cv.width - 2) / img.w, sy = (cv.height - 2) / img.h;
+  const c = document.createElement('canvas'); c.width = tw; c.height = th;
+  const g = c.getContext('2d', { willReadFrequently: true }); g.imageSmoothingQuality = 'high';
+  g.drawImage(cv, 1 + c0 * sx, 1 + r0 * sy, (c1 - c0) * sx, (r1 - r0) * sy, 0, 0, tw, th);
+  return { data: g.getImageData(0, 0, tw, th).data, w: tw, h: th };
+}
+// resolusi asli yang tersedia (piksel tekstur / piksel citra) — untuk citra non-GeoTIFF besar yang diperkecil saat dimuat
+export function pixelScale(img) { if (tiffs.has(img.id)) return 1; const cv = canvases.get(img.id); return cv ? (cv.width - 2) / img.w : 1; }
+// tambah citra hasil edit (piksel di kanvas) ke daftar citra
+export function addRasterImage({ name, px, affine, path = null, georef = 'manual', mode = 'plane', dtmId = null }) {
+  const c = document.createElement('canvas'); c.width = px.w; c.height = px.h;
+  c.getContext('2d').putImageData(new ImageData(px.data, px.w, px.h), 0, 0);
+  const img = { id: newId(), name, path, kind: 'file', w: px.w, h: px.h, affine, georef, visible: true, opacity: 1, mode, dtmId, z: null, edited: true };
+  putCanvas(img.id, c, px.w, px.h);
+  S.images.push(img);
+  return img;
+}
