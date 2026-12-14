@@ -2,3 +2,6 @@ node_modules/
 release/
 src/dist/
 *.log
+tests/e2e/fake-odm/fake-config.json
+tests/e2e/fake-odm/win32env.bat
+tests/e2e/fake-odm/.pixi/

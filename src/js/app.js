@@ -30,6 +30,7 @@ import * as RXU from './rastereditui.js';
 import * as LE from './layoutedit.js';
 import * as LT from './layout.js';
 import * as UPD from './updateui.js';
+import * as ODMI from './odmimport.js';
 import * as UIC from './uicustom.js';
 import * as RUI from './roadui.js';
 
@@ -294,6 +295,7 @@ const MENUS = [
   { label: 'GIS & Citra', items: [
     { h: 'Foto & citra' },
     { label: 'Foto udara — overlay desain di foto drone (jendela terpisah)', cmd: 'photo' },
+    { label: 'Pengolah foto udara (ODM) — ortofoto, DSM & DTM dari foto drone (jendela terpisah)…', cmd: 'odm' },
     { label: 'Muat orthophoto / citra (GeoTIFF, JPG + world file)…', cmd: 'ortho' }, { label: 'Georeferensi citra dengan 2 titik', cmd: 'georef' }, { label: 'Edit citra / raster: potong, warna, gabung, ekspor…', cmd: 'imgedit' },
     { label: 'Citra satelit online (Esri / Google / OSM)…', cmd: 'sat' },
     { label: 'Cache citra & tile satelit (lihat / hapus)…', cmd: 'imgcache' },
@@ -534,6 +536,7 @@ async function run(cmd) {
     case 'hide': return A.hideSel(); case 'unhide': return A.unhideAll(); case 'isolate': return A.isolateSel();
     case 'bnd': return A.autoBoundary();
     case 'photo': if (!api) { toast('Jendela foto udara hanya di aplikasi desktop', 'warn'); return; } await api.overlay.open(); return;
+    case 'odm': if (!api?.pg) { toast('Pengolah foto udara hanya di aplikasi desktop', 'warn'); return; } await api.pg.open(); return;
     case 'fit': return V.fit();
     case 'v-plan': return V.setView('plan'); case 'v-n': return V.setView('n'); case 'v-e': return V.setView('e');
     case 'v-s': return V.setView('s'); case 'v-iso': return V.setView('iso'); case 'v-w': return V.setView('w');
@@ -1694,6 +1697,7 @@ const CMDS = [
   [['ORTHO', 'IMG'], 'ortho', 'Muat orthophoto / citra'],
   [['RASTER', 'IMGEDIT', 'EDITCITRA'], 'imgedit', 'Edit citra / raster: potong (kotak / poligon / tampilan), warna, transparansi, resolusi, gabung (mosaik), ekspor GeoTIFF / PNG / JPEG + world file'],
   [['FOTO', 'PHOTO', 'FU', 'OBLIQUE'], 'photo', 'Jendela foto udara: overlay desain di foto drone sudut bebas'],
+  [['ODM', 'FOTOUDARA'], 'odm', 'Pengolah foto udara (ODM): ortofoto, DSM & DTM dari foto drone'],
   [['GEOREF', 'GR'], 'georef', 'Georeferensi citra dengan 2 titik'],
   [['SAT', 'SATELIT', 'BASEMAP'], 'sat', 'Citra satelit online'],
   [['CRS', 'UTM'], 'crs', 'Zona UTM proyek'],
@@ -2266,6 +2270,7 @@ function init() {
   if (api) {
     api.onCloseRequest(requestClose);
     UPD.initUpdates({ confirmSave: () => A.confirmDiscard() });
+    ODMI.initOdmImport();
     api.onOpenProject((p) => A.openProject(p));
     api.startupFile().then(p => { if (p) A.openProject(p); }).catch(() => { });
   } else window.addEventListener('beforeunload', (e) => { if (S.dirty) { e.preventDefault(); e.returnValue = ''; } });

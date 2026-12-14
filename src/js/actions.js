@@ -3296,6 +3296,10 @@ export async function loadOrtho() {
   // hanya path yang diambil: GeoTIFF dibaca per tile langsung dari disk (file GB aman)
   const f = api.pickPath ? await api.pickPath({ title: 'Buka orthophoto / citra', filters }) : await api.openBinary({ title: 'Buka orthophoto / citra', filters });
   if (!f) return;
+  return loadOrthoFile(f).catch(() => null);   // galat sudah ditampilkan (toast)
+}
+// f: { path, name, size } (atau { data, name }) — juga dipakai impor ortofoto dari Pengolah Foto Udara (ODM)
+export async function loadOrthoFile(f, { note = '' } = {}) {
   toast(`Membaca citra${f.size ? ' (' + fmtBytes(f.size) + ')' : ''}…`); await new Promise(r => setTimeout(r, 30));
   let lastPct = -1;
   try {
@@ -3306,7 +3310,7 @@ export async function loadOrtho() {
       : `<p class="muted">GeoTIFF ${lv[0][2] ? 'tiled' : 'strip'} tanpa overview. Detail tetap dimuat saat diperbesar; untuk file sangat besar, buat overview (QGIS: Raster → Miscellaneous → Build Overviews, atau <code>gdaladdo</code>) agar pembukaan pertama lebih cepat. Hasil pembacaan disimpan di cache sehingga membuka ulang proyek cepat.</p>`;
     const dtm = S.project.dtms.find(d => d.visible);
     const v = await form(`Citra "${f.name}"`, [
-      { key: 'p', type: 'html', html: `<p>Ukuran ${img.w.toLocaleString(numLoc())} × ${img.h.toLocaleString(numLoc())} piksel${f.size ? ' · ' + fmtBytes(f.size) : ''}. Georeferensi: <b>${img.georef === 'geotiff' ? 'GeoTIFF' : img.georef === 'worldfile' ? 'world file' : 'TIDAK ADA — ditempatkan menutupi area data'}</b>.</p>${ovInfo}` },
+      { key: 'p', type: 'html', html: `<p>Ukuran ${img.w.toLocaleString(numLoc())} × ${img.h.toLocaleString(numLoc())} piksel${f.size ? ' · ' + fmtBytes(f.size) : ''}. Georeferensi: <b>${img.georef === 'geotiff' ? 'GeoTIFF' : img.georef === 'worldfile' ? 'world file' : 'TIDAK ADA — ditempatkan menutupi area data'}</b>.</p>${ovInfo}${note}` },
       { key: 'mode', label: 'Tampilkan sebagai', type: 'select', value: dtm ? 'drape' : 'plane', options: [{ value: 'drape', label: 'Drape di atas DTM' }, { value: 'plane', label: 'Bidang datar' }] },
       { key: 'd', label: 'DTM', type: 'select', value: dtm ? String(dtm.id) : '', options: dtmOptions(), show: v => v.mode === 'drape' },
       { key: 'geo', label: 'Lanjut georeferensi 2 titik sekarang', type: 'checkbox', value: img.georef === 'none' }
@@ -3314,7 +3318,8 @@ export async function loadOrtho() {
     if (v) { img.mode = v.mode; img.dtmId = v.d ? +v.d : null; }
     S.dirty = true; emit('images');
     if (v && v.geo) await georef2(img.id);
-  } catch (e) { toast('Gagal membaca citra: ' + e.message, 'error'); }
+    return img;
+  } catch (e) { toast('Gagal membaca citra: ' + e.message, 'error'); throw e; }
 }
 export async function georef2(id) {
   const img = S.images.find(i => i.id === id) || S.images[S.images.length - 1]; if (!img) { toast('Belum ada citra', 'warn'); return; }

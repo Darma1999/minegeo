@@ -52,6 +52,40 @@ contextBridge.exposeInMainWorld('mg', {
     ack: () => ipcRenderer.invoke('upd:ack'),
     onStatus: (fn) => { const h = (_e, s) => fn(s); ipcRenderer.on('upd:status', h); return () => ipcRenderer.removeListener('upd:status', h); }
   },
+  // Pengolah Foto Udara (ODM) — jendela & proses terpisah
+  pg: {
+    open: () => ipcRenderer.invoke('pg:open'),
+    get: () => ipcRenderer.invoke('pg:get'),
+    odmInstall: () => ipcRenderer.invoke('pg:odm-install'),
+    odmPause: () => ipcRenderer.invoke('pg:odm-pause'),
+    odmFromFile: (file, confirmed) => ipcRenderer.invoke('pg:odm-file', file, confirmed),
+    odmUse: (dir) => ipcRenderer.invoke('pg:odm-use', dir),
+    odmTest: () => ipcRenderer.invoke('pg:odm-test'),
+    odmForget: (uninstall) => ipcRenderer.invoke('pg:odm-forget', uninstall),
+    pickDir: (title, def) => ipcRenderer.invoke('pg:pick-dir', title, def),
+    pickFile: (title, filters) => ipcRenderer.invoke('pg:pick-file', title, filters),
+    scan: (dir) => ipcRenderer.invoke('pg:scan', dir),
+    head: (p, n) => ipcRenderer.invoke('pg:head', p, n),
+    readText: (p) => ipcRenderer.invoke('pg:read-text', p),
+    disk: (p) => ipcRenderer.invoke('pg:disk', p),
+    create: (o) => ipcRenderer.invoke('pg:create', o),
+    start: (id, o) => ipcRenderer.invoke('pg:start', id, o),
+    cancel: (id) => ipcRenderer.invoke('pg:cancel', id),
+    prepare: (id) => ipcRenderer.invoke('pg:prepare', id),
+    remove: (id, del) => ipcRenderer.invoke('pg:remove', id, del),
+    addExisting: (dir) => ipcRenderer.invoke('pg:add-existing', dir),
+    logPath: (id) => ipcRenderer.invoke('pg:log', id),
+    openPath: (p, reveal) => ipcRenderer.invoke('pg:open-path', p, reveal),
+    openHomeLog: () => ipcRenderer.invoke('pg:home-log'),
+    toMain: (payload) => ipcRenderer.invoke('pg:to-main', payload),
+    onState: (fn) => { const h = (_e, s) => fn(s); ipcRenderer.on('pg:state', h); return () => ipcRenderer.removeListener('pg:state', h); },
+    onImportResult: (fn) => ipcRenderer.on('pg:import-result', (_e, r) => fn(r)),
+    // dipakai jendela utama
+    onImport: (fn) => ipcRenderer.on('pg:import', (_e, d) => fn(d)),
+    importDone: (r) => ipcRenderer.send('pg:import-done', r),
+    onNotice: (fn) => ipcRenderer.on('pg:notice', (_e, n) => fn(n)),
+    setLang: (l) => ipcRenderer.send('pg:lang', l)
+  },
   // jendela Foto Udara
   overlay: {
     open: () => ipcRenderer.invoke('overlay:open'),

@@ -478,4 +478,4 @@ function init({ quit } = {}) {
   }
 }
 
-module.exports = { init, runSelftest, selftestActive: !!SELFTEST_DIR, status, _paths: F };
+module.exports = { init, runSelftest, selftestActive: !!SELFTEST_DIR, status, _paths: F, netRequest, psEnv };

@@ -1,6 +1,6 @@
 # Laporan uji akurasi MineGeo
 
-Tanggal: 2026-12-14 • 776/776 uji lulus
+Tanggal: 2026-12-14 • 808/808 uji lulus
 
 Setiap uji membandingkan hasil MineGeo dengan nilai teoretis yang diketahui pasti (rumus geometri, bidang analitik, nilai referensi UTM). Koordinat uji memakai angka UTM besar (E 538.000, N 9.935.000) untuk memastikan tidak ada kehilangan presisi.
 
@@ -35,7 +35,7 @@ Setiap uji membandingkan hasil MineGeo dengan nilai teoretis yang diketahui past
 
 | Uji | Nilai seharusnya | Hasil MineGeo | Deviasi | Toleransi | Status |
 |---|---|---|---|---|---|
-| Interpolasi Z pada bidang (200 titik acak, deviasi maks) | 0 m | 5.68434188608e-13 m | 5.7e-13 | 0.000001 | ✅ lulus |
+| Interpolasi Z pada bidang (200 titik acak, deviasi maks) | 0 m | 5.54223333893e-13 m | 5.5e-13 | 0.000001 | ✅ lulus |
 | Z sepanjang breakline crest (deviasi maks) | 0 m | 0 m | 0.0e+0 | 0.000001 | ✅ lulus |
 | Sisi segitiga yang memotong breakline | 0 buah | 0 buah | 0.0e+0 | 0 | ✅ lulus |
 | Persilangan breakline beda Z terdeteksi sebagai error | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
@@ -48,7 +48,7 @@ Setiap uji membandingkan hasil MineGeo dengan nilai teoretis yang diketahui past
 | Penyederhanaan 5 cm: vertex berkurang, bentuk menyimpang < 5 cm | benar 208 → 64 | benar 208 → 64 | 0.0e+0 | 0 | ✅ lulus |
 | Batas polygon: kontur tertutup terpotong jadi 1 busur di dalam batas | benar 1 | benar 1 | 0.0e+0 | 0 | ✅ lulus |
 | Panjang busur setengah lingkaran r 20 m | 62.8318530718 m | 62.8224029779 m | 9.5e-3 | 0.5 | ✅ lulus |
-| Kontur 500 rb segitiga, 99 level < 4 dtk (0.67 dtk) | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| Kontur 500 rb segitiga, 99 level < 4 dtk (0.53 dtk) | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
 
 ## 4. Volume (metode eksak segitiga TIN)
 
@@ -1060,3 +1060,40 @@ Setiap uji membandingkan hasil MineGeo dengan nilai teoretis yang diketahui past
 | Z di dalam desain (segitiga yang tidak menempel tepi, 627 titik) = DTM desain | 0 m | 0 m | 0.0e+0 | 1e-9 | ✅ lulus |
 | Jaring valid: 0 segitiga gepeng, 0 sisi dipakai > 2 segitiga | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
 | Luas DTM akhir = luas topo + desain di luar topo (tanpa tumpang-tindih / lubang) | 299799.190928 m² | 299799.190928 m² | 9.9e-10 | 0.5 | ✅ lulus |
+
+## 57. Pengolah foto udara (ODM): argumen preset, skrip job, log & progres, status, diagnosa, GCP, CRS, DEM → TIN
+
+| Uji | Nilai seharusnya | Hasil MineGeo | Deviasi | Toleransi | Status |
+|---|---|---|---|---|---|
+| Argumen standar: --project-path tanpa \ di akhir, --dsm --dtm, nama di akhir | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| Argumen standar: --max-concurrency 7, resolusi 5 cm | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| Preset cepat: --fast-orthophoto, tanpa DEM / dem-resolution | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| Preset tinggi: pc-quality high, DTM bisa dimatikan, resolusi dibatasi ≥ 0,5 cm, --gcp | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| Nama proyek berspasi ditolak (safeName menyarankan a_b) | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| Argumen cmd: kutip untuk spasi, % digandakan, \ akhir digandakan | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| Argumen dengan tanda kutip ditolak | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| Skrip job Windows: win32env, prioritas di bawah normal, kode keluar lewat berkas sementara, tanpa run.bat | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| Skrip job sh: argumen dikutip tunggal (termasuk kutip di dalam) | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| Log: tahap berjalan opensfm, 3 tahap selesai, 87 foto, 1 peringatan | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| Progres saat opensfm (bobot tahap 1–3 + 40 % opensfm) | 15.1 % | 15.1 % | 0.0e+0 | 0.05 | ✅ lulus |
+| Progres naik terus (opensfm → openmvs) | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| Galat terkumpul + saran (memori) | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| Lanjutan: galat lama dibuang, selesai = 100 % | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| Status: kode 0 selesai, kode 1 gagal, batal, pid hidup berjalan, pid mati terputus, belum mulai siap | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| Kode keluar dibaca dari "0\r\n" / "-1073741819 " | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| Diagnosa: disk penuh & foto kurang | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| Hasil: ortofoto, DSM, DTM, laporan ditemukan; LAZ tidak | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| CRS: WGS84 UTM 50S, EPSG:32651, +proj=utm +zone=49 +south | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| GCP: 3 baris sah, 2 titik GCP, galat foto hilang & angka salah | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| GCP tanpa baris CRS ditandai | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| Ringkasan foto: 61 foto, 60 GPS, zona 51 S, 20 MP, peringatan 1 foto tanpa GPS | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| Ringkasan foto: luas cakupan (cembung) | 18000 m² | 18007.4465332 m² | 7.4e+0 | 180 | ✅ lulus |
+| Perkiraan kebutuhan: RAM & disk masuk akal (300 foto 20 MP) | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| DEM → TIN: jumlah titik = piksel bernilai | 1980 titik | 1980 titik | 0.0e+0 | 0 | ✅ lulus |
+| DEM → TIN: semua segitiga berlawanan jarum jam | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| DEM → TIN: Z bidang analitik di pusat segitiga | 0 m | 0.00000162760959199 m | 1.6e-6 | 0.0001 | ✅ lulus |
+| DEM → TIN: lubang nodata tidak ditutup (luas < penuh) | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| DEM → TIN langkah 4: tepi kanan/bawah tetap ikut, jarak grid 2 m | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| Langkah sampel untuk 25 juta piksel, maks 1 juta titik | 5  | 5  | 0.0e+0 | 0 | ✅ lulus |
+| DEM utara-di-bawah (sy > 0): segitiga tetap berlawanan jarum jam | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| Paket ODM dipatok: versi, ukuran, SHA-256 64 hex, URL rilis resmi OpenDroneMap | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |

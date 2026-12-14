@@ -2077,6 +2077,96 @@ sec('56. DTM akhir (topo + desain jalan): garis situasi topo tetap utuh, desain 
   check('Luas DTM akhir = luas topo + desain di luar topo (tanpa tumpang-tindih / lubang)', A(topo) + aOut, A(M), 0.5, 'm²');
 }
 
+sec('57. Pengolah foto udara (ODM): argumen preset, skrip job, log & progres, status, diagnosa, GCP, CRS, DEM → TIN');
+{
+  const OC = createRequire(import.meta.url)('../photogram/odmcore.js');
+  const a = OC.buildArgs({ name: 'Tambang_A', projectRoot: 'D:\\Drone\\Proyek\\', preset: 'standar', threads: 7 });
+  checkTrue('Argumen standar: --project-path tanpa \\ di akhir, --dsm --dtm, nama di akhir', a[1] === 'D:\\Drone\\Proyek' && a.includes('--dsm') && a.includes('--dtm') && a[a.length - 1] === 'Tambang_A' && a.includes('--skip-3dmodel') && a.includes('--cog'));
+  checkTrue('Argumen standar: --max-concurrency 7, resolusi 5 cm', a[a.indexOf('--max-concurrency') + 1] === '7' && a[a.indexOf('--orthophoto-resolution') + 1] === '5' && a[a.indexOf('--dem-resolution') + 1] === '5');
+  const c = OC.buildArgs({ name: 'x', projectRoot: '/p', preset: 'cepat' });
+  checkTrue('Preset cepat: --fast-orthophoto, tanpa DEM / dem-resolution', c.includes('--fast-orthophoto') && !c.includes('--dsm') && !c.includes('--dem-resolution'));
+  const t = OC.buildArgs({ name: 'x', projectRoot: '/p', preset: 'tinggi', dsm: true, dtm: false, orthoRes: 0.01, gcpPath: 'C:\\a b\\gcp_list.txt' });
+  checkTrue('Preset tinggi: pc-quality high, DTM bisa dimatikan, resolusi dibatasi ≥ 0,5 cm, --gcp', t[t.indexOf('--pc-quality') + 1] === 'high' && !t.includes('--dtm') && t[t.indexOf('--orthophoto-resolution') + 1] === '0.5' && t[t.indexOf('--gcp') + 1] === 'C:\\a b\\gcp_list.txt');
+  let thr = false; try { OC.buildArgs({ name: 'a b', projectRoot: '/p' }); } catch { thr = true; }
+  checkTrue('Nama proyek berspasi ditolak (safeName menyarankan a_b)', thr && OC.safeName('a b') === 'a_b' && OC.safeName('Pit Utara — 2026') === 'Pit_Utara_2026');
+  checkTrue('Argumen cmd: kutip untuk spasi, % digandakan, \\ akhir digandakan', OC.batArg('C:\\a b\\') === '"C:\\a b\\\\"' && OC.batArg('50%') === '50%%' && OC.batArg('--dsm') === '--dsm' && OC.batArg('a&b') === '"a&b"');
+  let thr2 = false; try { OC.batArg('a"b'); } catch { thr2 = true; }
+  checkTrue('Argumen dengan tanda kutip ditolak', thr2);
+  const ws = OC.jobScriptWin({ odmDir: 'C:\\Users\\Budi Santoso\\AppData\\Local\\MineGeo-ODM\\odm-3.6.2', args: a, pycache: 'C:\\x\\pycache' });
+  checkTrue('Skrip job Windows: win32env, prioritas di bawah normal, kode keluar lewat berkas sementara, tanpa run.bat', /call "C:\\Users\\Budi Santoso\\AppData\\Local\\MineGeo-ODM\\odm-3\.6\.2\\win32env\.bat"/.test(ws) && /start "" \/b \/wait \/belownormal python -X utf8 /.test(ws) && ws.includes('move /y "exitcode.tmp" "exitcode.txt"') && !/run\.bat/.test(ws) && ws.includes('\r\n'));
+  const sh = OC.jobScriptSh({ odmDir: "/opt/o'dm", args: ['--project-path', '/p q', 'n'] });
+  checkTrue('Skrip job sh: argumen dikutip tunggal (termasuk kutip di dalam)', sh.includes(`'/opt/o'\\''dm/run.py' '--project-path' '/p q' 'n'`) && sh.includes('mv -f exitcode.tmp exitcode.txt'));
+
+  // log ODM (dengan kode warna ANSI, dipotong di tengah baris)
+  const log = ['\x1b[39m[INFO]    Initializing ODM 3.6.2 - now\x1b[0m', '[INFO]    Found 87 usable images', '[INFO]    Running dataset stage', '[INFO]    Finished dataset stage',
+    '[INFO]    Running split stage', '[INFO]    Finished split stage', '[INFO]    Running merge stage', '[INFO]    Finished merge stage', '[INFO]    Running opensfm stage', '[WARNING] blur', 'x'.repeat(50)].join('\n') + '\n';
+  const P = OC.createLogParser();
+  for (let i = 0; i < log.length; i += 7) P.push(log.slice(i, i + 7));
+  const s1 = P.state();
+  checkTrue('Log: tahap berjalan opensfm, 3 tahap selesai, 87 foto, 1 peringatan', s1.stage === 'opensfm' && s1.done.length === 3 && s1.images === 87 && s1.warnings === 1 && !s1.finished);
+  check('Progres saat opensfm (bobot tahap 1–3 + 40 % opensfm)', Math.round((3 + 30 * 0.4) / OC.STAGES.reduce((x, y) => x + y.w, 0) * 1000) / 10, s1.pct, 0.05, '%');
+  P.push('[INFO]    Finished opensfm stage\n[INFO]    Running openmvs stage\n');
+  const s2 = P.state();
+  checkTrue('Progres naik terus (opensfm → openmvs)', s2.pct > s1.pct && s2.stageLabel === 'Awan titik rapat (OpenMVS)');
+  P.push('[ERROR]   Uh oh! Processing stopped because of strange values in the reconstruction.\nMemoryError\n[ERROR]   Child returned 1\n');
+  checkTrue('Galat terkumpul + saran (memori)', P.state().errors.length === 2 && OC.diagnose(P.raw.tail).some(h => /Memori/.test(h)));
+  P.push('[MineGeo] mulai Sen 14/12/2026\n[INFO]    Running openmvs stage\n[INFO]    ODM app finished - x\n');
+  const s3 = P.state();
+  checkTrue('Lanjutan: galat lama dibuang, selesai = 100 %', s3.errors.length === 0 && s3.finished && s3.pct === 100);
+
+  // status
+  const RS = OC.resolveStatus;
+  checkTrue('Status: kode 0 selesai, kode 1 gagal, batal, pid hidup berjalan, pid mati terputus, belum mulai siap', RS({ exitCode: 0 }) === 'selesai' && RS({ exitCode: 1, pid: { pid: 1 }, alive: true }) === 'gagal' && RS({ exitCode: null, cancelled: true, pid: { pid: 1 } }) === 'dibatalkan' && RS({ exitCode: null, pid: { pid: 5 }, alive: true }) === 'berjalan' && RS({ exitCode: null, pid: { pid: 5 }, alive: false }) === 'terputus' && RS({ exitCode: null }) === 'siap' && RS({ preparing: true }) === 'menyiapkan');
+  checkTrue('Kode keluar dibaca dari "0\\r\\n" / "-1073741819 "', OC.parseExitCode('0\r\n') === 0 && OC.parseExitCode('-1073741819 ') === -1073741819 && OC.parseExitCode('') === null);
+  checkTrue('Diagnosa: disk penuh & foto kurang', OC.diagnose(['OSError: [Errno 28] No space left on device']).length === 1 && /Ruang disk/.test(OC.diagnose(['[Errno 28]'])[0]) && /Foto tidak cukup/.test(OC.diagnose(['Not enough supported images in images'])[0]));
+  const outs = OC.findOutputs((rel) => rel.endsWith('.tif') ? { size: 10 } : rel.endsWith('.pdf'));
+  checkTrue('Hasil: ortofoto, DSM, DTM, laporan ditemukan; LAZ tidak', outs.map(o => o.kind).join() === 'ortho,dsm,dtm,report' && outs[0].size === 10);
+
+  // CRS & GCP
+  const u = OC.parseSrsHeader('WGS84 UTM 50S'), e = OC.parseSrsHeader('EPSG:32651'), pj = OC.parseSrsHeader('+proj=utm +zone=49 +south +datum=WGS84 +units=m +no_defs');
+  checkTrue('CRS: WGS84 UTM 50S, EPSG:32651, +proj=utm +zone=49 +south', u.zone === 50 && u.south && u.epsg === 32750 && e.zone === 51 && !e.south && pj.zone === 49 && pj.south && pj.epsg === 32749);
+  const g = OC.parseGcp('WGS84 UTM 50S\n538000.1 9935000.2 120.5 1024 768 DJI_0001.JPG GCP1\n538000.1 9935000.2 120.5 2000 1500 DJI_0002.JPG GCP1\n1 2 3 4 5 TIDAKADA.JPG G2\n1 2 x 4 5 a.jpg\n', ['DJI_0001.JPG', 'dji_0002.jpg']);
+  checkTrue('GCP: 3 baris sah, 2 titik GCP, galat foto hilang & angka salah', g.rows.length === 3 && g.points === 2 && g.errors.length === 2 && g.crs.zone === 50 && g.rows[0].x === 538000.1);
+  checkTrue('GCP tanpa baris CRS ditandai', OC.parseGcp('1 2 3 4 5 a.jpg\n').errors.some(x => /sistem koordinat/.test(x)));
+
+  // ringkasan foto: grid 10 × 6 foto berjarak ±20 m di sekitar -0,5° / 121,0° → luas cembung ≈ 180 × 100 m
+  const list = [];
+  for (let i = 0; i < 10; i++) for (let j = 0; j < 6; j++) list.push({ name: `F${i}_${j}.JPG`, size: 8e6, exif: { lat: -0.5 + j * 20 / 110574, lon: 121 + i * 20 / 111317, alt: 150 + i, make: 'DJI', model: 'FC6310', w: 5472, h: 3648 } });
+  list.push({ name: 'tanpa.jpg', size: 8e6, exif: {} });
+  const sm = OC.summarizePhotos(list, (la, lo, z) => IO.latLonToUTM(la, lo, z));
+  checkTrue('Ringkasan foto: 61 foto, 60 GPS, zona 51 S, 20 MP, peringatan 1 foto tanpa GPS', sm.n === 61 && sm.gps === 60 && sm.zone.zone === 51 && sm.zone.south && sm.megapixels === 20 && sm.warnings.some(w => /1 foto tanpa GPS/.test(w)));
+  check('Ringkasan foto: luas cakupan (cembung)', 180 * 100, sm.area, 180 * 100 * 0.01, 'm²');
+  const est = OC.estimateNeeds({ n: 300, megapixels: 20, bytes: 300 * 8e6, preset: 'standar' });
+  checkTrue('Perkiraan kebutuhan: RAM & disk masuk akal (300 foto 20 MP)', est.ramGB > 8 && est.ramGB < 32 && est.diskBytes > 300 * 8e6 * 4);
+
+  // DEM → TIN: bidang z = 100 + 0,02x − 0,01y di UTM besar, 50 × 40 piksel 0,5 m, lubang nodata
+  const W = 50, H = 40, x0 = 538000, y0 = 9935020, px = 0.5, nd = -9999;
+  const zf = (x, y) => 100 + 0.02 * (x - x0) - 0.01 * (y - y0);
+  const data = new Float32Array(W * H);
+  for (let r = 0; r < H; r++) for (let cc = 0; cc < W; cc++) data[r * W + cc] = (r >= 10 && r < 14 && cc >= 20 && cc < 25) ? nd : zf(x0 + (cc + 0.5) * px, y0 - (r + 0.5) * px);
+  const D = OC.demToTin({ w: W, h: H, data, nodata: nd, affine: [x0, px, 0, y0, 0, -px] }, 1);
+  check('DEM → TIN: jumlah titik = piksel bernilai', W * H - 20, D.pts.length, 0, 'titik');
+  let ccw = true, zerr = 0, area = 0;
+  for (let i = 0; i < D.tris.length; i += 3) {
+    const [p, q, r] = [D.pts[D.tris[i]], D.pts[D.tris[i + 1]], D.pts[D.tris[i + 2]]];
+    const cr = (q[0] - p[0]) * (r[1] - p[1]) - (q[1] - p[1]) * (r[0] - p[0]);
+    if (cr <= 0) ccw = false; area += cr / 2;
+    const cx = (p[0] + q[0] + r[0]) / 3, cy = (p[1] + q[1] + r[1]) / 3;
+    zerr = Math.max(zerr, Math.abs((p[2] + q[2] + r[2]) / 3 - zf(cx, cy)));
+  }
+  checkTrue('DEM → TIN: semua segitiga berlawanan jarum jam', ccw);
+  check('DEM → TIN: Z bidang analitik di pusat segitiga', 0, zerr, 1e-4, 'm');
+  const holeA = 6 * 5 * px * px - 0 ;   // sel yang menyentuh lubang 5×4 piksel hilang (sebagian tertutup segitiga 3 sudut)
+  checkTrue('DEM → TIN: lubang nodata tidak ditutup (luas < penuh)', area < (W - 1) * (H - 1) * px * px - 4 * 3 * px * px && area > (W - 1) * (H - 1) * px * px - holeA * 2);
+  const D2 = OC.demToTin({ w: W, h: H, data, nodata: nd, affine: [x0, px, 0, y0, 0, -px] }, 4);
+  checkTrue('DEM → TIN langkah 4: tepi kanan/bawah tetap ikut, jarak grid 2 m', D2.cols === 14 && D2.rows === 11 && D2.spacing[0] === 2 && D2.pts.some(p => Math.abs(p[0] - (x0 + (W - 0.5) * px)) < 1e-9));
+  check('Langkah sampel untuk 25 juta piksel, maks 1 juta titik', 5, OC.demStep(25e6, 1e6), 0);
+  const Df = OC.demToTin({ w: 3, h: 3, data: [1, 2, 3, 4, 5, 6, 7, 8, 9], nodata: null, affine: [0, 1, 0, 0, 0, 1] }, 1);
+  let ccw2 = true; for (let i = 0; i < Df.tris.length; i += 3) { const [p, q, r] = [Df.pts[Df.tris[i]], Df.pts[Df.tris[i + 1]], Df.pts[Df.tris[i + 2]]]; if ((q[0] - p[0]) * (r[1] - p[1]) - (q[1] - p[1]) * (r[0] - p[0]) <= 0) ccw2 = false; }
+  checkTrue('DEM utara-di-bawah (sy > 0): segitiga tetap berlawanan jarum jam', ccw2 && Df.tris.length === 24);
+  checkTrue('Paket ODM dipatok: versi, ukuran, SHA-256 64 hex, URL rilis resmi OpenDroneMap', OC.ODM_PKG.version === '3.6.2' && OC.ODM_PKG.size === 244864104 && /^[a-f0-9]{64}$/.test(OC.ODM_PKG.sha256) && OC.ODM_PKG.url.startsWith('https://github.com/OpenDroneMap/ODM/releases/download/v3.6.2/'));
+}
+
 const pass = R.filter(r => r.ok).length;
 const fmtN = (v) => typeof v === 'number' ? (Math.abs(v) >= 1e6 ? v.toFixed(3) : +v.toPrecision(12)).toString() : String(v);
 let md = `# Laporan uji akurasi MineGeo\n\nTanggal: ${new Date().toISOString().slice(0, 10)} • ${pass}/${R.length} uji lulus\n\n`;

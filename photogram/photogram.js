@@ -1,0 +1,573 @@
+// MineGeo — Pengolah Foto Udara (ODM): modul proses utama TERPISAH dari jendela utama.
+//
+// Prinsip isolasi (agar MineGeo dan ODM tidak saling mengganggu):
+//  • ODM berjalan sebagai proses sistem operasi sendiri (cucu proses, lepas dari job object MineGeo) dengan prioritas
+//    "di bawah normal" → MineGeo tetap responsif; bila MineGeo ditutup / crash, ODM tetap berjalan sampai selesai.
+//  • Semua status job ada di berkas pada folder proyek (pid.json, odm.log, exitcode.txt) → setelah MineGeo dibuka lagi
+//    job "disambung" kembali; job yang mati di tengah (PC mati, proses dihentikan) ditandai "terputus" dan bisa
+//    dilanjutkan (ODM melanjutkan dari tahap terakhir yang belum selesai).
+//  • Jendela Pengolah Foto Udara adalah proses renderer tersendiri; crash di jendela ini tidak mengenai jendela utama
+//    (dan sebaliknya). Konversi DSM/DTM → TIN dikerjakan di jendela foto, jendela utama hanya menerima hasil akhir.
+//  • Semua handler IPC & timer di modul ini dibungkus try/catch: galat di sini tidak pernah menjatuhkan proses utama.
+'use strict';
+const { app, BrowserWindow, ipcMain, dialog, shell, Notification } = require('electron');
+const fs = require('fs');
+const fsp = fs.promises;
+const os = require('os');
+const path = require('path');
+const { spawn, execFile } = require('child_process');
+const OC = require('./odmcore');
+const UC = require('../updater/core');
+
+const IS_WIN = process.platform === 'win32';
+const APPDIR = path.join(__dirname, '..');
+const HOME = process.env.MINEGEO_PG_HOME || path.join(IS_WIN ? (process.env.LOCALAPPDATA || path.join(os.homedir(), 'AppData', 'Local')) : path.join(os.homedir(), '.cache'), 'MineGeo-ODM');
+const F = { state: path.join(HOME, 'state.json'), projects: path.join(HOME, 'projects.json'), log: path.join(HOME, 'photogram.log'), downloads: path.join(HOME, 'downloads'), pycache: path.join(HOME, 'pycache') };
+const JOBDIR = 'minegeo-job';
+const PHOTO_EXT = /\.(jpe?g|tiff?)$/i;
+
+let netRequest = null, psEnv = () => process.env, getMain = () => null;
+let S = { odm: null, lastRoot: '' };
+let projects = [];                 // [{ id, name, root, dir, created }]
+const rt = new Map();              // id → status runtime (parser, offset log, persiapan, cek pid)
+let photoWin = null, pollTimer = null, inited = false;
+const inst = { state: 'idle', progress: null, error: '', detail: '', ac: null, files: 0 };
+
+function log(m) { try { fs.mkdirSync(HOME, { recursive: true }); fs.appendFileSync(F.log, `${new Date().toISOString()} ${m}\n`); } catch { } }
+function saveState() { try { UC.writeJsonAtomic(F.state, S); } catch (e) { log('gagal simpan state: ' + e.message); } }
+function saveProjects() { try { UC.writeJsonAtomic(F.projects, projects); } catch (e) { log('gagal simpan daftar proyek: ' + e.message); } }
+const jobPath = (p, f) => path.join(p.dir, JOBDIR, f);
+// dialog sistem dari proses utama ikut bahasa tampilan (dikirim jendela lewat pg:lang)
+const tx = (id, en) => (S.lang === 'en' ? en : id);
+const readText = async (f) => { try { return await fsp.readFile(f, 'utf8'); } catch { return null; } };
+const exists = async (f) => { try { return await fsp.stat(f); } catch { return null; } };
+const errMsg = (e) => (e && e.message) || String(e);
+
+// ======================================================================
+// Komponen ODM (unduh resmi + pasang senyap per pengguna, atau pakai yang sudah terpasang)
+// ======================================================================
+function hasOddChars(p) { return /[^\x21-\x7e]/.test(p); }   // spasi / non-ASCII: dihindari untuk folder ODM
+function odmTargetDir() {
+  const a = path.join(HOME, 'odm-' + OC.ODM_PKG.version);
+  if (!IS_WIN || !hasOddChars(a)) return a;
+  return path.join((process.env.SystemDrive || 'C:') + '\\', 'MineGeo-ODM', 'odm-' + OC.ODM_PKG.version);
+}
+async function validateOdmDir(dir) {
+  if (!dir) return { ok: false, error: 'Folder ODM belum dipilih' };
+  const need = IS_WIN ? ['run.py', 'win32env.bat'] : ['run.py'];
+  for (const f of need) if (!(await exists(path.join(dir, f)))) return { ok: false, error: `Folder ini bukan instalasi ODM (${f} tidak ada)` };
+  if (IS_WIN && !(await exists(path.join(dir, '.pixi', 'envs', 'gpu-prod', 'python.exe')))) return { ok: false, error: 'Instalasi ODM tidak lengkap (lingkungan Python ODM tidak ada) — pasang ulang' };
+  const v = ((await readText(path.join(dir, 'VERSION'))) || '').split(/\r?\n/)[0].trim();
+  return { ok: true, version: v || '?' };
+}
+function odmStatus() {
+  return {
+    installed: !!(S.odm && S.odm.dir), dir: S.odm && S.odm.dir, version: S.odm && S.odm.version, source: S.odm && S.odm.source, testedAt: S.odm && S.odm.testedAt, testOut: S.odm && S.odm.testOut,
+    pkg: { version: OC.ODM_PKG.version, size: OC.ODM_PKG.size, url: OC.ODM_PKG.url, sha256: OC.ODM_PKG.sha256, license: OC.ODM_PKG.license },
+    target: odmTargetDir(), platform: process.platform,
+    inst: { state: inst.state, progress: inst.progress, error: inst.error, detail: inst.detail, files: inst.files }
+  };
+}
+function setInst(state, extra = {}) { inst.state = state; Object.assign(inst, extra); if (state !== 'failed') inst.error = ''; push(); }
+function instFail(e) { inst.state = 'failed'; inst.error = errMsg(e); log('ODM pasang GAGAL: ' + inst.error); push(); }
+
+async function installOdm() {
+  if (['downloading', 'verifying', 'installing', 'testing'].includes(inst.state)) return odmStatus();
+  if (!IS_WIN) throw new Error('Pemasangan ODM otomatis hanya untuk Windows. Di Linux/macOS pakai "Gunakan ODM yang sudah terpasang".');
+  if (!netRequest) throw new Error('Modul unduhan tidak tersedia');
+  const K = OC.ODM_PKG, dest = path.join(F.downloads, K.name);
+  // ruang disk: installer + hasil pasang (±2,5 GB)
+  const free = diskFree(odmTargetDir());
+  if (free !== null && free < K.size + 3.2e9) throw new Error(`Ruang disk tidak cukup untuk ODM (perlu ±3,5 GB, tersedia ${(free / 1e9).toFixed(1)} GB)`);
+  inst.ac = new AbortController();
+  setInst('downloading', { progress: { got: 0, total: K.size, pct: 0, speed: 0 }, detail: '' });
+  const meter = new UC.RateMeter();
+  (async () => {
+    try {
+      if (!(await exists(dest)) || (await UC.hashFile(dest)).sha256 !== K.sha256) {
+        await UC.download({
+          url: K.url, dest, size: K.size, sha256: K.sha256, request: netRequest, signal: inst.ac.signal,
+          onProgress: (got, total) => { meter.add(got); inst.progress = { got, total, pct: Math.round(got / total * 1000) / 10, speed: meter.rate() }; push(); }
+        });
+      }
+      setInst('verifying', { progress: null });
+      const h = await UC.hashFile(dest);
+      if (h.size !== K.size || h.sha256 !== K.sha256) { try { fs.unlinkSync(dest); } catch { } throw new Error('SHA-256 installer ODM tidak cocok dengan versi teruji — berkas dihapus, coba unduh ulang'); }
+      log(`installer ODM terverifikasi sha256=${h.sha256}`);
+      await runInstaller(dest, true);
+    } catch (e) {
+      if (e && e.name === 'AbortError') { setInst('idle', { progress: null, detail: 'Unduhan dijeda — klik Unduh & pasang untuk melanjutkan' }); return; }
+      instFail(e);
+    }
+  })();
+  return odmStatus();
+}
+function pauseInstall() { if (inst.ac && inst.state === 'downloading') inst.ac.abort(); return odmStatus(); }
+
+async function installFromFile(file, confirmed) {
+  if (!IS_WIN) throw new Error('Installer ODM (.exe) hanya untuk Windows');
+  const h = await UC.hashFile(file);
+  const verified = h.sha256 === OC.ODM_PKG.sha256;
+  if (!verified && !confirmed) return { needConfirm: true, sha256: h.sha256, size: h.size };
+  (async () => { try { await runInstaller(file, verified); } catch (e) { instFail(e); } })();
+  return odmStatus();
+}
+// Inno Setup senyap, per pengguna (tanpa UAC); VC++ runtime dipasang installer ODM bila belum ada (bisa minta izin admin)
+async function runInstaller(exe, verified) {
+  const dir = odmTargetDir();
+  const logf = path.join(HOME, 'odm-install.log');
+  fs.mkdirSync(path.dirname(dir), { recursive: true });
+  try { fs.unlinkSync(logf); } catch { }
+  setInst('installing', { progress: null, files: 0, detail: dir });
+  log(`pasang ODM: ${exe} → ${dir} (terverifikasi: ${verified})`);
+  const args = ['/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', '/SP-', '/CURRENTUSER', '/NOICONS', `/DIR="${dir}"`, `/LOG="${logf}"`];
+  const code = await new Promise((resolve, reject) => {
+    const ch = spawn(exe, args, { windowsVerbatimArguments: true, windowsHide: true, stdio: 'ignore' });
+    const t = setInterval(() => { try { const s = fs.readFileSync(logf, 'utf8'); inst.files = (s.match(/Dest filename:/g) || []).length; push(); } catch { } }, 2000);
+    const to = setTimeout(() => { try { ch.kill(); } catch { } }, 60 * 60 * 1000);
+    ch.on('error', (e) => { clearInterval(t); clearTimeout(to); reject(e); });
+    ch.on('exit', (c) => { clearInterval(t); clearTimeout(to); resolve(c); });
+  });
+  if (code !== 0) {
+    let tail = ''; try { tail = fs.readFileSync(logf, 'utf8').split(/\r?\n/).filter(Boolean).slice(-6).join(' | '); } catch { }
+    throw new Error(`Installer ODM berhenti dengan kode ${code}. ${tail}`);
+  }
+  const v = await validateOdmDir(dir);
+  if (!v.ok) throw new Error(v.error);
+  S.odm = { dir, version: v.version, source: verified ? 'minegeo' : 'file', at: new Date().toISOString() };
+  saveState();
+  await testOdm();
+}
+// uji cepat: lingkungan Python ODM bisa dimuat (run.py --version)
+async function testOdm() {
+  if (!S.odm) throw new Error('ODM belum terpasang');
+  setInst('testing', { progress: null });
+  const dir = S.odm.dir;
+  const r = await new Promise((resolve) => {
+    let cmd, args, opts = { cwd: dir, windowsHide: true, timeout: 180000, maxBuffer: 4 << 20 };
+    if (IS_WIN) { cmd = process.env.ComSpec || 'cmd.exe'; args = ['/d', '/s', '/c', `"call "${path.join(dir, 'win32env.bat')}" >nul && python -X utf8 "${path.join(dir, 'run.py')}" --version"`]; opts.windowsVerbatimArguments = true; }
+    else { cmd = 'python3'; args = [path.join(dir, 'run.py'), '--version']; }
+    execFile(cmd, args, opts, (err, out, errOut) => resolve({ err, out: String(out || '') + String(errOut || '') }));
+  });
+  const m = /ODM\s+(\d+\.\d+\.\d+)/.exec(r.out);
+  S.odm.testedAt = new Date().toISOString(); S.odm.testOut = (m ? m[0] : r.out.trim().split(/\r?\n/).slice(-3).join(' ')).slice(0, 300);
+  if (m) S.odm.version = m[1];
+  saveState();
+  if (!m) { const e = new Error('ODM terpasang tetapi tidak dapat dijalankan: ' + (r.err ? errMsg(r.err) + ' ' : '') + S.odm.testOut); instFail(e); return odmStatus(); }
+  log('uji ODM: ' + S.odm.testOut);
+  setInst('done', { detail: S.odm.testOut });
+  return odmStatus();
+}
+async function useExisting(dir) {
+  const v = await validateOdmDir(dir);
+  if (!v.ok) throw new Error(v.error);
+  S.odm = { dir, version: v.version, source: 'custom', at: new Date().toISOString() };
+  saveState(); log('pakai ODM yang sudah terpasang: ' + dir);
+  return testOdm();
+}
+async function forgetOdm(uninstall) {
+  if (anyRunning()) throw new Error('Hentikan pengolahan yang sedang berjalan terlebih dahulu');
+  const o = S.odm; S.odm = null; saveState();
+  if (uninstall && o && o.source !== 'custom' && IS_WIN) {
+    const un = path.join(o.dir, 'unins000.exe');
+    if (await exists(un)) await new Promise((res) => { const ch = spawn(un, ['/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART'], { windowsHide: true, stdio: 'ignore' }); ch.on('exit', res); ch.on('error', res); });
+  }
+  setInst('idle', { detail: '' });
+  return odmStatus();
+}
+
+// ======================================================================
+// Proyek & job
+// ======================================================================
+async function scanPhotos(dir) {
+  const es = await fsp.readdir(dir, { withFileTypes: true });
+  const out = [];
+  for (const e of es) {
+    if (!e.isFile() || !PHOTO_EXT.test(e.name)) continue;
+    const st = await exists(path.join(dir, e.name)); if (!st) continue;
+    out.push({ name: e.name, path: path.join(dir, e.name), size: st.size });
+  }
+  out.sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true }));
+  return out;
+}
+async function readHead(p, n = 262144) {
+  const fh = await fsp.open(p, 'r');
+  try { const b = Buffer.alloc(Math.min(n, 4 << 20)); const { bytesRead } = await fh.read(b, 0, b.length, 0); return new Uint8Array(b.buffer, b.byteOffset, bytesRead); }
+  finally { await fh.close(); }
+}
+function diskFree(p) {
+  try { let d = p; while (d && !fs.existsSync(d)) d = path.dirname(d); const st = fs.statfsSync(d); return st.bavail * st.bsize; } catch { return null; }
+}
+
+// o: { name, root, photosDir, photos: [nama], gcp, opts: { preset, dsm, dtm, orthoRes, demRes, threads, model3d } }
+async function createProject(o) {
+  const name = OC.safeName(o.name);
+  if (!o.root) throw new Error('Folder proyek belum dipilih');
+  const dir = path.join(o.root, name);
+  if (projects.some(p => path.resolve(p.dir).toLowerCase() === path.resolve(dir).toLowerCase())) throw new Error('Proyek dengan folder ini sudah ada di daftar');
+  const st = await exists(dir);
+  if (st && (await fsp.readdir(dir)).length) throw new Error(`Folder ${dir} sudah berisi data — pilih nama proyek lain`);
+  const all = await scanPhotos(o.photosDir);
+  const pick = o.photos && o.photos.length ? all.filter(f => o.photos.includes(f.name)) : all;
+  if (pick.length < 2) throw new Error('Foto di folder tersebut kurang (minimal 2, disarankan puluhan)');
+  if (path.resolve(o.photosDir).toLowerCase() === path.resolve(dir, 'images').toLowerCase()) throw new Error('Folder foto tidak boleh sama dengan folder hasil');
+  await fsp.mkdir(path.join(dir, JOBDIR), { recursive: true });
+  await fsp.mkdir(path.join(dir, 'images'), { recursive: true });
+  let gcpPath = null;
+  if (o.gcp) { gcpPath = path.join(dir, 'gcp_list.txt'); await fsp.copyFile(o.gcp, gcpPath); }
+  const threads = Math.max(1, Math.min(os.cpus().length, +(o.opts && o.opts.threads) || Math.max(1, os.cpus().length - 1)));
+  const opts = { ...(o.opts || {}), threads };
+  const args = OC.buildArgs({ ...opts, name, projectRoot: o.root, gcpPath });
+  const id = Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
+  const job = { id, name, root: o.root, dir, created: new Date().toISOString(), photosDir: o.photosDir, photos: pick.map(f => f.name), bytes: pick.reduce((a, f) => a + f.size, 0), gcp: gcpPath, opts, args, prepared: false, runs: [] };
+  UC.writeJsonAtomic(jobPath(job, OC.JOB_FILES.job), job);
+  projects.unshift({ id, name, root: o.root, dir, created: job.created });
+  saveProjects();
+  S.lastRoot = o.root; saveState();
+  log(`proyek baru ${name} (${pick.length} foto) di ${dir}`);
+  prepare(id, { autostart: o.autostart !== false });
+  return { ok: true, id };
+}
+async function readJob(p) { return UC.readJson(jobPath(p, OC.JOB_FILES.job)); }
+function R(id) { if (!rt.has(id)) rt.set(id, { parser: OC.createLogParser(), off: 0, prep: null, verified: null, last: null, notified: false }); return rt.get(id); }
+
+// salin foto (hard link bila satu drive → instan & tanpa ruang tambahan; selain itu salin), bisa dilanjutkan
+async function prepare(id, { autostart = true } = {}) {
+  const p = projects.find(x => x.id === id); if (!p) return;
+  const r = R(id);
+  if (r.prep && r.prep.active) return;
+  const job = await readJob(p); if (!job) return;
+  r.prep = { active: true, done: 0, total: job.photos.length, cancel: false, linked: 0, error: '' };
+  push();
+  try {
+    const free = diskFree(p.dir);
+    for (const n of job.photos) {
+      if (r.prep.cancel) throw new Error('Persiapan dibatalkan');
+      const src = path.join(job.photosDir, n), dst = path.join(p.dir, 'images', n);
+      const s = await exists(src); if (!s) throw new Error('Foto tidak ditemukan: ' + src);
+      const d = await exists(dst);
+      if (!(d && d.size === s.size)) {
+        if (d) await fsp.unlink(dst);
+        try { await fsp.link(src, dst); r.prep.linked++; }
+        catch { if (free !== null && diskFree(p.dir) < s.size + 200e6) throw new Error('Ruang disk habis saat menyalin foto'); await fsp.copyFile(src, dst + '.tmp'); await fsp.rename(dst + '.tmp', dst); }
+      }
+      r.prep.done++; push();
+    }
+    job.prepared = true; UC.writeJsonAtomic(jobPath(p, OC.JOB_FILES.job), job);
+    r.prep = null;
+    log(`foto siap: ${p.name}`);
+    if (autostart) { try { await startJob(id); } catch (e) { log('mulai otomatis: ' + errMsg(e)); r.startError = errMsg(e); } }
+  } catch (e) {
+    r.prep = { active: false, error: errMsg(e) };
+    log(`persiapan ${p.name} gagal: ${errMsg(e)}`);
+  }
+  push();
+}
+
+function pidAlive(pid) { if (!pid) return false; try { process.kill(pid, 0); return true; } catch (e) { return e.code === 'EPERM'; } }
+// PID bisa dipakai ulang oleh proses lain setelah PC dinyalakan ulang: cocokkan waktu mulai / baris perintah
+async function verifyPid(info) {
+  if (!pidAlive(info.pid)) return false;
+  if (IS_WIN) {
+    if (!info.start) return true;
+    const out = await psRun(`$p = Get-Process -Id ${+info.pid} -ErrorAction SilentlyContinue; if ($p) { $p.StartTime.ToUniversalTime().ToString('o') }`);
+    const t = Date.parse((out || '').trim());
+    return isFinite(t) && Math.abs(t - Date.parse(info.start)) < 3000;
+  }
+  try { return fs.readFileSync(`/proc/${info.pid}/cmdline`, 'utf8').includes('run-job'); } catch { return process.platform !== 'linux'; }
+}
+function psRun(script, timeout = 30000) {
+  return new Promise((resolve) => {
+    const exe = path.join(process.env.SystemRoot || 'C:\\Windows', 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe');
+    execFile(exe, ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-EncodedCommand', Buffer.from(script, 'utf16le').toString('base64')], { timeout, windowsHide: true, env: psEnv() }, (err, out, e2) => resolve(err ? null : String(out)));
+  });
+}
+
+function anyRunning() { for (const p of projects) { const r = rt.get(p.id); if (r && (r.last === 'berjalan' || (r.prep && r.prep.active))) return true; } return false; }
+
+async function startJob(id, { fresh = false } = {}) {
+  const p = projects.find(x => x.id === id); if (!p) throw new Error('Proyek tidak ditemukan');
+  if (!S.odm) throw new Error('Komponen ODM belum terpasang');
+  const v = await validateOdmDir(S.odm.dir); if (!v.ok) throw new Error(v.error);
+  for (const q of projects) if (q.id !== id && rt.get(q.id) && rt.get(q.id).last === 'berjalan') throw new Error(`Proyek "${q.name}" masih diproses — satu pengolahan pada satu waktu agar komputer tetap responsif`);
+  const job = await readJob(p); if (!job) throw new Error('job.json proyek tidak ditemukan');
+  if (!job.prepared) throw new Error('Foto belum siap');
+  const cur = await refresh(p); if (cur.status === 'berjalan') return cur;
+  const args = fresh ? [...job.args.slice(0, -1), '--rerun-all', job.args[job.args.length - 1]] : job.args;
+  const jd = path.join(p.dir, JOBDIR);
+  for (const f of [OC.JOB_FILES.exit, OC.JOB_FILES.cancel, 'exitcode.tmp']) { try { await fsp.unlink(path.join(jd, f)); } catch { } }
+  let info;
+  if (IS_WIN) {
+    const script = path.join(jd, 'run-job.cmd');
+    await fsp.writeFile(script, OC.jobScriptWin({ odmDir: S.odm.dir, args, pycache: F.pycache }), 'utf8');
+    // PowerShell (anak biasa, di dalam job object MineGeo) → Start-Process cmd.exe: cucu proses lepas otomatis dari
+    // job object (silent breakaway) sehingga ODM tetap berjalan walau MineGeo ditutup / crash.
+    const psq = (s) => "'" + String(s).replace(/'/g, "''") + "'";
+    const out = await psRun(`$ErrorActionPreference = 'Stop'; $p = Start-Process -FilePath ${psq(process.env.ComSpec || 'C:\\Windows\\System32\\cmd.exe')} -ArgumentList ${psq('/d /s /c ""' + script + '""')} -WorkingDirectory ${psq(jd)} -WindowStyle Hidden -PassThru; [pscustomobject]@{ pid = $p.Id; start = $p.StartTime.ToUniversalTime().ToString('o') } | ConvertTo-Json -Compress`, 60000);
+    try { info = JSON.parse(UC.stripBom((out || '').trim())); } catch { info = null; }
+    if (!info || !info.pid) throw new Error('ODM tidak dapat dijalankan (PowerShell diblokir kebijakan / antivirus?)');
+  } else {
+    const script = path.join(jd, 'run-job.sh');
+    await fsp.writeFile(script, OC.jobScriptSh({ odmDir: S.odm.dir, args }), { mode: 0o755 });
+    const ch = spawn('/bin/sh', [script], { cwd: jd, detached: true, stdio: 'ignore' });   // sesi sendiri (setsid)
+    await new Promise((res, rej) => { ch.once('spawn', res); ch.once('error', rej); });
+    ch.unref();
+    info = { pid: ch.pid, start: new Date().toISOString() };
+  }
+  info.at = new Date().toISOString(); info.platform = process.platform; info.fresh = fresh;
+  UC.writeJsonAtomic(path.join(jd, OC.JOB_FILES.pid), info);
+  job.runs.push({ start: info.at, pid: info.pid, fresh }); UC.writeJsonAtomic(jobPath(p, OC.JOB_FILES.job), job);
+  const r = R(id); r.verified = true; r.notified = false; r.startError = '';
+  log(`mulai ODM ${p.name} pid ${info.pid}${fresh ? ' (ulang dari awal)' : ''}`);
+  ensurePoll();
+  return refresh(p);
+}
+
+async function cancelJob(id) {
+  const p = projects.find(x => x.id === id); if (!p) throw new Error('Proyek tidak ditemukan');
+  const r = R(id);
+  if (r.prep && r.prep.active) { r.prep.cancel = true; return { ok: true }; }
+  const info = UC.readJson(jobPath(p, OC.JOB_FILES.pid));
+  UC.writeJsonAtomic(jobPath(p, OC.JOB_FILES.cancel), { at: new Date().toISOString() });
+  if (info && pidAlive(info.pid) && (r.verified !== false)) {
+    if (IS_WIN) await new Promise((res) => execFile('taskkill', ['/PID', String(info.pid), '/T', '/F'], { windowsHide: true }, () => res()));
+    else { try { process.kill(-info.pid, 'SIGTERM'); } catch { } setTimeout(() => { try { process.kill(-info.pid, 'SIGKILL'); } catch { } }, 3000).unref?.(); }
+  }
+  log(`hentikan ODM ${p.name}`);
+  return refresh(p);
+}
+
+async function removeProject(id, deleteFiles) {
+  const p = projects.find(x => x.id === id); if (!p) return { ok: true };
+  const r = rt.get(id);
+  if (r && (r.last === 'berjalan' || (r.prep && r.prep.active))) throw new Error('Hentikan pengolahan proyek ini terlebih dahulu');
+  projects = projects.filter(x => x.id !== id); saveProjects(); rt.delete(id);
+  if (deleteFiles) {
+    // hanya folder proyek buatan MineGeo (berisi minegeo-job/job.json dengan id ini)
+    const j = UC.readJson(jobPath(p, OC.JOB_FILES.job));
+    if (j && j.id === id) await fsp.rm(p.dir, { recursive: true, force: true });
+  }
+  log(`hapus proyek ${p.name}${deleteFiles ? ' + berkas' : ''}`);
+  push();
+  return { ok: true };
+}
+
+async function addExisting(dir) {
+  const j = UC.readJson(path.join(dir, JOBDIR, OC.JOB_FILES.job));
+  if (!j || !j.id) throw new Error('Folder ini bukan proyek Pengolah Foto Udara MineGeo (minegeo-job/job.json tidak ada)');
+  if (projects.some(p => p.id === j.id)) throw new Error('Proyek sudah ada di daftar');
+  j.dir = dir; j.root = path.dirname(dir); UC.writeJsonAtomic(path.join(dir, JOBDIR, OC.JOB_FILES.job), j);
+  projects.unshift({ id: j.id, name: j.name, root: j.root, dir, created: j.created }); saveProjects();
+  push(); return { ok: true, id: j.id };
+}
+
+// baca status job dari berkas + ekor log (bertahap) → ringkasan untuk jendela foto
+async function tailLog(p, r) {
+  const f = jobPath(p, OC.JOB_FILES.log);
+  const st = await exists(f); if (!st) return;
+  if (st.size < r.off) { r.parser = OC.createLogParser(); r.off = 0; }
+  if (st.size === r.off) return;
+  const fh = await fsp.open(f, 'r');
+  try {
+    while (r.off < st.size) {
+      const n = Math.min(4 << 20, st.size - r.off), b = Buffer.alloc(n);
+      const { bytesRead } = await fh.read(b, 0, n, r.off); if (!bytesRead) break;
+      r.parser.push(b.subarray(0, bytesRead).toString('utf8')); r.off += bytesRead;
+    }
+  } finally { await fh.close(); }
+}
+async function refresh(p) {
+  const r = R(p.id);
+  const job = await readJob(p);
+  if (!job) { r.last = 'hilang'; return { id: p.id, name: p.name, dir: p.dir, status: 'hilang', statusLabel: 'Folder proyek tidak ditemukan' }; }
+  const exitT = await readText(jobPath(p, OC.JOB_FILES.exit));
+  const cancelled = !!(await exists(jobPath(p, OC.JOB_FILES.cancel)));
+  const info = UC.readJson(jobPath(p, OC.JOB_FILES.pid));
+  let alive = false;
+  if (info && exitT === null) {
+    if (r.verified === null || r.verifiedPid !== info.pid) { r.verified = await verifyPid(info); r.verifiedPid = info.pid; }
+    alive = r.verified && pidAlive(info.pid);
+  }
+  let status = OC.resolveStatus({ exitCode: exitT === null ? null : OC.parseExitCode(exitT), cancelled, pid: info, alive, preparing: !!(r.prep && r.prep.active) });
+  if (status === 'siap' && !job.prepared) status = 'belumsiap';
+  await tailLog(p, r);
+  const prog = r.parser.state();
+  const prev = r.last; r.last = status;
+  const outputs = (status === 'selesai' || status === 'gagal' || status === 'dibatalkan' || status === 'terputus') ? await listOutputs(p) : [];
+  if (prev === 'berjalan' && (status === 'selesai' || status === 'gagal') && !r.notified) { r.notified = true; notifyDone(p, status); }
+  const lastRun = job.runs[job.runs.length - 1];
+  return {
+    id: p.id, name: p.name, dir: p.dir, root: p.root, created: p.created, status, statusLabel: OC.STATUS_LABEL[status] || (status === 'belumsiap' ? 'Persiapan foto belum selesai' : status),
+    photos: job.photos.length, bytes: job.bytes, opts: job.opts, gcp: !!job.gcp, prep: r.prep ? { done: r.prep.done, total: r.prep.total, error: r.prep.error, active: r.prep.active, linked: r.prep.linked } : null,
+    startError: r.startError || '', pid: info && info.pid, startedAt: lastRun && lastRun.start, runs: job.runs.length,
+    progress: prog, hints: status === 'gagal' || status === 'terputus' ? OC.diagnose(r.parser.raw.tail) : [], tail: r.parser.raw.tail.slice(-80), outputs
+  };
+}
+async function listOutputs(p) {
+  const out = [];
+  for (const o of OC.OUTPUTS) { const st = await exists(path.join(p.dir, ...o.rel.split('/'))); if (st) out.push({ ...o, size: st.size, path: path.join(p.dir, ...o.rel.split('/')) }); }
+  const coords = await readText(path.join(p.dir, 'odm_georeferencing', 'coords.txt'));
+  if (coords) { const c = OC.parseSrsHeader(coords.split(/\r?\n/)[0]); if (c) out.crs = c; }
+  return out;
+}
+let lastList = [];
+async function list() {
+  const out = [];
+  for (const p of projects) { try { out.push(await refresh(p)); } catch (e) { out.push({ id: p.id, name: p.name, dir: p.dir, status: 'galat', statusLabel: errMsg(e) }); } }
+  lastList = out.map(x => ({ ...x, crs: x.outputs && x.outputs.crs }));
+  return lastList;
+}
+function notifyDone(p, status) {
+  const ok = status === 'selesai';
+  const msg = ok ? tx(`Pengolahan foto udara "${p.name}" selesai`, `Aerial photo processing "${p.name}" finished`) : tx(`Pengolahan foto udara "${p.name}" gagal — lihat jendela Pengolah Foto Udara`, `Aerial photo processing "${p.name}" failed — see the Aerial Photo Processor window`);
+  log(msg);
+  try { if (Notification.isSupported()) new Notification({ title: 'MineGeo — ODM', body: msg }).show(); } catch { }
+  const w = getMain(); if (w && !w.isDestroyed()) { try { w.webContents.send('pg:notice', { kind: ok ? 'ok' : 'error', text: msg, id: p.id }); } catch { } }
+}
+
+// ---------- siaran ke jendela foto ----------
+let pushTimer = null;
+function push() {
+  if (pushTimer) return;
+  pushTimer = setTimeout(async () => {
+    pushTimer = null;
+    if (!photoWin || photoWin.isDestroyed()) return;
+    try { const l = await list(); if (photoWin && !photoWin.isDestroyed()) photoWin.webContents.send('pg:state', { odm: odmStatus(), projects: l }); } catch (e) { log('push: ' + errMsg(e)); }
+  }, 250);
+}
+function ensurePoll() {
+  if (pollTimer) return;
+  pollTimer = setInterval(async () => {
+    try {
+      const busy = anyRunning() || inst.state === 'installing';
+      const open = photoWin && !photoWin.isDestroyed();
+      if (open) push();
+      else if (busy) await list();            // tetap pantau agar notifikasi selesai muncul walau jendela foto ditutup
+      else { clearInterval(pollTimer); pollTimer = null; }
+    } catch (e) { log('poll: ' + errMsg(e)); }
+  }, 1500);
+  pollTimer.unref?.();
+}
+
+// ======================================================================
+// Jendela Pengolah Foto Udara (proses renderer terpisah)
+// ======================================================================
+function openWindow() {
+  if (photoWin && !photoWin.isDestroyed()) { if (photoWin.isMinimized()) photoWin.restore(); photoWin.focus(); return true; }
+  photoWin = new BrowserWindow({
+    width: 1320, height: 860, minWidth: 980, minHeight: 600, title: 'MineGeo — Pengolah Foto Udara (ODM)', backgroundColor: '#0b1220',
+    icon: path.join(APPDIR, 'build', 'icon.png'), autoHideMenuBar: true,
+    webPreferences: { preload: path.join(APPDIR, 'preload.js'), contextIsolation: true, nodeIntegration: false, sandbox: false }
+  });
+  photoWin.setMenu(null);
+  photoWin.loadFile(path.join(APPDIR, 'src', 'photo.html'));
+  photoWin.webContents.setWindowOpenHandler(({ url }) => { if (/^https?:/.test(url)) shell.openExternal(url); return { action: 'deny' }; });
+  photoWin.webContents.on('before-input-event', (_e, input) => { if (input.type === 'keyDown' && input.key === 'F12') photoWin.webContents.toggleDevTools(); });
+  const w = photoWin;
+  w.webContents.on('render-process-gone', async (_e, d) => {
+    log(`jendela foto berhenti: ${d.reason} (kode ${d.exitCode})`);
+    if (d.reason === 'clean-exit' || w.isDestroyed()) return;
+    if (w._reloading) { w._reloading = false; w.webContents.reload(); return; }
+    const r = await dialog.showMessageBox(w, {
+      type: 'warning', title: tx('Pengolah Foto Udara', 'Aerial Photo Processor'), buttons: [tx('Buka ulang jendela', 'Reopen window'), tx('Tutup jendela', 'Close window')], defaultId: 0, cancelId: 1, noLink: true,
+      message: tx('Jendela Pengolah Foto Udara berhenti tak terduga.', 'The Aerial Photo Processor window stopped unexpectedly.'),
+      detail: tx(`Alasan: ${d.reason}. Pengolahan ODM yang sedang berjalan TIDAK terpengaruh (proses terpisah), dan jendela utama MineGeo beserta datanya tetap aman.`, `Reason: ${d.reason}. ODM processing that is running is NOT affected (separate process), and the MineGeo main window and its data are safe.`)
+    });
+    if (w.isDestroyed()) return;
+    if (r.response === 0) w.webContents.reload(); else w.destroy();
+  });
+  w.on('unresponsive', async () => {
+    log('jendela foto tidak merespons');
+    const r = await dialog.showMessageBox(w, { type: 'warning', title: tx('Pengolah Foto Udara', 'Aerial Photo Processor'), buttons: [tx('Tunggu', 'Wait'), tx('Muat ulang jendela', 'Reload window')], defaultId: 0, cancelId: 0, noLink: true, message: tx('Jendela Pengolah Foto Udara tidak merespons.', 'The Aerial Photo Processor window is not responding.'), detail: tx('Pengolahan ODM dan jendela utama MineGeo tidak terpengaruh.', 'ODM processing and the MineGeo main window are not affected.') });
+    if (r.response === 1 && !w.isDestroyed()) { w._reloading = true; w.webContents.forcefullyCrashRenderer(); }
+  });
+  w.on('closed', () => { if (photoWin === w) photoWin = null; });
+  ensurePoll();
+  return true;
+}
+
+// tanya sebelum MineGeo ditutup bila ODM masih berjalan. Hasil: 'ok' (lanjut tutup) | 'cancel'
+async function beforeQuit(parent) {
+  try {
+    await list();
+    const running = projects.filter(p => { const r = rt.get(p.id); return r && r.last === 'berjalan'; });
+    const preparing = projects.filter(p => { const r = rt.get(p.id); return r && r.prep && r.prep.active; });
+    if (!running.length && !preparing.length) return 'ok';
+    const names = [...running, ...preparing].map(p => p.name).join(', ');
+    const r = await dialog.showMessageBox(parent && !parent.isDestroyed() ? parent : undefined, {
+      type: 'question', title: 'MineGeo', noLink: true, defaultId: 0, cancelId: 2,
+      buttons: [tx('Biarkan berjalan di latar belakang', 'Keep running in the background'), tx('Hentikan pengolahan', 'Stop processing'), tx('Batal', 'Cancel')],
+      message: tx(`Pengolahan foto udara masih berjalan (${names}).`, `Aerial photo processing is still running (${names}).`),
+      detail: tx('Biarkan berjalan: ODM terus memproses walau MineGeo ditutup; buka lagi Pengolah Foto Udara untuk melihat hasilnya.', 'Keep running: ODM continues while MineGeo is closed; open the Aerial Photo Processor again to see the results.') + (preparing.length ? tx(' Penyalinan foto yang belum selesai dilanjutkan saat MineGeo dibuka lagi.', ' Unfinished photo copying resumes when MineGeo is opened again.') : '') + tx('\nHentikan: pengolahan dihentikan dan dapat dilanjutkan nanti dari tahap terakhir.', '\nStop: processing is stopped and can be resumed later from the last stage.')
+    });
+    if (r.response === 2) return 'cancel';
+    if (r.response === 1) for (const p of [...running, ...preparing]) { try { await cancelJob(p.id); } catch { } }
+    else log('MineGeo ditutup, ODM dibiarkan berjalan: ' + names);
+    return 'ok';
+  } catch (e) { log('beforeQuit: ' + errMsg(e)); return 'ok'; }
+}
+function closeWindow() { if (photoWin && !photoWin.isDestroyed()) photoWin.destroy(); photoWin = null; }
+
+// ---------- kirim hasil ke jendela utama ----------
+function toMain(payload) {
+  const w = getMain();
+  if (!w || w.isDestroyed()) throw new Error('Jendela utama MineGeo tidak tersedia');
+  if (w.webContents.isCrashed && w.webContents.isCrashed()) throw new Error('Jendela utama MineGeo sedang dimuat ulang — coba lagi sebentar');
+  w.webContents.send('pg:import', payload);
+  if (w.isMinimized()) w.restore();
+  w.focus();
+  return { ok: true };
+}
+
+// ======================================================================
+function init(o = {}) {
+  if (inited) return; inited = true;
+  netRequest = o.netRequest || null; if (o.psEnv) psEnv = o.psEnv; if (o.getMain) getMain = o.getMain;
+  S = { ...S, ...(UC.readJson(F.state) || {}) };
+  projects = Array.isArray(UC.readJson(F.projects)) ? UC.readJson(F.projects) : [];
+  // persiapan foto yang terputus (MineGeo ditutup saat menyalin) dilanjutkan; job yang masih berjalan dipantau lagi
+  setTimeout(async () => {
+    try {
+      const l = await list();
+      for (const p of l) if (p.status === 'belumsiap') { log(`lanjutkan persiapan foto ${p.name}`); prepare(p.id, { autostart: false }); }
+      if (l.some(p => p.status === 'berjalan')) { log('job ODM yang masih berjalan disambung kembali: ' + l.filter(p => p.status === 'berjalan').map(p => p.name).join(', ')); ensurePoll(); }
+    } catch (e) { log('init: ' + errMsg(e)); }
+  }, 3000);
+
+  const H = (ch, fn) => ipcMain.handle(ch, async (e, ...a) => { try { return await fn(e, ...a); } catch (err) { log(`${ch}: ${errMsg(err)}`); return { ok: false, error: errMsg(err) }; } });
+  H('pg:open', () => openWindow());
+  H('pg:get', async () => ({ odm: odmStatus(), projects: await list(), cpus: os.cpus().length, ramGB: Math.round(os.totalmem() / 1073741824 * 10) / 10, lastRoot: S.lastRoot || path.join(app.getPath('documents'), 'MineGeo-ODM'), home: HOME }));
+  H('pg:odm-install', () => installOdm());
+  H('pg:odm-pause', () => pauseInstall());
+  H('pg:odm-file', async (e, file, confirmed) => {
+    if (!file) { const r = await dialog.showOpenDialog(BrowserWindow.fromWebContents(e.sender), { title: 'Pilih installer ODM (ODM_Setup_x.y.z.exe)', filters: [{ name: 'Installer ODM', extensions: ['exe'] }], properties: ['openFile'] }); if (r.canceled || !r.filePaths[0]) return { ok: false, canceled: true }; file = r.filePaths[0]; }
+    const res = await installFromFile(file, confirmed); return { ...res, file };
+  });
+  H('pg:odm-use', async (e, dir) => {
+    if (!dir) { const r = await dialog.showOpenDialog(BrowserWindow.fromWebContents(e.sender), { title: 'Pilih folder instalasi ODM (berisi run.py)', properties: ['openDirectory'] }); if (r.canceled || !r.filePaths[0]) return { ok: false, canceled: true }; dir = r.filePaths[0]; }
+    return useExisting(dir);
+  });
+  H('pg:odm-test', () => testOdm());
+  H('pg:odm-forget', (_e, uninstall) => forgetOdm(!!uninstall));
+  H('pg:pick-dir', async (e, title, def) => { const r = await dialog.showOpenDialog(BrowserWindow.fromWebContents(e.sender), { title: title || 'Pilih folder', defaultPath: def || undefined, properties: ['openDirectory', 'createDirectory'] }); return r.canceled ? null : r.filePaths[0] || null; });
+  H('pg:pick-file', async (e, title, filters) => { const r = await dialog.showOpenDialog(BrowserWindow.fromWebContents(e.sender), { title: title || 'Pilih berkas', filters: filters || [], properties: ['openFile'] }); return r.canceled ? null : r.filePaths[0] || null; });
+  H('pg:scan', (_e, dir) => scanPhotos(dir));
+  H('pg:head', (_e, p, n) => readHead(p, n));
+  H('pg:read-text', async (_e, p) => { const st = await exists(p); if (!st || st.size > 8 << 20) throw new Error('Berkas tidak ada / terlalu besar'); return fsp.readFile(p, 'utf8'); });
+  H('pg:disk', (_e, p) => ({ free: diskFree(p) }));
+  H('pg:create', (_e, o) => createProject(o));
+  H('pg:start', (_e, id, o) => startJob(id, o || {}));
+  H('pg:cancel', (_e, id) => cancelJob(id));
+  H('pg:prepare', (_e, id) => { prepare(id, { autostart: false }); return { ok: true }; });
+  H('pg:remove', (_e, id, del) => removeProject(id, !!del));
+  H('pg:add-existing', async (e, dir) => { if (!dir) { const r = await dialog.showOpenDialog(BrowserWindow.fromWebContents(e.sender), { title: 'Pilih folder proyek (berisi minegeo-job)', properties: ['openDirectory'] }); if (r.canceled || !r.filePaths[0]) return { ok: false, canceled: true }; dir = r.filePaths[0]; } return addExisting(dir); });
+  H('pg:log', async (_e, id) => { const p = projects.find(x => x.id === id); if (!p) return ''; const f = jobPath(p, OC.JOB_FILES.log); return (await exists(f)) ? f : ''; });
+  H('pg:open-path', async (_e, p, reveal) => { if (reveal) { shell.showItemInFolder(p); return ''; } return shell.openPath(p); });
+  H('pg:home-log', () => shell.openPath(fs.existsSync(F.log) ? F.log : HOME));
+  // impor ke jendela utama: ortofoto (path; dibaca per tile oleh jendela utama) / DTM (TIN sudah jadi dari jendela foto)
+  H('pg:to-main', (_e, payload) => toMain(payload));
+  ipcMain.on('pg:lang', (_e, l) => { if (l && l !== S.lang) { S.lang = String(l); saveState(); } });
+  ipcMain.on('pg:import-done', (_e, r) => { if (photoWin && !photoWin.isDestroyed()) photoWin.webContents.send('pg:import-result', r); });
+}
+
+module.exports = { init, openWindow, closeWindow, beforeQuit, anyRunning, tx, _paths: F, HOME };

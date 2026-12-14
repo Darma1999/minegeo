@@ -1,0 +1,29 @@
+<!DOCTYPE html>
+<html lang="id" data-theme="dark">
+<head>
+  <meta charset="UTF-8">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' data: blob:; style-src 'self' 'unsafe-inline'; script-src 'self'">
+  <title>MineGeo — Pengolah Foto Udara (ODM)</title>
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body class="ov-body">
+  <div id="pgApp">
+    <header class="ov-head">
+      <div class="brand"><img src="logo.svg" alt=""><span>Mine<b>Geo</b></span><small class="ov-sub">Pengolah Foto Udara · OpenDroneMap</small></div>
+      <div class="ov-tools">
+        <button class="btn primary" data-a="new" title="Buat proyek baru dari folder foto drone">+ Proyek baru</button>
+        <button class="btn" data-a="add-existing" title="Tambahkan folder proyek yang sudah ada ke daftar">Tambah proyek yang ada…</button>
+        <span class="ds-flex"></span>
+        <button class="btn" data-a="odm" id="odmChip" title="Komponen pengolah ODM">Komponen ODM</button>
+      </div>
+    </header>
+    <main class="pg-main">
+      <aside class="pg-list" id="list"></aside>
+      <section class="pg-detail" id="detail"></section>
+    </main>
+    <footer class="ov-foot"><span id="foot" class="muted">Memuat…</span><span class="ds-flex"></span><span class="muted small">ODM berjalan sebagai proses terpisah — jendela ini dan MineGeo boleh ditutup tanpa menghentikan pengolahan.</span></footer>
+  </div>
+  <div id="toast"></div>
+  <script src="dist/photo.bundle.js"></script>
+</body>
+</html>

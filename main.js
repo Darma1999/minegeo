@@ -7,6 +7,7 @@ const { Worker } = require('worker_threads');
 const fs = require('fs');
 const lic = require('./lisensi');
 const updater = require('./updater/updater');
+const photogram = require('./photogram/photogram');
 
 let win = null;
 let licWin = null;
@@ -43,6 +44,20 @@ function createWindow() {
     if (forceClose) return;
     e.preventDefault();
     win.webContents.send('app:close-request');
+  });
+
+  // renderer jendela utama berhenti (crash / kehabisan memori): tawarkan muat ulang; proses lain (ODM, jendela foto) tidak terpengaruh
+  const w0 = win;
+  w0.webContents.on('render-process-gone', async (_e, d) => {
+    if (d.reason === 'clean-exit' || forceClose || w0.isDestroyed()) return;
+    const r = await dialog.showMessageBox(w0, {
+      type: 'error', title: 'MineGeo', buttons: [photogram.tx('Muat ulang MineGeo', 'Reload MineGeo'), photogram.tx('Tutup MineGeo', 'Close MineGeo')], defaultId: 0, cancelId: 0, noLink: true,
+      message: photogram.tx('Jendela utama MineGeo berhenti tak terduga.', 'The MineGeo main window stopped unexpectedly.'),
+      detail: photogram.tx(`Alasan: ${d.reason}. Perubahan sejak penyimpanan terakhir mungkin hilang. Pengolahan foto udara (ODM) yang sedang berjalan tidak terpengaruh.`, `Reason: ${d.reason}. Changes since the last save may be lost. Aerial photo processing (ODM) that is running is not affected.`)
+    });
+    if (w0.isDestroyed()) return;
+    if (r.response === 0) w0.webContents.reload();
+    else { if (await photogram.beforeQuit(w0) === 'cancel') return; photogram.closeWindow(); if (overlayWin && !overlayWin.isDestroyed()) overlayWin.destroy(); forceClose = true; w0.close(); }
   });
 
   win.webContents.setWindowOpenHandler(({ url }) => {
@@ -102,6 +117,7 @@ function quitForUpdate() {
 function mulaiAplikasi() {
   updater.init({ quit: quitForUpdate });
   if (updater.selftestActive) { updater.runSelftest(); return; }
+  photogram.init({ getMain: () => win, netRequest: updater.netRequest, psEnv: updater.psEnv });
   const s = lic.statusLokal();
   if (!s.ok) { bukaJendelaLisensi(s.pesan); return; }
   createWindow();
@@ -505,7 +521,10 @@ ipcMain.on('overlay:state', (_e, s) => { if (win) win.webContents.send('overlay:
 ipcMain.on('overlay:request-point', () => { if (win) { if (win.isMinimized()) win.restore(); win.focus(); win.webContents.send('overlay:request-point'); } });
 ipcMain.on('overlay:point', (_e, p) => { if (overlayWin && !overlayWin.isDestroyed()) { overlayWin.webContents.send('overlay:point', p); overlayWin.focus(); } });
 
-ipcMain.on('app:force-close', () => {
+ipcMain.on('app:force-close', async () => {
+  // pengolahan foto udara (ODM) masih berjalan? tanya: biarkan di latar belakang / hentikan / batal
+  if (await photogram.beforeQuit(win) === 'cancel') return;
+  photogram.closeWindow();
   if (overlayWin && !overlayWin.isDestroyed()) overlayWin.destroy();
   forceClose = true;
   if (win) win.close();

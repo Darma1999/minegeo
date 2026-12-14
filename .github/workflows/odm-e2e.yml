@@ -1,0 +1,111 @@
+name: Uji E2E Pengolah Foto Udara (Windows)
+
+# Uji nyata di Windows bahwa MineGeo dan ODM tidak saling mengganggu (tests/e2e/odm-isolation.mjs, Playwright _electron):
+#  - tiruan: ODM tiruan (python) — semua skenario: crash jendela foto / jendela utama, ODM gagal / mati paksa / dihentikan,
+#    MineGeo dimatikan paksa (taskkill /T) saat ODM berjalan, tutup MineGeo "biarkan berjalan" / "hentikan", impor hasil.
+#  - asli: ODM 3.6.2 dipasang lewat tombol aplikasi (unduhan resmi + SHA-256 + installer senyap tanpa admin),
+#    lalu 24 foto drone sungguhan (odm_data_toledo) diolah sampai ortofoto/DSM/DTM dan dimasukkan ke jendela utama,
+#    sambil mengukur responsivitas jendela utama; skenario crash diulang dengan ODM asli.
+on:
+  workflow_dispatch:
+    inputs:
+      full:
+        description: 'ODM asli: jalankan setiap skenario sampai selesai (lama)'
+        type: boolean
+        default: false
+  push:
+    branches: [ main, 'claude/**' ]
+    paths:
+      - 'photogram/**'
+      - 'src/js/photo.js'
+      - 'src/js/odmimport.js'
+      - 'src/js/demread.js'
+      - 'src/photo.html'
+      - 'main.js'
+      - 'preload.js'
+      - 'tests/e2e/odm-isolation.mjs'
+      - 'tests/e2e/fake-odm/**'
+      - 'tests/e2e/make-photos.py'
+      - '.github/workflows/odm-e2e.yml'
+
+jobs:
+  tiruan:
+    runs-on: windows-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: pip install pillow
+      - run: npm ci
+      - run: npm i --no-save playwright@1.63.0
+      - run: npm run bundle
+      - name: Uji isolasi dengan ODM tiruan
+        run: node tests/e2e/odm-isolation.mjs --out e2e-odm
+      - name: Log
+        if: always()
+        shell: pwsh
+        run: |
+          Get-ChildItem $env:TEMP -Directory -Filter 'mg-odm-*' | ForEach-Object {
+            Get-ChildItem $_.FullName -Recurse -Include photogram.log, odm.log, job.json, pid.json, run-job.cmd -ErrorAction SilentlyContinue |
+              Select-Object -First 40 | ForEach-Object { "===== $($_.FullName)"; Get-Content $_.FullName -Tail 60 }
+          }
+      - uses: actions/upload-artifact@v4
+        if: always()
+        continue-on-error: true
+        with:
+          name: odm-e2e-tiruan
+          retention-days: 7
+          path: e2e-odm/
+
+  asli:
+    runs-on: windows-latest
+    timeout-minutes: 180
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+      - run: npm ci
+      - run: npm i --no-save playwright@1.63.0
+      - run: npm run bundle
+      - name: Foto drone contoh (24 foto pertama odm_data_toledo)
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          git clone --depth 1 --filter=blob:none --sparse https://github.com/OpenDroneMap/odm_data_toledo "$env:RUNNER_TEMP\toledo"
+          Push-Location "$env:RUNNER_TEMP\toledo"
+          $names = git ls-tree --name-only HEAD images/ | Sort-Object | Select-Object -First 24
+          git sparse-checkout set --no-cone $names
+          Pop-Location
+          New-Item -ItemType Directory -Force "$env:RUNNER_TEMP\foto" | Out-Null
+          Copy-Item "$env:RUNNER_TEMP\toledo\images\*" "$env:RUNNER_TEMP\foto\"
+          "foto: $((Get-ChildItem "$env:RUNNER_TEMP\foto").Count)"
+      - name: Pasang ODM lewat aplikasi + olah foto + skenario crash dengan ODM asli
+        shell: pwsh
+        run: |
+          $full = if ('${{ inputs.full }}' -eq 'true') { '--full' } else { '' }
+          node tests/e2e/odm-isolation.mjs --install --odm asli --photos "$env:RUNNER_TEMP\foto" --out e2e-odm $full
+          if ($LASTEXITCODE) { exit 1 }
+      - name: Log
+        if: always()
+        shell: pwsh
+        run: |
+          Get-ChildItem $env:TEMP -Directory -Filter 'mg-odm-*' | ForEach-Object {
+            Get-ChildItem $_.FullName -Recurse -Include photogram.log, odm-install.log, job.json, pid.json, run-job.cmd -ErrorAction SilentlyContinue |
+              Select-Object -First 40 | ForEach-Object { "===== $($_.FullName)"; Get-Content $_.FullName -Tail 80 }
+            Get-ChildItem $_.FullName -Recurse -Filter odm.log -ErrorAction SilentlyContinue | ForEach-Object { "===== $($_.FullName)"; Get-Content $_.FullName -Tail 120 }
+          }
+      - uses: actions/upload-artifact@v4
+        if: always()
+        continue-on-error: true
+        with:
+          name: odm-e2e-asli
+          retention-days: 7
+          path: e2e-odm/
