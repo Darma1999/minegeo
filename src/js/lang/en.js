@@ -2,6 +2,8 @@
 // Cek teks yang belum diterjemahkan: node scripts/i18n-extract.mjs en
 // pola teks campuran angka: [regex, pengganti]
 export const PATTERNS = [
+  // v6.8.1 — pembaruan: cek ruang disk per drive
+  [/^Ruang\s+disk\s+(\S+)\s+tidak\s+cukup\s+untuk\s+pembaruan\s+\(perlu\s+±(.*?),\s+tersedia\s+(.*?)\)\s+—\s+kosongkan\s+±(.*?)\s+lalu\s+coba\s+lagi\.\s+Tidak\s+ada\s+yang\s+diubah\.$/, 'Not enough disk space on $1 for the update (needs ±$2, available $3) — free up ±$4 and try again. Nothing was changed.', 1, 'tidak cukup untuk pembaruan'],
   // v6.7.0 — stasiun ala Civil 3D, lereng bersyarat, batuan, perkerasan, edit citra, laporan grade
   [/^Semua\s+stasiun\s+\((\d+)\)$/, 'All stations ($1)', 1, 'Semua stasiun'],
   [/^Stasiun\s+bermasalah\s+\((\d+)\)$/, 'Problem stations ($1)', 1, 'bermasalah'],

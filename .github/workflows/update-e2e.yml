@@ -9,6 +9,7 @@ on:
     branches: [ main, 'claude/**' ]
     paths:
       - 'updater/**'
+      - 'build/installer.nsh'
       - 'main.js'
       - 'package.json'
       - 'scripts/make-update-manifest.cjs'

@@ -260,6 +260,26 @@ function dirSize(d) {
   return n;
 }
 const MB = (b) => (b / 1048576).toFixed(0) + ' MB';
+// Ruang disk yang dibutuhkan pembaruan, per drive (C:\, D:\ …):
+//   folder updater : cadangan program (rollback) + cadangan pengaturan
+//   TEMP           : paket aplikasi yang dikeluarkan installer (≈ ukuran installer) + hasil ekstrak (≈ ukuran program)
+//                    + berkas lama yang dipindah uninstaller bila folder program ada di drive lain
+//   folder program : salinan berkas baru
+// Disk TEMP yang penuh membuat installer bawaan "berhasil" tanpa MineGeo.exe — jadi diperiksa SEBELUM menutup MineGeo.
+function checkDiskSpace(dir, installerPath) {
+  const prog = dirSize(dir), inst = (() => { try { return fs.statSync(installerPath).size; } catch { return 150 * 1048576; } })();
+  const root = (p) => path.parse(path.resolve(p)).root.toUpperCase();
+  const tmp = os.tmpdir(), need = new Map();
+  const add = (p, b) => { const r = root(p); need.set(r, { p, b: ((need.get(r) || {}).b || 0) + b }); };
+  add(D, prog + 100 * 1048576);
+  add(tmp, inst + prog + (root(tmp) !== root(dir) ? prog : 0));
+  add(dir, prog);
+  for (const [r, { p, b }] of need) {
+    let free; try { const st = fs.statfsSync(p); free = st.bavail * st.bsize; } catch { continue; }
+    const want = b + 300 * 1048576;
+    if (free < want) throw new Error(`Ruang disk ${r.replace(/\\$/, '')} tidak cukup untuk pembaruan (perlu ±${MB(want)}, tersedia ${MB(free)}) — kosongkan ±${MB(want - free)} lalu coba lagi. Tidak ada yang diubah.`);
+  }
+}
 async function install() {
   try {
     if (process.platform !== 'win32') throw new Error('Pemasangan otomatis hanya tersedia di Windows');
@@ -270,8 +290,10 @@ async function install() {
     const h = await C.hashFile(R.path);   // periksa ulang: berkas bisa berubah sejak diunduh
     if (h.sha256 !== R.sha256) { try { fs.unlinkSync(R.path); } catch { } P.ready = null; save(); throw new Error('Paket berubah sejak diverifikasi (SHA-256 tidak cocok) — dihapus, unduh ulang'); }
     const dir = installDir();
-    const need = dirSize(dir) * 1.1 + 300 * 1048576;
-    try { const s = fs.statfsSync(D); const free = s.bavail * s.bsize; if (free < need) throw new Error(`Ruang disk tidak cukup untuk cadangan rollback (perlu ±${MB(need)}, tersedia ${MB(free)})`); } catch (e) { if (/Ruang disk/.test(e.message)) throw e; }
+    // sisa cadangan rollback dari percobaan yang gagal: MineGeo yang sedang berjalan ini sudah utuh, jadi tidak dipakai lagi
+    // (kecuali pemulihan terakhir gagal — cadangan itu satu-satunya salinan utuh)
+    if ((C.readJson(F.status) || {}).restored !== false) for (const f of [F.appBackup, F.regBackup]) { try { fs.rmSync(f, { recursive: true, force: true }); } catch { } }
+    checkDiskSpace(dir, R.path);
     fs.mkdirSync(F.helperDir, { recursive: true });
     const helper = path.join(F.helperDir, 'update-helper.ps1');
     fs.writeFileSync(helper, fs.readFileSync(path.join(__dirname, 'update-helper.ps1')));

@@ -69,8 +69,30 @@ Ok ((Uninstall-Entries).Count -eq 1) "tetap satu entri uninstall"
 Ok ((Uninstall-Entries)[0].DisplayVersion -eq '1.0.0') "registry DisplayVersion dipulihkan ke 1.0.0 (dapat $((Uninstall-Entries)[0].DisplayVersion))"
 Ok ($x.d -and $x.d.resumedFrom -gt 0 -and $x.d.resumeStatus -eq 206) "unduhan dijeda lalu dilanjutkan dengan HTTP Range (dari byte $($x.d.resumedFrom))"
 
-Write-Host '== Uji PEMBARUAN 1.0.0 -> 1.0.1'
+Write-Host '== Uji PEMBARUAN 1.0.0 -> 1.0.1 (dengan gangguan: MineGeo.exe baru dihapus sekali saat dipasang, seperti karantina antivirus)'
+# pengganggu: tunggu MineGeo.exe lama dipindahkan uninstaller, lalu hapus MineGeo.exe baru begitu muncul (sekali)
+$flag = Join-Path (Resolve-Path e2e).Path 'sabotage.txt'
+Remove-Item $flag -ErrorAction SilentlyContinue
+$sab = Start-Job -ArgumentList $exe, $flag -ScriptBlock {
+  param($exe, $flag)
+  $deadline = (Get-Date).AddMinutes(12)
+  while ((Get-Date) -lt $deadline -and (Test-Path -LiteralPath $exe)) { Start-Sleep -Milliseconds 15 }
+  while ((Get-Date) -lt $deadline) {
+    if (Test-Path -LiteralPath $exe) {
+      try { Remove-Item -LiteralPath $exe -Force -ErrorAction Stop; Set-Content $flag ((Get-Date).ToString('o')); break } catch { }
+    }
+    Start-Sleep -Milliseconds 15
+  }
+}
 $y = Invoke-Update '1.0.1' 'update'
+Stop-Job $sab -ErrorAction SilentlyContinue; Remove-Job $sab -Force -ErrorAction SilentlyContinue
+Ok (Test-Path $flag) "gangguan terjadi: MineGeo.exe baru dihapus saat pemasangan ($(if (Test-Path $flag) { Get-Content $flag }))"
+$il = "$env:LOCALAPPDATA\MineGeo-Updater\installer.log"
+if (Test-Path $il) { Write-Host '  installer.log:'; Get-Content $il | ForEach-Object { "    $_" } }
+$ul = @(Get-Content "$env:LOCALAPPDATA\MineGeo-Updater\updater.log" -ErrorAction SilentlyContinue)
+$repaired = (Test-Path $il) -and (@(Select-String -Path $il -Pattern 'ekstrak ulang ke folder program').Count -gt 0)
+$retried = @($ul | Where-Object { $_ -match 'berhasil pada percobaan' }).Count -gt 0
+Ok ($repaired -or $retried) "kerusakan diperbaiki otomatis (installer ekstrak ulang: $repaired, helper pasang ulang: $retried)"
 Ok ($y.r.status -eq 'success') "status success (dapat: $($y.r.status) - $($y.r.message))"
 Ok ($y.r.runningVersion -eq '1.0.1') "MineGeo 1.0.1 berjalan otomatis setelah pembaruan (dapat $($y.r.runningVersion))"
 Ok ((Get-Item $exe).VersionInfo.ProductVersion -like '1.0.1*') "MineGeo.exe di folder yang sama sekarang 1.0.1"

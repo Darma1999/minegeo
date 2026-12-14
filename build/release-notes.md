@@ -1,3 +1,11 @@
+## MineGeo 6.8.1
+
+- **Pembaruan in-app lebih andal.** Perbaikan untuk galat *"MineGeo.exe tidak ditemukan setelah pemasangan — versi lama dipulihkan"*. Penyebabnya: installer bawaan menyalin berkas lewat folder TEMP, dan bila penyalinan terganggu (berkas sedang dipindai antivirus, disk TEMP penuh) installer tetap melapor berhasil walau MineGeo.exe tidak terpasang.
+  - Installer kini memeriksa berkas inti setelah memasang dan, bila ada yang hilang, mengekstrak ulang langsung ke folder program (sampai 6 kali, dengan jeda) sebelum menyatakan selesai. Perbaikan ini ikut berlaku saat memperbarui dari versi lama (6.7.0 / 6.8.0).
+  - Updater memasang ulang otomatis (sampai 3 kali) sebelum memulihkan versi lama.
+  - Ruang disk diperiksa per drive (folder program, TEMP, folder updater) sebelum MineGeo ditutup; sisa cadangan dari percobaan yang gagal dibersihkan dulu.
+  - Log lebih lengkap untuk kasus gagal: berkas yang hilang, ruang disk, catatan installer, deteksi Windows Defender.
+
 ## MineGeo 6.8.0
 
 - **Toolbar bisa diatur sendiri.** Menu Tampilan → *Atur tampilan — toolbar & panel*, perintah `CUI`, atau klik kanan toolbar → *Atur toolbar (seret & lepas)*. Saat jendela Atur tampilan terbuka: seret tombol untuk mengubah urutan atau memindahnya ke kelompok lain, seret ⋮⋮ di depan kelompok untuk memindah kelompok, klik tombol untuk memilihnya (geser, pindah kelompok, buang dari toolbar). Tool tidak ada yang hilang: tombol yang dibuang tetap ada di menu dan bisa dikembalikan.

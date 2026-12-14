@@ -105,6 +105,38 @@ function Test-InstalledVersion {
     throw "versi terpasang ($($vi.ProductVersion)) bukan $($job.to)"
   }
 }
+function Invoke-Installer([string]$mode) {
+  $psi = New-Object Diagnostics.ProcessStartInfo
+  $psi.FileName = $job.installer
+  # /D= harus argumen terakhir dan tanpa tanda kutip (aturan NSIS)
+  $psi.Arguments = "/S --updated $mode /D=" + $job.installDir.TrimEnd('\')
+  $psi.UseShellExecute = $false
+  $psi.CreateNoWindow = $true
+  Write-Log "installer: $($psi.FileName) $($psi.Arguments)"
+  $p = [Diagnostics.Process]::Start($psi)
+  if (-not $p.WaitForExit(15 * 60 * 1000)) { try { $p.Kill() } catch { }; throw 'installer melewati batas waktu 15 menit' }
+  Write-Log "installer selesai, kode $($p.ExitCode)"
+  return $p.ExitCode
+}
+function Get-FreeMB([string]$path) {
+  try { $root = [IO.Path]::GetPathRoot($path); return [math]::Floor((New-Object IO.DriveInfo($root)).AvailableFreeSpace / 1MB) } catch { return -1 }
+}
+# catat keadaan setelah pemasangan yang gagal: berkas inti yang hilang, ruang disk, catatan installer, deteksi antivirus
+function Write-InstallDiag([datetime]$since) {
+  try {
+    $core = @($job.exeName, 'resources\app.asar', 'ffmpeg.dll', 'icudtl.dat', 'resources.pak', 'v8_context_snapshot.bin')
+    $miss = @($core | Where-Object { -not (Test-Path -LiteralPath (Join-Path $job.installDir $_)) })
+    $n = @(Get-ChildItem -LiteralPath $job.installDir -Recurse -File -ErrorAction SilentlyContinue).Count
+    Write-Log ("diagnosa: $n berkas di folder program; berkas inti hilang: " + $(if ($miss.Count) { $miss -join ', ' } else { '-' }))
+    Write-Log "diagnosa: ruang kosong folder program $(Get-FreeMB $job.installDir) MB, TEMP $(Get-FreeMB $env:TEMP) MB"
+    $il = Join-Path $job.updaterDir 'installer.log'
+    if (Test-Path -LiteralPath $il) { foreach ($l in @(Get-Content -LiteralPath $il -Tail 8 -ErrorAction SilentlyContinue)) { Write-Log "installer.log: $l" } }
+  } catch { }
+  try {
+    $det = @(Get-MpThreatDetection -ErrorAction Stop | Where-Object { $_.InitialDetectionTime -ge $since.AddMinutes(-1) })
+    foreach ($d in $det) { Write-Log "diagnosa: antivirus Windows Defender mendeteksi/karantina: $(@($d.Resources) -join '; ')" }
+  } catch { }
+}
 # pasang + periksa + rollback; kode: 0 berhasil, 2 gagal & dipulihkan, 3 gagal & pemulihan gagal
 function Invoke-InstallWithRollback {
   try {
@@ -114,21 +146,32 @@ function Invoke-InstallWithRollback {
     $mode = '/currentuser'
     if (@($keys | Where-Object { $_.Hive -eq 'HKLM' }).Count -gt 0) { $mode = '/allusers' }
     elseif (@($keys).Count -eq 0 -and $env:ProgramFiles -and $job.installDir.StartsWith($env:ProgramFiles, [StringComparison]::OrdinalIgnoreCase)) { $mode = '/allusers' }
-    Set-Status 'installing' "Memasang MineGeo $($job.to) di folder yang sama..." @{ mode = $mode }
-    $psi = New-Object Diagnostics.ProcessStartInfo
-    $psi.FileName = $job.installer
-    # /D= harus argumen terakhir dan tanpa tanda kutip (aturan NSIS)
-    $psi.Arguments = "/S --updated $mode /D=" + $job.installDir.TrimEnd('\')
-    $psi.UseShellExecute = $false
-    $psi.CreateNoWindow = $true
-    Write-Log "installer: $($psi.FileName) $($psi.Arguments)"
-    $p = [Diagnostics.Process]::Start($psi)
-    if (-not $p.WaitForExit(15 * 60 * 1000)) { try { $p.Kill() } catch { }; throw 'installer melewati batas waktu 15 menit' }
-    $code = $p.ExitCode
-    Write-Log "installer selesai, kode $code"
-    if ($code -ne 0) { throw "installer keluar dengan kode $code" }
-    Set-Status 'verifying-install' 'Memeriksa hasil pemasangan...'
-    Test-InstalledVersion
+    # sampai 3 percobaan: installer bisa keluar "berhasil" padahal berkas belum lengkap (dikunci / dikarantina
+    # antivirus, disk TEMP penuh) - periksa, catat sebabnya, tunggu sebentar lalu pasang ulang sebelum rollback
+    $maxTry = 3
+    for ($try = 1; ; $try++) {
+      $msg = "Memasang MineGeo $($job.to) di folder yang sama..."
+      if ($try -gt 1) { $msg = "Memasang ulang MineGeo $($job.to) (percobaan $try dari $maxTry)..." }
+      Set-Status 'installing' $msg @{ mode = $mode; attempt = $try }
+      $t0 = Get-Date
+      try {
+        $code = Invoke-Installer $mode
+        if ($code -ne 0) { throw "installer keluar dengan kode $code" }
+        Set-Status 'verifying-install' 'Memeriksa hasil pemasangan...'
+        Test-InstalledVersion
+        if ($try -gt 1) { Write-Log "berhasil pada percobaan $try" }
+        break
+      } catch {
+        $why = $_.Exception.Message
+        Write-Log "percobaan $try gagal: $why"
+        Write-InstallDiag $t0
+        if ($try -ge $maxTry) { throw $why }
+        # versi lain (bukan versi lama yang tertinggal) = paket memang berisi versi itu; pasang ulang tidak menolong
+        if ($why -match '^versi terpasang' -and $why -notmatch ('\(' + [regex]::Escape([string]$job.from) + '(\.0)?\)')) { throw $why }
+        Stop-AppProcesses
+        Start-Sleep -Seconds (5 * $try)
+      }
+    }
     $after = Find-UninstallKeys
     if (@($after).Count -gt 1) { Write-Log "peringatan: $(@($after).Count) entri uninstall untuk folder ini" }
     return 0
@@ -209,6 +252,7 @@ try {
   }
   if ($i -eq 0) { Write-Log 'peringatan: kunci uninstall untuk folder ini tidak ditemukan' }
   Remove-Item -LiteralPath $job.launchOkFile -Force -ErrorAction SilentlyContinue
+  Remove-Item -LiteralPath (Join-Path $job.updaterDir 'installer.log') -Force -ErrorAction SilentlyContinue
 
   # 4. pasang (izin administrator hanya bila perlu)
   $needAdmin = -not (Test-Writable $job.installDir)
