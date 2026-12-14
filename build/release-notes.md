@@ -1,3 +1,14 @@
+## MineGeo 6.8.0
+
+- **Toolbar bisa diatur sendiri.** Menu Tampilan → *Atur tampilan — toolbar & panel*, perintah `CUI`, atau klik kanan toolbar → *Atur toolbar (seret & lepas)*. Saat jendela Atur tampilan terbuka: seret tombol untuk mengubah urutan atau memindahnya ke kelompok lain, seret ⋮⋮ di depan kelompok untuk memindah kelompok, klik tombol untuk memilihnya (geser, pindah kelompok, buang dari toolbar). Tool tidak ada yang hilang: tombol yang dibuang tetap ada di menu dan bisa dikembalikan.
+- **Kelompok sendiri (mis. Favorit).** Buat kelompok baru lalu seret perintah dari daftar ±250 perintah menu (dengan pencarian) atau klik ＋. Bisa ditambah pemisah, diganti nama dan dihapus.
+- **Posisi toolbar: atas, kiri, kanan, bawah atau melayang.** Seret kelompok ke tepi kiri / kanan / bawah, atau lepas di area gambar untuk toolbar melayang (bisa digeser, tegak / mendatar, ditempel kembali ke tepi).
+- **Rapi di layar kecil.** Opsi *Toolbar satu baris*: tombol yang tidak muat masuk ke tombol » (di laptop 1366 px toolbar dari 3 baris / 115 px menjadi 1 baris / 44 px, area gambar +71 px). Ukuran ikon kecil / sedang / besar, pilihan ikon + tulisan.
+- **Panel bisa dipindah.** Seret judul panel Layer, Permukaan (DTM), Citra atau Properti untuk mengubah urutan atau memindahnya ke sisi kiri / kanan (juga lewat tab *Panel*). Sembunyi otomatis, tutup / tampilkan lagi, ciutkan dan ubah ukuran tetap seperti biasa.
+- **Ruang kerja.** Simpan susunan toolbar + panel dengan nama (mis. Survey, Desain, Layout cetak), pakai kembali kapan saja, ekspor / impor ke file .json untuk PC lain. Bawaan: *Bawaan* dan *Ringkas (laptop)*. Perintah `WS`.
+- **Kunci tata letak** (`TBLOCK`, atau tab Opsi): tombol dan panel tidak bisa tergeser tanpa sengaja.
+- Semua pengaturan disimpan di komputer ini (tidak masuk file proyek). Tampilan saat pertama dibuka sama seperti versi sebelumnya.
+
 ## MineGeo 6.7.0
 
 - **Perbaikan DTM akhir (topo + desain jalan): garis situasi tidak lagi hilang.** Dulu hanya titik topo yang diambil lalu ditriangulasi ulang bersama desain, sehingga garis situasi (kontur, crest / toe tambang lama, jalan lama, breakline) terbaca sebagai titik lepas dan permukaan di luar desain bergeser (pada uji jenjang tambang lama sampai ±1,7 m). Sekarang seperti "paste surface": segitiga topo asli di luar desain dipakai apa adanya, segitiga desain dipakai persis, dan hanya celah di antaranya yang ditriangulasi — garis situasi yang terpotong desain dipertahankan sampai tepat di daylight (Z tanah asli). Tanpa galat breakline, tanpa segitiga tumpang-tindih atau lubang.

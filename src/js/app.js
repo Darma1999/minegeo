@@ -30,6 +30,7 @@ import * as RXU from './rastereditui.js';
 import * as LE from './layoutedit.js';
 import * as LT from './layout.js';
 import * as UPD from './updateui.js';
+import * as UIC from './uicustom.js';
 import * as RUI from './roadui.js';
 
 const api = window.mg || null;
@@ -316,7 +317,7 @@ const MENUS = [
     { label: 'Panel Layer (tampil / sembunyi)', cmd: 'pnl-layers' }, { label: 'Panel DTM (tampil / sembunyi)', cmd: 'pnl-dtm' }, { label: 'Panel Citra (tampil / sembunyi)', cmd: 'pnl-img' }, { label: 'Panel Properti (tampil / sembunyi)', cmd: 'pnl-props' },
     { label: 'Panel Baris perintah (tampil / sembunyi)', cmd: 'pnl-cmd' }, { label: 'Ciutkan riwayat baris perintah', cmd: 'cmd-col' },
     { label: 'Sematkan / sembunyi otomatis panel kiri', cmd: 'pin-left' }, { label: 'Sematkan / sembunyi otomatis panel Properti', cmd: 'pin-right' },
-    { label: 'Atur tata letak panel…', cmd: 'panels' }, { label: 'Atur toolbar — tampil / sembunyi kelompok…', cmd: 'tbcfg' },
+    { label: 'Atur tata letak panel…', cmd: 'panels' }, { label: 'Atur toolbar — tampil / sembunyi kelompok…', cmd: 'tbcfg' }, { label: 'Atur tampilan — toolbar & panel (seret & lepas)…', cmd: 'uicustom' }, { label: 'Ruang kerja (simpan / pakai tata letak)…', cmd: 'workspace' }, { label: 'Kunci / buka kunci tata letak', cmd: 'tb-lock' },
     { label: 'Toolbar: tampilkan semua perintah', cmd: 'tb-all' }, { label: 'Toolbar: kembalikan bawaan', cmd: 'tb-reset' },
     { h: 'Layar' },
     { label: 'Grid', cmd: 'grid' }, { label: 'Legenda DTM', cmd: 'legend' }, { label: 'Tema gelap / terang', cmd: 'theme' }, { label: 'Warna & kecerahan panel / peta…', cmd: 'appearance' }] },
@@ -490,8 +491,11 @@ async function run(cmd) {
     case 'trime-all': case 'trime-sel': return setToolOpt('trime', cmd.slice(6));
     case 'join-same': case 'join-any': S.settings.joinMode = cmd.slice(5); if (S.tool !== 'join') setTool('join'); return setToolOpt('join', S.settings.joinMode);
     case 'attr': return AT.openAttrTable(selItems()[0]?.layer?.id ?? S.activeLayerId);
+    case 'uicustom': return UIC.openWindow('cmd');
+    case 'workspace': return UIC.openWindow('ws');
+    case 'tb-lock': return UIC.setOpt('lock', !UIC.config().lock);
     case 'tbcfg': { const r = $('#toolbar').getBoundingClientRect(); return toolbarMenu(Math.max(10, r.right - 540), r.bottom + 4); }
-    case 'tb-all': { const v = {}; $$('#toolbar .tgroup[data-name]').forEach(g => v[g.dataset.name] = true); try { localStorage.setItem(TB_VIS_KEY, JSON.stringify(v)); } catch { } applyTbVis(); return toast('Semua kelompok toolbar ditampilkan'); }
+    case 'tb-all': { const v = {}; $$('.tbhost:not(.tbovfpop) .tgroup[data-name]').forEach(g => v[g.dataset.name] = true); try { localStorage.setItem(TB_VIS_KEY, JSON.stringify(v)); } catch { } applyTbVis(); return toast('Semua kelompok toolbar ditampilkan'); }
     case 'tb-reset': { try { localStorage.removeItem(TB_VIS_KEY); } catch { } applyTbVis(); return toast('Toolbar kembali ke bawaan'); }
     case 'route': return RUI.routeTool(); case 'route-old': return DUI.autoRouteDialog(); case 'tvol': return DUI.targetVolumeDialog();
     case 'design': return DSG.openDesign('bench'); case 'design-road': return RUI.open(); case 'road-grade': return RUI.gradeReport(); case 'design-road-simple': return DSG.openDesign('road');
@@ -588,7 +592,39 @@ const SNAP_ICON = {
   int: I('<path d="M3 20L21 4M3 6l18 12" opacity=".6"/><rect x="8" y="7.5" width="8" height="8" rx="1"/><path d="M10 9.5l4 4M14 9.5l-4 4"/>'),
   surface: I('<path d="M2 19l5.5-10 5 6 4-7 5.5 11z"/><path d="M7.5 9l5 10M12.5 15l4-7" opacity=".5"/><circle cx="12.5" cy="15" r="2.6"/>')
 };
+// teks pendek tombol (opsi "ikon + tulisan"): dari judul toolbar / label menu, tanpa alias & keterangan
+const shortTxt = (s) => tr(s || '').split(' — ')[0].replace(/\s*\([^)]*\)/g, '').replace(/\s*\[[^\]]*\]/g, '').replace(/[….:\s]+$/, '').trim();
+let ICON_OF = null;
+const iconOfCmd = (cmd) => {
+  if (!ICON_OF) { ICON_OF = {}; for (const G of TOOLBAR) for (const it of G.items) { if (it.tool) ICON_OF['tool-' + it.tool] = ICON[it.tool]; else if (it.cmd && it.icon) ICON_OF[it.cmd] = ICON[it.icon]; } }
+  return ICON_OF[cmd] || CMD_ICON[cmd] || ICON[{ styles: 'style', del: 'trash', about: 'info' }[cmd] || cmd] || (cmd.startsWith('tool-') ? ICON[cmd.slice(5)] : null);
+};
+// tombol untuk satu perintah menu (kelompok "Semua: …" dan kelompok buatan pengguna)
+function cmdButton(m, head, it) {
+  const al = (CMDS.find(c => c[1] === it.cmd) || [[]])[0] || [];
+  const sk = KEYS[it.cmd] || it.key || '';
+  const ttl = `${tr(m.label)}${head ? ' › ' + tr(head) : ''} — ${tr(it.label)}${al.length ? '  (' + al.slice(0, 3).join(', ') + ')' : ''}${sk ? '   [' + sk + ']' : ''}`;
+  const ic = iconOfCmd(it.cmd);
+  const b = document.createElement('button'); b.className = 'tbtn' + (ic ? '' : ' tbtxt'); b.title = ttl; b.dataset.cmd = it.cmd; b.dataset.short = shortTxt(it.label);
+  if (ic) b.innerHTML = ic;
+  else { const ab = al.find(a => a.length <= 5 && /^[A-Z0-9]+$/.test(a)) || it.label.replace(/[^A-Za-z0-9 ]/g, '').split(/\s+/).filter(Boolean).map(w => w[0]).join('').slice(0, 4).toUpperCase() || '•'; b.textContent = ab; }
+  if (it.cmd.startsWith('tool-')) { b.dataset.tool = it.cmd.slice(5); if (SAFE_TOOLS.has(it.cmd.slice(5))) b.dataset.safe = '1'; }
+  b.onclick = () => runUI(it.cmd);
+  return b;
+}
+function findMenuCmd(cmd) {
+  for (const m of MENUS) { let head = ''; for (const it of m.items) { if (it === '-') continue; if (it.h) { head = it.h; continue; } if (it.cmd === cmd) return { m, head, it }; } }
+  return null;
+}
+function makeCmdBtn(cmd) { const f = findMenuCmd(cmd); if (f) { const b = cmdButton(f.m, f.head, f.it); syncToolBtns(); return b; } return null; }
+function cmdListForUI() {
+  const out = [], seen = new Set();
+  for (const m of MENUS) { let head = ''; for (const it of m.items) { if (it === '-') continue; if (it.h) { head = it.h; continue; } if (!it.cmd || seen.has(it.cmd)) continue; seen.add(it.cmd); const al = (CMDS.find(c => c[1] === it.cmd) || [[]])[0] || []; out.push({ cmd: it.cmd, label: tr(it.label).replace(/…$/, ''), menu: tr(m.label) + (head ? ' › ' + tr(head) : ''), alias: al.join(' '), icon: iconOfCmd(it.cmd) || '' }); } }
+  return out;
+}
+function syncToolBtns() { setTimeout(() => $$('.tbtn[data-tool]').forEach(b => b.classList.toggle('active', b.dataset.tool === S.tool)), 0); }
 function buildToolbar() {
+  UIC.clear();
   const tb = $('#toolbar'); tb.innerHTML = '';
   const grp = (cls, name) => { const g = document.createElement('div'); g.className = 'tgroup ' + (cls || ''); if (name) g.dataset.name = name; tb.appendChild(g); return g; };
   const btn = (g, icon, title, fn) => { const b = document.createElement('button'); b.className = 'tbtn'; b.title = title; b.innerHTML = icon || ICON.key; b.onclick = fn; g.appendChild(b); return b; };
@@ -600,22 +636,23 @@ function buildToolbar() {
         [['segment', 'Obj', tr('Pilih per objek / segmen (SM1)')], ['string', 'Str', tr('Pilih per string — semua segmen bernomor sama (SM2)')]].forEach(([m, l, t]) => {
           const b = document.createElement('button'); b.className = 'chip ichip selm' + (S.selMode === m ? ' on' : ''); b.dataset.m = m; b.dataset.safe = '1'; b.innerHTML = CMD_ICON['selm-' + m]; b.title = t; b.onclick = () => runUI('selm-' + m); sm.appendChild(b);
         });
-        g.appendChild(sm);
+        sm.dataset.uid = 'w-selm'; sm.dataset.short = tr('Mode pilih'); g.appendChild(sm);
         const sh = document.createElement('div'); sh.className = 'selmodes selshape';
         [['rect', '▭', tr('Seleksi kotak (SELRECT) — kiri→kanan = di dalam, kanan→kiri = tersentuh')], ['lasso', '✎', tr('Seleksi bebas / lasso (SELFREE) — seret menggambar area bebas')], ['poly', '⬠', tr('Seleksi polygon (SELPOLY) — klik titik-titik area, Enter / klik kanan = selesai, Backspace = mundur, Esc = batal')], ['inpoly', '⊡', tr('Pilih objek di DALAM polygon terpilih (SELIN) — pilih polygon (string tertutup) dulu, lalu klik ini')], ['cross', '∩', tr('Objek yang TERSENTUH ikut terpilih (untuk seleksi bebas, polygon & ⊡) — mati = hanya yang seluruhnya di dalam')]].forEach(([m, l, t]) => {
           const b = document.createElement('button'); b.className = 'chip selsh' + ((m === 'cross' ? S.settings.selCross : m === 'inpoly' ? false : (S.settings.selShape || 'rect') === m) ? ' on' : ''); b.dataset.sh = m; b.dataset.safe = '1'; b.innerHTML = SEL_ICON[m]; b.classList.add('ichip'); b.title = t; b.onclick = () => runUI('selm-' + m); sh.appendChild(b);
         });
-        g.appendChild(sh); continue;
+        sh.dataset.uid = 'w-selshape'; g.appendChild(sh); continue;
       }
       if (it.digopts) {
         const d = document.createElement('div'); d.className = 'diggroup';
+        d.dataset.uid = 'w-dig';
         d.innerHTML = `<span class="lbl" title="Nomor string & deskripsi untuk titik / garis / polygon berikutnya">Str</span><input id="digSn" type="number" min="1" max="32000" placeholder="auto" title="Nomor string untuk digitasi berikutnya (kosong = otomatis)"><input id="digDesc" placeholder="deskripsi" title="Deskripsi titik untuk digitasi berikutnya">`;
         g.appendChild(d); continue;
       }
       const sk = KEYS[it.tool ? 'tool-' + it.tool : it.cmd];
       const ttl = `${tr(G.name)} — ${tr(it.title)}${sk ? '   [' + sk + ']' : ''}`;
-      if (it.tool) { const b = btn(g, ICON[it.tool], ttl, () => runUI('tool-' + it.tool)); b.dataset.tool = it.tool; if (SAFE_TOOLS.has(it.tool)) b.dataset.safe = '1'; }
-      else btn(g, ICON[it.icon] || CMD_ICON[it.cmd], ttl, (e) => runUI(e && e.shiftKey && it.shift ? it.shift : it.cmd));
+      if (it.tool) { const b = btn(g, ICON[it.tool], ttl, () => runUI('tool-' + it.tool)); b.dataset.tool = it.tool; b.dataset.uid = 'tool-' + it.tool; b.dataset.short = shortTxt(it.title); if (SAFE_TOOLS.has(it.tool)) b.dataset.safe = '1'; }
+      else { const b = btn(g, ICON[it.icon] || CMD_ICON[it.cmd], ttl, (e) => runUI(e && e.shiftKey && it.shift ? it.shift : it.cmd)); b.dataset.uid = it.cmd; b.dataset.short = shortTxt(it.title); }
     }
   }
   const syncDig = () => { $('#digSn').value = S.settings.digSn || ''; $('#digDesc').value = S.settings.digDesc || ''; };
@@ -624,32 +661,32 @@ function buildToolbar() {
   on('dig-opts', syncDig); syncDig();
   const gv = grp('views');
   [['plan', 'Plan', tr('Plan / Top — dari atas (P atau T lalu Spasi, atau Home)')], ['n', 'Utara', tr('Lihat ke Utara')], ['e', 'Timur', tr('Lihat ke Timur')], ['iso', 'Iso', tr('Isometrik')]].forEach(([k, l, t]) => {
-    const b = document.createElement('button'); b.className = 'vbtn ivbtn'; b.innerHTML = CMD_ICON['v-' + k]; b.title = t + cmdHint('v-' + k); b.onclick = () => runUI('v-' + k); b.dataset.safe = '1'; gv.appendChild(b);
+    const b = document.createElement('button'); b.className = 'vbtn ivbtn'; b.innerHTML = CMD_ICON['v-' + k]; b.title = t + cmdHint('v-' + k); b.onclick = () => runUI('v-' + k); b.dataset.safe = '1'; b.dataset.uid = 'v-' + k; b.dataset.short = tr(l); gv.appendChild(b);
   });
-  btn(gv, ICON.fit, tr('Zoom ke semua (Z)'), () => runUI('fit')).dataset.safe = '1';
+  { const b = btn(gv, ICON.fit, tr('Zoom ke semua (Z)'), () => runUI('fit')); b.dataset.safe = '1'; b.dataset.uid = 'fit'; b.dataset.short = tr('Zoom semua'); }
   const gs = grp('snaps');
   gs.innerHTML = `<span class="lbl">${tr('Snap')}</span>`;
   [['point', tr('Titik'), tr('Snap ke vertex')], ['int', tr('Potong'), tr('Snap ke titik perpotongan dua garis (intersection)')], ['line', tr('Garis'), tr('Snap ke posisi pada segmen')], ['surface', tr('Permukaan'), tr('Snap ke permukaan DTM')]].forEach(([k, l, t]) => {
-    const b = document.createElement('button'); b.className = 'chip ichip snapc'; b.innerHTML = SNAP_ICON[k]; b.title = tr('Snap') + ': ' + t + ' (' + l + ')'; b.dataset.snap = k; b.dataset.safe = '1';
+    const b = document.createElement('button'); b.className = 'chip ichip snapc'; b.innerHTML = SNAP_ICON[k]; b.title = tr('Snap') + ': ' + t + ' (' + l + ')'; b.dataset.snap = k; b.dataset.safe = '1'; b.dataset.uid = 'snap-' + k; b.dataset.short = l;
     b.onclick = () => { S.settings.snap[k] = !S.settings.snap[k]; syncSnapBtns(); };
     gs.appendChild(b);
   });
   const gl = grp('labels');
   gl.innerHTML = `<span class="lbl">${tr('Label')}</span>`;
   [['sn', 'No.', tr('Label nomor string')], ['desc', 'Desk', tr('Label deskripsi')], ['z', 'Z', tr('Label elevasi')]].forEach(([k, l, t]) => {
-    const b = document.createElement('button'); b.className = 'chip ichip lblc'; b.innerHTML = CMD_ICON['lbl-' + k]; b.title = t; b.dataset.lbl = k; b.dataset.safe = '1';
+    const b = document.createElement('button'); b.className = 'chip ichip lblc'; b.innerHTML = CMD_ICON['lbl-' + k]; b.title = t; b.dataset.lbl = k; b.dataset.safe = '1'; b.dataset.uid = 'lbl-' + k; b.dataset.short = l;
     b.onclick = () => run('lbl-' + k); gl.appendChild(b);
   });
-  { const b = document.createElement('button'); b.className = 'chip ichip lblc'; b.innerHTML = CMD_ICON.vtx; b.title = tr('Tampilkan titik vertex pada semua string (VTX)'); b.dataset.lbl = 'vtx'; b.dataset.safe = '1'; b.onclick = () => runUI('vtx'); gl.appendChild(b); }
-  btn(gl, ICON.style, tr('Kelola style string (STY)'), () => runUI('styles'));
+  { const b = document.createElement('button'); b.className = 'chip ichip lblc'; b.innerHTML = CMD_ICON.vtx; b.title = tr('Tampilkan titik vertex pada semua string (VTX)'); b.dataset.lbl = 'vtx'; b.dataset.safe = '1'; b.dataset.uid = 'vtx'; b.dataset.short = tr('Vertex'); b.onclick = () => runUI('vtx'); gl.appendChild(b); }
+  { const b = btn(gl, ICON.style, tr('Kelola style string (STY)'), () => runUI('styles')); b.dataset.uid = 'styles'; b.dataset.short = tr('Style'); }
   const gu = grp();
-  btn(gu, ICON.undo, tr('Undo (U / Ctrl+Z)'), () => runUI('undo'));
-  btn(gu, ICON.redo, tr('Redo (REDO / Ctrl+Y)'), () => runUI('redo'));
+  { const b = btn(gu, ICON.undo, tr('Undo (U / Ctrl+Z)'), () => runUI('undo')); b.dataset.uid = 'undo'; b.dataset.short = 'Undo'; }
+  { const b = btn(gu, ICON.redo, tr('Redo (REDO / Ctrl+Y)'), () => runUI('redo')); b.dataset.uid = 'redo'; b.dataset.short = 'Redo'; }
   const gz = grp('zgroup');
-  gz.innerHTML = `<span class="lbl">Z</span>
+  gz.innerHTML = `<div class="zwrap" data-uid="w-z"><span class="lbl">Z</span>
     <select id="zMode" title="${esc(tr('Sumber elevasi titik saat menggambar'))}"><option value="const">${tr('Konstan')}</option><option value="dtm">${tr('Dari DTM')}</option><option value="grade" title="${esc(tr('Z titik berikutnya = Z titik sebelumnya + grade × jarak datar (titik pertama dari snap / Z konstan)'))}">${tr('Grade terkunci')}</option></select>
     <input id="zVal" type="number" step="any" title="Z default digitize (titik pertama bila tidak ada snap)" value="${S.settings.defaultZ}">
-    <span id="zGradeW" class="zgradew" title="Grade terkunci (%) — positif naik, negatif turun. Berlaku untuk alat garis & polygon; Z yang diketik tetap dipakai"><input id="zGrade" type="number" step="any" value="${S.settings.gradeLock}"><i>%</i></span>`;
+    <span id="zGradeW" class="zgradew" title="Grade terkunci (%) — positif naik, negatif turun. Berlaku untuk alat garis & polygon; Z yang diketik tetap dipakai"><input id="zGrade" type="number" step="any" value="${S.settings.gradeLock}"><i>%</i></span></div>`;
   try { const zg = JSON.parse(localStorage.getItem('mg-zmode') || '{}'); if (isFinite(zg.gradeLock)) { S.settings.gradeLock = zg.gradeLock; $('#zGrade').value = zg.gradeLock; } } catch { }
   const syncZ = () => { const m = S.settings.zMode; $('#zMode').value = m; $('#zVal').disabled = m === 'dtm'; $('#zGradeW').style.display = m === 'grade' ? '' : 'none'; };
   $('#zMode').onchange = (e) => { S.settings.zMode = e.target.value; try { localStorage.setItem('mg-zmode', JSON.stringify({ zMode: S.settings.zMode, gradeLock: S.settings.gradeLock })); } catch { } syncZ(); if (e.target.value === 'grade') toast(`Grade terkunci ${S.settings.gradeLock} % — Z titik berikutnya mengikuti grade dari titik sebelumnya`); };
@@ -659,30 +696,21 @@ function buildToolbar() {
   // kelompok tanpa nama → diberi nama agar bisa diatur tampil / sembunyi
   gv.dataset.name = 'Tampilan cepat'; gs.dataset.name = 'Snap'; gl.dataset.name = 'Label'; gu.dataset.name = 'Undo / redo'; gu.classList.add('undogrp'); gz.dataset.name = 'Elevasi Z';
   // toolbar untuk SEMUA perintah menu — satu kelompok per menu (tersembunyi bawaan; aktifkan lewat klik kanan toolbar)
-  const iconOf = {}; for (const G of TOOLBAR) for (const it of G.items) { if (it.tool) iconOf['tool-' + it.tool] = ICON[it.tool]; else if (it.cmd && it.icon) iconOf[it.cmd] = ICON[it.icon]; }
   for (const m of MENUS) {
     const g = grp('allcmd', 'Semua: ' + m.label); g.dataset.all = '1';
     const cap = document.createElement('span'); cap.className = 'lbl tbcap'; cap.textContent = tr(m.label); g.appendChild(cap);
-    let head = '';
+    let head = '', ns = 0;
     for (const it of m.items) {
-      if (it === '-') continue; if (it.h) { head = it.h; if (g.querySelector('.tbtn')) { const sp = document.createElement('span'); sp.className = 'tbsep'; g.appendChild(sp); } continue; }
+      if (it === '-') continue; if (it.h) { head = it.h; if (g.querySelector('.tbtn')) { const sp = document.createElement('span'); sp.className = 'tbsep'; sp.dataset.uid = 'msep:' + m.label + ':' + (++ns); g.appendChild(sp); } continue; }
       if (!it.cmd) continue;
-      const al = (CMDS.find(c => c[1] === it.cmd) || [[]])[0] || [];
-      const sk = KEYS[it.cmd] || it.key || '';
-      const ttl = `${tr(m.label)}${head ? ' › ' + tr(head) : ''} — ${tr(it.label)}${al.length ? '  (' + al.slice(0, 3).join(', ') + ')' : ''}${sk ? '   [' + sk + ']' : ''}`;
-      const ic = iconOf[it.cmd] || CMD_ICON[it.cmd] || ICON[{ styles: 'style', del: 'trash', about: 'info' }[it.cmd] || it.cmd] || (it.cmd.startsWith('tool-') ? ICON[it.cmd.slice(5)] : null);
-      const b = document.createElement('button'); b.className = 'tbtn' + (ic ? '' : ' tbtxt'); b.title = ttl; b.dataset.cmd = it.cmd;
-      if (ic) b.innerHTML = ic;
-      else { const ab = al.find(a => a.length <= 5 && /^[A-Z0-9]+$/.test(a)) || it.label.replace(/[^A-Za-z0-9 ]/g, '').split(/\s+/).filter(Boolean).map(w => w[0]).join('').slice(0, 4).toUpperCase() || '•'; b.textContent = ab; }
-      if (it.cmd.startsWith('tool-')) { b.dataset.tool = it.cmd.slice(5); if (SAFE_TOOLS.has(it.cmd.slice(5))) b.dataset.safe = '1'; }
-      b.onclick = () => runUI(it.cmd); g.appendChild(b);
+      const b = cmdButton(m, head, it); b.dataset.uid = 'm:' + m.label + ':' + it.cmd; g.appendChild(b);
     }
   }
-  applyTbVis();
-  if (!tb.dataset.wired) {
-    tb.dataset.wired = '1';
+  UIC.apply();   // susunan pengguna (urutan, kelompok sendiri, posisi, tombol dibuang) — juga memanggil applyTbVis
+  if (!document.body.dataset.tbwired) {
+    document.body.dataset.tbwired = '1';
     // hanya klik KANAN yang membuka menu atur toolbar (klik kiri tidak, agar tidak terbuka saat salah klik)
-    tb.addEventListener('contextmenu', (e) => { if (e.target.closest('input,select,textarea')) return; e.preventDefault(); toolbarMenu(e.clientX, e.clientY); });
+    document.addEventListener('contextmenu', (e) => { const h = e.target.closest('.tbhost, .tbfloat'); if (!h || h.classList.contains('tbovfpop') || e.target.closest('input,select,textarea')) return; e.preventDefault(); toolbarMenu(e.clientX, e.clientY); });
   }
   syncSnapBtns(); syncLabelBtns();
 }
@@ -693,15 +721,16 @@ function tbDefault(g) { return !g.dataset.all; }
 function tbShown(g, vis = tbVis()) { const n = g.dataset.name; return n in vis ? !!vis[n] : tbDefault(g); }
 function applyTbVis() {
   const vis = tbVis();
-  $$('#toolbar .tgroup[data-name]').forEach(g => g.classList.toggle('tb-hidden', !tbShown(g, vis)));
-  // batas kanan kelompok terakhir yang tampil
-  const shown = $$('#toolbar .tgroup:not(.tb-hidden)'); shown.forEach((g, i) => g.classList.toggle('tb-last', i === shown.length - 1));
+  $$('.tbhost .tgroup[data-name]').forEach(g => g.classList.toggle('tb-hidden', !tbShown(g, vis)));
+  // batas kanan kelompok terakhir yang tampil (per tempat toolbar)
+  for (const h of $$('.tbhost')) { const shown = $$(':scope > .tgroup:not(.tb-hidden)', h); shown.forEach((g, i) => g.classList.toggle('tb-last', i === shown.length - 1)); }
+  UIC.refit();
   setTimeout(() => { try { V.resize && V.resize(); } catch { } window.dispatchEvent(new Event('resize')); }, 0);
 }
 function setTbVis(name, on) { const v = tbVis(); v[name] = !!on; try { localStorage.setItem(TB_VIS_KEY, JSON.stringify(v)); } catch { } applyTbVis(); }
 function toolbarMenu(x, y) {
   document.querySelectorAll('.tbmenu').forEach(m => m.remove());
-  const groups = $$('#toolbar .tgroup[data-name]');
+  const groups = $$('.tbhost:not(.tbovfpop) .tgroup[data-name]');
   const m = document.createElement('div'); m.className = 'tbmenu';
   const vis = tbVis();
   const row = (g) => {
@@ -709,11 +738,17 @@ function toolbarMenu(x, y) {
     const cb = document.createElement('input'); cb.type = 'checkbox'; cb.checked = tbShown(g, vis); cb.dataset.name = g.dataset.name;
     cb.onchange = () => setTbVis(g.dataset.name, cb.checked);
     const n = g.querySelectorAll('.tbtn, .chip, .vbtn, input, select').length;
-    l.append(cb, Object.assign(document.createElement('span'), { textContent: g.dataset.all ? tr(g.dataset.name.replace(/^Semua: /, '')) : tr(g.dataset.name) }), Object.assign(document.createElement('small'), { textContent: n }));
+    l.append(cb, Object.assign(document.createElement('span'), { textContent: g.dataset.custom ? g.dataset.name : g.dataset.all ? tr(g.dataset.name.replace(/^Semua: /, '')) : tr(g.dataset.name) }), Object.assign(document.createElement('small'), { textContent: n }));
     return l;
   };
   const head = (t) => Object.assign(document.createElement('div'), { className: 'tbm-h', textContent: t });
   m.appendChild(head(tr('Kelompok toolbar')));
+  { const tools = document.createElement('div'); tools.className = 'tbm-foot tbm-top';
+    const tb2 = (txt, fn, ttl) => { const b = document.createElement('button'); b.className = 'chip'; b.textContent = txt; b.title = ttl || ''; b.onclick = () => { close(); fn(); }; tools.appendChild(b); };
+    tb2(tr('Atur toolbar (seret & lepas)…'), () => UIC.openWindow('cmd'), tr('Ubah urutan tombol, pindah antar kelompok, buat kelompok sendiri, posisi kiri / kanan / bawah / melayang'));
+    tb2(tr('Ruang kerja…'), () => UIC.openWindow('ws'), tr('Simpan / pakai susunan toolbar & panel'));
+    tb2(UIC.config().lock ? tr('Buka kunci tata letak') : tr('Kunci tata letak'), () => UIC.setOpt('lock', !UIC.config().lock), tr('Kunci: tombol & panel tidak bisa tergeser'));
+    m.appendChild(tools); }
   const c1 = document.createElement('div'); c1.className = 'tbm-col'; groups.filter(g => !g.dataset.all).forEach(g => c1.appendChild(row(g))); m.appendChild(c1);
   m.appendChild(head(tr('Semua perintah per menu')));
   const c2 = document.createElement('div'); c2.className = 'tbm-col'; groups.filter(g => g.dataset.all).forEach(g => c2.appendChild(row(g))); m.appendChild(c2);
@@ -784,27 +819,41 @@ on('tool', (t) => {
 // ---------- tata letak panel: sembunyikan, ciutkan, ubah lebar & tinggi (disimpan) ----------
 const LAYOUT_KEY = 'mg-layout';
 const PANELS = { layers: 'Layer', dtm: 'Permukaan (DTM)', img: 'Citra / Orthophoto', props: 'Properti', cmd: 'Baris perintah' };
-const LAYOUT0 = () => ({ lw: 270, rw: 300, hide: {}, col: {}, w: { layers: 1.4, dtm: 1, img: 1 }, pin: { left: true, right: true } });
-let LY = (() => { try { const o = JSON.parse(localStorage.getItem(LAYOUT_KEY) || 'null'); return o ? { ...LAYOUT0(), ...o, w: { ...LAYOUT0().w, ...(o.w || {}) }, pin: { ...LAYOUT0().pin, ...(o.pin || {}) } } : LAYOUT0(); } catch { return LAYOUT0(); } })();
+// side / order: panel Layer, DTM, Citra & Properti bisa diletakkan di sisi kiri atau kanan dengan urutan bebas (uicustom.js)
+const LAYOUT0 = () => ({ lw: 270, rw: 300, hide: {}, col: {}, w: { layers: 1.4, dtm: 1, img: 1 }, pin: { left: true, right: true }, side: { layers: 'left', dtm: 'left', img: 'left', props: 'right' }, order: ['layers', 'dtm', 'img', 'props'] });
+const mergeLayout = (o) => o ? { ...LAYOUT0(), ...o, hide: { ...(o.hide || {}) }, col: { ...(o.col || {}) }, w: { ...LAYOUT0().w, ...(o.w || {}) }, pin: { ...LAYOUT0().pin, ...(o.pin || {}) }, side: { ...LAYOUT0().side, ...(o.side || {}) } } : LAYOUT0();
+let LY = (() => { try { return mergeLayout(JSON.parse(localStorage.getItem(LAYOUT_KEY) || 'null')); } catch { return LAYOUT0(); } })();
+const SIDE_PANELS = ['layers', 'dtm', 'img', 'props'];
+const pSide = (k) => (LY.side && LY.side[k] === 'right') || (k === 'props' && !(LY.side && LY.side[k] === 'left')) ? 'right' : 'left';
+const sideCol = (side) => side === 'left' ? $('#left') : $('#right');
 function saveLayout() { try { localStorage.setItem(LAYOUT_KEY, JSON.stringify(LY)); } catch { } }
 function applyLayout() {
   const main = $('main'); if (!main) return;
   main.style.setProperty('--lw', LY.lw + 'px'); main.style.setProperty('--rw', LY.rw + 'px');
-  let prev = null;
-  for (const sec of $$('#left .panel')) {
-    const k = sec.dataset.panel;
-    sec.classList.toggle('phidden', !!LY.hide[k]); sec.classList.toggle('collapsed', !!LY.col[k]);
-    sec.style.setProperty('--pw', LY.w[k] ?? 1);
-    if (LY.hide[k]) continue;
-    const hs = $('.hsplit', sec); if (hs) hs.style.display = prev && !LY.col[prev.dataset.panel] && !LY.col[k] ? 'block' : 'none';
-    prev = sec;
+  // panel ke sisi & urutan yang dipilih (DOM hanya dipindah bila urutannya berubah — memindah elemen mereset gulirannya)
+  const order = UIC.panelOrder(LY), kL = order.filter(k => pSide(k) === 'left'), kR = order.filter(k => pSide(k) === 'right');
+  for (const [col, ks] of [[$('#left'), kL], [$('#right'), kR]]) {
+    const cur = $$(':scope > .panel', col).map(p => p.dataset.panel);
+    if (cur.join() !== ks.join()) for (const k of ks) col.appendChild($(`main .panel[data-panel="${k}"]`));
+    let prev = null, nVis = 0;
+    for (const sec of $$(':scope > .panel', col)) {
+      const k = sec.dataset.panel;
+      sec.classList.toggle('phidden', !!LY.hide[k]); sec.classList.toggle('collapsed', !!LY.col[k]);
+      sec.style.setProperty('--pw', LY.w[k] ?? 1);
+      if (LY.hide[k]) continue;
+      nVis++;
+      const hs = $('.hsplit', sec); if (hs) hs.style.display = prev && !LY.col[prev.dataset.panel] && !LY.col[k] ? 'block' : 'none';
+      prev = sec;
+    }
+    // Properti sendirian di satu sisi: tampil seperti biasa (tanpa judul panel, tombol sematkan / tutup di pojok)
+    col.classList.toggle('solo-props', nVis === 1 && !LY.hide.props && ks.includes('props'));
   }
-  const noL = ['layers', 'dtm', 'img'].every(k => LY.hide[k]), noR = !!LY.hide.props;
+  const noL = kL.every(k => LY.hide[k]), noR = kR.every(k => LY.hide[k]);
   const autoL = !noL && !LY.pin.left, autoR = !noR && !LY.pin.right;
   main.classList.toggle('noleft', noL); main.classList.toggle('noright', noR);
   main.classList.toggle('autoleft', autoL); main.classList.toggle('autoright', autoR);
   // panel yang ditutup tetap punya tab di tepi agar bisa dikembalikan dengan satu klik (seperti tab panel lain)
-  const hidL = ['layers', 'dtm', 'img'].filter(k => LY.hide[k]), hidR = LY.hide.props ? ['props'] : [];
+  const hidL = kL.filter(k => LY.hide[k]), hidR = kR.filter(k => LY.hide[k]);
   const tabsL = autoL || hidL.length > 0, tabsR = autoR || hidR.length > 0;
   main.classList.toggle('tabsleft', tabsL); main.classList.toggle('tabsright', tabsR);
   const set = (k, v) => main.style.setProperty(k, v);
@@ -820,8 +869,9 @@ function applyLayout() {
   const lt = $('#leftTabs'), rt = $('#rightTabs');
   const short = (k) => PANELS[k].replace(' / Orthophoto', '').replace(' (DTM)', '');
   const restoreTab = (k) => `<button class="sidetab restore" data-restore="${k}" title="Panel ${PANELS[k]} ditutup — klik untuk menampilkan lagi">＋ ${short(k)}</button>`;
-  if (lt) lt.innerHTML = (autoL ? ['layers', 'dtm', 'img'].filter(k => !LY.hide[k]).map(k => `<button class="sidetab" data-tab="${k}" title="${PANELS[k]} — arahkan kursor / klik untuk membuka">${PANELS[k].replace(' / Orthophoto', '')}</button>`).join('') : '') + hidL.map(restoreTab).join('');
-  if (rt) rt.innerHTML = (autoR ? `<button class="sidetab" data-tab="props" title="Properti — arahkan kursor / klik untuk membuka">Properti</button>` : '') + hidR.map(restoreTab).join('');
+  const flyTab = (k) => `<button class="sidetab" data-tab="${k}" title="${PANELS[k]} — arahkan kursor / klik untuk membuka">${PANELS[k].replace(' / Orthophoto', '')}</button>`;
+  if (lt) lt.innerHTML = (autoL ? kL.filter(k => !LY.hide[k]).map(flyTab).join('') : '') + hidL.map(restoreTab).join('');
+  if (rt) rt.innerHTML = (autoR ? kR.filter(k => !LY.hide[k]).map(flyTab).join('') : '') + hidR.map(restoreTab).join('');
   for (const b of $$('.ppin')) { const side = b.closest('#right') ? 'right' : 'left'; b.innerHTML = LY.pin[side] ? ICON.pinOn : ICON.unpin; b.title = LY.pin[side] ? 'Sembunyikan otomatis ke samping (panel menjadi tab di tepi, muncul saat disentuh)' : 'Sematkan panel (tetap terbuka)'; }
   saveLayout();
 }
@@ -832,9 +882,9 @@ function flyOpen(side, tab) {
   clearTimeout(fly[side].t);
   el.classList.add('open');
   $$(`#${side}Tabs .sidetab`).forEach(b => b.classList.toggle('on', b.dataset.tab === tab));
-  if (side === 'left' && tab) {
+  if (tab) {
     if (LY.col[tab]) { LY.col[tab] = false; applyLayout(); el.classList.add('open'); }
-    { const pe = $(`[data-panel="${tab}"]`); if (pe) { const L = $('#left'); L.scrollTop = Math.max(0, pe.offsetTop - 4); } }
+    { const pe = $(`main .panel[data-panel="${tab}"]`); if (pe && pe.parentElement === el) el.scrollTop = Math.max(0, pe.offsetTop - 4); }
   }
 }
 function flyCloseSoon(side, ms = 380) {
@@ -866,6 +916,7 @@ async function panelDialog() {
   ], { okText: 'Terapkan' });
   if (!v) return;
   if (v.reset) { const keep = LY.hide; LY = LAYOUT0(); LY.hide = keep; }
+  for (const k of SIDE_PANELS) if (LY.hide[k] !== !v[k] && v[k]) LY.col[k] = false;
   for (const k of Object.keys(PANELS)) LY.hide[k] = !v[k];
   LY.pin.left = v.pinL; LY.pin.right = v.pinR;
   applyLayout();
@@ -875,15 +926,15 @@ function initLayout() {
   const pinFrame = () => { for (const el of [document.scrollingElement, document.body, $('#app'), $('main')]) if (el && (el.scrollLeft || el.scrollTop)) { el.scrollLeft = 0; el.scrollTop = 0; } };
   document.addEventListener('scroll', pinFrame, true); addEventListener('resize', pinFrame); addEventListener('focus', pinFrame);
   window.__pinFrame = pinFrame;
-  for (const sec of $$('#left .panel')) {
+  for (const sec of $$('main .panel[data-panel]')) {
     const k = sec.dataset.panel;
     $('.pcol', sec).onclick = () => { LY.col[k] = !LY.col[k]; applyLayout(); };
     $('.phead', sec).ondblclick = (e) => { if (e.target.closest('button')) return; LY.col[k] = !LY.col[k]; applyLayout(); };
-    const ph = $('.phide', sec); ph.innerHTML = ICON.close; ph.onclick = () => togglePanel(k, false);
+    for (const ph of $$('.phide', sec)) { ph.innerHTML = ICON.close; ph.onclick = () => togglePanel(k, false); }
     // seret batas atas panel → ubah tinggi relatif terhadap panel terlihat di atasnya
     const hs = $('.hsplit', sec);
     if (hs) hs.onmousedown = (e) => {
-      const secs = $$('#left .panel').filter(x => !LY.hide[x.dataset.panel]);
+      const secs = $$(':scope > .panel', sec.parentElement).filter(x => !LY.hide[x.dataset.panel]);
       const i = secs.indexOf(sec); const p = secs[i - 1]; if (!p) return;
       e.preventDefault(); hs.classList.add('drag');
       const kp = p.dataset.panel, h0 = p.getBoundingClientRect().height, h1 = sec.getBoundingClientRect().height, y0 = e.clientY;
@@ -897,7 +948,6 @@ function initLayout() {
     const cc = $('#cmdCol'); if (cc) cc.onclick = () => { LY.col.cmd = !LY.col.cmd; applyLayout(); };
     const cr = $('#cmdRestore'); if (cr) cr.onclick = () => togglePanel('cmd', true);
     $('#cmdHist')?.addEventListener('dblclick', () => { LY.col.cmd = true; applyLayout(); }); }
-  const rh = $('#right .phide'); if (rh) { rh.innerHTML = ICON.close; rh.onclick = () => togglePanel('props', false); }
   for (const b of $$('.ppin')) b.onclick = (e) => { e.stopPropagation(); togglePin(b.closest('#right') ? 'right' : 'left'); };
   for (const side of ['left', 'right']) {
     const tabs = $(`#${side}Tabs`), el = side === 'left' ? $('#left') : $('#right');
@@ -921,7 +971,7 @@ function initLayout() {
   };
   drag($('#splitL'), 'lw', 1); drag($('#splitR'), 'rw', -1);
   // klik di luar panel kiri: tombol Delete kembali menghapus objek di layar
-  document.addEventListener('mousedown', (e) => { if (!e.target.closest('#left, .ctxmenu')) panelFocus = null; }, true);
+  document.addEventListener('mousedown', (e) => { if (!e.target.closest('main .panel:not([data-panel="props"]), .ctxmenu')) panelFocus = null; }, true);
   applyLayout();
 }
 
@@ -1518,7 +1568,7 @@ on('cursor', (c) => {
 
 // ================= COMMAND LINE (ala AutoCAD) =================
 const CMDS = [
-  [['TB', 'TOOLBAR', 'TBCFG'], 'tbcfg', 'Atur toolbar — tampil / sembunyi kelompok'], [['TBALL'], 'tb-all', 'Toolbar: tampilkan semua perintah'], [['TBRESET', 'TBDEF'], 'tb-reset', 'Toolbar: kembalikan bawaan'],
+  [['TB', 'TOOLBAR', 'TBCFG'], 'tbcfg', 'Atur toolbar — tampil / sembunyi kelompok'], [['CUI', 'CUSTOMIZE', 'ATUR'], 'uicustom', 'Atur tampilan — toolbar & panel (seret & lepas)'], [['WS', 'WORKSPACE', 'RUANGKERJA'], 'workspace', 'Ruang kerja: simpan / pakai tata letak'], [['TBLOCK', 'LOCKUI'], 'tb-lock', 'Kunci / buka kunci tata letak toolbar & panel'], [['TBALL'], 'tb-all', 'Toolbar: tampilkan semua perintah'], [['TBRESET', 'TBDEF'], 'tb-reset', 'Toolbar: kembalikan bawaan'],
   // [alias..., aksi, deskripsi]
   [['L', 'LINE', 'PL', 'PLINE', 'GARIS'], 'tool-line', 'Gambar garis / polyline'],
   [['POL', 'POLYGON', 'PG'], 'tool-poly', 'Gambar polygon (tertutup)'],
@@ -1942,7 +1992,9 @@ async function requestClose() { if (await A.confirmDiscard()) { if (api) api.for
 const CONVERT_EXT = ['str', 'dtm', 'dxf', 'dwg', 'shp', 'csv', 'txt', 'xyz', 'pts', 'gpx', 'kml', 'geojson', 'json', 'xml'];
 function setupDrop() {
   const ov = $('#dropOverlay');
-  window.addEventListener('dragover', e => { e.preventDefault(); ov.classList.add('show'); });
+  // hanya seret FILE dari luar (bukan seret tombol toolbar / baris di dalam aplikasi)
+  const isFileDrag = (e) => !!e.dataTransfer && [...(e.dataTransfer.types || [])].includes('Files');
+  window.addEventListener('dragover', e => { if (!isFileDrag(e)) return; e.preventDefault(); ov.classList.add('show'); });
   window.addEventListener('dragleave', e => { if (!e.relatedTarget) ov.classList.remove('show'); });
   window.addEventListener('drop', async e => {
     e.preventDefault(); ov.classList.remove('show');
@@ -2073,6 +2125,13 @@ function init() {
   V = new GView($('#views'));
   // citra besar: tekstur dasar dibatasi GPU, detail resolusi layar dimuat untuk area yang dilihat
   IMG.setMaxTexture(V.renderer.capabilities.maxTextureSize);
+  UIC.init({
+    makeCmdBtn, cmdList: cmdListForUI, applyTbVis, panels: PANELS, layout0: LAYOUT0,
+    rebuildToolbar: () => { buildToolbar(); emit('tool', S.tool); },
+    getLayout: () => LY, setLayout: (o) => { LY = mergeLayout(o); applyLayout(); }, applyLayout,
+    resetLayout: () => { LY = LAYOUT0(); applyLayout(); },
+    saveText: async (name, filters, text) => { if (api) return api.saveFile({ defaultPath: name, filters, text }); const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([text])); a.download = name; a.click(); return name; }
+  });
   let imgBusy = 0;
   V.onSettled = () => IMG.refreshDetails(V, api, (id) => V.updateImageDetail(id), (b) => { imgBusy = Math.max(0, imgBusy + (b ? 1 : -1)); const el = $('#stImg'); if (el) el.textContent = imgBusy ? 'Memuat detail citra…' : ''; });
   buildToolbar();
@@ -2212,6 +2271,6 @@ function init() {
   } else window.addEventListener('beforeunload', (e) => { if (S.dirty) { e.preventDefault(); e.returnValue = ''; } });
   LE.setViewCenterFn(() => V.toWorld(V.C));
   LE.setViewAngleFn(() => ({ az: V.az, el: V.el, ex: V.ex }));
-  window.__mg = { S, V, run, emit, A, T, EXU, IMG, LE, LT, AT, OVP, DSG, RUI, toolbarMenu, layout: () => LY, togglePanel, reorder: reorderList, effStyle, SEC: { SV: SECV, vw: () => secVW, data: () => sectionData, render: () => renderSection() } };
+  window.__mg = { S, V, run, emit, A, T, EXU, IMG, LE, LT, AT, OVP, DSG, RUI, UIC, toolbarMenu, layout: () => LY, togglePanel, reorder: reorderList, effStyle, SEC: { SV: SECV, vw: () => secVW, data: () => sectionData, render: () => renderSection() } };
 }
 window.addEventListener('DOMContentLoaded', init);

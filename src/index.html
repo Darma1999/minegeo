@@ -17,8 +17,9 @@
       <button id="btnTheme" class="ib" title="Tema gelap / terang"></button>
       <button id="btnAbout" class="ib" title="Tentang MineGeo"></button>
     </header>
-    <div id="toolbar"></div>
+    <div id="toolbar" class="tbhost"></div>
     <main>
+      <div id="tbLeft" class="tbhost tbdock vdock" aria-label="Toolbar kiri"></div>
       <div id="leftTabs" class="sidetabs left" aria-label="Panel tersembunyi kiri"></div>
       <aside id="left">
         <section class="panel" data-panel="layers">
@@ -64,9 +65,17 @@
         </div>
       </section>
       <div class="vsplit" id="splitR" title="Seret untuk mengubah lebar panel"></div>
-      <aside id="right" data-panel="props"><div class="rtools"><button class="ib ppin" title="Sematkan / sembunyikan otomatis panel ke samping"></button><button class="ib phide" title="Sembunyikan panel Properti (tampilkan lagi: Ctrl+B / menu Tampilan → Panel)"></button></div><div id="props"></div></aside>
+      <aside id="right">
+        <section class="panel" data-panel="props">
+          <div class="hsplit" title="Seret untuk mengubah tinggi panel"></div>
+          <div class="phead"><button class="pcol" title="Ciutkan / bentangkan"></button><span class="ptitle">Properti</span><span class="pmsel"></span><span class="phbtns"><button class="ib ppin" title="Sematkan / sembunyikan otomatis ke samping"></button><button class="ib phide" title="Tutup panel (tampilkan lagi: Ctrl+B / menu Tampilan → Panel)"></button></span></div>
+          <div class="plist pprops"><div class="rtools"><button class="ib ppin" title="Sematkan / sembunyikan otomatis panel ke samping"></button><button class="ib phide" title="Sembunyikan panel Properti (tampilkan lagi: Ctrl+B / menu Tampilan → Panel)"></button></div><div id="props"></div></div>
+        </section>
+      </aside>
       <div id="rightTabs" class="sidetabs right" aria-label="Panel tersembunyi kanan"></div>
+      <div id="tbRight" class="tbhost tbdock vdock" aria-label="Toolbar kanan"></div>
     </main>
+    <div id="tbBottom" class="tbhost tbdock hdock" aria-label="Toolbar bawah"></div>
     <div id="cmdbar">
       <div id="cmdHist"></div>
       <div class="cmdline"><span id="cmdPrompt">Perintah:</span><input id="cmdIn" autocomplete="off" spellcheck="false" placeholder="ketik perintah (L, PL, PO, E, BR, J, ID, DI, Z…) atau koordinat x,y,z / @dx,dy / @jarak&lt;sudut"><div id="cmdSug"></div><span class="cmdtools"><button id="cmdCol" class="ib" type="button"></button><button id="cmdHide" class="ib" type="button" title="Sembunyikan baris perintah (tetap bisa mengetik perintah — muncul sementara)"></button></span></div>
