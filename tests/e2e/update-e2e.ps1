@@ -3,13 +3,15 @@
 #   2. uji ROLLBACK: manifest menjanjikan 1.0.5 tetapi installer menghasilkan 1.0.1 → helper harus memulihkan 1.0.0
 #   3. uji PEMBARUAN: manifest 1.0.1 → aplikasi 1.0.0 memperbarui dirinya sendiri lewat updater in-app
 #   4. periksa: versi, folder sama, satu entri uninstall, shortcut, data pengguna, cadangan, unduh lanjut (Range)
-param([string]$Old, [string]$New, [string]$Feed)
+#   5. uji TANPA ENTRI REGISTRY: entri uninstall Windows dihapus, pembaruan 1.0.1 -> 1.0.2 harus tetap berhasil
+param([string]$Old, [string]$New, [string]$New2, [string]$Feed)
 $ErrorActionPreference = 'Stop'
 $fails = 0
 function Ok([bool]$c, [string]$m) { if ($c) { Write-Host "  [LULUS] $m" -ForegroundColor Green } else { Write-Host "::error::[GAGAL] $m"; $script:fails++ } }
 function Uninstall-Entries { @(Get-ChildItem HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall, HKLM:\Software\Microsoft\Windows\CurrentVersion\Uninstall -ErrorAction SilentlyContinue | ForEach-Object { Get-ItemProperty $_.PSPath } | Where-Object { $_.DisplayName -like 'MineGeo*' }) }
 $Feed = (Resolve-Path $Feed).Path
 $New = (Resolve-Path $New).Path
+$New2 = (Resolve-Path $New2).Path
 $port = 8765
 $srv = Start-Process node -ArgumentList @("tests/e2e/feed-server.cjs", "`"$Feed`"", $port, 25000000) -PassThru -NoNewWindow -RedirectStandardOutput e2e\feed-server.log
 Start-Sleep 2
@@ -39,8 +41,8 @@ $start = Join-Path $env:APPDATA 'Microsoft\Windows\Start Menu\Programs\MineGeo.l
 $hadDesk = Test-Path $desk; $hadStart = Test-Path $start
 Write-Host "  shortcut desktop: $hadDesk, start menu: $hadStart"
 
-function Invoke-Update([string]$version, [string]$name) {
-  node scripts/make-update-manifest.cjs --installer $New --version $version --out (Join-Path $Feed 'minegeo-update.json') --notes "Uji E2E $version"
+function Invoke-Update([string]$version, [string]$name, [string]$inst = $New) {
+  node scripts/make-update-manifest.cjs --installer $inst --version $version --out (Join-Path $Feed 'minegeo-update.json') --notes "Uji E2E $version"
   $out = Join-Path (Resolve-Path e2e).Path $name
   if (Test-Path $out) { Remove-Item $out -Recurse -Force }
   New-Item -ItemType Directory -Force $out | Out-Null
@@ -108,6 +110,23 @@ $cb = @(Get-ChildItem "$env:LOCALAPPDATA\MineGeo-Updater\config-backup" -Directo
 Ok ($cb.Count -ge 1 -and (Test-Path (Join-Path $cb[0].FullName 'e2e-marker.txt'))) "cadangan pengaturan dibuat sebelum memasang ($($cb.Count) cadangan)"
 Ok (-not (Test-Path "$env:LOCALAPPDATA\MineGeo-Updater\app-backup")) 'cadangan rollback dibersihkan setelah berhasil'
 Ok ($y.d -and $y.d.verify.sha256Ok) "SHA-256 terverifikasi ($($y.d.verify.sha256))"
+Start-Sleep 2
+Ok (@(Get-Process MineGeo -ErrorAction SilentlyContinue).Count -eq 0) 'tidak ada proses MineGeo tertinggal'
+
+Write-Host '== Uji PEMBARUAN 1.0.1 -> 1.0.2 TANPA entri uninstall Windows (registry dihapus)'
+foreach ($e in @(Get-ChildItem HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall | Where-Object { ([string](Get-ItemProperty $_.PSPath).DisplayName) -like 'MineGeo*' })) {
+  Remove-Item -LiteralPath "HKCU:\Software\$($e.PSChildName)" -Recurse -Force -ErrorAction SilentlyContinue
+  Remove-Item -LiteralPath $e.PSPath -Recurse -Force
+}
+Ok ((Uninstall-Entries).Count -eq 0) 'entri uninstall MineGeo sudah dihapus (seperti di PC pengguna)'
+$z = Invoke-Update '1.0.2' 'noreg' $New2
+Ok ($z.r.status -eq 'success') "status success tanpa entri registry (dapat: $($z.r.status) - $($z.r.message))"
+Ok ($z.r.runningVersion -eq '1.0.2') "MineGeo 1.0.2 berjalan otomatis (dapat $($z.r.runningVersion))"
+Ok ((Get-Item $exe).VersionInfo.ProductVersion -like '1.0.2*') 'MineGeo.exe di folder yang sama sekarang 1.0.2'
+$e3 = Uninstall-Entries
+Ok ($e3.Count -eq 1 -and (Entry-Dir $e3[0]) -ieq $dir) "entri uninstall dibuat ulang untuk folder yang sama ($($e3.Count) entri)"
+Ok (@(Get-Content "$env:LOCALAPPDATA\MineGeo-Updater\updater.log" | Where-Object { $_ -match 'tidak ditemukan - lanjut tanpa cadangan registry' }).Count -ge 1) 'helper mencatat peringatan lalu lanjut (bukan gagal)'
+Ok ((Get-Content (Join-Path $ud 'e2e-marker.txt') -Raw).Trim() -eq 'data-pengguna-123') 'data pengguna (userData) tetap utuh'
 Start-Sleep 2
 Ok (@(Get-Process MineGeo -ErrorAction SilentlyContinue).Count -eq 0) 'tidak ada proses MineGeo tertinggal'
 

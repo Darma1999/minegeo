@@ -357,8 +357,19 @@ async function manualInstall() {
       if (h.sha256 !== R.sha256) { try { fs.unlinkSync(R.path); } catch { } P.ready = null; save(); throw new Error('Paket berubah sejak diverifikasi (SHA-256 tidak cocok) — dihapus, unduh ulang'); }
       log(`pasang manual: jalankan ${R.path}`);
       if (process.platform !== 'win32') { shell.showItemInFolder(R.path); return { ok: true, mode: 'folder', path: R.path }; }
-      const err = await shell.openPath(R.path);
-      if (err) throw new Error('Installer tidak dapat dibuka: ' + err);
+      // /D= : wizard langsung menawarkan folder MineGeo yang sedang dipakai (bukan folder bawaan), agar tidak
+      // terpasang dua kali bila entri uninstall Windows tidak menunjuk folder ini. /D= harus terakhir, tanpa kutip.
+      let started = false;
+      if (app.isPackaged) {
+        started = await new Promise((resolve) => {
+          try {
+            const ch = spawn(R.path, ['/D=' + installDir()], { detached: true, stdio: 'ignore', windowsVerbatimArguments: true });
+            ch.once('error', (e) => { log('pasang manual: installer tidak dapat dijalankan langsung (' + e.message + '), buka biasa'); resolve(false); });
+            ch.once('spawn', () => { ch.unref(); resolve(true); });
+          } catch (e) { resolve(false); }
+        });
+      }
+      if (!started) { const err = await shell.openPath(R.path); if (err) throw new Error('Installer tidak dapat dibuka: ' + err); }
       setTimeout(() => { if (quitFn) quitFn(); else app.exit(0); }, 1500);
       return { ok: true, mode: 'installer', path: R.path };
     }

@@ -1,3 +1,9 @@
+## MineGeo 6.8.2
+
+- **Perbaikan pembaruan in-app: "cadangan registry gagal (): Invalid key name".** Bila Windows tidak punya entri uninstall MineGeo untuk folder yang sedang dipakai (mis. setelah pasang ulang / pindah folder), updater dulu membatalkan pembaruan. Sekarang updater mencatat peringatan dan tetap memasang; installer menulis entri uninstall baru untuk folder itu. Bila pembaruan gagal dan dipulihkan, registry dikembalikan seperti semula.
+- Folder dibandingkan dalam bentuk lengkap (tidak gagal karena penulisan path yang berbeda), dan cadangan registry yang gagal tidak lagi membatalkan pembaruan.
+- **Pasang Manual** membuka wizard installer langsung di folder MineGeo yang sedang dipakai, sehingga tidak terpasang dua kali.
+
 ## MineGeo 6.8.1
 
 - **Pembaruan in-app lebih andal.** Perbaikan untuk galat *"MineGeo.exe tidak ditemukan setelah pemasangan — versi lama dipulihkan"*. Penyebabnya: installer bawaan menyalin berkas lewat folder TEMP, dan bila penyalinan terganggu (berkas sedang dipindai antivirus, disk TEMP penuh) installer tetap melapor berhasil walau MineGeo.exe tidak terpasang.

@@ -27,7 +27,7 @@ jobs:
           node-version: 20
           cache: npm
       - run: npm ci
-      - name: Build installer 1.0.0 dan 1.0.1
+      - name: Build installer 1.0.0, 1.0.1 dan 1.0.2
         shell: pwsh
         env:
           CSC_IDENTITY_AUTO_DISCOVERY: false
@@ -43,6 +43,11 @@ jobs:
           npm run dist
           if ($LASTEXITCODE) { exit 1 }
           Move-Item release\MineGeo-Setup-1.0.1.exe e2e\feed\
+          Remove-Item release -Recurse -Force
+          npm version 1.0.2 --no-git-tag-version
+          npm run dist
+          if ($LASTEXITCODE) { exit 1 }
+          Move-Item release\MineGeo-Setup-1.0.2.exe e2e\feed\
       - name: Periksa sintaks updater helper (Windows PowerShell 5.1)
         shell: powershell
         run: |
@@ -50,9 +55,9 @@ jobs:
           [void][System.Management.Automation.Language.Parser]::ParseFile("$pwd\updater\update-helper.ps1", [ref]$null, [ref]$errs)
           if ($errs) { $errs | ForEach-Object { "::error::$($_.Extent.StartLineNumber): $($_.Message)" }; exit 1 }
           'sintaks OK'
-      - name: Uji pembaruan 1.0.0 → 1.0.1 (+ rollback)
+      - name: Uji pembaruan 1.0.0 → 1.0.1 (+ rollback) → 1.0.2 (tanpa entri registry)
         shell: pwsh
-        run: ./tests/e2e/update-e2e.ps1 -Old e2e\old\MineGeo-Setup-1.0.0.exe -New e2e\feed\MineGeo-Setup-1.0.1.exe -Feed e2e\feed
+        run: ./tests/e2e/update-e2e.ps1 -Old e2e\old\MineGeo-Setup-1.0.0.exe -New e2e\feed\MineGeo-Setup-1.0.1.exe -New2 e2e\feed\MineGeo-Setup-1.0.2.exe -Feed e2e\feed
       - name: Log updater
         if: always()
         shell: pwsh

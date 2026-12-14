@@ -68,22 +68,43 @@ function Get-EntryDir($p) {
   try { return [IO.Path]::GetDirectoryName($f).TrimEnd('\') } catch { return $null }
 }
 # kunci uninstall NSIS milik folder instalasi ini (HKCU = per pengguna, HKLM = semua pengguna)
+function Norm-Dir([string]$d) {
+  if (-not $d) { return '' }
+  $d = $d.Trim().Trim('"')
+  try { $d = [IO.Path]::GetFullPath($d) } catch { }
+  return $d.TrimEnd('\')
+}
+# Mengembalikan @() bila tidak ada (pemanggil selalu membungkus dengan @(...)).
+# Catatan: dulu "return , $res" - dibungkus @() lagi oleh pemanggil, daftar KOSONG menjadi satu elemen kosong
+# sehingga reg export dipanggil dengan nama kunci kosong dan pembaruan gagal ("cadangan registry gagal ()").
 function Find-UninstallKeys {
   $res = @()
-  $dir = $job.installDir.TrimEnd('\')
+  $dir = Norm-Dir $job.installDir
   foreach ($hive in @('HKCU', 'HKLM')) {
     foreach ($base in @("${hive}:\Software\Microsoft\Windows\CurrentVersion\Uninstall", "${hive}:\Software\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall")) {
       if (-not (Test-Path $base)) { continue }
       foreach ($k in @(Get-ChildItem $base -ErrorAction SilentlyContinue)) {
         $p = Get-ItemProperty -LiteralPath $k.PSPath -ErrorAction SilentlyContinue
         if ($p) {
-          $loc = Get-EntryDir $p
+          $loc = Norm-Dir (Get-EntryDir $p)
           if ($loc -and $loc -ieq $dir) { $res += [pscustomobject]@{ Hive = $hive; Key = $k.Name; Leaf = $k.PSChildName; DisplayVersion = [string]$p.DisplayVersion } }
         }
       }
     }
   }
-  return , $res
+  return $res
+}
+# untuk catatan: semua entri uninstall MineGeo yang ada (folder mana yang terdaftar)
+function Get-AppUninstallEntries {
+  foreach ($hive in @('HKCU', 'HKLM')) {
+    foreach ($base in @("${hive}:\Software\Microsoft\Windows\CurrentVersion\Uninstall", "${hive}:\Software\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall")) {
+      if (-not (Test-Path $base)) { continue }
+      foreach ($k in @(Get-ChildItem $base -ErrorAction SilentlyContinue)) {
+        $p = Get-ItemProperty -LiteralPath $k.PSPath -ErrorAction SilentlyContinue
+        if ($p -and ([string]$p.DisplayName) -like 'MineGeo*') { "$($k.Name) versi $($p.DisplayVersion) folder $(Get-EntryDir $p)" }
+      }
+    }
+  }
 }
 function Restore-Backup {
   Set-Status 'rolling-back' 'Memulihkan versi sebelumnya dari cadangan...'
@@ -94,6 +115,13 @@ function Restore-Backup {
   foreach ($f in @(Get-ChildItem -LiteralPath $job.regBackupDir -Filter *.reg -ErrorAction SilentlyContinue)) {
     $r = Invoke-Native 'reg.exe' @('import', $f.FullName)
     if ($r.Code -ne 0) { Write-Log "peringatan: reg import $($f.Name) kode $($r.Code): $($r.Out)" } else { Write-Log "registry dipulihkan: $($f.Name)" }
+  }
+  if (Test-Path -LiteralPath (Join-Path $job.regBackupDir 'tanpa-entri.txt')) {
+    foreach ($k in @(Find-UninstallKeys | Where-Object { $_ -and $_.Key })) {
+      [void](Invoke-Native 'reg.exe' @('delete', [string]$k.Key, '/f'))
+      [void](Invoke-Native 'reg.exe' @('delete', "$($k.Hive)\Software\$($k.Leaf)", '/f'))
+      Write-Log "registry dikembalikan ke semula (tanpa entri): $($k.Key)"
+    }
   }
   Write-Log 'pemulihan selesai'
 }
@@ -142,7 +170,7 @@ function Invoke-InstallWithRollback {
   try {
     $hash = (Get-FileHash -LiteralPath $job.installer -Algorithm SHA256).Hash.ToLower()
     if ($hash -ne ([string]$job.installerSha256).ToLower()) { throw 'SHA-256 installer berubah sebelum dipasang' }
-    $keys = Find-UninstallKeys
+    $keys = @(Find-UninstallKeys)
     $mode = '/currentuser'
     if (@($keys | Where-Object { $_.Hive -eq 'HKLM' }).Count -gt 0) { $mode = '/allusers' }
     elseif (@($keys).Count -eq 0 -and $env:ProgramFiles -and $job.installDir.StartsWith($env:ProgramFiles, [StringComparison]::OrdinalIgnoreCase)) { $mode = '/allusers' }
@@ -172,7 +200,7 @@ function Invoke-InstallWithRollback {
         Start-Sleep -Seconds (5 * $try)
       }
     }
-    $after = Find-UninstallKeys
+    $after = @(Find-UninstallKeys)
     if (@($after).Count -gt 1) { Write-Log "peringatan: $(@($after).Count) entri uninstall untuk folder ini" }
     return 0
   } catch {
@@ -242,15 +270,22 @@ try {
   if (Test-Path -LiteralPath $job.regBackupDir) { Remove-Item -LiteralPath $job.regBackupDir -Recurse -Force }
   New-Item -ItemType Directory -Force -Path $job.regBackupDir | Out-Null
   $i = 0
-  foreach ($k in @(Find-UninstallKeys)) {
+  $keys = @(Find-UninstallKeys | Where-Object { $_ -and $_.Key })
+  foreach ($k in $keys) {
     $i++
-    $r = Invoke-Native 'reg.exe' @('export', $k.Key, (Join-Path $job.regBackupDir "uninstall$i.reg"), '/y')
-    if ($r.Code -ne 0) { throw "cadangan registry gagal ($($k.Key)): $($r.Out)" }
+    $r = Invoke-Native 'reg.exe' @('export', [string]$k.Key, (Join-Path $job.regBackupDir "uninstall$i.reg"), '/y')
+    if ($r.Code -ne 0) { Write-Log "peringatan: cadangan registry $($k.Key) gagal (kode $($r.Code)): $($r.Out)"; continue }
     $soft = "$($k.Hive)\Software\$($k.Leaf)"
     if ((Invoke-Native 'reg.exe' @('query', $soft)).Code -eq 0) { [void](Invoke-Native 'reg.exe' @('export', $soft, (Join-Path $job.regBackupDir "software$i.reg"), '/y')) }
     Write-Log "cadangan registry: $($k.Key) (versi $($k.DisplayVersion))"
   }
-  if ($i -eq 0) { Write-Log 'peringatan: kunci uninstall untuk folder ini tidak ditemukan' }
+  if ($i -eq 0) {
+    # MineGeo tetap bisa diperbarui: installer menulis entri uninstall baru untuk folder ini.
+    # Penanda: bila nanti dipulihkan, entri yang dibuat installer dihapus lagi (kembali seperti semula).
+    Write-Log "peringatan: entri uninstall untuk folder $($job.installDir) tidak ditemukan - lanjut tanpa cadangan registry"
+    foreach ($e in @(Get-AppUninstallEntries)) { Write-Log "  entri MineGeo terdaftar: $e" }
+    [IO.File]::WriteAllText((Join-Path $job.regBackupDir 'tanpa-entri.txt'), 'x')
+  }
   Remove-Item -LiteralPath $job.launchOkFile -Force -ErrorAction SilentlyContinue
   Remove-Item -LiteralPath (Join-Path $job.updaterDir 'installer.log') -Force -ErrorAction SilentlyContinue
 
