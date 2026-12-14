@@ -1,3 +1,18 @@
+## MineGeo 6.9.0
+
+- **Pengolah foto udara (ODM) di jendela terpisah.** Menu GIS & Citra → *Pengolah foto udara (ODM)* atau perintah `ODM`. Foto drone (JPG dengan GPS) diolah dengan OpenDroneMap menjadi ortofoto, DSM (permukaan), DTM (tanah), awan titik (LAZ) dan laporan kualitas (PDF).
+  - Komponen ODM 3.6.2 dipasang sekali dari dalam aplikasi: diunduh dari rilis resmi OpenDroneMap, diperiksa SHA-256, dipasang senyap untuk pengguna ini (tanpa hak admin) di folder terpisah dari MineGeo — pembaruan MineGeo tidak menyentuhnya. Butuh ±3,5 GB disk.
+  - Proyek baru: pilih folder foto (ringkasan jumlah foto, GPS, ketinggian, luas cakupan, zona UTM, peta sebaran), folder hasil, preset Cepat / Standar / Tinggi, DSM/DTM, resolusi, thread CPU, GCP opsional; perkiraan RAM & disk dengan peringatan.
+  - Progres per tahap, log ODM, saran perbaikan bila gagal (RAM / disk habis, foto tidak bertampalan, GCP, akses berkas), **Hentikan** dan **Lanjutkan dari tahap terakhir**.
+  - Hasil **dimasukkan ke jendela utama** dengan satu klik: ortofoto sebagai citra bergeoreferensi, DSM / DTM sebagai DTM (jarak grid bisa dipilih, bisa di-undo). Peringatan bila sistem koordinat hasil berbeda dengan proyek.
+- **Tidak saling mengganggu.** ODM berjalan sebagai proses sistem terpisah dengan prioritas di bawah normal:
+  - MineGeo tetap lancar dipakai selama pengolahan.
+  - Jendela Pengolah Foto Udara crash → dibuka ulang otomatis, ODM dan jendela utama tidak terpengaruh.
+  - Jendela utama MineGeo crash → ditawarkan muat ulang, ODM tetap berjalan.
+  - MineGeo ditutup saat ODM berjalan → ditanya: *biarkan berjalan di latar belakang* (ODM selesai sendiri, hasilnya tampil saat dibuka lagi) atau *hentikan pengolahan*.
+  - MineGeo mati mendadak → ODM tetap berjalan dan dipantau lagi saat MineGeo dibuka.
+  - ODM gagal / dihentikan paksa / PC mati → status *Gagal* / *Terputus* dengan tombol Lanjutkan; tahap yang sudah selesai tidak diulang.
+
 ## MineGeo 6.8.2
 
 - **Perbaikan pembaruan in-app: "cadangan registry gagal (): Invalid key name".** Bila Windows tidak punya entri uninstall MineGeo untuk folder yang sedang dipakai (mis. setelah pasang ulang / pindah folder), updater dulu membatalkan pembaruan. Sekarang updater mencatat peringatan dan tetap memasang; installer menulis entri uninstall baru untuk folder itu. Bila pembaruan gagal dan dipulihkan, registry dikembalikan seperti semula.
