@@ -2117,6 +2117,13 @@ sec('57. Pengolah foto udara (ODM): argumen preset, skrip job, log & progres, st
   // status
   const RS = OC.resolveStatus;
   checkTrue('Status: kode 0 selesai, kode 1 gagal, batal, pid hidup berjalan, pid mati terputus, belum mulai siap', RS({ exitCode: 0 }) === 'selesai' && RS({ exitCode: 1, pid: { pid: 1 }, alive: true }) === 'gagal' && RS({ exitCode: null, cancelled: true, pid: { pid: 1 } }) === 'dibatalkan' && RS({ exitCode: null, pid: { pid: 5 }, alive: true }) === 'berjalan' && RS({ exitCode: null, pid: { pid: 5 }, alive: false }) === 'terputus' && RS({ exitCode: null }) === 'siap' && RS({ preparing: true }) === 'menyiapkan');
+  // ODM 3.6.2 Windows (uji CI nyata): semua hasil tertulis, lalu odm_report gagal "OpenSfM stats are missing" → kode 1
+  const lf = (txt) => OC.createLogParser().push(txt).end().raw;
+  const REAL = ['[INFO]    Running odm_dem stage', '[INFO]    Finished odm_dem stage', '[INFO]    Running odm_orthophoto stage', '[INFO]    Finished odm_orthophoto stage', '[INFO]    Running odm_report stage',
+    '[WARNING] Cannot generate report, OpenSfM stats are missing', 'Traceback (most recent call last):', "AttributeError: 'NoneType' object has no attribute 'get'", '[MineGeo] selesai kode 1'].join('\r\n') + '\r\n';
+  const lr = lf(REAL);
+  checkTrue('Galat hanya di tahap laporan PDF sesudah ortofoto → selesai (dengan peringatan), bukan gagal', OC.lateStageFailure(lr) && RS({ exitCode: 1, late: OC.lateStageFailure(lr) }) === 'selesai' && /Laporan PDF/.test(OC.LATE_FAIL_NOTE));
+  checkTrue('Galat di tahap ortofoto / DSM / OpenSfM tetap gagal', !OC.lateStageFailure(lf('[INFO]    Running odm_dem stage\n[INFO]    Finished odm_dem stage\n[INFO]    Running odm_orthophoto stage\nTraceback (most recent call last):\n')) && !OC.lateStageFailure(lf('[INFO]    Running opensfm stage\n[ERROR]   x\n')) && !OC.lateStageFailure(lf('[INFO]    Running odm_report stage\n')) && RS({ exitCode: 1, late: false }) === 'gagal');
   checkTrue('Kode keluar dibaca dari "0\\r\\n" / "-1073741819 "', OC.parseExitCode('0\r\n') === 0 && OC.parseExitCode('-1073741819 ') === -1073741819 && OC.parseExitCode('') === null);
   checkTrue('Diagnosa: disk penuh & foto kurang', OC.diagnose(['OSError: [Errno 28] No space left on device']).length === 1 && /Ruang disk/.test(OC.diagnose(['[Errno 28]'])[0]) && /Foto tidak cukup/.test(OC.diagnose(['Not enough supported images in images'])[0]));
   const outs = OC.findOutputs((rel) => rel.endsWith('.tif') ? { size: 10 } : rel.endsWith('.pdf'));

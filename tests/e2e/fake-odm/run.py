@@ -63,8 +63,7 @@ def outputs(proj, args):
     tiff(os.path.join(proj, 'odm_orthophoto', 'odm_orthophoto.tif'), W, H, 4, 'B', rgba, (x0, px, y0, -px))
     os.makedirs(os.path.join(proj, 'odm_georeferencing'), exist_ok=True)
     with open(os.path.join(proj, 'odm_georeferencing', 'coords.txt'), 'w') as f: f.write('WGS84 UTM 51S\n538000 9935000\n')
-    os.makedirs(os.path.join(proj, 'odm_report'), exist_ok=True)
-    with open(os.path.join(proj, 'odm_report', 'report.pdf'), 'wb') as f: f.write(b'%PDF-1.4\n%fake\n')
+
 
 def main():
     a = sys.argv[1:]
@@ -104,7 +103,11 @@ def main():
             return 1
         if cfg.get('crash_at') == s:
             os._exit(139)
-        if s == 'odm_report': outputs(proj, a)
+        # seperti ODM asli: DEM & ortofoto ditulis sebelum tahap laporan; report.pdf di tahap odm_report
+        if s == 'odm_orthophoto': outputs(proj, a)
+        if s == 'odm_report':
+            os.makedirs(os.path.join(proj, 'odm_report'), exist_ok=True)
+            with open(os.path.join(proj, 'odm_report', 'report.pdf'), 'wb') as f: f.write(b'%PDF-1.4\n%fake\n')
         open(done, 'w').close(); os.remove(running)
         log('INFO', 'Finished %s stage' % s)
     log('INFO', 'ODM app finished - %s' % time.ctime())

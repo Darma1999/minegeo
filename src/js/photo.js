@@ -262,7 +262,7 @@ function projView(p) {
       ${pr.errors && pr.errors.length && p.status === 'gagal' ? `<pre class="pg-errlog" data-noi18n>${esc(pr.errors.slice(-6).join('\n'))}</pre>` : ''}`;
     actions = `<button class="btn primary" data-a="start">Lanjutkan dari tahap terakhir</button><button class="btn" data-a="fresh">Ulang dari awal</button>`;
   } else if (p.status === 'selesai') {
-    info = `<p class="pg-ok">✓ ${esc(p.progress && p.progress.images ? tr('Selesai — {n} foto terpakai.', { n: nf(p.progress.images) }) : tr('Selesai.'))}</p>`;
+    info = `<p class="pg-ok">✓ ${esc(p.progress && p.progress.images ? tr('Selesai — {n} foto terpakai.', { n: nf(p.progress.images) }) : tr('Selesai.'))}</p>${p.warn ? `<div class="pg-warn"><div>⚠ ${esc(tr(p.warn))}</div></div>` : ''}`;
     actions = `<button class="btn" data-a="fresh">Proses ulang</button>`;
   } else if (p.status === 'hilang') info = `<p class="pg-err">Folder proyek tidak ditemukan (dipindah / dihapus / drive tidak terhubung).</p>`;
   const o = p.opts || {};

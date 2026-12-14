@@ -5732,6 +5732,7 @@ export default {
   "Ringkas (laptop)": "Compact (laptop)",
   "Atur tampilan: seret & lepas tombol toolbar (urutan, pindah kelompok, kelompok sendiri / Favorit, buang & kembalikan), posisi toolbar atas / kiri / kanan / bawah / melayang, ukuran ikon, ikon + tulisan, toolbar satu baris + », panel pindah sisi kiri / kanan (seret judul panel), ruang kerja (simpan / pakai / ekspor / impor), kunci tata letak": "Customize interface: drag & drop toolbar buttons (order, move between groups, your own groups / Favorites, remove & restore), toolbar position top / left / right / bottom / floating, icon size, icons + text, single-row toolbar + », move panels to the left / right side (drag the panel title), workspaces (save / use / export / import), layout lock",
   // v6.9.0 — Pengolah Foto Udara (ODM)
+  "Laporan PDF ODM tidak dapat dibuat (galat di dalam ODM) — ortofoto, DSM/DTM dan awan titik lengkap dan bisa dipakai": "The ODM PDF report could not be created (an error inside ODM) — the orthophoto, DSM/DTM and point cloud are complete and usable",
   "Pengolah foto udara (ODM) — ortofoto, DSM & DTM dari foto drone (jendela terpisah)…": "Aerial photo processor (ODM) — orthophoto, DSM & DTM from drone photos (separate window)…",
   "Pengolah foto udara (ODM): ortofoto, DSM & DTM dari foto drone": "Aerial photo processor (ODM): orthophoto, DSM & DTM from drone photos",
   "Pengolah foto udara hanya di aplikasi desktop": "The aerial photo processor is only available in the desktop app",

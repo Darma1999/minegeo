@@ -139,7 +139,7 @@ try {
   const q = (f) => lat[Math.min(lat.length - 1, Math.floor(lat.length * f))];
   if (!isFake) console.log('log ODM (akhir):\n' + (s1.tail || []).slice(-25).join('\n'));
   ok('Jendela utama tetap responsif selama ODM memproses (jeda bingkai p95 < 1 dtk)', q(0.95) < 1000, `${lat.length} sampel · median ${q(0.5)} ms · p95 ${q(0.95)} ms · maks ${lat.at(-1)} ms · durasi ODM ${s1.startedAt ? ((Date.now() - Date.parse(s1.startedAt)) / 60000).toFixed(1) + ' mnt' : '?'}`);
-  ok('Proses normal selesai (foto disiapkan → ODM → hasil)', s1.status === 'selesai' && s1.outputs.some(o => o.kind === 'ortho') && s1.outputs.some(o => o.kind === 'dsm'), s1.outputs.map(o => o.kind).join(','));
+  ok('Proses normal selesai (foto disiapkan → ODM → hasil)', s1.status === 'selesai' && s1.outputs.some(o => o.kind === 'ortho') && s1.outputs.some(o => o.kind === 'dsm'), s1.outputs.map(o => o.kind).join(',') + (s1.warn ? ' · ' + s1.warn : ''));
   ok('Progres 100 % & semua tahap tercatat selesai', s1.progress.pct === 100 && s1.progress.done.includes('odm_orthophoto'));
   ok('Foto disiapkan dengan hard link (tanpa salinan ganda) bila satu drive', fs.readdirSync(path.join(s1.dir, 'images')).length === fs.readdirSync(PHOTOS).filter(f => /\.(jpe?g|tiff?)$/i.test(f)).length);
   // impor DSM lewat tombol di jendela foto
@@ -205,6 +205,12 @@ try {
     const log4 = fs.readFileSync(path.join(g2.dir, 'minegeo-job', 'odm.log'), 'utf8');
     ok('Lanjutkan dari tahap terakhir → selesai (tahap yang sudah selesai tidak diulang)', /Finished dataset stage[\s\S]*\[MineGeo\] mulai[\s\S]*Running dataset stage\S*\s*\S*\[INFO\]\s+Finished dataset stage/.test(log4.replace(/\x1b\[[0-9;]*m/g, '')) && g2.status === 'selesai');
 
+    // ===== 4b. ODM gagal di tahap laporan PDF (kasus nyata ODM 3.6.2 Windows) → hasil utama sah, status Selesai + peringatan =====
+    fakeCfg({ stage_sec: 0.2, fail_at: 'odm_report' });
+    const p4b = await newProject(pw, 'Uji_GagalLaporan');
+    const g4b = await waitStatus(pw, p4b, 'selesai');
+    ok('ODM gagal hanya di tahap laporan PDF → Selesai dengan peringatan, ortofoto & DSM bisa dipakai', g4b.status === 'selesai' && /Laporan PDF/.test(g4b.warn || '') && g4b.progress.pct === 100 && g4b.outputs.some(o => o.kind === 'ortho') && g4b.outputs.some(o => o.kind === 'dsm') && !g4b.outputs.some(o => o.kind === 'report'), `${g4b.status} · ${g4b.warn} · ${g4b.outputs.map(o => o.kind).join(',')}`);
+
     // ===== 5. proses ODM mati mendadak (dibunuh / PC mati) → terputus → lanjutkan =====
     fakeCfg({ stage_sec: 1.5 });
     const p5 = await newProject(pw, 'Uji_Putus');
@@ -233,6 +239,8 @@ try {
   const p7 = await newProject(pw, 'Uji_MatiPaksa');
   const r7 = await waitStatus(pw, p7, 'berjalan');
   const pid7 = pidOf(r7.dir);
+  // ODM asli: tunggu sampai log ODM sudah berisi tahap pertama (supaya ada progres yang harus dibaca ulang)
+  if (!isFake) await until(async () => (await proj(pw, p7)).progress.started, 180000, 'ODM mulai menulis log', 2000);
   const mainPid = app.process().pid;
   if (IS_WIN) { try { execFileSync('taskkill', ['/PID', String(mainPid), '/T', '/F']); } catch { } } else process.kill(mainPid, 'SIGKILL');
   await sleep(2500);
@@ -240,7 +248,7 @@ try {
   main = await launch();
   pw = await photoWin(main);
   const a7 = await proj(pw, p7);
-  ok('MineGeo dibuka lagi → job disambung kembali (status Sedang diproses + progres dari log)', a7.status === 'berjalan' && a7.progress.done.length >= 1, `${a7.status} ${a7.progress.pct} %`);
+  ok('MineGeo dibuka lagi → job disambung kembali (status Sedang diproses + progres dari log)', a7.status === 'berjalan' && (a7.progress.done.length >= 1 || (!isFake && a7.progress.started && a7.progress.lines > 0)), `${a7.status} ${a7.progress.pct} % · tahap ${a7.progress.stage || '-'} · ${a7.progress.lines} baris log`);
   await finishOrStop(pw, p7, 'Job yang disambung kembali selesai normal');
 
   // ===== 8. tutup MineGeo saat ODM berjalan: "Biarkan berjalan" =====

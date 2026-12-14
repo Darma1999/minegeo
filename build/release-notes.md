@@ -12,6 +12,7 @@
   - MineGeo ditutup saat ODM berjalan → ditanya: *biarkan berjalan di latar belakang* (ODM selesai sendiri, hasilnya tampil saat dibuka lagi) atau *hentikan pengolahan*.
   - MineGeo mati mendadak → ODM tetap berjalan dan dipantau lagi saat MineGeo dibuka.
   - ODM gagal / dihentikan paksa / PC mati → status *Gagal* / *Terputus* dengan tombol Lanjutkan; tahap yang sudah selesai tidak diulang.
+  - ODM berhenti dengan galat hanya di tahap laporan PDF (sesudah ortofoto, DSM/DTM dan awan titik selesai ditulis) → status *Selesai* dengan peringatan, hasil tetap bisa dipakai.
 
 ## MineGeo 6.8.2
 

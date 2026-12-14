@@ -168,14 +168,24 @@ function progressOf(s, opts = {}) {
 
 // ---------- status job ----------
 // f: { exitCode: null|number, cancelled: bool, pid: null|{pid}, alive: bool, preparing: bool }
+// f.late: lateStageFailure(log) — kode keluar ≠ 0 hanya karena tahap sesudah ortofoto
 function resolveStatus(f) {
   if (f.preparing) return 'menyiapkan';
-  if (f.exitCode !== null && f.exitCode !== undefined && f.exitCode !== '') return +f.exitCode === 0 ? 'selesai' : 'gagal';
+  if (f.exitCode !== null && f.exitCode !== undefined && f.exitCode !== '') return +f.exitCode === 0 || f.late ? 'selesai' : 'gagal';
   if (f.cancelled) return 'dibatalkan';
   if (f.pid && f.alive) return 'berjalan';
   if (f.pid) return 'terputus';
   return 'siap';
 }
+// ODM berhenti dengan galat SETELAH tahap ortofoto selesai (tahap laporan PDF / penyelesaian) → ortofoto, DSM/DTM &
+// awan titik sudah lengkap ditulis. Contoh nyata (ODM 3.6.2 Windows): odm_report gagal "OpenSfM stats are missing" →
+// AttributeError. Hasil utama tetap sah: status selesai dengan peringatan, bukan gagal.
+function lateStageFailure(s) {
+  if (!s || !s.stage || !s.done || !s.done.has('odm_orthophoto')) return false;
+  const i = STAGE_IDX[s.stage];
+  return i !== undefined && i > STAGE_IDX.odm_orthophoto && !s.done.has(s.stage);
+}
+const LATE_FAIL_NOTE = 'Laporan PDF ODM tidak dapat dibuat (galat di dalam ODM) — ortofoto, DSM/DTM dan awan titik lengkap dan bisa dipakai';
 const STATUS_LABEL = { menyiapkan: 'Menyiapkan foto…', siap: 'Siap diproses', berjalan: 'Sedang diproses', selesai: 'Selesai', gagal: 'Gagal', dibatalkan: 'Dihentikan', terputus: 'Terputus' };
 function parseExitCode(text) { const m = /-?\d+/.exec(String(text || '')); return m ? +m[0] : null; }
 
@@ -344,6 +354,6 @@ function demStep(validPixels, maxPts) { return Math.max(1, Math.ceil(Math.sqrt(M
 
 module.exports = {
   ODM_PKG, STAGES, PRESETS, QUALITY, safeName, buildArgs, batArg, shArg, JOB_FILES, jobScriptWin, jobScriptSh,
-  createLogParser, progressOf, resolveStatus, STATUS_LABEL, parseExitCode, diagnose, OUTPUTS, findOutputs,
+  createLogParser, progressOf, resolveStatus, lateStageFailure, LATE_FAIL_NOTE, STATUS_LABEL, parseExitCode, diagnose, OUTPUTS, findOutputs,
   parseSrsHeader, utmFromEpsg, parseGcp, summarizePhotos, hullArea, estimateNeeds, demToTin, demStep
 };

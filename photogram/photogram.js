@@ -389,10 +389,13 @@ async function refresh(p) {
     if (r.verified === null || r.verifiedPid !== info.pid) { r.verified = await verifyPid(info); r.verifiedPid = info.pid; }
     alive = r.verified && pidAlive(info.pid);
   }
-  let status = OC.resolveStatus({ exitCode: exitT === null ? null : OC.parseExitCode(exitT), cancelled, pid: info, alive, preparing: !!(r.prep && r.prep.active) });
-  if (status === 'siap' && !job.prepared) status = 'belumsiap';
   await tailLog(p, r);
+  const code = exitT === null ? null : OC.parseExitCode(exitT);
+  const late = code !== null && code !== 0 && OC.lateStageFailure(r.parser.raw);
+  let status = OC.resolveStatus({ exitCode: code, late, cancelled, pid: info, alive, preparing: !!(r.prep && r.prep.active) });
+  if (status === 'siap' && !job.prepared) status = 'belumsiap';
   const prog = r.parser.state();
+  if (late) { prog.pct = 100; prog.finished = true; }
   const prev = r.last; r.last = status;
   const outputs = (status === 'selesai' || status === 'gagal' || status === 'dibatalkan' || status === 'terputus') ? await listOutputs(p) : [];
   if (prev === 'berjalan' && (status === 'selesai' || status === 'gagal') && !r.notified) { r.notified = true; notifyDone(p, status); }
@@ -401,7 +404,7 @@ async function refresh(p) {
     id: p.id, name: p.name, dir: p.dir, root: p.root, created: p.created, status, statusLabel: OC.STATUS_LABEL[status] || (status === 'belumsiap' ? 'Persiapan foto belum selesai' : status),
     photos: job.photos.length, bytes: job.bytes, opts: job.opts, gcp: !!job.gcp, prep: r.prep ? { done: r.prep.done, total: r.prep.total, error: r.prep.error, active: r.prep.active, linked: r.prep.linked } : null,
     startError: r.startError || '', pid: info && info.pid, startedAt: lastRun && lastRun.start, runs: job.runs.length,
-    progress: prog, hints: status === 'gagal' || status === 'terputus' ? OC.diagnose(r.parser.raw.tail) : [], tail: r.parser.raw.tail.slice(-80), outputs
+    progress: prog, warn: late ? OC.LATE_FAIL_NOTE : '', hints: status === 'gagal' || status === 'terputus' ? OC.diagnose(r.parser.raw.tail) : [], tail: r.parser.raw.tail.slice(-80), outputs
   };
 }
 async function listOutputs(p) {
