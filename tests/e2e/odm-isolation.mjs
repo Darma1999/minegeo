@@ -138,6 +138,7 @@ try {
   lat.sort((a, b) => a - b);
   const q = (f) => lat[Math.min(lat.length - 1, Math.floor(lat.length * f))];
   if (!isFake) console.log('log ODM (akhir):\n' + (s1.tail || []).slice(-25).join('\n'));
+  if (!isFake) console.log('INFO laporan PDF ODM: ' + (s1.outputs.some(o => o.kind === 'report') ? 'dibuat' : 'TIDAK dibuat') + (s1.warn ? ' · ' + s1.warn : ''));
   ok('Jendela utama tetap responsif selama ODM memproses (jeda bingkai p95 < 1 dtk)', q(0.95) < 1000, `${lat.length} sampel · median ${q(0.5)} ms · p95 ${q(0.95)} ms · maks ${lat.at(-1)} ms · durasi ODM ${s1.startedAt ? ((Date.now() - Date.parse(s1.startedAt)) / 60000).toFixed(1) + ' mnt' : '?'}`);
   ok('Proses normal selesai (foto disiapkan → ODM → hasil)', s1.status === 'selesai' && s1.outputs.some(o => o.kind === 'ortho') && s1.outputs.some(o => o.kind === 'dsm'), s1.outputs.map(o => o.kind).join(',') + (s1.warn ? ' · ' + s1.warn : ''));
   ok('Progres 100 % & semua tahap tercatat selesai', s1.progress.pct === 100 && s1.progress.done.includes('odm_orthophoto'));

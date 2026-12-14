@@ -87,6 +87,9 @@ function jobScriptWin({ odmDir, args, pycache }) {
     'setlocal',
     'cd /d "%~dp0"',
     'set "ODMDONTSETPYCACHE=1"',
+    // matplotlib tanpa layar: backend bawaan tkagg membuat "compute_statistics" OpenSfM gagal pada proses latar
+    // (uji CI ODM 3.6.2) → statistik hilang → laporan PDF ODM gagal. Agg hanya menulis gambar ke berkas.
+    'set "MPLBACKEND=Agg"',
     pycache ? `set "PYTHONPYCACHEPREFIX=${String(pycache).replace(/%/g, '%%')}"` : 'rem',
     'if exist "exitcode.tmp" del /q "exitcode.tmp"',
     '>>"odm.log" echo [MineGeo] mulai %DATE% %TIME%',
@@ -107,6 +110,7 @@ function jobScriptSh({ odmDir, args, python = 'python3' }) {
     '#!/bin/sh',
     'cd "$(dirname "$0")"',
     'rm -f exitcode.tmp',
+    'export MPLBACKEND=Agg',
     'echo "[MineGeo] mulai $(date)" >> odm.log',
     `nice -n 10 ${shArg(python)} ${shArg(od + '/run.py')} ${args.map(shArg).join(' ')} >> odm.log 2>&1`,
     'RC=$?',

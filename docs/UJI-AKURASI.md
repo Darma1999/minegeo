@@ -1,6 +1,6 @@
 # Laporan uji akurasi MineGeo
 
-Tanggal: 2026-12-14 • 810/810 uji lulus
+Tanggal: 2026-12-14 • 811/811 uji lulus
 
 Setiap uji membandingkan hasil MineGeo dengan nilai teoretis yang diketahui pasti (rumus geometri, bidang analitik, nilai referensi UTM). Koordinat uji memakai angka UTM besar (E 538.000, N 9.935.000) untuk memastikan tidak ada kehilangan presisi.
 
@@ -48,7 +48,7 @@ Setiap uji membandingkan hasil MineGeo dengan nilai teoretis yang diketahui past
 | Penyederhanaan 5 cm: vertex berkurang, bentuk menyimpang < 5 cm | benar 208 → 64 | benar 208 → 64 | 0.0e+0 | 0 | ✅ lulus |
 | Batas polygon: kontur tertutup terpotong jadi 1 busur di dalam batas | benar 1 | benar 1 | 0.0e+0 | 0 | ✅ lulus |
 | Panjang busur setengah lingkaran r 20 m | 62.8318530718 m | 62.8224029779 m | 9.5e-3 | 0.5 | ✅ lulus |
-| Kontur 500 rb segitiga, 99 level < 4 dtk (0.46 dtk) | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| Kontur 500 rb segitiga, 99 level < 4 dtk (0.40 dtk) | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
 
 ## 4. Volume (metode eksak segitiga TIN)
 
@@ -1073,6 +1073,7 @@ Setiap uji membandingkan hasil MineGeo dengan nilai teoretis yang diketahui past
 | Argumen cmd: kutip untuk spasi, % digandakan, \ akhir digandakan | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
 | Argumen dengan tanda kutip ditolak | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
 | Skrip job Windows: win32env, prioritas di bawah normal, kode keluar lewat berkas sementara, tanpa run.bat | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| Skrip job: matplotlib tanpa layar (MPLBACKEND=Agg) agar statistik & laporan PDF ODM dapat dibuat di proses latar | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
 | Skrip job sh: argumen dikutip tunggal (termasuk kutip di dalam) | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
 | Log: tahap berjalan opensfm, 3 tahap selesai, 87 foto, 1 peringatan | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
 | Progres saat opensfm (bobot tahap 1–3 + 40 % opensfm) | 15.1 % | 15.1 % | 0.0e+0 | 0.05 | ✅ lulus |

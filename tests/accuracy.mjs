@@ -2094,6 +2094,7 @@ sec('57. Pengolah foto udara (ODM): argumen preset, skrip job, log & progres, st
   checkTrue('Argumen dengan tanda kutip ditolak', thr2);
   const ws = OC.jobScriptWin({ odmDir: 'C:\\Users\\Budi Santoso\\AppData\\Local\\MineGeo-ODM\\odm-3.6.2', args: a, pycache: 'C:\\x\\pycache' });
   checkTrue('Skrip job Windows: win32env, prioritas di bawah normal, kode keluar lewat berkas sementara, tanpa run.bat', /call "C:\\Users\\Budi Santoso\\AppData\\Local\\MineGeo-ODM\\odm-3\.6\.2\\win32env\.bat"/.test(ws) && /start "" \/b \/wait \/belownormal python -X utf8 /.test(ws) && ws.includes('move /y "exitcode.tmp" "exitcode.txt"') && !/run\.bat/.test(ws) && ws.includes('\r\n'));
+  checkTrue('Skrip job: matplotlib tanpa layar (MPLBACKEND=Agg) agar statistik & laporan PDF ODM dapat dibuat di proses latar', /set "MPLBACKEND=Agg"/.test(ws) && /export MPLBACKEND=Agg/.test(OC.jobScriptSh({ odmDir: '/o', args: ['n'] })));
   const sh = OC.jobScriptSh({ odmDir: "/opt/o'dm", args: ['--project-path', '/p q', 'n'] });
   checkTrue('Skrip job sh: argumen dikutip tunggal (termasuk kutip di dalam)', sh.includes(`'/opt/o'\\''dm/run.py' '--project-path' '/p q' 'n'`) && sh.includes('mv -f exitcode.tmp exitcode.txt'));
 
