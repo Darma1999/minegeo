@@ -56,7 +56,8 @@ async function validateOdmDir(dir) {
   if (!dir) return { ok: false, error: 'Folder ODM belum dipilih' };
   const need = IS_WIN ? ['run.py', 'win32env.bat'] : ['run.py'];
   for (const f of need) if (!(await exists(path.join(dir, f)))) return { ok: false, error: `Folder ini bukan instalasi ODM (${f} tidak ada)` };
-  if (IS_WIN && !(await exists(path.join(dir, '.pixi', 'envs', 'gpu-prod', 'python.exe')))) return { ok: false, error: 'Instalasi ODM tidak lengkap (lingkungan Python ODM tidak ada) — pasang ulang' };
+  // ODM 3.6.x: Python 3.12 disalin installer ke venv\Scripts (lihat innosetup.iss & win32env.bat ODM)
+  if (IS_WIN && !(await exists(path.join(dir, 'venv', 'Scripts', 'python.exe')))) return { ok: false, error: 'Instalasi ODM tidak lengkap (lingkungan Python ODM tidak ada) — pasang ulang' };
   const v = ((await readText(path.join(dir, 'VERSION'))) || '').split(/\r?\n/)[0].trim();
   return { ok: true, version: v || '?' };
 }

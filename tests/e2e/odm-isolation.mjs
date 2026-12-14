@@ -25,8 +25,8 @@ const INSTALL = process.argv.includes('--install');  // Windows: pasang ODM lewa
 if (IS_WIN && isFake) {
   // ODM tiruan di Windows: win32env.bat kosong + penanda lingkungan Python (python dari PATH yang dipakai)
   fs.writeFileSync(path.join(FAKE, 'win32env.bat'), '@echo off\r\n');
-  fs.mkdirSync(path.join(FAKE, '.pixi', 'envs', 'gpu-prod'), { recursive: true });
-  fs.writeFileSync(path.join(FAKE, '.pixi', 'envs', 'gpu-prod', 'python.exe'), '');
+  fs.mkdirSync(path.join(FAKE, 'venv', 'Scripts'), { recursive: true });
+  fs.writeFileSync(path.join(FAKE, 'venv', 'Scripts', 'python.exe'), '');
 }
 const T = fs.mkdtempSync(path.join(os.tmpdir(), 'mg-odm-'));
 const OUT = arg('--out', path.join(T, 'laporan'));
@@ -116,7 +116,9 @@ try {
     const st = await pw.evaluate(() => window.mg.pg.odmInstall());
     if (st && st.ok === false) throw new Error('pasang ODM: ' + st.error);
     const fin = await until(async () => { const o = (await get()).odm; return (o.installed && o.testOut) || o.inst.state === 'failed' ? o : null; }, 75 * 60000, 'pasang ODM', 3000);
-    ok('ODM diunduh dari rilis resmi, SHA-256 cocok, dipasang senyap tanpa admin & lolos uji', fin.installed && /ODM \d/.test(fin.testOut || ''), `${((Date.now() - t0) / 60000).toFixed(1)} mnt · ${fin.dir} · ${fin.testOut || fin.inst.error}`);
+    const instOk = fin.installed && /ODM \d/.test(fin.testOut || '');
+    ok('ODM diunduh dari rilis resmi, SHA-256 cocok, dipasang senyap tanpa admin & lolos uji', instOk, `${((Date.now() - t0) / 60000).toFixed(1)} mnt · ${fin.dir} · ${fin.testOut || fin.inst.error}`);
+    if (!instOk) throw new Error('ODM gagal dipasang — skenario berikutnya dilewati');
   } else {
     const use = await pw.evaluate((d) => window.mg.pg.odmUse(d), ODM);
     ok('ODM dikenali & diuji (run.py --version)', use && use.installed && /ODM \d/.test(use.testOut || ''), use && (use.testOut || use.error || (use.inst && use.inst.error)));
@@ -124,10 +126,14 @@ try {
 
   // ===== 1. proses normal + impor ke jendela utama =====
   const p1 = await newProject(pw, 'Uji_Normal');
-  const lat = [];
+  const lat = [], t1 = Date.now();
   const s1 = await until(async () => {
     const t0 = Date.now(); await main.evaluate(() => new Promise(r => requestAnimationFrame(() => r(1)))); lat.push(Date.now() - t0);
-    const p = await proj(pw, p1); return p && ['selesai', 'gagal'].includes(p.status) ? p : null;
+    const p = await proj(pw, p1); if (!p) return null;
+    if (['selesai', 'gagal'].includes(p.status)) return p;
+    // ODM tidak pernah mulai / berhenti tanpa kode (mis. komponen tidak lengkap) → jangan menunggu berjam-jam
+    if (!['menyiapkan', 'berjalan', 'belumsiap', 'siap'].includes(p.status) || (Date.now() - t1 > 180000 && ['belumsiap', 'siap'].includes(p.status))) return p;
+    return null;
   }, isFake ? 90000 : 3 * 3600000, 'proyek 1 selesai', 2000);
   lat.sort((a, b) => a - b);
   const q = (f) => lat[Math.min(lat.length - 1, Math.floor(lat.length * f))];
