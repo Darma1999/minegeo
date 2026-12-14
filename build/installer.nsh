@@ -2,51 +2,34 @@
 #
 # Masalah yang diperbaiki: installer bawaan electron-builder mengekstrak aplikasi ke folder TEMP lalu menyalinnya ke
 # folder program. Bila penyalinan gagal (berkas sedang dipindai / dikunci antivirus, disk TEMP penuh), mode senyap
-# (/S, dipakai pembaruan in-app) memilih "ekstrak langsung dan abaikan galat" lalu tetap keluar dengan kode 0 —
+# (/S, dipakai pembaruan in-app) memilih "ekstrak langsung dan abaikan galat" lalu tetap keluar dengan kode 0 -
 # MineGeo.exe bisa tidak terpasang padahal installer melapor berhasil.
 #
 # Di sini, sesudah semua berkas dipasang, installer memeriksa berkas inti aplikasi. Bila ada yang hilang:
 # kosongkan sisa ekstrak TEMP (membebaskan ruang), tunggu sebentar (pemindaian antivirus selesai), ekstrak ulang
-# langsung ke folder program, periksa lagi — sampai 6 kali. Bila tetap hilang, installer keluar dengan kode 3
+# langsung ke folder program, periksa lagi - sampai 6 kali. Bila tetap hilang, installer keluar dengan kode 3
 # (updater lalu memulihkan versi lama) dan mencatat sebabnya. Catatan: %LOCALAPPDATA%\MineGeo-Updater\installer.log
 #
-# Bagian ini hanya untuk installer (tidak untuk uninstaller) — -WX membuat variabel / fungsi tak terpakai jadi galat.
+# Catatan teknis: makensis dijalankan dengan -WX (peringatan = galat) dan berkas ini juga dibaca saat membuat
+# uninstaller. Karena itu semuanya berupa macro (variabel dideklarasikan di dalam macro dengan Var /GLOBAL), jadi
+# tidak ada fungsi / variabel tak terpakai. Pakai ${PRODUCT_FILENAME} (define baris perintah), bukan
+# ${APP_EXECUTABLE_FILENAME} yang baru didefinisikan sesudah berkas ini dibaca.
 
-!ifndef BUILD_UNINSTALLER
 !include LogicLib.nsh
 !include FileFunc.nsh
 
-Var mgMissing
-Var mgTry
-Var mgLog
-
-# tulis satu baris ke installer.log (nilai di atas stack)
-Function mgLogLine
-  Exch $0
-  Push $1
-  Push $2
-  Push $3
-  Push $4
-  Push $5
-  Push $6
-  Push $7
-  ${GetTime} "" "L" $1 $2 $3 $4 $5 $6 $7
+# tulis satu baris ke installer.log
+!macro mgLog TEXT
+  Push $R9
   ClearErrors
-  FileOpen $4 "$mgLog" a
+  FileOpen $R9 "$mgLogFile" a
   ${IfNot} ${Errors}
-    FileSeek $4 0 END
-    FileWrite $4 "$3-$2-$1 $5:$6:$7 [installer ${VERSION}] $0$\r$\n"
-    FileClose $4
+    FileSeek $R9 0 END
+    FileWrite $R9 "[installer ${VERSION}] ${TEXT}$\r$\n"
+    FileClose $R9
   ${EndIf}
-  Pop $7
-  Pop $6
-  Pop $5
-  Pop $4
-  Pop $3
-  Pop $2
-  Pop $1
-  Pop $0
-FunctionEnd
+  Pop $R9
+!macroend
 
 !macro mgCheck REL
   ${IfNot} ${FileExists} "$INSTDIR\${REL}"
@@ -54,85 +37,62 @@ FunctionEnd
   ${EndIf}
 !macroend
 
-# berkas inti Electron + aplikasi; daftar yang hilang -> $mgMissing ("" = lengkap)
-Function mgCheckFiles
-  StrCpy $mgMissing ""
-  !insertmacro mgCheck "${APP_EXECUTABLE_FILENAME}"
-  !insertmacro mgCheck "resources\app.asar"
-  !insertmacro mgCheck "ffmpeg.dll"
-  !insertmacro mgCheck "icudtl.dat"
-  !insertmacro mgCheck "resources.pak"
-  !insertmacro mgCheck "v8_context_snapshot.bin"
-  !insertmacro mgCheck "libEGL.dll"
-  !insertmacro mgCheck "libGLESv2.dll"
-  !insertmacro mgCheck "locales\en-US.pak"
-FunctionEnd
-
-# ruang kosong (MB) folder program & folder TEMP, untuk catatan
-Function mgLogSpace
-  Push $0
-  Push $1
-  StrCpy $1 $INSTDIR 3
-  ${DriveSpace} "$1" "/D=F /S=M" $0
-  Push "ruang kosong $1 = $0 MB"
-  Call mgLogLine
-  StrCpy $1 $PLUGINSDIR 3
-  ${DriveSpace} "$1" "/D=F /S=M" $0
-  Push "ruang kosong TEMP $1 = $0 MB"
-  Call mgLogLine
-  Pop $1
-  Pop $0
-FunctionEnd
-
-# ekstrak ulang paket aplikasi langsung ke folder program
-Function mgReExtract
-  RMDir /r "$PLUGINSDIR\7z-out"
-  SetOutPath $INSTDIR
-  ${If} ${FileExists} "$PLUGINSDIR\app-64.7z"
-    Nsis7z::Extract "$PLUGINSDIR\app-64.7z"
-  ${ElseIf} ${FileExists} "$PLUGINSDIR\app-arm64.7z"
-    Nsis7z::Extract "$PLUGINSDIR\app-arm64.7z"
-  ${ElseIf} ${FileExists} "$PLUGINSDIR\app-32.7z"
-    Nsis7z::Extract "$PLUGINSDIR\app-32.7z"
-  ${Else}
-    Push "paket aplikasi tidak ada di $PLUGINSDIR"
-    Call mgLogLine
-  ${EndIf}
-FunctionEnd
-
 !macro customInstall
-  ExpandEnvStrings $mgLog "%LOCALAPPDATA%\MineGeo-Updater"
-  CreateDirectory "$mgLog"
-  StrCpy $mgLog "$mgLog\installer.log"
+  Var /GLOBAL mgMissing
+  Var /GLOBAL mgTry
+  Var /GLOBAL mgLogFile
+  Var /GLOBAL mgFree
+  Var /GLOBAL mgDrive
+  ExpandEnvStrings $mgLogFile "%LOCALAPPDATA%\MineGeo-Updater"
+  CreateDirectory "$mgLogFile"
+  StrCpy $mgLogFile "$mgLogFile\installer.log"
   StrCpy $mgTry 0
-  Push "pasang ke $INSTDIR"
-  Call mgLogLine
+  !insertmacro mgLog "pasang ke $INSTDIR"
   mgVerifyLoop:
-    Call mgCheckFiles
+    # berkas inti Electron + aplikasi
+    StrCpy $mgMissing ""
+    !insertmacro mgCheck "${PRODUCT_FILENAME}.exe"
+    !insertmacro mgCheck "resources\app.asar"
+    !insertmacro mgCheck "ffmpeg.dll"
+    !insertmacro mgCheck "icudtl.dat"
+    !insertmacro mgCheck "resources.pak"
+    !insertmacro mgCheck "v8_context_snapshot.bin"
+    !insertmacro mgCheck "libEGL.dll"
+    !insertmacro mgCheck "libGLESv2.dll"
+    !insertmacro mgCheck "locales\en-US.pak"
     ${If} $mgMissing == ""
-      Push "periksa berkas: lengkap (ekstrak ulang $mgTry kali)"
-      Call mgLogLine
+      !insertmacro mgLog "periksa berkas: lengkap (ekstrak ulang $mgTry kali)"
       Goto mgVerifyDone
     ${EndIf}
-    Push "berkas hilang setelah pemasangan:$mgMissing"
-    Call mgLogLine
-    Call mgLogSpace
+    !insertmacro mgLog "berkas hilang setelah pemasangan:$mgMissing"
+    StrCpy $mgDrive $INSTDIR 3
+    ${DriveSpace} "$mgDrive" "/D=F /S=M" $mgFree
+    !insertmacro mgLog "ruang kosong folder program $mgDrive = $mgFree MB"
+    StrCpy $mgDrive $PLUGINSDIR 3
+    ${DriveSpace} "$mgDrive" "/D=F /S=M" $mgFree
+    !insertmacro mgLog "ruang kosong TEMP $mgDrive = $mgFree MB"
     ${If} $mgTry >= 6
-      Push "GAGAL: berkas tetap hilang setelah $mgTry kali ekstrak ulang"
-      Call mgLogLine
+      !insertmacro mgLog "GAGAL: berkas tetap hilang setelah $mgTry kali ekstrak ulang"
       MessageBox MB_OK|MB_ICONSTOP "MineGeo tidak dapat dipasang lengkap: berkas$mgMissing tidak dapat ditulis ke $INSTDIR.$\r$\nPeriksa ruang disk dan antivirus, lalu coba lagi." /SD IDOK
       SetErrorLevel 3
       Quit
     ${EndIf}
     IntOp $mgTry $mgTry + 1
-    Push $0
-    IntOp $0 $mgTry * 2000
-    Sleep $0
-    Pop $0
-    Push "ekstrak ulang ke folder program (percobaan $mgTry)"
-    Call mgLogLine
-    Call mgReExtract
+    IntOp $mgFree $mgTry * 2000
+    Sleep $mgFree
+    !insertmacro mgLog "ekstrak ulang ke folder program (percobaan $mgTry)"
+    # sisa ekstrak di TEMP dibuang dulu (bisa jadi penyebabnya: disk penuh), lalu ekstrak langsung ke folder program
+    RMDir /r "$PLUGINSDIR\7z-out"
+    SetOutPath $INSTDIR
+    ${If} ${FileExists} "$PLUGINSDIR\app-64.7z"
+      Nsis7z::Extract "$PLUGINSDIR\app-64.7z"
+    ${ElseIf} ${FileExists} "$PLUGINSDIR\app-arm64.7z"
+      Nsis7z::Extract "$PLUGINSDIR\app-arm64.7z"
+    ${ElseIf} ${FileExists} "$PLUGINSDIR\app-32.7z"
+      Nsis7z::Extract "$PLUGINSDIR\app-32.7z"
+    ${Else}
+      !insertmacro mgLog "paket aplikasi tidak ada di $PLUGINSDIR"
+    ${EndIf}
     Goto mgVerifyLoop
   mgVerifyDone:
 !macroend
-!endif
