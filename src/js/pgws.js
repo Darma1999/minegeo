@@ -186,7 +186,7 @@ export function createWorkspace(host, ctx) {
     W.files = f;
     const rf = f.topo || f.recon;
     const rk = rf ? rf.mtime + ':' + rf.size : '';
-    if (rk !== W.reconKey) { W.reconKey = rk; if (rk) await loadRecon(); else { W.recon = null; positions(); refreshViews(); } }
+    if (rk !== W.reconKey) { W.reconKey = rk; if (rk) { W.reconP = loadRecon(); await W.reconP; } else { W.recon = null; positions(); refreshViews(); } }
     const dk = f.dense ? f.dense.mtime + ':' + f.dense.size : '';
     if (dk !== W.denseKey) { W.denseKey = dk; W.dense = null; if (dk && W.show.dense) loadDense(); else if (model) model.setPoints('dense', null); }
     for (const k of ['ortho', 'dsm', 'dtm']) { const key = f[k] ? f[k].mtime + ':' + f[k].size : ''; if (key !== W.layerKey[k]) { W.layerKey[k] = key; if (W.layers[k] && W.layers[k].bmp) W.layers[k].bmp.close(); W.layers[k] = null; } }
@@ -213,6 +213,8 @@ export function createWorkspace(host, ctx) {
     if (!W.files.dense || W.denseLoading) return;
     W.denseLoading = true; busy(tr('Memuat awan titik rapat…'));
     try {
+      // tunggu rekonstruksi selesai dimuat: W.ref (titik acuan ENU) baru benar sesudahnya — dulu Z awan titik bisa meleset ±50 m
+      if (W.reconP) await W.reconP;
       const u8 = await pg.readBin(W.files.dense.path, 1.5e9);
       if (!u8 || u8.ok === false) throw new Error(u8 && u8.error);
       const h = OC.parsePlyHeader(u8), r = OC.plyPoints(u8, h, 1.5e6);

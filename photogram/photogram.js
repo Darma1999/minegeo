@@ -381,7 +381,14 @@ async function addExisting(dir) {
 }
 
 // baca status job dari berkas + ekor log (bertahap) → ringkasan untuk jendela foto
-async function tailLog(p, r) {
+// berurutan per proyek: dua pembacaan bersamaan (poll + panggilan IPC) dulu memajukan r.off dua kali
+// → baris log terlewat (mis. "Running odm_report stage") → status macet di Gagal
+function tailLog(p, r) {
+  const run = (r.tailQ || Promise.resolve()).then(() => tailLogNow(p, r));
+  r.tailQ = run.catch(() => {});
+  return run;
+}
+async function tailLogNow(p, r) {
   const f = jobPath(p, OC.JOB_FILES.log);
   const st = await exists(f); if (!st) return;
   if (st.size < r.off) { r.parser = OC.createLogParser(); r.off = 0; }
