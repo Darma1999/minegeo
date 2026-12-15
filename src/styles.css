@@ -1366,3 +1366,11 @@ td.st-al { color: #60a5fa; } td.st-na { color: #fb7185; }
 .ws-refsum { max-width: 360px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .pg-out tr.pg-orig td { opacity: .75; }
 @media (max-width: 900px) { .pr-grid { grid-template-columns: 1fr; } .pr-hint { margin-left: 0; } }
+
+/* Pengolah Foto Udara: ekspor hasil */
+.pg-outh { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.modal.xwide:has(.pe-dlg) { width: min(900px, calc(100vw - 24px)); }
+.pe-dir { display: flex; gap: 6px; } .pe-dir input { flex: 1; min-width: 0; }
+.pe-tab { width: 100%; } .pe-tab select { max-width: 240px; width: 100%; } .pe-tab tr.pe-off td:not(:first-child) { opacity: .45; }
+.pe-name { word-break: break-all; max-width: 220px; }
+.pe-files { max-height: 40vh; overflow: auto; margin: 4px 0; padding-left: 18px; }

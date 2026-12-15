@@ -2426,6 +2426,32 @@ sec('59. Sistem koordinat & geoid ODM: CRS Indonesia (UTM / SRGI2013 / DGN95 / T
   checkTrue('Deteksi jenis tinggi EXIF: titik terbang ≈ tanah + N → ellipsoid; ≈ tanah → MSL', dh.guess === 'ellipsoid' && dm.guess === 'msl' && CR.detectCamHeight({ photos: [], groundH: 1, N: 50 }) === null);
 }
 
+sec('60. Ekspor hasil ODM ke folder pilihan: rencana berkas (sumber hasil MineGeo / asli ODM, format, nama aman, world file, jarak titik DEM)');
+{
+  const OC = createRequire(import.meta.url)('../photogram/odmcore.js');
+  const outs = [
+    { kind: 'ortho', path: '/p/minegeo-crs/odm_orthophoto.tif', converted: true, crsName: 'DGN95 / TM-3 zona 51.1' },
+    { kind: 'dsm', path: '/p/minegeo-crs/dsm.tif', converted: true },
+    { kind: 'ortho-odm', path: '/p/odm_orthophoto/odm_orthophoto.tif', original: true },
+    { kind: 'dsm-odm', path: '/p/odm_dem/dsm.tif', original: true },
+    { kind: 'dtm', path: '/p/odm_dem/dtm.tif' },
+    { kind: 'laz', path: '/p/odm_georeferencing/odm_georeferenced_model.laz' },
+    { kind: 'report', path: '/p/odm_report/report.pdf' },
+    { kind: 'model', path: '/p/odm_texturing/odm_textured_model_geo.obj' }
+  ];
+  const pl = OC.exportPlan(outs, { dir: 'D:\\Ekspor\\', sep: '\\', prefix: 'Pit 3: Mei/2026.', side: true, demStep: 2, items: [
+    { kind: 'ortho', fmt: 'tif' }, { kind: 'dsm', src: 'odm', fmt: 'xyz' }, { kind: 'dtm', fmt: 'asc' }, { kind: 'laz', fmt: 'csv' }, { kind: 'report', fmt: 'pdf' }, { kind: 'model', fmt: 'obj' }, { kind: 'ortho', fmt: 'jpg' }] });
+  const by = Object.fromEntries(pl.ops.map(o => [o.kind, o]));
+  checkTrue('Nama berkas aman di Windows (tanpa : / dan titik di akhir), satu berkas per jenis', pl.ops.length === 6 && by.ortho.name === 'Pit 3_ Mei_2026_ortofoto.tif' && by.ortho.dst === 'D:\\Ekspor\\Pit 3_ Mei_2026_ortofoto.tif' && !pl.errors.length);
+  checkTrue('Sumber: hasil MineGeo (CRS hasil) didahulukan; "asli ODM" bila diminta; jenis tanpa versi MineGeo → asli', by.ortho.src === '/p/minegeo-crs/odm_orthophoto.tif' && by.ortho.converted && by.dsm.src === '/p/odm_dem/dsm.tif' && !by.dsm.converted && by.dtm.src === '/p/odm_dem/dtm.tif');
+  checkTrue('GeoTIFF / PDF disalin (+ world file bila diminta); ASC / XYZ / CSV dibuat Python ODM dengan jarak titik', by.ortho.op === 'copy' && by.ortho.side && by.report.op === 'copy' && !by.report.side && by.dsm.op === 'py' && by.dsm.step === 2 && by.dtm.fmt === 'asc' && by.dtm.step === 2 && by.laz.op === 'py' && by.laz.step === 0 && by.laz.name.endsWith('_awan-titik.csv'));
+  checkTrue('Model OBJ: folder odm_texturing disalin utuh', by.model.op === 'dir' && by.model.src === '/p/odm_texturing' && by.model.name === 'Pit 3_ Mei_2026_model3d');
+  const p2 = OC.exportPlan(outs.slice(0, 2), { dir: '/x', items: [{ kind: 'laz' }, { kind: 'dsm', fmt: 'zzz' }] });
+  checkTrue('Hasil yang belum ada → pesan; format tak dikenal → format pertama (GeoTIFF); awalan kosong → "hasil"', p2.errors.length === 1 && /laz/.test(p2.errors[0]) && p2.ops[0].fmt === 'tif' && p2.ops[0].dst === '/x/hasil_dsm.tif');
+  checkTrue('Tanpa pilihan → pesan "Pilih minimal satu hasil"', /Pilih minimal satu/.test(OC.exportPlan(outs, { dir: '/x', items: [] }).errors[0]));
+  checkTrue('Daftar format: ortofoto GeoTIFF / JPEG / KMZ, DEM GeoTIFF / ASC / XYZ / CSV, awan titik LAZ / LAS / XYZ / CSV', OC.exportFormats('ortho').map(f => f.fmt).join() === 'tif,jpg,kmz' && OC.exportFormats('dtm').map(f => f.fmt).join() === 'tif,asc,xyz,csv' && OC.exportFormats('laz').map(f => f.fmt).join() === 'laz,las,xyz,csv');
+}
+
 const pass = R.filter(r => r.ok).length;
 const fmtN = (v) => typeof v === 'number' ? (Math.abs(v) >= 1e6 ? v.toFixed(3) : +v.toPrecision(12)).toString() : String(v);
 let md = `# Laporan uji akurasi MineGeo\n\nTanggal: ${new Date().toISOString().slice(0, 10)} • ${pass}/${R.length} uji lulus\n\n`;

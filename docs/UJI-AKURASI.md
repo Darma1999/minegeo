@@ -1,6 +1,6 @@
 # Laporan uji akurasi MineGeo
 
-Tanggal: 2026-12-15 • 918/918 uji lulus
+Tanggal: 2026-12-15 • 925/925 uji lulus
 
 Setiap uji membandingkan hasil MineGeo dengan nilai teoretis yang diketahui pasti (rumus geometri, bidang analitik, nilai referensi UTM). Koordinat uji memakai angka UTM besar (E 538.000, N 9.935.000) untuk memastikan tidak ada kehilangan presisi.
 
@@ -35,7 +35,7 @@ Setiap uji membandingkan hasil MineGeo dengan nilai teoretis yang diketahui past
 
 | Uji | Nilai seharusnya | Hasil MineGeo | Deviasi | Toleransi | Status |
 |---|---|---|---|---|---|
-| Interpolasi Z pada bidang (200 titik acak, deviasi maks) | 0 m | 5.54223333893e-13 m | 5.5e-13 | 0.000001 | ✅ lulus |
+| Interpolasi Z pada bidang (200 titik acak, deviasi maks) | 0 m | 5.68434188608e-13 m | 5.7e-13 | 0.000001 | ✅ lulus |
 | Z sepanjang breakline crest (deviasi maks) | 0 m | 0 m | 0.0e+0 | 0.000001 | ✅ lulus |
 | Sisi segitiga yang memotong breakline | 0 buah | 0 buah | 0.0e+0 | 0 | ✅ lulus |
 | Persilangan breakline beda Z terdeteksi sebagai error | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
@@ -48,7 +48,7 @@ Setiap uji membandingkan hasil MineGeo dengan nilai teoretis yang diketahui past
 | Penyederhanaan 5 cm: vertex berkurang, bentuk menyimpang < 5 cm | benar 208 → 64 | benar 208 → 64 | 0.0e+0 | 0 | ✅ lulus |
 | Batas polygon: kontur tertutup terpotong jadi 1 busur di dalam batas | benar 1 | benar 1 | 0.0e+0 | 0 | ✅ lulus |
 | Panjang busur setengah lingkaran r 20 m | 62.8318530718 m | 62.8224029779 m | 9.5e-3 | 0.5 | ✅ lulus |
-| Kontur 500 rb segitiga, 99 level < 4 dtk (0.42 dtk) | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| Kontur 500 rb segitiga, 99 level < 4 dtk (0.36 dtk) | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
 
 ## 4. Volume (metode eksak segitiga TIN)
 
@@ -1217,3 +1217,15 @@ Setiap uji membandingkan hasil MineGeo dengan nilai teoretis yang diketahui past
 | Koordinat foto CSV (TM-3, nama tanpa ekstensi, koma desimal): posisi & tinggi ortometrik dipakai, foto lain dari EXIF | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
 | CSV lintang-bujur tanpa judul (CRS geografis) → X = bujur | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
 | Deteksi jenis tinggi EXIF: titik terbang ≈ tanah + N → ellipsoid; ≈ tanah → MSL | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+
+## 60. Ekspor hasil ODM ke folder pilihan: rencana berkas (sumber hasil MineGeo / asli ODM, format, nama aman, world file, jarak titik DEM)
+
+| Uji | Nilai seharusnya | Hasil MineGeo | Deviasi | Toleransi | Status |
+|---|---|---|---|---|---|
+| Nama berkas aman di Windows (tanpa : / dan titik di akhir), satu berkas per jenis | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| Sumber: hasil MineGeo (CRS hasil) didahulukan; "asli ODM" bila diminta; jenis tanpa versi MineGeo → asli | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| GeoTIFF / PDF disalin (+ world file bila diminta); ASC / XYZ / CSV dibuat Python ODM dengan jarak titik | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| Model OBJ: folder odm_texturing disalin utuh | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| Hasil yang belum ada → pesan; format tak dikenal → format pertama (GeoTIFF); awalan kosong → "hasil" | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| Tanpa pilihan → pesan "Pilih minimal satu hasil" | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| Daftar format: ortofoto GeoTIFF / JPEG / KMZ, DEM GeoTIFF / ASC / XYZ / CSV, awan titik LAZ / LAS / XYZ / CSV | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |

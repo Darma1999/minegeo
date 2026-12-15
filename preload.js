@@ -94,6 +94,8 @@ contextBridge.exposeInMainWorld('mg', {
     crsCatalog: () => ipcRenderer.invoke('pg:crs-catalog'),
     refPreview: (id, o) => ipcRenderer.invoke('pg:ref-preview', id, o),
     postRun: (id, o) => ipcRenderer.invoke('pg:post-run', id, o),
+    exportResults: (id, o) => ipcRenderer.invoke('pg:export', id, o),
+    exportDir: () => ipcRenderer.invoke('pg:export-dir'),
     onState: (fn) => { const h = (_e, s) => fn(s); ipcRenderer.on('pg:state', h); return () => ipcRenderer.removeListener('pg:state', h); },
     onImportResult: (fn) => ipcRenderer.on('pg:import-result', (_e, r) => fn(r)),
     // dipakai jendela utama

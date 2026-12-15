@@ -346,8 +346,49 @@ try {
       const utm = a.gk.ProjectedCSTypeGeoKey, ca = ctrOf(a), cb = ctrOf(b);
       const ll = CRm.toLatLon('EPSG:' + utm, ca[0], ca[1]), exp = CRm.fromLatLon(def, ll.lat, ll.lon);
       ok('ODM asli: DSM ada di CRS kustom (pusat raster sesuai proj4, ±5 m)', Math.hypot(cb[0] - exp[0], cb[1] - exp[1]) < 5, `pusat ${cb.map(v => v.toFixed(1)).join(', ')} · harapan ${exp.map(v => v.toFixed(1)).join(', ')} · UTM EPSG ${utm}`);
+      // ekspor ke folder pilihan dengan GDAL / PDAL ODM
+      const EXP = path.join(T, 'ekspor hasil');
+      const t0e = Date.now();
+      const re = await pgCall(`window.mg.pg.exportResults(${JSON.stringify(p1)}, { dir: ${JSON.stringify(EXP)}, prefix: 'Toledo', side: true, demStep: 5, info: true, items: [{ kind: 'ortho', fmt: 'jpg' }, { kind: 'dsm', fmt: 'csv' }, { kind: 'dtm', fmt: 'tif' }, { kind: 'laz', fmt: 'las' }, { kind: 'report', fmt: 'pdf' }] })`);
+      console.log('INFO ekspor ODM asli: ' + JSON.stringify({ ok: re.ok, files: (re.files || []).map(f => f.name + (f.size ? ' ' + f.size : '') + (f.points ? ' ' + f.points + ' titik' : '')), errors: re.errors, error: re.error }));
+      const csv = fs.existsSync(path.join(EXP, 'Toledo_dsm.csv')) ? fs.readFileSync(path.join(EXP, 'Toledo_dsm.csv'), 'utf8').split('\n') : [];
+      const c1 = csv[1] ? csv[1].split(',').map(Number) : [];
+      ok('ODM asli: ekspor ke folder pilihan — ortofoto JPEG + .jgw, DSM CSV 5 m (CRS kustom), DTM GeoTIFF + .tfw, LAS, laporan', re.ok && csv[0].trim() === 'X,Y,Z' && csv.length > 100 && Math.abs(c1[0] - cb[0]) < 3000 && Math.abs(c1[1] - cb[1]) < 3000 && ['Toledo_ortofoto.jpg', 'Toledo_ortofoto.jgw', 'Toledo_dtm.tif', 'Toledo_dtm.tfw', 'Toledo_awan-titik.las', 'Toledo_info.txt'].every(f => fs.existsSync(path.join(EXP, f))), `${((Date.now() - t0e) / 1000).toFixed(0)} dtk · ${csv.length - 1} titik CSV · ${(re.errors || []).join('; ')}${re.error || ''}`);
     }
     } catch (e) { ok('ODM asli: proyeksi ulang CRS / geoid', false, String(e && e.stack || e).slice(0, 300)); }
+  }
+
+  // ===== 1d. ekspor hasil ke folder pilihan (di luar folder proyek, path berspasi) =====
+  if (isFake) {
+    const EXP = path.join(T, 'ekspor hasil');
+    await pw.evaluate((d) => localStorage.setItem('mg-pg-export', JSON.stringify({ dir: d, sel: { ortho: { on: true, fmt: 'tif' }, dsm: { on: true, fmt: 'tif' }, dtm: { on: false }, report: { on: true, fmt: 'pdf' } }, side: false, info: true })), EXP);
+    await pw.evaluate((id) => window.__pg.sel(id), p1);
+    const pe = await proj(pw, p1);
+    await pw.click('[data-a="export"]');
+    await pw.waitForSelector('.pe-dlg', { timeout: 10000 });
+    const names = await pw.evaluate(() => [...document.querySelectorAll('.pe-dlg .pe-name')].map(e => e.textContent).filter(Boolean));
+    await pw.screenshot({ path: path.join(OUT, 'ekspor-dialog.png') });
+    ok('Dialog Ekspor hasil: daftar hasil, sumber, format & nama berkas', names.includes('Uji_Normal_ortofoto.tif') && names.includes('Uji_Normal_dsm.tif') && names.includes('Uji_Normal_laporan.pdf') && !names.some(n => /dtm/.test(n)), names.join(', '));
+    await pw.click('.modal-back:has(.pe-dlg) .btn.primary');
+    await until(() => pw.evaluate(() => /diekspor ke|exported to/.test(document.body.innerText)), 60000, 'ekspor selesai');
+    await pw.screenshot({ path: path.join(OUT, 'ekspor-hasil.png') });
+    const srcO = pe.outputs.find(x => x.kind === 'ortho'), fO = path.join(EXP, 'Uji_Normal_ortofoto.tif');
+    const infoT = fs.existsSync(path.join(EXP, 'Uji_Normal_info.txt')) ? fs.readFileSync(path.join(EXP, 'Uji_Normal_info.txt'), 'utf8') : '';
+    ok('Ekspor: ortofoto, DSM & laporan tersalin utuh ke folder pilihan + berkas info (CRS & tinggi)', fs.existsSync(fO) && fs.statSync(fO).size === srcO.size && fs.existsSync(path.join(EXP, 'Uji_Normal_dsm.tif')) && fs.existsSync(path.join(EXP, 'Uji_Normal_laporan.pdf')) && !fs.existsSync(path.join(EXP, 'Uji_Normal_dtm.tif')) && /sistem koordinat/.test(infoT), fs.readdirSync(EXP).join(', '));
+    await pw.click('.modal-back .modal-foot .btn:not(.primary)');
+    const rc = await pgCall(`window.mg.pg.exportResults(${JSON.stringify(p1)}, { dir: ${JSON.stringify(EXP)}, prefix: 'Uji_Normal', items: [{ kind: 'ortho', fmt: 'tif' }] })`);
+    const rIn = await pgCall(`window.mg.pg.exportResults(${JSON.stringify(p1)}, { dir: ${JSON.stringify(path.join(s1.dir, 'ekspor'))}, items: [{ kind: 'ortho', fmt: 'tif' }] })`);
+    ok('Ekspor: berkas yang sudah ada tidak ditimpa tanpa konfirmasi; folder di dalam proyek ODM ditolak', rc.conflicts && rc.conflicts.includes('Uji_Normal_ortofoto.tif') && rIn.ok === false && /di luar folder proyek/.test(rIn.error), JSON.stringify(rc.conflicts) + ' · ' + rIn.error);
+    const gdalOk = (() => { try { return JSON.parse(fs.readFileSync(path.join(s1.dir, 'minegeo-crs', 'info.json'), 'utf8')).ok; } catch { return false; } })();
+    if (gdalOk) {
+      const r2 = await pgCall(`window.mg.pg.exportResults(${JSON.stringify(p1)}, { dir: ${JSON.stringify(EXP)}, prefix: 'Format', side: true, demStep: 2, overwrite: true, items: [{ kind: 'ortho', fmt: 'jpg' }, { kind: 'dsm', fmt: 'xyz' }, { kind: 'dtm', src: 'odm', fmt: 'asc' }] })`);
+      const xyz = fs.existsSync(path.join(EXP, 'Format_dsm.xyz')) ? fs.readFileSync(path.join(EXP, 'Format_dsm.xyz'), 'utf8').trim().split('\n') : [];
+      const a = xyz[Math.floor(xyz.length / 2)] ? xyz[Math.floor(xyz.length / 2)].split(' ').map(Number) : [];
+      const CRm = require(path.join(ROOT, 'photogram', 'crs.js'));
+      const ctr = CRm.fromLatLon('EPSG:23839', -0.5, 121);
+      const prj = fs.existsSync(path.join(EXP, 'Format_dsm.prj')) ? fs.readFileSync(path.join(EXP, 'Format_dsm.prj'), 'utf8') : '';
+      ok('Ekspor format (GDAL ODM): DSM → XYZ 2 m dalam TM-3 + .prj, DTM asli → ASCII Grid, ortofoto → JPEG + .jgw', r2.ok && xyz.length > 50 && a.length === 3 && Math.abs(a[0] - ctr[0]) < 200 && Math.abs(a[1] - ctr[1]) < 200 && /TM|Transverse/i.test(prj) && fs.existsSync(path.join(EXP, 'Format_dtm.asc')) && /^ncols/.test(fs.readFileSync(path.join(EXP, 'Format_dtm.asc'), 'utf8')) && fs.existsSync(path.join(EXP, 'Format_ortofoto.jpg')) && fs.existsSync(path.join(EXP, 'Format_ortofoto.jgw')), `${xyz.length} titik · ${xyz[0]} · ${(r2.errors || []).join('; ')}`);
+    }
   }
 
   // ===== 2. crash jendela foto saat ODM berjalan =====
@@ -527,6 +568,14 @@ try {
         ok('Dialog Pengaturan referensi dalam bahasa Inggris tanpa sisa teks Indonesia', !bad2.length, bad2.slice(0, 10).join(' | '));
         await pw.evaluate(() => { const b = [...document.querySelectorAll('.modal-back .btn')].find(x => !x.classList.contains('primary')); if (b) b.click(); });
       }
+      // dialog Ekspor hasil dalam bahasa Inggris
+      await pw.click('[data-a="export"]');
+      await pw.waitForSelector('.pe-dlg', { timeout: 10000 });
+      const words3 = /\b(Folder tujuan|Awalan|Hasil|Sumber|Nama berkas|Ortofoto|permukaan|tanah|Awan titik|Laporan|Titik|pemisah|Jarak|setiap|piksel|Tulis|berkas|sistem|disalin|bawaan|Pilih|Ekspor|Batal|Asli|tekstur|perangkat)\b/;
+      const bad3 = await pw.evaluate((src) => { const re = new RegExp(src); const out = []; const root = document.querySelector('.modal-back:has(.pe-dlg)'); const tw = document.createTreeWalker(root, NodeFilter.SHOW_TEXT); while (tw.nextNode()) { const n = tw.currentNode; if (n.parentElement.closest('[data-noi18n],script,style')) continue; const t = n.textContent.trim(); if (t && re.test(t)) out.push(t); } return out; }, words3.source);
+      await pw.screenshot({ path: path.join(OUT, 'ekspor-dialog-en.png') });
+      ok('Dialog Ekspor hasil dalam bahasa Inggris tanpa sisa teks Indonesia', !bad3.length, bad3.slice(0, 10).join(' | '));
+      await pw.evaluate(() => { const b = [...document.querySelectorAll('.modal-back:has(.pe-dlg) .btn')].find(x => !x.classList.contains('primary')); if (b) b.click(); });
       await pw.screenshot({ path: path.join(OUT, 'ruang-kerja-en.png') });
     }
   }

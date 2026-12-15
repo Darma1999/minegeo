@@ -8,6 +8,7 @@ import { toast, message, esc } from './ui.js';
 import { startAutoTranslate, setLang, getLang, trDom, numLoc, t as tr, trS } from './i18n.js';
 import { demToTinFile } from './demread.js';
 import { createWorkspace } from './pgws.js';
+import { openExportDialog } from './pgexport.js';
 
 const api = window.mg;
 const pg = api && api.pg;
@@ -244,7 +245,7 @@ function outputsView(p) {
   const postLine = po && po.state === 'berjalan' ? `<p class="pg-busy">${esc(tr('Memproses hasil ke CRS hasil / koreksi tinggi (GDAL / PDAL ODM)…'))}</p>`
     : po && po.state === 'gagal' ? `<p class="pg-err">${esc(tr('Proyeksi ulang hasil gagal'))}: <span data-noi18n>${esc(po.msg || '')}</span></p>` : '';
   const hasDem = o.some(x => x.kind === 'dsm' || x.kind === 'dtm');
-  return `<div class="pg-card"><h3>Hasil</h3>
+  return `<div class="pg-card"><h3 class="pg-outh"><span>Hasil</span><button class="btn sm" data-a="export" title="Salin / ubah format hasil ke folder pilihan (GeoTIFF, JPEG, KMZ, ASCII Grid, XYZ, CSV, LAS, PDF, OBJ)">Ekspor hasil…</button></h3>
     <table class="pg-out">${o.map(row).join('')}</table>
     ${hasDem ? `<div class="pg-form"><label>Jarak grid DTM</label><select id="spc"><option value="0">Otomatis (≤ 1 juta titik)</option><option value="0.5">0,5 m</option><option value="1">1 m</option><option value="2">2 m</option><option value="5">5 m</option><option value="10">10 m</option></select></div>` : ''}
     ${crs ? `<p class="muted small">Sistem koordinat hasil: <span data-noi18n>${esc(trS(crs.text || ''))}${crs.epsg ? ' (EPSG:' + crs.epsg + ')' : ''}</span></p>` : ''}
@@ -390,6 +391,7 @@ async function act(a, el) {
     case 'log': if (p) { const f = await pg.logPath(p.id); if (f) pg.openPath(f); else toast(tr('Log belum ada'), 'warn'); } return;
     case 'open': return pg.openPath(el.dataset.path);
     case 'reveal': return pg.openPath(el.dataset.path, true);
+    case 'export': if (p) { if (['berjalan', 'menyiapkan'].includes(p.status)) { toast(tr('Tunggu pengolahan selesai'), 'warn'); return; } await openExportDialog({ pg, p }); } return;
     case 'imp-ortho': if (p) return importOrtho(p); return;
     case 'imp-dem': if (p) return importDem(p, el.dataset.kind); return;
   }

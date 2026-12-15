@@ -629,10 +629,52 @@ function gcpCandidates(pt, photos, o = {}) {
   return out.sort((a, b) => a.d - b.d);
 }
 
+// ---------- ekspor hasil ke folder pilihan pengguna ----------
+// op: copy = salin berkas apa adanya; dir = salin folder (model OBJ + tekstur); py = dibuat Python ODM (GDAL / PDAL)
+const EXPORT_FORMATS = {
+  ortho: [{ fmt: 'tif', label: 'GeoTIFF (.tif)', ext: '.tif', op: 'copy' }, { fmt: 'jpg', label: 'JPEG + world file (.jpg + .jgw + .prj)', ext: '.jpg', op: 'py' }, { fmt: 'kmz', label: 'Google Earth (.kmz)', ext: '.kmz', op: 'py' }],
+  dem: [{ fmt: 'tif', label: 'GeoTIFF (.tif)', ext: '.tif', op: 'copy' }, { fmt: 'asc', label: 'ESRI ASCII Grid (.asc + .prj)', ext: '.asc', op: 'py' }, { fmt: 'xyz', label: 'Titik X Y Z (.xyz, pemisah spasi)', ext: '.xyz', op: 'py' }, { fmt: 'csv', label: 'Titik CSV (X,Y,Z)', ext: '.csv', op: 'py' }],
+  laz: [{ fmt: 'laz', label: 'LAZ (.laz)', ext: '.laz', op: 'copy' }, { fmt: 'las', label: 'LAS (.las)', ext: '.las', op: 'py' }, { fmt: 'xyz', label: 'Teks X Y Z R G B (.xyz)', ext: '.xyz', op: 'py' }, { fmt: 'csv', label: 'CSV (X,Y,Z,R,G,B)', ext: '.csv', op: 'py' }],
+  report: [{ fmt: 'pdf', label: 'PDF (.pdf)', ext: '.pdf', op: 'copy' }],
+  model: [{ fmt: 'obj', label: 'OBJ + tekstur (folder)', ext: '', op: 'dir' }]
+};
+const EXPORT_BASE = { ortho: 'ortofoto', dsm: 'dsm', dtm: 'dtm', laz: 'awan-titik', report: 'laporan', model: 'model3d' };
+const exportFormats = (kind) => EXPORT_FORMATS[kind === 'dsm' || kind === 'dtm' ? 'dem' : kind] || [];
+// nama berkas aman di Windows (tanpa \ / : * ? " < > |, tanpa titik / spasi di akhir)
+function exportName(s) { return String(s || '').replace(/[\\/:*?"<>|\x00-\x1f]+/g, '_').replace(/[. ]+$/, '').trim().slice(0, 80) || 'hasil'; }
+// outputs: daftar dari listOutputs (kind / kind-odm, path, converted / original)
+// o: { dir, prefix, sep ('\\' | '/'), side (tfw + prj untuk GeoTIFF), demStep (m, 0 = tiap piksel),
+//      items: [{ kind, src: 'conv' | 'odm', fmt }] } → { ops: [{ kind, src, dst, op, fmt, side, step, label }], errors }
+function exportPlan(outputs, o) {
+  const sep = o.sep || '/', dir = String(o.dir || '').replace(/[\\/]+$/, ''), pre = exportName(o.prefix);
+  const ops = [], errors = [], seen = new Set();
+  for (const it of o.items || []) {
+    const base = String(it.kind || '').replace(/-odm$/, '');
+    if (!EXPORT_BASE[base] || seen.has(base)) continue;
+    seen.add(base);
+    // sumber: hasil MineGeo (CRS hasil / koreksi tinggi) atau asli ODM; bila hanya satu ada, pakai yang ada
+    const conv = outputs.find(x => x.kind === base && x.converted);
+    const orig = outputs.find(x => x.kind === base + '-odm') || outputs.find(x => x.kind === base && !x.converted);
+    const src = it.src === 'odm' ? (orig || conv) : (conv || orig);
+    if (!src) { errors.push(`${base}: hasil belum ada`); continue; }
+    const f = exportFormats(base).find(x => x.fmt === it.fmt) || exportFormats(base)[0];
+    const name = `${pre}_${EXPORT_BASE[base]}${f.ext}`;
+    const isDem = base === 'dsm' || base === 'dtm';
+    ops.push({
+      kind: base, label: src.label, src: f.op === 'dir' ? src.path.replace(/[\\/][^\\/]+$/, '') : src.path, dst: dir + sep + name, name, op: f.op, fmt: f.fmt,
+      converted: !!src.converted, side: !!o.side && f.op === 'copy' && (base === 'ortho' || isDem),
+      step: isDem && f.op === 'py' && +o.demStep > 0 ? +o.demStep : 0
+    });
+  }
+  if (!ops.length && !errors.length) errors.push('Pilih minimal satu hasil untuk diekspor');
+  return { ops, errors };
+}
+
 module.exports = {
   ODM_PKG, STAGES, PRESETS, QUALITY, safeName, buildArgs, batArg, shArg, JOB_FILES, jobScriptWin, jobScriptSh,
   createLogParser, progressOf, resolveStatus, lateStageFailure, LATE_FAIL_NOTE, STATUS_LABEL, parseExitCode, diagnose, OUTPUTS, findOutputs,
   parseSrsHeader, utmFromEpsg, parseGcp, summarizePhotos, hullArea, estimateNeeds, demToTin, demStep,
   llaToEcef, ecefToLla, llaToEnu, enuToLla, rotVec, shotCenter, parseReconstruction, projectPoint, parsePlyHeader, plyPoints,
-  imageQuality, rateQuality, QUALITY_MIN, photoFlags, parseGcpCoords, gcpFromList, writeGcp, gcpCheck, gcpCandidates
+  imageQuality, rateQuality, QUALITY_MIN, photoFlags, parseGcpCoords, gcpFromList, writeGcp, gcpCheck, gcpCandidates,
+  EXPORT_FORMATS, EXPORT_BASE, exportFormats, exportName, exportPlan
 };

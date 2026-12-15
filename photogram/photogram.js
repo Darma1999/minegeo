@@ -722,6 +722,22 @@ async function postConfig(p, job, o = {}) {
     info: { crs: tgt ? { code: tgt.code, name: tgt.name } : (job.ref ? { code: CR.utmInfo(+(/(\d+)/.exec(job.ref.header) || [])[1], /S$/.test(job.ref.header)).code, name: job.ref.header } : null), height: heightOut, geoid: vshift ? vshift.geoid : (r.geoidName || ''), vshift: vshift ? { dir: vshift.dir, lazConst: vshift.lazConst, nSpan: vshift.nSpan } : null, srcRun: job.runs.length }
   };
 }
+// jalankan skrip Python MineGeo dengan Python ODM (GDAL / PDAL / numpy). Windows: lewat win32env.bat ODM;
+// Linux: MINEGEO_PG_PYTHON atau python3. Keluaran ke odm.log proyek. → kode keluar
+async function runOdmPython(jd, py, cfgF, cmdName) {
+  const od = S.odm.dir.replace(/[\\/]+$/, '');
+  let cmd, args;
+  if (IS_WIN) {
+    const script = path.join(jd, cmdName);
+    await fsp.writeFile(script, ['@echo off', 'setlocal', 'cd /d "%~dp0"', 'set "MPLBACKEND=Agg"', `call ${OC.batArg(od + '\\win32env.bat')}`,
+      `start "" /b /wait /belownormal python -X utf8 ${OC.batArg(py)} ${OC.batArg(cfgF)} >>"odm.log" 2>&1`, 'exit /b %ERRORLEVEL%', ''].join('\r\n'), 'utf8');
+    cmd = process.env.ComSpec || 'C:\\Windows\\System32\\cmd.exe'; args = ['/d', '/s', '/c', `"${script}"`];
+  } else { cmd = '/bin/sh'; args = ['-c', `cd ${OC.shArg(jd)} && nice -n 10 ${OC.shArg(process.env.MINEGEO_PG_PYTHON || 'python3')} ${OC.shArg(py)} ${OC.shArg(cfgF)} >> odm.log 2>&1`]; }   // Linux: ODM dari sumber (python3 dengan GDAL)
+  return new Promise((res) => {
+    const ch = spawn(cmd, args, { cwd: jd, windowsHide: true, windowsVerbatimArguments: IS_WIN, stdio: 'ignore' });
+    ch.on('error', () => res(-1)); ch.on('exit', (c) => res(c));
+  });
+}
 const postRun = new Map();   // id → { state, msg, at }
 async function runPost(id, o = {}) {
   const p = proj(id), job = await readJob(p); if (!job) throw new Error('job.json proyek tidak ditemukan');
@@ -737,18 +753,7 @@ async function runPost(id, o = {}) {
   await fsp.writeFile(py, await fsp.readFile(path.join(__dirname, 'minegeo_crs.py')));   // dari app.asar ke folder proyek
   const st = { state: 'berjalan', msg: '', at: new Date().toISOString() }; postRun.set(id, st); push();
   log(`proyeksi ulang ${p.name}: ${cfg.target ? cfg.target.name : '-'}${cfg.vshift ? `, koreksi tinggi ${cfg.vshift.dir} (${cfg.vshift.geoid})` : ''}`);
-  const od = S.odm.dir.replace(/[\\/]+$/, '');
-  let cmd, args;
-  if (IS_WIN) {
-    const script = path.join(jd, 'post-crs.cmd');
-    await fsp.writeFile(script, ['@echo off', 'setlocal', 'cd /d "%~dp0"', 'set "MPLBACKEND=Agg"', `call ${OC.batArg(od + '\\win32env.bat')}`,
-      `start "" /b /wait /belownormal python -X utf8 ${OC.batArg(py)} ${OC.batArg(cfgF)} >>"odm.log" 2>&1`, 'exit /b %ERRORLEVEL%', ''].join('\r\n'), 'utf8');
-    cmd = process.env.ComSpec || 'C:\\Windows\\System32\\cmd.exe'; args = ['/d', '/s', '/c', `"${script}"`];
-  } else { cmd = '/bin/sh'; args = ['-c', `cd ${OC.shArg(jd)} && nice -n 10 ${OC.shArg(process.env.MINEGEO_PG_PYTHON || 'python3')} ${OC.shArg(py)} ${OC.shArg(cfgF)} >> odm.log 2>&1`]; }   // Linux: ODM dari sumber (python3 dengan GDAL)
-  const code = await new Promise((res) => {
-    const ch = spawn(cmd, args, { cwd: jd, windowsHide: true, windowsVerbatimArguments: IS_WIN, stdio: 'ignore' });
-    ch.on('error', () => res(-1)); ch.on('exit', (c) => res(c));
-  });
+  const code = await runOdmPython(jd, py, cfgF, 'post-crs.cmd');
   const info = UC.readJson(path.join(cfg.outDir, 'info.json'));
   st.state = code === 0 && info && info.ok ? 'selesai' : 'gagal';
   st.msg = info && info.errors && info.errors.length ? info.errors.join('; ') : code === 0 ? '' : `kode ${code}`;
@@ -799,6 +804,110 @@ async function thumbPut(id, name, bytes) {
   await fsp.mkdir(path.dirname(f), { recursive: true });
   await fsp.writeFile(f, Buffer.from(bytes));
   return { ok: true };
+}
+
+// ---------- ekspor hasil ke folder pilihan pengguna (salin / ubah format dengan GDAL / PDAL ODM) ----------
+const exportBusy = new Set();
+async function exportResults(id, o = {}) {
+  const p = proj(id), job = await readJob(p); if (!job) throw new Error('job.json proyek tidak ditemukan');
+  if (busyNow(id)) throw new Error('Tunggu pengolahan selesai');
+  if (exportBusy.has(id)) throw new Error('Ekspor proyek ini sedang berjalan');
+  if (!o.dir) throw new Error('Pilih folder tujuan');
+  const outputs = await listOutputs(p);
+  const plan = OC.exportPlan(outputs, { ...o, sep: path.sep });
+  if (!plan.ops.length) throw new Error(plan.errors.join('; ') || 'Tidak ada yang diekspor');
+  const dir = path.resolve(o.dir);
+  // tujuan tidak boleh di dalam folder proyek ODM (bisa tertimpa / terhapus saat proses ulang)
+  const rel = path.relative(p.dir, dir);
+  if (!rel || (!rel.startsWith('..') && !path.isAbsolute(rel))) throw new Error('Pilih folder di luar folder proyek ODM');
+  const infoName = OC.exportName(o.prefix) + '_info.txt';
+  if (!o.overwrite) {
+    const ex = [];
+    for (const op of plan.ops) if (await exists(op.dst)) ex.push(op.name);
+    if (o.info !== false && await exists(path.join(dir, infoName))) ex.push(infoName);
+    if (ex.length) return { ok: false, conflicts: ex };
+  }
+  // sistem koordinat untuk berkas .prj: hasil MineGeo = CRS hasil, hasil asli ODM = WGS84 UTM
+  const post = UC.readJson(path.join(p.dir, POST_DIR, 'info.json'));
+  const srsConv = post && post.ok && post.crs ? post.crs.code : '';
+  const odmCrs = outputs.crsOdm || outputs.crs;
+  const srsOdm = odmCrs && odmCrs.epsg ? 'EPSG:' + odmCrs.epsg : '';
+  exportBusy.add(id);
+  const t0 = Date.now(), done = [], errors = [...plan.errors];
+  try {
+    await fsp.mkdir(dir, { recursive: true });
+    const free = diskFree(dir);
+    if (free !== null) {
+      let need = 0; for (const op of plan.ops) { const st = await exists(op.src); if (st && op.op === 'copy') need += st.size; }
+      if (free < need + 50e6) throw new Error(`Ruang disk tujuan tidak cukup (perlu ±${Math.ceil(need / 1e9 * 10) / 10} GB)`);
+    }
+    log(`ekspor ${p.name} → ${dir}: ${plan.ops.map(x => x.kind + ':' + x.fmt).join(', ')}`);
+    const py = [];
+    for (const op of plan.ops) {
+      const srs = op.converted ? srsConv : srsOdm;
+      try {
+        if (op.op === 'copy') {
+          const tmp = op.dst + '.mgtmp';
+          await fsp.copyFile(op.src, tmp); await fsp.rename(tmp, op.dst).catch(async () => { await fsp.rm(op.dst, { force: true }); await fsp.rename(tmp, op.dst); });
+          done.push(op);
+          if (op.side) py.push({ ...op, op: 'side', srs });
+        } else if (op.op === 'dir') {
+          await fsp.rm(op.dst, { recursive: true, force: true });
+          await fsp.cp(op.src, op.dst, { recursive: true });
+          const coords = path.join(p.dir, 'odm_georeferencing', 'coords.txt');   // geser (offset) koordinat model OBJ
+          if (await exists(coords)) await fsp.copyFile(coords, path.join(op.dst, 'coords.txt'));
+          done.push(op);
+        } else py.push({ ...op, srs });
+      } catch (e) { errors.push(`${op.name}: ${errMsg(e)}`); }
+    }
+    if (py.length) {
+      if (!S.odm) errors.push(...py.map(x => `${x.name}: ${tx('perlu komponen ODM (GDAL / PDAL)', 'needs the ODM component (GDAL / PDAL)')}`));
+      else {
+        const jd = path.join(p.dir, JOBDIR);
+        const cfgF = path.join(jd, 'minegeo-export.json'), res = path.join(jd, 'minegeo-export-hasil.json'), scr = path.join(jd, 'minegeo_export.py');
+        await fsp.rm(res, { force: true });
+        await fsp.writeFile(cfgF, JSON.stringify({ result: res, ops: py }, null, 1), 'utf8');
+        await fsp.writeFile(scr, await fsp.readFile(path.join(__dirname, 'minegeo_export.py')));
+        const code = await runOdmPython(jd, scr, cfgF, 'ekspor.cmd');
+        const r = UC.readJson(res);
+        if (!r) errors.push(tx(`Konversi format gagal (kode ${code}) — lihat log`, `Format conversion failed (code ${code}) — see the log`));
+        else {
+          errors.push(...r.errors);
+          for (const d of r.done) { const op = py.find(x => x.dst === d.dst && x.op === d.op); if (op && op.op !== 'side') done.push({ ...op, points: d.points }); }
+        }
+      }
+    }
+    // ringkasan: berkas + sistem koordinat & tinggi (untuk penerima data)
+    const files = [];
+    for (const op of done) {
+      const st = await exists(op.dst);
+      files.push({ name: op.name, kind: op.kind, fmt: op.fmt, size: st ? (st.isDirectory() ? null : st.size) : null, points: op.points });
+      for (const ext of ['.tfw', '.jgw', '.prj']) { const f = op.dst.replace(/\.[^.\\/]+$/, ext); if (f !== op.dst && await exists(f)) files.push({ name: path.basename(f), side: true }); }
+    }
+    if (o.info !== false && files.length) {
+      const h = post && post.ok ? post.height : (job.ref && job.ref.outHeight) || '';
+      const L = [
+        `MineGeo — ${tx('ekspor hasil pengolahan foto udara (ODM)', 'aerial photo processing results export (ODM)')}`,
+        `${tx('Proyek', 'Project')}: ${p.name}`, `${tx('Tanggal', 'Date')}: ${new Date().toISOString().replace('T', ' ').slice(0, 19)} UTC`,
+        `${tx('Folder proyek', 'Project folder')}: ${p.dir}`, ''
+      ];
+      for (const op of done) {
+        const crs = op.converted ? (post.crs && post.crs.name) || srsConv : (odmCrs && odmCrs.text) || srsOdm;
+        const hh = op.converted ? h : (job.ref && job.ref.on !== false && job.ref.outHeight) || (op.kind === 'report' ? '' : tx('sesuai tinggi foto / GCP', 'as the photo / GCP heights'));
+        const hl = { ortho: tx('ortometrik', 'orthometric'), ellipsoid: tx('elipsoid', 'ellipsoidal') }[hh] || hh;
+        L.push(`${op.name}`, `  ${tx('sumber', 'source')}: ${op.src}`);
+        if (crs && op.kind !== 'report') L.push(`  ${tx('sistem koordinat', 'coordinate system')}: ${crs}`);
+        if (hl && ['dsm', 'dtm', 'laz', 'model'].includes(op.kind)) L.push(`  ${tx('sistem tinggi', 'height system')}: ${hl}${hh === 'ortho' && (post && post.ok ? post.geoid : job.ref && job.ref.geoidName) ? ' — ' + (post && post.ok ? post.geoid : job.ref.geoidName) : ''}`);
+        if (op.step) L.push(`  ${tx('jarak titik', 'point spacing')}: ${op.step} m`);
+        if (op.kind === 'model') L.push(`  ${tx('koordinat OBJ = UTM dikurangi geser di coords.txt', 'OBJ coordinates = UTM minus the offset in coords.txt')}`);
+      }
+      await fsp.writeFile(path.join(dir, infoName), L.join('\r\n') + '\r\n', 'utf8');
+      files.push({ name: infoName, side: true });
+    }
+    S.lastExport = dir; saveState();
+    log(`ekspor ${p.name}: ${done.length} berkas, ${errors.length} galat (${((Date.now() - t0) / 1000).toFixed(1)} dtk)${errors.length ? ' — ' + errors.join('; ') : ''}`);
+    return { ok: !errors.length, dir, files, errors, sec: (Date.now() - t0) / 1000 };
+  } finally { exportBusy.delete(id); }
 }
 
 // ---------- siaran ke jendela foto ----------
@@ -961,6 +1070,8 @@ function init(o = {}) {
   H('pg:crs-catalog', () => CR.CATALOG.map(c => ({ code: c.code, name: c.name, group: c.group })));
   H('pg:ref-preview', (_e, id, o) => refPreview(id, o || {}));
   H('pg:post-run', (_e, id, o) => runPost(id, o || {}));
+  H('pg:export', (_e, id, o) => exportResults(id, o || {}));
+  H('pg:export-dir', () => S.lastExport || app.getPath('documents'));
   H('pg:read-bin', async (_e, p, max) => { const st = await exists(p); if (!st) throw new Error('Berkas tidak ada'); if (st.size > (max || 400e6)) throw new Error('Berkas terlalu besar'); return new Uint8Array(await fsp.readFile(p)); });
   H('pg:save-text', async (e, title, name, text) => { const r = await dialog.showSaveDialog(BrowserWindow.fromWebContents(e.sender), { title, defaultPath: name }); if (r.canceled || !r.filePath) return { ok: false, canceled: true }; await fsp.writeFile(r.filePath, text, 'utf8'); return { ok: true, path: r.filePath }; });
   ipcMain.on('pg:lang', (_e, l) => { if (l && l !== S.lang) { S.lang = String(l); saveState(); } });
