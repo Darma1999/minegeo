@@ -2175,6 +2175,91 @@ sec('57. Pengolah foto udara (ODM): argumen preset, skrip job, log & progres, st
   checkTrue('Paket ODM dipatok: versi, ukuran, SHA-256 64 hex, URL rilis resmi OpenDroneMap', OC.ODM_PKG.version === '3.6.2' && OC.ODM_PKG.size === 244864104 && /^[a-f0-9]{64}$/.test(OC.ODM_PKG.sha256) && OC.ODM_PKG.url.startsWith('https://github.com/OpenDroneMap/ODM/releases/download/v3.6.2/'));
 }
 
+sec('58. Ruang kerja ODM: geodesi ENU, kamera OpenSfM & proyeksi titik ke foto, PLY, kualitas foto, GCP (impor, gcp_list.txt, pemeriksaan)');
+{
+  const OC = createRequire(import.meta.url)('../photogram/odmcore.js');
+  // --- geodesi ---
+  const e0 = OC.llaToEcef(0, 0, 0);
+  check('LLA → ECEF di (0°, 0°, 0): X = a WGS84', 6378137, e0[0], 1e-6, 'm');
+  const q = OC.ecefToLla(...OC.llaToEcef(-0.5, 121, 150));
+  check('ECEF → LLA bolak-balik: lintang', -0.5, q[0], 1e-10, '°');
+  check('ECEF → LLA bolak-balik: tinggi', 150, q[2], 1e-4, 'm');
+  const ref = { latitude: -0.5, longitude: 121, altitude: 100 };
+  const enN = OC.llaToEnu(-0.5 + 1 / 3600, 121, 100, ref);
+  const e2 = 6.69437999014e-3, fm = -0.5 * Math.PI / 180, Mr = 6378137 * (1 - e2) / Math.pow(1 - e2 * Math.sin(fm) ** 2, 1.5);
+  check('ENU: 1" ke utara di lintang -0,5°, tinggi 100 m = (M + h)·Δφ', (Mr + 100) * Math.PI / 648000, enN[1], 1e-4, 'm');
+  check('ENU: titik di atas referensi → U = selisih tinggi', 50, OC.llaToEnu(-0.5, 121, 150, ref)[2], 1e-6, 'm');
+  const bb = OC.enuToLla(...OC.llaToEnu(-0.4993, 121.0021, 137.5, ref), ref);
+  check('ENU → LLA bolak-balik (±230 m): bujur', 121.0021, bb[1], 1e-10, '°');
+  check('ENU → LLA bolak-balik: tinggi', 137.5, bb[2], 1e-4, 'm');
+  // --- kamera OpenSfM ---
+  const Rx = OC.rotVec([Math.PI, 0, 0]);
+  check('Vektor rotasi [π,0,0] → diag(1,-1,-1) (kamera tegak ke bawah)', 0, Math.max(...Rx.map((v, i) => Math.abs(v - [1, 0, 0, 0, -1, 0, 0, 0, -1][i]))), 1e-12);
+  const Rz = OC.rotVec([0, 0, Math.PI / 2]);
+  check('Vektor rotasi 90° sumbu Z', 0, Math.max(...Rz.map((v, i) => Math.abs(v - [0, -1, 0, 1, 0, 0, 0, 0, 1][i]))), 1e-12);
+  const Rr = OC.rotVec([0.3, -1.1, 0.7]);
+  let orth = 0; for (let i = 0; i < 3; i++) for (let j = 0; j < 3; j++) orth = Math.max(orth, Math.abs(Rr[3 * i] * Rr[3 * j] + Rr[3 * i + 1] * Rr[3 * j + 1] + Rr[3 * i + 2] * Rr[3 * j + 2] - (i === j ? 1 : 0)));
+  check('Matriks rotasi ortonormal (R·Rᵀ = I)', 0, orth, 1e-12);
+  const C = [10, 20, 100], tR = (R, c) => [0, 1, 2].map(i => -(R[3 * i] * c[0] + R[3 * i + 1] * c[1] + R[3 * i + 2] * c[2]));
+  const cc = OC.shotCenter(Rr, tR(Rr, C));
+  check('Pusat kamera C = −Rᵀt', 0, Math.hypot(cc[0] - 10, cc[1] - 20, cc[2] - 100), 1e-9, 'm');
+  const shot = { R: Rx, t: tR(Rx, C) }, cam = { projection_type: 'perspective', width: 4000, height: 3000, focal: 0.85 };
+  const p0 = OC.projectPoint([10, 20, 0], shot, cam), p1 = OC.projectPoint([20, 20, 0], shot, cam), p2 = OC.projectPoint([10, 30, 0], shot, cam);
+  check('Proyeksi titik nadir → pusat foto (x)', 1999.5, p0[0], 1e-9, 'px');
+  check('Proyeksi titik nadir → pusat foto (y)', 1499.5, p0[1], 1e-9, 'px');
+  check('Proyeksi 10 m ke timur (tinggi 100 m, f 0,85) → +340 px ke kanan', 2339.5, p1[0], 1e-9, 'px');
+  check('Proyeksi 10 m ke utara → 340 px ke atas', 1159.5, p2[1], 1e-9, 'px');
+  checkTrue('Titik di belakang kamera → tidak diproyeksikan; di luar bingkai → ditandai', OC.projectPoint([10, 20, 150], shot, cam) === null && OC.projectPoint([100, 20, 0], shot, cam)[2] === false && p0[2] === true);
+  const pb = OC.projectPoint([20, 20, 0], shot, { projection_type: 'brown', width: 4000, height: 3000, focal_x: 0.85, focal_y: 0.85, c_x: 0.01, c_y: 0, k1: -0.1, k2: 0, k3: 0, p1: 0, p2: 0 });
+  check('Kamera brown: distorsi radial k1 & titik utama c_x', (0.85 * 0.1 * (1 - 0.1 * 0.01) + 0.01) * 4000 + 1999.5, pb[0], 1e-9, 'px');
+  const pf = OC.projectPoint([20, 20, 0], shot, { projection_type: 'fisheye', width: 4000, height: 3000, focal: 0.5, k1: 0, k2: 0 });
+  check('Kamera fisheye: r = f·θ', 0.5 * Math.atan(0.1) * 4000 + 1999.5, pf[0], 1e-9, 'px');
+  const rec = OC.parseReconstruction([{ cameras: { c1: cam }, reference_lla: { latitude: -0.5, longitude: 121, altitude: 100 },
+    shots: { 'A.JPG': { camera: 'c1', rotation: [Math.PI, 0, 0], translation: tR(Rx, C) }, 'B.JPG': { camera: 'c1', rotation: [Math.PI, 0, 0], translation: tR(Rx, [30, 20, 100]) } },
+    points: Object.fromEntries([0, 1, 2, 3, 4].map(i => [String(i), { coordinates: [i, i, 0], color: [i * 10, 0, 0] }])) }], { maxPts: 2 });
+  checkTrue('reconstruction.json: 2 kamera, 5 titik (2 dimuat), referensi dari reference_lla', rec.nShots === 2 && rec.nPts === 5 && rec.points.length === 6 && rec.ref.lat === -0.5 && rec.ref.alt === 100);
+  check('reconstruction.json: pusat kamera B', 30, rec.shots['B.JPG'].c[0], 1e-9, 'm');
+  // --- PLY biner ---
+  const head = new TextEncoder().encode('ply\nformat binary_little_endian 1.0\ncomment uji\nelement vertex 3\nproperty double x\nproperty double y\nproperty float z\nproperty uchar red\nproperty uchar green\nproperty uchar blue\nelement face 0\nproperty list uchar int vertex_indices\nend_header\n');
+  const st = 8 + 8 + 4 + 3, buf = new Uint8Array(head.length + 3 * st), dv = new DataView(buf.buffer);
+  buf.set(head);
+  for (let i = 0; i < 3; i++) { const o = head.length + i * st; dv.setFloat64(o, 277000.25 + i, true); dv.setFloat64(o + 8, 9944000.5 - i, true); dv.setFloat32(o + 16, 100 + i, true); dv.setUint8(o + 20, 10 * i); dv.setUint8(o + 21, 7); dv.setUint8(o + 22, 255); }
+  const ph = OC.parsePlyHeader(buf), pp = OC.plyPoints(buf, ph, 10), pp2 = OC.plyPoints(buf, ph, 2);
+  checkTrue('PLY: kepala dibaca (3 titik, langkah 23 byte, elemen face diabaikan)', ph.vertices === 3 && ph.stride === 23 && ph.format === 'binary_little_endian');
+  check('PLY: koordinat Z titik ke-3', 102, pp.points[8], 1e-6, 'm');
+  checkTrue('PLY: warna terbaca & pengambilan sampel (maks 2 → titik 1 dan 3)', pp.colors[3] === 10 && pp.colors[5] === 255 && pp2.n === 2 && pp2.points[5] === 102);
+  // --- kualitas foto ---
+  const W = 128, H = 96, img = (f) => { const g = new Uint8Array(W * H); for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) g[y * W + x] = f(x, y); return g; };
+  const sharp = OC.imageQuality(img((x, y) => ((x >> 2) + (y >> 2)) % 2 ? 200 : 60), W, H);
+  const soft = OC.imageQuality(img((x, y) => 130 + 60 * Math.sin(x / 9) * Math.cos(y / 11)), W, H);
+  const dark = OC.imageQuality(img(() => 8), W, H);
+  checkTrue('Ketajaman: pola tajam > pola halus > bidang rata (0)', sharp.sharp > soft.sharp * 5 && soft.sharp > 0 && dark.sharp === 0);
+  check('Foto gelap: fraksi piksel gelap', 1, dark.dark, 1e-9);
+  const rq = OC.rateQuality([10, 10, 12, 9, 2, NaN]);
+  checkTrue('Nilai kualitas relatif (acuan persentil 80 = 12): 2 → 0,17 (buram), 12 → 1; tanpa data → null', rq[4] === 0.17 && rq[0] === 0.83 && rq[2] === 1 && rq[5] === null);
+  const fl = OC.photoFlags({ q: 0.2, stats: dark, lat: 0, lon: 0 });
+  checkTrue('Catatan foto: buram, terlalu gelap, tanpa GPS', fl.join(',') === 'buram,terlalu gelap,tanpa GPS' && OC.photoFlags({ q: 0.9, stats: soft, lat: -0.5, lon: 121 }).length === 0);
+  // --- GCP: impor koordinat ---
+  const g1 = OC.parseGcpCoords('Nama;X;Y;Z\nBM 01;277447,989;9944716,065;100,25\nBM02;277417,9;9944746,1;101\n');
+  checkTrue('Impor GCP CSV Excel (;) dengan koma desimal, spasi di nama → _', g1.points.length === 2 && g1.points[0].name === 'BM_01' && g1.points[0].x === 277447.989 && g1.points[0].z === 100.25 && !g1.crs);
+  const g2 = OC.parseGcpCoords('1 9944716.065 277447.989 100\n2 9944746.1 277417.9 101\n');
+  checkTrue('Impor GCP P,N,E,Z (urutan utara dulu) dikenali otomatis', g2.order === 'PNEZ' && g2.points[0].x === 277447.989 && g2.points[0].y === 9944716.065);
+  const g3 = OC.parseGcpCoords('WGS84 UTM 51S\nno,n,e,elev\nA,9944716.065,277447.989,100\nA,1,2,3\nB,x,y\n');
+  checkTrue('Impor GCP: baris sistem koordinat + judul N,E; nama ganda & baris rusak dilaporkan', g3.crs && g3.crs.zone === 51 && g3.crs.south && g3.order === 'PNEZ' && g3.points.length === 1 && g3.points[0].x === 277447.989 && g3.errors.length === 2 && /ganda/.test(g3.errors.join()) && /perlu nama/.test(g3.errors.join()));
+  // --- GCP: gcp_list.txt ---
+  const ws = { crs: 'WGS84 UTM 51S', points: [{ name: 'G1', x: 277447.989, y: 9944716.065, z: 100, on: true }, { name: 'G2', x: 1, y: 2, z: 3, on: false }],
+    marks: { G1: { 'A.JPG': [240.123, 320.5], 'B.JPG': [100, 50] }, G2: { 'A.JPG': [1, 1] } } };
+  const txt = OC.writeGcp(ws);
+  const back = OC.gcpFromList(OC.parseGcp(txt, ['A.JPG', 'B.JPG']));
+  checkTrue('gcp_list.txt: baris 1 sistem koordinat, GCP nonaktif tidak ditulis, piksel dibulatkan 0,01', txt.split('\n')[0] === 'WGS84 UTM 51S' && txt.trim().split('\n').length === 3 && txt.includes('240.12 320.5 A.JPG G1'));
+  checkTrue('gcp_list.txt → dibaca kembali: titik & penanda sama', back.crs === 'WGS84 UTM 51S' && back.points.length === 1 && back.points[0].x === 277447.989 && back.marks.G1['B.JPG'][0] === 100);
+  const ck = OC.gcpCheck({ crs: '', points: ws.points.map(p => ({ ...p, on: true })), marks: { G1: { a: [1, 1], b: [1, 1], c: [1, 1] }, G2: { a: [1, 1] } } });
+  checkTrue('Pemeriksaan GCP: sistem koordinat kosong, G2 kurang foto, kurang dari 3 GCP siap', !ck.ok && ck.used === 1 && ck.warn.length === 3 && /baru ditandai di 1 foto/.test(ck.warn[1]) && /Hanya 1 GCP/.test(ck.warn[2]));
+  // --- GCP: foto kandidat dari posisi GPS (sebelum diselaraskan) ---
+  const cand = OC.gcpCandidates({ x: 0, y: 0, z: 100 }, [{ name: 'jauh', x: 50, y: 0, alt: 150, f35: 24 }, { name: 'dekat', x: 30, y: 0, alt: 150, f35: 24 }]);
+  checkTrue('Foto kandidat GCP: jejak foto ±38 m (tinggi 50 m, 24 mm) → yang dekat saja', cand[0].name === 'dekat' && cand[0].likely && !cand[1].likely && Math.abs(cand[0].r - 50 * 21.63 / 24 * 0.85) < 1e-9);
+}
+
 const pass = R.filter(r => r.ok).length;
 const fmtN = (v) => typeof v === 'number' ? (Math.abs(v) >= 1e6 ? v.toFixed(3) : +v.toPrecision(12)).toString() : String(v);
 let md = `# Laporan uji akurasi MineGeo\n\nTanggal: ${new Date().toISOString().slice(0, 10)} • ${pass}/${R.length} uji lulus\n\n`;

@@ -1249,3 +1249,94 @@ body.tb-locked main .panel > .phead { cursor: default; }
 .pg-welcome ol { margin: 8px 0 12px 18px; padding: 0; line-height: 1.7; }
 .btnrow.wrap { flex-wrap: wrap; }
 #odmChip.warn { border-color: #facc15; color: #facc15; }
+
+/* ===== Pengolah Foto Udara: ruang kerja proyek (tata letak bergaya Metashape) ===== */
+#pgApp.wsmode .pg-list { display: none; }
+#pgApp.wsmode.wslist .pg-list { display: flex; }
+.pg-detail.ws-host { padding: 0; overflow: hidden; display: flex; }
+.ws { flex: 1; display: grid; grid-template-columns: 300px 1fr; min-width: 0; min-height: 0; }
+.ws-left { border-right: 1px solid var(--border); background: var(--panel); overflow: auto; padding: 8px 10px 16px; min-width: 0; }
+.ws-lhead { display: flex; align-items: center; gap: 8px; margin-bottom: 4px; }
+.ws-lhead b { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 14px; }
+.ws-sec { border-top: 1px solid var(--border); padding: 6px 0; }
+.ws-sec h3, .ws-left #wsOut h3 { font-size: 11px; text-transform: uppercase; letter-spacing: .05em; color: var(--accent); margin: 4px 0 6px; }
+.ws-sec p { margin: 4px 0; }
+.ws-left .btnrow { margin-top: 6px; gap: 6px; }
+.ws-left .pg-card { border: 0; border-top: 1px solid var(--border); border-radius: 0; padding: 6px 0; margin: 0; background: none; }
+.ws-left .pg-out td { padding: 4px 2px; font-size: 12px; }
+.ws-left .pg-out .btn { padding: 3px 8px; font-size: 12px; }
+.ws-left .pg-form { grid-template-columns: 1fr 1fr; }
+.ws-left .pg-stages { grid-template-columns: 1fr; gap: 2px; font-size: 12px; }
+.ws-left details summary { cursor: pointer; font-size: 11px; text-transform: uppercase; letter-spacing: .05em; color: var(--accent); margin: 4px 0; }
+.ws-tree { display: flex; flex-direction: column; gap: 1px; }
+.ws-ti { display: grid; grid-template-columns: 22px auto 1fr; align-items: center; gap: 4px; padding: 4px 6px; border-radius: 7px; cursor: pointer; }
+.ws-ti:hover { background: var(--hover); }
+.ws-tic { text-align: center; }
+.ws-til { font-weight: 600; }
+.ws-tin { color: var(--muted); font-size: 11.5px; text-align: right; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ws-ti.wait .ws-til { color: var(--muted); font-weight: 400; }
+.ws-ti.run .ws-tin { color: #60a5fa; }
+.ws-ti.run .ws-tic { animation: pgpulse 1s ease-in-out infinite alternate; }
+.ws-ti.done .ws-tic { color: var(--accent); }
+.ws-main { display: flex; flex-direction: column; min-width: 0; min-height: 0; }
+.ws-tabs { display: flex; align-items: center; gap: 2px; padding: 3px 6px; background: var(--panel-2); border-bottom: 1px solid var(--border); min-height: 34px; flex-wrap: wrap; }
+.ws-tabs > button { background: none; border: 1px solid transparent; border-bottom: 2px solid transparent; color: var(--muted); padding: 4px 12px; border-radius: 6px 6px 0 0; cursor: pointer; font: inherit; }
+.ws-tabs > button:hover { color: var(--text); }
+.ws-tabs > button.on { color: var(--accent); border-bottom-color: var(--accent); font-weight: 600; }
+.ws-tools { display: flex; align-items: center; gap: 6px; margin-left: auto; flex-wrap: wrap; font-size: 12px; }
+.ws-tools select, .ws-tools input { padding: 2px 6px; font-size: 12px; }
+.ws-ck { display: inline-flex; align-items: center; gap: 4px; white-space: nowrap; cursor: pointer; }
+.ws-sep { width: 1px; height: 18px; background: var(--border); margin: 0 4px; }
+.ws-pn { max-width: 220px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.btn.sm { padding: 3px 9px; font-size: 12px; }
+.ws-view { position: relative; flex: 1; min-height: 120px; background: #05080f; }
+.ws-pane { position: absolute; inset: 0; display: none; }
+.ws-pane.on { display: block; }
+.ws-cv { display: block; width: 100%; height: 100%; touch-action: none; }
+.ws-pane[data-pane="photo"] .ws-cv { cursor: crosshair; }
+.ws-labels { position: absolute; inset: 0; pointer-events: none; overflow: hidden; }
+.ws-lbl { position: absolute; transform: translate(-50%, -120%); font-size: 11px; padding: 1px 5px; border-radius: 4px; background: rgba(0,0,0,.6); white-space: nowrap; }
+.ws-lbl.gcp { color: #22c55e; font-weight: 600; } .ws-lbl.gcp.on { color: #f59e0b; } .ws-lbl.cam { color: #f59e0b; }
+.ws-info { position: absolute; left: 8px; bottom: 6px; font-size: 11px; color: #cbd5e1; background: rgba(0,0,0,.5); padding: 1px 6px; border-radius: 4px; pointer-events: none; }
+.ws-info:empty { display: none; }
+.ws-busy { position: absolute; right: 10px; top: 8px; font-size: 12px; color: #93c5fd; background: rgba(0,0,0,.65); padding: 4px 10px; border-radius: 6px; display: none; }
+.ws-busy.on { display: block; }
+.ws-split { height: 5px; cursor: row-resize; background: var(--border); flex: none; }
+.ws-split:hover { background: var(--accent); }
+.ws-bottom { display: flex; flex-direction: column; min-height: 0; flex: none; background: var(--panel); }
+.ws-bbody { flex: 1; overflow: auto; min-height: 0; }
+.ws-grid { display: grid; gap: 6px; padding: 6px; }
+.ws-grid.ws-s { grid-template-columns: repeat(auto-fill, minmax(96px, 1fr)); }
+.ws-grid.ws-m { grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); }
+.ws-grid.ws-l { grid-template-columns: repeat(auto-fill, minmax(210px, 1fr)); }
+.ws-tile { border: 1px solid var(--border); border-radius: 7px; overflow: hidden; cursor: pointer; background: var(--panel-2); }
+.ws-tile:hover { border-color: color-mix(in srgb, var(--accent) 50%, var(--border)); }
+.ws-tile.sel { border-color: #f59e0b; box-shadow: 0 0 0 2px color-mix(in srgb, #f59e0b 40%, transparent); }
+.ws-tile.off { opacity: .45; }
+.ws-thumb { position: relative; aspect-ratio: 4 / 3; background: #0a0f1a; }
+.ws-thumb img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.ws-thumb .ws-q { position: absolute; right: 3px; top: 3px; }
+.ws-q { font-size: 10.5px; font-weight: 700; padding: 0 5px; border-radius: 4px; background: rgba(0,0,0,.7); }
+.q-good { color: #4ade80; } .q-mid { color: #facc15; } .q-bad { color: #fb7185; }
+.ws-st { position: absolute; left: 4px; top: 4px; width: 10px; height: 10px; border-radius: 50%; border: 1px solid #000; }
+.st-al.ws-st { background: #3b82f6; } .st-na.ws-st { background: #fb7185; } .st-mt.ws-st { background: #a78bfa; } .st-ft.ws-st { background: #94a3b8; }
+td.st-al { color: #60a5fa; } td.st-na { color: #fb7185; }
+.ws-gm { position: absolute; left: 3px; bottom: 3px; font-size: 10.5px; color: #22c55e; background: rgba(0,0,0,.7); padding: 0 4px; border-radius: 4px; }
+.ws-offl { position: absolute; right: 3px; bottom: 3px; font-size: 10px; color: #fca5a5; background: rgba(0,0,0,.7); padding: 0 4px; border-radius: 4px; }
+.ws-tname { font-size: 11px; padding: 2px 5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ws-tbl { width: 100%; border-collapse: collapse; font-size: 12px; }
+.ws-tbl th { position: sticky; top: 0; background: var(--panel-2); text-align: left; font-weight: 600; padding: 4px 6px; border-bottom: 1px solid var(--border); white-space: nowrap; z-index: 1; }
+.ws-tbl td { padding: 3px 6px; border-bottom: 1px solid color-mix(in srgb, var(--border) 60%, transparent); white-space: nowrap; }
+.ws-tbl tr[data-ph] { cursor: pointer; }
+.ws-tbl tr.sel td { background: color-mix(in srgb, #f59e0b 14%, transparent); }
+.ws-tbl tr.off td { opacity: .5; }
+.ws-tbl input:not([type]) { width: 110px; padding: 2px 5px; font-size: 12px; }
+.ws-tbl input.sm { width: 70px; }
+.ws-nowrap { white-space: nowrap; }
+.ws-ref { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.1fr); gap: 10px; padding: 6px 8px; height: 100%; box-sizing: border-box; }
+.ws-refc { display: flex; flex-direction: column; min-height: 0; }
+.ws-refc h4 { margin: 2px 0 6px; font-size: 12.5px; display: flex; gap: 8px; align-items: baseline; flex-wrap: wrap; }
+.ws-scroll { overflow: auto; min-height: 0; flex: 1; border: 1px solid var(--border); border-radius: 6px; }
+.ws-log { max-height: none; height: 100%; box-sizing: border-box; border-radius: 0; border: 0; }
+.ws-gwarn { max-height: 52px; overflow: auto; margin: 6px 0 0; padding: 4px 8px; font-size: 12px; }
+.ws-help { margin-left: auto; font-size: 11.5px; color: var(--muted, #94a3b8); cursor: help; font-weight: normal; }

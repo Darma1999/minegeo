@@ -3,10 +3,12 @@ name: Uji E2E Pembaruan (Windows)
 # Uji nyata di Windows: pasang MineGeo 1.0.0, lalu biarkan updater in-app memperbarui ke 1.0.1
 # (cek manifest → unduh dengan jeda & lanjut → verifikasi SHA-256 → helper → installer NSIS di folder yang sama
 # → jalankan ulang), plus uji rollback (installer tidak menghasilkan versi yang dijanjikan → versi lama dipulihkan).
+# Juga dipanggil build-windows.yml (workflow_call) sebelum setiap rilis: rilis & feed pembaruan hanya terbit bila uji ini lulus.
 on:
   workflow_dispatch:
+  workflow_call:
   push:
-    branches: [ main, 'claude/**' ]
+    branches: [ 'claude/**' ]
     paths:
       - 'updater/**'
       - 'build/installer.nsh'

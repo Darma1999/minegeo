@@ -1,3 +1,15 @@
+## MineGeo 6.9.2
+
+- **Ruang kerja proyek di Pengolah Foto Udara (ODM), tampilan seperti Agisoft Metashape.** Pilih proyek → layar terbagi seperti Metashape:
+  - **Kiri — Ruang kerja proyek:** Kamera (aktif / selaras / buram), Penanda (GCP), Titik ikat, Awan titik rapat, DSM, DTM, Ortofoto, Laporan — masing-masing dengan status *menunggu / sedang dibuat / ada*, plus tombol *Masukkan ke MineGeo*.
+  - **Tengah — tab Model / Ortho / Foto:** *Model* = tampilan 3D posisi & arah kamera (persegi biru = foto selaras, abu-abu = belum / tidak selaras, oranye = terpilih), jalur terbang, titik ikat dan awan titik rapat berwarna; *Ortho* = ortofoto / DSM / DTM dengan posisi foto dan GCP di atasnya; *Foto* = foto ukuran penuh (zoom, geser, ← / → pindah foto).
+  - **Bawah — tab Foto / Referensi / Konsol:** thumbnail semua foto dengan nilai kualitas (0–1, < 0,5 = buram), titik status (selaras / tidak selaras / sedang dicocokkan), saringan & urutan, *Pilih foto buram*, *Nonaktifkan / Aktifkan*; tabel kamera dengan galat posisi terhadap GPS (RMSE); tabel GCP; log ODM.
+- **Hasil terlihat selama proses berjalan, bukan hanya progres:** setelah tahap penyelarasan foto (OpenSfM) posisi kamera hasil hitungan dan titik ikat langsung tampil; lalu awan titik rapat, DSM, DTM dan ortofoto muncul begitu berkasnya ditulis ODM.
+- **Evaluasi foto sebelum diproses:** foto buram / terlalu gelap / terlalu terang / tanpa GPS ditandai otomatis; foto yang dinonaktifkan dipindah ke folder `images-nonaktif` dan tidak ikut diproses (minimal 3 foto aktif).
+- **Pemasangan GCP seperti Metashape:** impor koordinat GCP (CSV / TXT dari alat ukur: nama, X, Y, Z — juga urutan P,N,E,Z, pemisah `;` dan koma desimal) atau `gcp_list.txt`; pilih GCP → foto yang kemungkinan memuatnya dibuka satu per satu → klik di tengah tanda GCP. Setelah foto diselaraskan, **perkiraan posisi GCP tampil sebagai lingkaran biru** di setiap foto. Pemeriksaan sebelum diproses (sistem koordinat, ≥ 3 foto per GCP, ≥ 3 GCP). `gcp_list.txt` ditulis otomatis dan dipakai ODM (`--gcp`).
+- Perubahan foto / GCP sesudah diproses ditandai, dengan tombol **Proses ulang dengan perubahan**.
+- **Pembaruan aplikasi tetap aman:** rilis dan feed pembaruan sekarang hanya diterbitkan bila uji pembaruan sungguhan di Windows (per pengguna, per mesin di `C:\Program Files`, ruang disk, rollback) lulus.
+
 ## MineGeo 6.9.1
 
 - **Perbaikan pembaruan in-app untuk MineGeo yang terpasang di "C:\Program Files\MineGeo"** (galat *"MineGeo.exe tidak ditemukan setelah pemasangan - versi lama dipulihkan"*). Penyebabnya: installer bawaan memotong folder tujuan di spasi pertama, sehingga pembaruan dipasang ke `C:\Program` dan bukan ke `C:\Program Files\MineGeo`; updater lalu memulihkan versi lama. Sekarang installer membaca folder tujuan utuh. Perbaikan ini ada di installer baru, jadi pembaruan dari versi lama (6.7.0 – 6.9.0) langsung ke 6.9.1 ikut berhasil.

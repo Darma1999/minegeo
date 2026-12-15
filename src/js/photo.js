@@ -7,12 +7,13 @@ import { latLonToUTM } from './io.js';
 import { toast, message, esc } from './ui.js';
 import { startAutoTranslate, setLang, getLang, trDom, numLoc, t as tr } from './i18n.js';
 import { demToTinFile } from './demread.js';
+import { createWorkspace } from './pgws.js';
 
 const api = window.mg;
 const pg = api && api.pg;
 const $ = (s, r = document) => r.querySelector(s);
 let D = { odm: null, projects: [], cpus: 4, ramGB: 8, lastRoot: '' };
-let view = 'empty', sel = null, NP = null, lastKey = '', busyMsg = '';
+let view = 'empty', sel = null, NP = null, lastKey = '', busyMsg = '', WS = null;
 
 const nf = (v, d = 0) => (+v).toLocaleString(numLoc(), { minimumFractionDigits: d, maximumFractionDigits: d });
 const fmtB = (n) => n == null ? '-' : n >= 1e9 ? nf(n / 1e9, 2) + ' GB' : n >= 1e6 ? nf(n / 1e6, 1) + ' MB' : nf(n / 1e3, 0) + ' KB';
@@ -243,14 +244,15 @@ function outputsView(p) {
     ${busyMsg ? `<p class="pg-busy">${esc(busyMsg)}</p>` : ''}
   </div>`;
 }
-function projView(p) {
+// status, progres & tombol aksi proyek (panel kiri ruang kerja)
+function statusHTML(p) {
   const pr = p.progress || {};
   const run = p.status === 'berjalan', prep = p.status === 'menyiapkan';
   const elapsed = run && p.startedAt ? Date.now() - Date.parse(p.startedAt) : null;
   let actions = '', info = '';
   if (prep && p.prep) { info = `<p>Menyiapkan foto… <b>${nf(p.prep.done)}/${nf(p.prep.total)}</b></p><div class="pg-bar"><i style="width:${Math.round(p.prep.done / Math.max(1, p.prep.total) * 100)}%"></i></div>`; actions = `<button class="btn" data-a="cancel">Batalkan</button>`; }
   else if (p.status === 'belumsiap') { info = p.prep && p.prep.error ? `<p class="pg-err">${esc(p.prep.error)}</p>` : `<p>Penyiapan foto belum selesai.</p>`; actions = `<button class="btn primary" data-a="prepare">Lanjutkan penyiapan foto</button>`; }
-  else if (p.status === 'siap') { actions = `<button class="btn primary" data-a="start">Mulai proses</button>`; if (p.startError) info = `<p class="pg-err">${esc(p.startError)}</p>`; }
+  else if (p.status === 'siap') { actions = `<button class="btn primary" data-a="start">Mulai proses</button>`; info = `<p class="muted small">Sebelum mulai: periksa foto di panel Foto (nonaktifkan foto buram) dan tandai GCP di tab Referensi bila ada.</p>`; if (p.startError) info += `<p class="pg-err">${esc(p.startError)}</p>`; }
   else if (run) {
     info = `<p><b>${esc(pr.stageLabel || 'Memulai ODM…')}</b> · ${nf(pr.pct || 0, 1)} %${elapsed !== null ? ` · <span class="muted">${esc(dur(elapsed))}</span>` : ''}</p><div class="pg-bar"><i style="width:${pr.pct || 0}%"></i></div>
       <p class="muted small">ODM berjalan sebagai proses terpisah dengan prioritas rendah. Jendela ini atau MineGeo boleh ditutup — pengolahan tetap berjalan dan bisa dipantau lagi saat dibuka.</p>`;
@@ -266,35 +268,37 @@ function projView(p) {
     actions = `<button class="btn" data-a="fresh">Proses ulang</button>`;
   } else if (p.status === 'hilang') info = `<p class="pg-err">Folder proyek tidak ditemukan (dipindah / dihapus / drive tidak terhubung).</p>`;
   const o = p.opts || {};
-  return `<div class="pg-card">
-    <div class="pg-title"><h2 data-noi18n>${esc(p.name)}</h2><span class="pg-badge ${BADGE[p.status] || ''}">${esc(p.statusLabel || p.status)}</span></div>
-    <p class="muted small"><span data-noi18n>${esc(p.dir)}</span> · <a href="#" data-a="reveal" data-path="${esc(p.dir)}">buka folder</a></p>
+  return `<p class="muted small"><span data-noi18n>${esc(p.dir)}</span> · <a href="#" data-a="reveal" data-path="${esc(p.dir)}">buka folder</a></p>
     <p class="small">${esc([tr('{n} foto ({b})', { n: nf(p.photos || 0), b: fmtB(p.bytes) }), tr('preset {p}', { p: tr((OC.PRESETS[o.preset] || {}).label || o.preset || '-') }), tr('{t} thread', { t: o.threads || '-' })].join(' · '))}${p.gcp ? ' · GCP' : ''}</p>
     ${info}
-    <div class="btnrow wrap">${actions}<span class="ds-flex"></span><button class="btn" data-a="log">Log lengkap</button>${!run && !prep ? '<button class="btn danger" data-a="remove">Hapus…</button>' : ''}</div>
-  </div>
-  ${p.status !== 'siap' && p.status !== 'menyiapkan' && p.status !== 'belumsiap' ? `<div class="pg-card"><h3>Tahap</h3>${stageList(p)}</div>` : ''}
-  ${outputsView(p)}
-  ${p.tail && p.tail.length ? `<div class="pg-card"><h3>Log ODM <small class="muted">(80 baris terakhir)</small></h3><pre class="pg-log" id="logbox" data-noi18n>${esc(p.tail.join('\n'))}</pre></div>` : ''}`;
+    <div class="btnrow wrap">${actions}<span class="ds-flex"></span>${!run && !prep ? '<button class="btn danger" data-a="remove">Hapus…</button>' : ''}</div>`;
 }
+function stagesHTML(p) { return stageList(p); }
+function setWsMode(on) { const a = document.getElementById('pgApp'); a.classList.toggle('wsmode', on); if (!on) a.classList.remove('wslist'); }
+function closeWs() { if (WS) { WS.close(); WS = null; } setWsMode(false); }
 function renderProj(force) {
   const p = cur(); if (!p) { view = 'empty'; return renderDetail(); }
+  if (!WS || WS.id !== p.id) {
+    closeWs(); setWsMode(true);
+    WS = createWorkspace($('#detail'), { pg, api, statusHTML, outputsHTML: outputsView, stagesHTML, badge: BADGE });
+    lastKey = JSON.stringify([p, busyMsg]);
+    WS.open(p.id, p);
+    return;
+  }
   const key = JSON.stringify([p, busyMsg, Math.floor(Date.now() / 5000)]);
   if (!force && key === lastKey) return;
   lastKey = key;
-  const lb = $('#logbox'), atEnd = !lb || lb.scrollTop + lb.clientHeight >= lb.scrollHeight - 30, spc = $('#spc') ? $('#spc').value : null;
-  $('#detail').innerHTML = projView(p);
-  const nb = $('#logbox'); if (nb && atEnd) nb.scrollTop = nb.scrollHeight;
-  if (spc !== null && $('#spc')) $('#spc').value = spc;
+  WS.update(p, force);
 }
 function renderDetail() {
   const el = $('#detail');
+  if (view !== 'proj') closeWs();
   if (view === 'odm') el.innerHTML = odmView();
   else if (view === 'new') renderNew();
   else if (view === 'proj') renderProj(true);
   else el.innerHTML = `<div class="pg-card pg-welcome"><h2>Pengolah Foto Udara</h2>
     <p>Ubah foto drone (JPG dengan GPS) menjadi <b>ortofoto</b>, <b>DSM</b> dan <b>DTM</b> memakai OpenDroneMap, lalu masukkan hasilnya ke jendela utama MineGeo sebagai citra dan DTM.</p>
-    <ol><li>Pasang komponen ODM (sekali saja).</li><li>Buat proyek baru: pilih folder foto & folder hasil.</li><li>Tunggu proses selesai — MineGeo tetap bisa dipakai bekerja.</li><li>Klik <b>Masukkan ke MineGeo</b>.</li></ol>
+    <ol><li>Pasang komponen ODM (sekali saja).</li><li>Buat proyek baru: pilih folder foto & folder hasil.</li><li>Periksa posisi & kualitas foto, tandai GCP (opsional) di ruang kerja proyek.</li><li>Pantau hasil yang muncul selama proses: posisi kamera, titik ikat, awan titik, ortofoto, DSM/DTM.</li><li>Klik <b>Masukkan ke MineGeo</b>.</li></ol>
     <div class="btnrow"><button class="btn primary" data-a="new">+ Proyek baru</button><button class="btn" data-a="odm">Komponen ODM</button></div></div>`;
 }
 
@@ -413,7 +417,7 @@ async function boot() {
   if (!D.odm || !D.odm.installed) view = 'odm';
   else if (run) { sel = run.id; view = 'proj'; }
   renderList(); renderDetail();
-  window.__pg = { act, state: () => D, view: () => view, sel: (id) => { sel = id; view = 'proj'; renderProj(true); } };   // untuk uji otomatis
+  window.__pg = { act, state: () => D, view: () => view, sel: (id) => { sel = id; view = 'proj'; renderProj(true); }, get ws() { return WS; } };   // untuk uji otomatis
 }
 startAutoTranslate(document.body);
 window.addEventListener('storage', (e) => { if (e.key === 'mg-lang') { setLang(e.newValue || 'id'); trDom(document.body); if (pg) pg.setLang(e.newValue || 'id'); lastKey = ''; renderList(); renderDetail(); } });

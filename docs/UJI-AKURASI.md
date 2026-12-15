@@ -1,6 +1,6 @@
 # Laporan uji akurasi MineGeo
 
-Tanggal: 2026-12-15 • 811/811 uji lulus
+Tanggal: 2026-12-15 • 845/845 uji lulus
 
 Setiap uji membandingkan hasil MineGeo dengan nilai teoretis yang diketahui pasti (rumus geometri, bidang analitik, nilai referensi UTM). Koordinat uji memakai angka UTM besar (E 538.000, N 9.935.000) untuk memastikan tidak ada kehilangan presisi.
 
@@ -35,7 +35,7 @@ Setiap uji membandingkan hasil MineGeo dengan nilai teoretis yang diketahui past
 
 | Uji | Nilai seharusnya | Hasil MineGeo | Deviasi | Toleransi | Status |
 |---|---|---|---|---|---|
-| Interpolasi Z pada bidang (200 titik acak, deviasi maks) | 0 m | 5.68434188608e-13 m | 5.7e-13 | 0.000001 | ✅ lulus |
+| Interpolasi Z pada bidang (200 titik acak, deviasi maks) | 0 m | 5.54223333893e-13 m | 5.5e-13 | 0.000001 | ✅ lulus |
 | Z sepanjang breakline crest (deviasi maks) | 0 m | 0 m | 0.0e+0 | 0.000001 | ✅ lulus |
 | Sisi segitiga yang memotong breakline | 0 buah | 0 buah | 0.0e+0 | 0 | ✅ lulus |
 | Persilangan breakline beda Z terdeteksi sebagai error | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
@@ -1100,3 +1100,42 @@ Setiap uji membandingkan hasil MineGeo dengan nilai teoretis yang diketahui past
 | Langkah sampel untuk 25 juta piksel, maks 1 juta titik | 5  | 5  | 0.0e+0 | 0 | ✅ lulus |
 | DEM utara-di-bawah (sy > 0): segitiga tetap berlawanan jarum jam | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
 | Paket ODM dipatok: versi, ukuran, SHA-256 64 hex, URL rilis resmi OpenDroneMap | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+
+## 58. Ruang kerja ODM: geodesi ENU, kamera OpenSfM & proyeksi titik ke foto, PLY, kualitas foto, GCP (impor, gcp_list.txt, pemeriksaan)
+
+| Uji | Nilai seharusnya | Hasil MineGeo | Deviasi | Toleransi | Status |
+|---|---|---|---|---|---|
+| LLA → ECEF di (0°, 0°, 0): X = a WGS84 | 6378137.000 m | 6378137.000 m | 0.0e+0 | 0.000001 | ✅ lulus |
+| ECEF → LLA bolak-balik: lintang | -0.5 ° | -0.5 ° | 1.1e-16 | 1e-10 | ✅ lulus |
+| ECEF → LLA bolak-balik: tinggi | 150 m | 150 m | 0.0e+0 | 0.0001 | ✅ lulus |
+| ENU: 1" ke utara di lintang -0,5°, tinggi 100 m = (M + h)·Δφ | 30.7155849183 m | 30.7155849052 m | 1.3e-8 | 0.0001 | ✅ lulus |
+| ENU: titik di atas referensi → U = selisih tinggi | 50 m | 50.000000001 m | 1.0e-9 | 0.000001 | ✅ lulus |
+| ENU → LLA bolak-balik (±230 m): bujur | 121.0021 ° | 121.0021 ° | 1.4e-14 | 1e-10 | ✅ lulus |
+| ENU → LLA bolak-balik: tinggi | 137.5 m | 137.500000001 m | 9.3e-10 | 0.0001 | ✅ lulus |
+| Vektor rotasi [π,0,0] → diag(1,-1,-1) (kamera tegak ke bawah) | 0  | 1.22464679915e-16  | 1.2e-16 | 1e-12 | ✅ lulus |
+| Vektor rotasi 90° sumbu Z | 0  | 6.12323399574e-17  | 6.1e-17 | 1e-12 | ✅ lulus |
+| Matriks rotasi ortonormal (R·Rᵀ = I) | 0  | 4.4408920985e-16  | 4.4e-16 | 1e-12 | ✅ lulus |
+| Pusat kamera C = −Rᵀt | 0 m | 4.67286527267e-14 m | 4.7e-14 | 1e-9 | ✅ lulus |
+| Proyeksi titik nadir → pusat foto (x) | 1999.5 px | 1999.5 px | 0.0e+0 | 1e-9 | ✅ lulus |
+| Proyeksi titik nadir → pusat foto (y) | 1499.5 px | 1499.5 px | 4.5e-13 | 1e-9 | ✅ lulus |
+| Proyeksi 10 m ke timur (tinggi 100 m, f 0,85) → +340 px ke kanan | 2339.5 px | 2339.5 px | 0.0e+0 | 1e-9 | ✅ lulus |
+| Proyeksi 10 m ke utara → 340 px ke atas | 1159.5 px | 1159.5 px | 4.5e-13 | 1e-9 | ✅ lulus |
+| Titik di belakang kamera → tidak diproyeksikan; di luar bingkai → ditandai | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| Kamera brown: distorsi radial k1 & titik utama c_x | 2379.16 px | 2379.16 px | 0.0e+0 | 1e-9 | ✅ lulus |
+| Kamera fisheye: r = f·θ | 2198.83730498 px | 2198.83730498 px | 0.0e+0 | 1e-9 | ✅ lulus |
+| reconstruction.json: 2 kamera, 5 titik (2 dimuat), referensi dari reference_lla | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| reconstruction.json: pusat kamera B | 30 m | 30 m | 0.0e+0 | 1e-9 | ✅ lulus |
+| PLY: kepala dibaca (3 titik, langkah 23 byte, elemen face diabaikan) | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| PLY: koordinat Z titik ke-3 | 102 m | 102 m | 0.0e+0 | 0.000001 | ✅ lulus |
+| PLY: warna terbaca & pengambilan sampel (maks 2 → titik 1 dan 3) | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| Ketajaman: pola tajam > pola halus > bidang rata (0) | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| Foto gelap: fraksi piksel gelap | 1  | 1  | 0.0e+0 | 1e-9 | ✅ lulus |
+| Nilai kualitas relatif (acuan persentil 80 = 12): 2 → 0,17 (buram), 12 → 1; tanpa data → null | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| Catatan foto: buram, terlalu gelap, tanpa GPS | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| Impor GCP CSV Excel (;) dengan koma desimal, spasi di nama → _ | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| Impor GCP P,N,E,Z (urutan utara dulu) dikenali otomatis | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| Impor GCP: baris sistem koordinat + judul N,E; nama ganda & baris rusak dilaporkan | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| gcp_list.txt: baris 1 sistem koordinat, GCP nonaktif tidak ditulis, piksel dibulatkan 0,01 | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| gcp_list.txt → dibaca kembali: titik & penanda sama | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| Pemeriksaan GCP: sistem koordinat kosong, G2 kurang foto, kurang dari 3 GCP siap | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| Foto kandidat GCP: jejak foto ±38 m (tinggi 50 m, 24 mm) → yang dekat saja | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |

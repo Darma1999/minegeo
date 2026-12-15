@@ -45,24 +45,93 @@ def tiff(path, w, h, spp, fmt, data, affine, nodata=None):
     out = b'II*\0' + struct.pack('<I', ifd_off) + struct.pack('<H', n) + b''.join(ents) + struct.pack('<I', 0) + blobs + raw
     with open(path, 'wb') as f: f.write(out)
 
+# --- "tanah" yang sama dengan tests/e2e/make-photos.py (ENU terhadap lintang -0,5 bujur 121, tinggi 100) ---
+REF = {'latitude': -0.5, 'longitude': 121.0, 'altitude': 100.0}
+UTM_REF = (277412.986, 9944701.051)          # UTM 51S dari REF
+OFFSET = (277413, 9944701)                   # baris 2 coords.txt (ODM: sistem rekonstruksi = UTM - offset)
+X0, Y0 = UTM_REF[0] - 30, UTM_REF[1] + 65    # pojok kiri atas ortofoto/DEM (e -30, n 65)
+GCPS = [(35.0, 15.0), (5.0, 45.0), (65.0, 35.0), (15.0, 5.0)]
+def ground(e, nn, k=0):
+    for ge, gn in GCPS:
+        if abs(e - ge) <= 0.6 and abs(nn - gn) <= 0.6:
+            return (255, 255, 255) if (e >= ge) == (nn >= gn) else (10, 10, 10)
+    if abs(nn - 0.4 * e - 10) < 2.5: return (150, 148, 138)
+    v = math.sin(e * 0.15) + math.sin(nn * 0.11 + e * 0.05) + 0.5 * math.sin((e + nn) * 0.31)
+    h = ((k * 2654435761) >> 7) % 31 - 15
+    return tuple(max(0, min(255, int(b + a * v + h))) for b, a in ((110, 40), (120, 30), (80, 20)))
+zf = lambda x, y: 100 + 2 * math.sin((x - X0) / 9) + 0.01 * (y - Y0)      # tinggi tanah (UTM)
+hz = lambda e, n: zf(UTM_REF[0] + e, UTM_REF[1] + n) - 100                  # tinggi tanah (ENU)
+
+def photo_list(proj):
+    return sorted(f for f in os.listdir(os.path.join(proj, 'images')) if f.lower().endswith(('.jpg', '.jpeg', '.tif')))
+
+def rotvec_pi_x(): return [math.pi, 0.0, 0.0]   # kamera tegak lurus ke bawah: R = diag(1, -1, -1)
+
+def opensfm(proj):
+    # seperti ODM 3.x: fitur & pasangan per foto, reference_lla.json, reconstruction.topocentric.json (ENU) dan
+    # reconstruction.json di sistem UTM - offset. Foto terakhir sengaja TIDAK selaras (uji tampilan "tidak selaras").
+    import random
+    rnd = random.Random(7)
+    d = os.path.join(proj, 'opensfm'); os.makedirs(os.path.join(d, 'features'), exist_ok=True); os.makedirs(os.path.join(d, 'matches'), exist_ok=True)
+    imgs = photo_list(proj)
+    for f in imgs:
+        open(os.path.join(d, 'features', f + '.features.npz'), 'wb').close()
+        open(os.path.join(d, 'matches', f + '_matches.pkl.gz'), 'wb').close()
+    with open(os.path.join(d, 'reference_lla.json'), 'w') as f: json.dump(REF, f)
+    def recon(dx, dy, dz):
+        shots = {}
+        for nm in imgs[:-1]:
+            try: i = int(''.join(c for c in os.path.splitext(nm)[0] if c.isdigit())) - 1
+            except ValueError: i = 0
+            ce, cn = (i % 4) * 20.0 + rnd.uniform(-0.3, 0.3), (i // 4) * 20.0 + rnd.uniform(-0.3, 0.3)
+            C = (ce + dx, cn + dy, 50.0 + rnd.uniform(-0.3, 0.3) + dz)
+            shots[nm] = {'camera': 'fake_cam', 'rotation': rotvec_pi_x(), 'translation': [-C[0], C[1], C[2]],
+                         'gps_position': [(i % 4) * 20.0 + dx, (i // 4) * 20.0 + dy, 50.0 + dz], 'gps_dop': 5.0}
+        pts = {}
+        r2 = random.Random(11)
+        for k in range(4000):
+            e, n = r2.uniform(-20, 80), r2.uniform(-15, 55)
+            pts[str(k)] = {'coordinates': [e + dx, n + dy, hz(e, n) + dz], 'color': list(ground(e, n, k))}
+        cam = {'fake_cam': {'projection_type': 'perspective', 'width': 640, 'height': 480, 'focal': 1.25, 'k1': 0.0, 'k2': 0.0}}
+        return [{'cameras': cam, 'shots': shots, 'points': pts, 'reference_lla': REF}]
+    with open(os.path.join(d, 'reconstruction.topocentric.json'), 'w') as f: json.dump(recon(0, 0, 0), f)
+    rnd.seed(7)
+    with open(os.path.join(d, 'reconstruction.json'), 'w') as f:
+        json.dump(recon(UTM_REF[0] - OFFSET[0], UTM_REF[1] - OFFSET[1], REF['altitude']), f)
+
+def coords(proj):
+    os.makedirs(os.path.join(proj, 'odm_georeferencing'), exist_ok=True)
+    with open(os.path.join(proj, 'odm_georeferencing', 'coords.txt'), 'w') as f: f.write('WGS84 UTM 51S\n%d %d\n' % OFFSET)
+
+def dense(proj):
+    # awan titik rapat (PLY biner, sistem UTM - offset seperti ODM 3.x)
+    import random
+    r = random.Random(3); n = 30000; rows = []
+    for k in range(n):
+        e, nn = r.uniform(-20, 80), r.uniform(-15, 55)
+        c = ground(e, nn, k)
+        rows.append(struct.pack('<fffBBB', UTM_REF[0] + e - OFFSET[0], UTM_REF[1] + nn - OFFSET[1], 100 + hz(e, nn), *c))
+    os.makedirs(os.path.join(proj, 'odm_filterpoints'), exist_ok=True)
+    head = ('ply\nformat binary_little_endian 1.0\nelement vertex %d\nproperty float x\nproperty float y\nproperty float z\n'
+            'property uchar red\nproperty uchar green\nproperty uchar blue\nend_header\n' % n).encode()
+    with open(os.path.join(proj, 'odm_filterpoints', 'point_cloud.ply'), 'wb') as f: f.write(head + b''.join(rows))
+
 def outputs(proj, args):
-    W, H, px = 120, 80, 0.5
-    x0, y0 = 538000.0, 9935040.0
-    zf = lambda x, y: 100 + 0.02 * (x - x0) - 0.01 * (y - y0) + 2 * math.sin((x - x0) / 9)
+    W, H, px = 240, 180, 0.5
+    x0, y0 = X0, Y0
     nd = -9999.0
     dsm = []
     for r in range(H):
         for c in range(W):
             x, y = x0 + (c + 0.5) * px, y0 - (r + 0.5) * px
-            dsm.append(nd if (c < 3 or (r > 70 and c > 100)) else zf(x, y))
+            dsm.append(nd if (c < 3 or (r > 170 and c > 220)) else zf(x, y))
     if '--dsm' in args: tiff(os.path.join(proj, 'odm_dem', 'dsm.tif'), W, H, 1, 'f', dsm, (x0, px, y0, -px), nd)
     if '--dtm' in args: tiff(os.path.join(proj, 'odm_dem', 'dtm.tif'), W, H, 1, 'f', [v if v == nd else v - 1 for v in dsm], (x0, px, y0, -px), nd)
     rgba = []
     for r in range(H):
-        for c in range(W): rgba += [int(c * 2) % 256, int(r * 3) % 256, 120, 255]
+        for c in range(W): rgba += list(ground(-30 + (c + 0.5) * px, 65 - (r + 0.5) * px, r * W + c)) + [255]
     tiff(os.path.join(proj, 'odm_orthophoto', 'odm_orthophoto.tif'), W, H, 4, 'B', rgba, (x0, px, y0, -px))
-    os.makedirs(os.path.join(proj, 'odm_georeferencing'), exist_ok=True)
-    with open(os.path.join(proj, 'odm_georeferencing', 'coords.txt'), 'w') as f: f.write('WGS84 UTM 51S\n538000 9935000\n')
+    coords(proj)
 
 
 def main():
@@ -104,6 +173,9 @@ def main():
         if cfg.get('crash_at') == s:
             os._exit(139)
         # seperti ODM asli: DEM & ortofoto ditulis sebelum tahap laporan; report.pdf di tahap odm_report
+        if s == 'dataset': coords(proj)
+        if s == 'opensfm': opensfm(proj)
+        if s == 'odm_filterpoints': dense(proj)
         if s == 'odm_orthophoto': outputs(proj, a)
         if s == 'odm_report':
             os.makedirs(os.path.join(proj, 'odm_report'), exist_ok=True)

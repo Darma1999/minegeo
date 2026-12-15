@@ -356,8 +356,281 @@ function demToTin(g, step = 1) {
 // langkah sampel agar jumlah titik ≤ maxPts (perkiraan dari jumlah piksel bernilai)
 function demStep(validPixels, maxPts) { return Math.max(1, Math.ceil(Math.sqrt(Math.max(1, validPixels) / Math.max(1000, maxPts)))); }
 
+
+// ======================================================================
+// Ruang kerja (tampilan bergaya Metashape): posisi foto, hasil OpenSfM, kualitas foto, GCP di foto
+// ======================================================================
+
+// ---------- geodesi: lintang/bujur/tinggi (WGS84) ↔ ECEF ↔ ENU (koordinat topocentric OpenSfM) ----------
+const WA = 6378137, WF = 1 / 298.257223563, WE2 = WF * (2 - WF), D2R = Math.PI / 180;
+function llaToEcef(lat, lon, alt = 0) {
+  const p = lat * D2R, l = lon * D2R, N = WA / Math.sqrt(1 - WE2 * Math.sin(p) ** 2);
+  return [(N + alt) * Math.cos(p) * Math.cos(l), (N + alt) * Math.cos(p) * Math.sin(l), (N * (1 - WE2) + alt) * Math.sin(p)];
+}
+function ecefToLla(x, y, z) {
+  const l = Math.atan2(y, x), r = Math.hypot(x, y);
+  let p = Math.atan2(z, r * (1 - WE2)), h = 0;
+  for (let i = 0; i < 6; i++) { const N = WA / Math.sqrt(1 - WE2 * Math.sin(p) ** 2); h = r / Math.cos(p) - N; p = Math.atan2(z, r * (1 - WE2 * N / (N + h))); }
+  return [p / D2R, l / D2R, h];
+}
+// ref: { lat, lon, alt } (reference_lla OpenSfM memakai latitude / longitude / altitude)
+const refOf = (r) => r ? { lat: +(r.lat ?? r.latitude), lon: +(r.lon ?? r.longitude), alt: +(r.alt ?? r.altitude ?? 0) } : null;
+function llaToEnu(lat, lon, alt, ref) {
+  ref = refOf(ref);
+  const o = llaToEcef(ref.lat, ref.lon, ref.alt), q = llaToEcef(lat, lon, alt || 0);
+  const d = [q[0] - o[0], q[1] - o[1], q[2] - o[2]], p = ref.lat * D2R, l = ref.lon * D2R;
+  const sp = Math.sin(p), cp = Math.cos(p), sl = Math.sin(l), cl = Math.cos(l);
+  return [-sl * d[0] + cl * d[1], -sp * cl * d[0] - sp * sl * d[1] + cp * d[2], cp * cl * d[0] + cp * sl * d[1] + sp * d[2]];
+}
+function enuToLla(e, n, u, ref) {
+  ref = refOf(ref);
+  const o = llaToEcef(ref.lat, ref.lon, ref.alt), p = ref.lat * D2R, l = ref.lon * D2R;
+  const sp = Math.sin(p), cp = Math.cos(p), sl = Math.sin(l), cl = Math.cos(l);
+  return ecefToLla(o[0] - sl * e - sp * cl * n + cp * cl * u, o[1] + cl * e - sp * sl * n + cp * sl * u, o[2] + cp * n + sp * u);
+}
+
+// ---------- rekonstruksi OpenSfM (opensfm/reconstruction.json) ----------
+// vektor rotasi (Rodrigues) → matriks 3×3 baris-utama (dunia → kamera)
+function rotVec(r) {
+  const [x, y, z] = r || [0, 0, 0], t = Math.hypot(x, y, z);
+  if (t < 1e-12) return [1, 0, 0, 0, 1, 0, 0, 0, 1];
+  const k = [x / t, y / t, z / t], c = Math.cos(t), s = Math.sin(t), v = 1 - c;
+  return [c + k[0] * k[0] * v, k[0] * k[1] * v - k[2] * s, k[0] * k[2] * v + k[1] * s,
+    k[1] * k[0] * v + k[2] * s, c + k[1] * k[1] * v, k[1] * k[2] * v - k[0] * s,
+    k[2] * k[0] * v - k[1] * s, k[2] * k[1] * v + k[0] * s, c + k[2] * k[2] * v];
+}
+// pusat kamera C = −Rᵀ t; arah pandang = baris ke-3 R
+function shotCenter(R, t) { return [-(R[0] * t[0] + R[3] * t[1] + R[6] * t[2]), -(R[1] * t[0] + R[4] * t[1] + R[7] * t[2]), -(R[2] * t[0] + R[5] * t[1] + R[8] * t[2])]; }
+// data: isi reconstruction.json (array rekonstruksi); ref: isi reference_lla.json (bila ada)
+// hasil: { ref, cameras, shots: { nama: { c, R, t, cam } }, points (Float32Array xyz), colors (Uint8Array rgb), nPts, nShots, parts }
+function parseReconstruction(data, { ref = null, maxPts = 300000 } = {}) {
+  const recs = Array.isArray(data) ? data : data ? [data] : [];
+  const out = { ref: refOf(ref || (recs[0] && recs[0].reference_lla) || null), cameras: {}, shots: {}, points: null, colors: null, nPts: 0, nShots: 0, parts: recs.length };
+  let total = 0;
+  for (const r of recs) total += Object.keys(r.points || {}).length;
+  const stride = Math.max(1, Math.ceil(total / Math.max(1, maxPts)));
+  const P = [], C = [];
+  let k = 0;
+  recs.forEach((r, part) => {
+    Object.assign(out.cameras, r.cameras || {});
+    for (const [name, s] of Object.entries(r.shots || {})) {
+      const R = rotVec(s.rotation), t = s.translation || [0, 0, 0];
+      out.shots[name] = { c: shotCenter(R, t), R, t, cam: s.camera, part, gps: s.gps_position || null };
+    }
+    for (const pt of Object.values(r.points || {})) {
+      if (k++ % stride) continue;
+      const c = pt.coordinates; if (!c) continue;
+      P.push(c[0], c[1], c[2]);
+      const col = pt.color || [200, 200, 200]; C.push(col[0], col[1], col[2]);
+    }
+  });
+  out.points = Float32Array.from(P); out.colors = Uint8Array.from(C);
+  out.nPts = total; out.nShots = Object.keys(out.shots).length;
+  return out;
+}
+// proyeksikan titik X (koordinat rekonstruksi) ke foto → [px, py] (piksel foto asli) atau null (di belakang kamera)
+function projectPoint(X, shot, cam) {
+  if (!shot || !cam) return null;
+  const R = shot.R, t = shot.t;
+  const xc = R[0] * X[0] + R[1] * X[1] + R[2] * X[2] + t[0], yc = R[3] * X[0] + R[4] * X[1] + R[5] * X[2] + t[1], zc = R[6] * X[0] + R[7] * X[1] + R[8] * X[2] + t[2];
+  if (zc <= 1e-9) return null;
+  const x = xc / zc, y = yc / zc, r2 = x * x + y * y, w = +cam.width, h = +cam.height, S = Math.max(w, h);
+  const type = cam.projection_type || 'perspective';
+  let u, v;
+  if (type === 'brown') {
+    const rad = 1 + (cam.k1 || 0) * r2 + (cam.k2 || 0) * r2 * r2 + (cam.k3 || 0) * r2 ** 3, p1 = cam.p1 || 0, p2 = cam.p2 || 0;
+    const xd = x * rad + 2 * p1 * x * y + p2 * (r2 + 2 * x * x), yd = y * rad + p1 * (r2 + 2 * y * y) + 2 * p2 * x * y;
+    u = (cam.focal_x || cam.focal) * xd + (cam.c_x || 0); v = (cam.focal_y || cam.focal_x || cam.focal) * yd + (cam.c_y || 0);
+  } else if (type === 'fisheye') {
+    const r = Math.sqrt(r2), th = Math.atan(r), d = 1 + (cam.k1 || 0) * th * th + (cam.k2 || 0) * th ** 4, sc = r > 1e-12 ? th * d / r : 1;
+    u = cam.focal * sc * x; v = cam.focal * sc * y;
+  } else if (type === 'perspective' || type === 'simple_radial' || type === 'radial') {
+    const d = 1 + (cam.k1 || 0) * r2 + (cam.k2 || 0) * r2 * r2;
+    u = (cam.focal || cam.focal_x) * d * x; v = (cam.focal || cam.focal_y || cam.focal_x) * d * y;
+  } else return null;
+  const px = u * S + w / 2 - 0.5, py = v * S + h / 2 - 0.5;
+  return [px, py, px >= 0 && py >= 0 && px < w && py < h];
+}
+
+// ---------- awan titik PLY (odm_filterpoints/point_cloud.ply) ----------
+const PLY_T = { char: 1, uchar: 1, int8: 1, uint8: 1, short: 2, ushort: 2, int16: 2, uint16: 2, int: 4, uint: 4, int32: 4, uint32: 4, float: 4, float32: 4, double: 8, float64: 8 };
+function parsePlyHeader(u8) {
+  const txt = new TextDecoder('latin1').decode(u8.subarray(0, Math.min(u8.length, 65536)));
+  const end = txt.indexOf('end_header');
+  if (!/^ply/.test(txt) || end < 0) throw new Error('Bukan berkas PLY');
+  const lines = txt.slice(0, end).split(/\r?\n/);
+  const h = { format: '', vertices: 0, props: [], stride: 0, headerLen: end + 'end_header'.length + (txt[end + 10] === '\r' ? 2 : 1) };
+  let inV = false;
+  for (const l of lines) {
+    const p = l.trim().split(/\s+/);
+    if (p[0] === 'format') h.format = p[1];
+    else if (p[0] === 'element') { inV = p[1] === 'vertex'; if (inV) h.vertices = +p[2]; }
+    else if (p[0] === 'property' && inV) { if (p[1] === 'list') throw new Error('PLY: properti list pada vertex tidak didukung'); h.props.push({ name: p[2], type: p[1], off: h.stride }); h.stride += PLY_T[p[1]] || 4; }
+  }
+  return h;
+}
+// titik PLY biner little-endian → { points: Float32Array, colors: Uint8Array|null, n }; diambil tiap `step` titik
+function plyPoints(u8, h, maxPts = 1e6) {
+  if (h.format !== 'binary_little_endian') throw new Error('PLY: hanya format biner little-endian yang didukung');
+  const dv = new DataView(u8.buffer, u8.byteOffset, u8.byteLength);
+  const get = { float: (o) => dv.getFloat32(o, true), float32: (o) => dv.getFloat32(o, true), double: (o) => dv.getFloat64(o, true), float64: (o) => dv.getFloat64(o, true), uchar: (o) => dv.getUint8(o), uint8: (o) => dv.getUint8(o) };
+  const P = (n) => h.props.find(p => p.name === n);
+  const x = P('x'), y = P('y'), z = P('z'), r = P('red') || P('diffuse_red'), g = P('green') || P('diffuse_green'), b = P('blue') || P('diffuse_blue');
+  if (!x || !y || !z) throw new Error('PLY: koordinat x y z tidak ada');
+  const avail = Math.min(h.vertices, Math.floor((u8.length - h.headerLen) / h.stride));
+  const step = Math.max(1, Math.ceil(avail / maxPts)), n = Math.ceil(avail / step);
+  const pts = new Float32Array(n * 3), col = r && g && b ? new Uint8Array(n * 3) : null;
+  let k = 0;
+  for (let i = 0; i < avail && k < n; i += step, k++) {
+    const o = h.headerLen + i * h.stride;
+    pts[3 * k] = get[x.type](o + x.off); pts[3 * k + 1] = get[y.type](o + y.off); pts[3 * k + 2] = get[z.type](o + z.off);
+    if (col) { col[3 * k] = get[r.type](o + r.off); col[3 * k + 1] = get[g.type](o + g.off); col[3 * k + 2] = get[b.type](o + b.off); }
+  }
+  return { points: k < n ? pts.subarray(0, 3 * k) : pts, colors: col && k < n ? col.subarray(0, 3 * k) : col, n: k, total: h.vertices };
+}
+
+// ---------- kualitas foto (ketajaman & pencahayaan) ----------
+// g: kecerahan 0..255 (w×h, foto diperkecil ±1000 px). Ketajaman = persentil 90 rata-rata |Laplacian| per blok
+// (bagian foto yang paling tajam, seperti "Estimate Image Quality"): foto buram gerak / tidak fokus → kecil.
+function imageQuality(g, w, h) {
+  const B = 8, bw = Math.max(1, Math.floor((w - 2) / B)), bh = Math.max(1, Math.floor((h - 2) / B));
+  const sum = new Float64Array(B * B), cnt = new Uint32Array(B * B);
+  let tot = 0, dark = 0, bright = 0;
+  for (let y = 1; y < h - 1; y++) {
+    const by = Math.min(B - 1, Math.floor((y - 1) / bh));
+    for (let x = 1; x < w - 1; x++) {
+      const i = y * w + x, c = g[i];
+      const L = Math.abs(4 * c - g[i - 1] - g[i + 1] - g[i - w] - g[i + w]);
+      const k = by * B + Math.min(B - 1, Math.floor((x - 1) / bw));
+      sum[k] += L; cnt[k]++;
+    }
+  }
+  for (let i = 0; i < w * h; i++) { const c = g[i]; tot += c; if (c < 16) dark++; else if (c > 245) bright++; }
+  const m = []; for (let k = 0; k < B * B; k++) if (cnt[k]) m.push(sum[k] / cnt[k]);
+  m.sort((a, b) => a - b);
+  const sharp = m.length ? m[Math.min(m.length - 1, Math.floor(m.length * 0.9))] : 0;
+  const n = Math.max(1, w * h);
+  return { sharp: Math.round(sharp * 1000) / 1000, mean: Math.round(tot / n * 10) / 10, dark: Math.round(dark / n * 1000) / 1000, bright: Math.round(bright / n * 1000) / 1000 };
+}
+// kualitas relatif 0..1 terhadap foto-foto tertajam di proyek (persentil 80); < 0,5 = disarankan dinonaktifkan
+const QUALITY_MIN = 0.5;
+function rateQuality(sharps) {
+  const v = sharps.filter(x => isFinite(x) && x > 0).sort((a, b) => a - b);
+  if (!v.length) return sharps.map(() => null);
+  const ref = v[Math.min(v.length - 1, Math.floor(v.length * 0.8))];
+  return sharps.map(x => isFinite(x) && ref > 0 ? Math.round(Math.min(1, x / ref) * 100) / 100 : null);
+}
+// catatan per foto (teks Indonesia = kunci terjemahan)
+function photoFlags(p) {
+  const f = [];
+  if (p.q !== null && p.q !== undefined && p.q < QUALITY_MIN) f.push('buram');
+  const s = p.stats;
+  if (s && (s.mean < 40 || s.dark > 0.5)) f.push('terlalu gelap');
+  if (s && (s.mean > 225 || s.bright > 0.3)) f.push('terlalu terang');
+  if (!(isFinite(p.lat) && isFinite(p.lon)) || (p.lat === 0 && p.lon === 0)) f.push('tanpa GPS');
+  return f;
+}
+
+// ---------- GCP: koordinat titik, penanda di foto, gcp_list.txt ----------
+const isNum = (s) => s !== '' && s !== undefined && isFinite(+String(s).replace(',', '.')) && /\d/.test(s);
+const toNum = (s) => +String(s).replace(',', '.');
+// berkas koordinat GCP (CSV / TXT dari alat ukur): "nama, X, Y, Z" | "X Y Z nama" | P,N,E,Z (urutan utara dulu)
+// order: 'auto' | 'PENZ' | 'PNEZ'. Baris pertama boleh sistem koordinat (WGS84 UTM 50S / EPSG:32750) atau judul kolom.
+function parseGcpCoords(text, order = 'auto') {
+  const lines = String(text || '').replace(/^﻿/, '').split(/\r?\n/);
+  const points = [], errors = [];
+  let crs = null, head = null;
+  const rows = [];
+  lines.forEach((raw, i) => {
+    const l = raw.trim(); if (!l || l.startsWith('#')) return;
+    // pemisah: ; atau tab (CSV Excel Indonesia, koma = desimal) → koma → spasi
+    const t = (/[;\t]/.test(l) ? l.split(/[;\t]/) : l.includes(',') ? l.split(',') : l.split(/\s+/)).map(x => x.trim()).filter((x, k, a) => x !== '' || k < a.length - 1);
+    const nums = t.filter(isNum).length;
+    // sebelum baris data: baris sistem koordinat dan/atau judul kolom (urutan bebas)
+    if (!rows.length && nums < 3) {
+      if (!crs) { const c = parseSrsHeader(l); if (c && (c.zone || c.epsg)) { crs = c; return; } }
+      if (!head) { head = t.map(x => x.toLowerCase()); return; }
+    }
+    rows.push({ t, line: i + 1 });
+  });
+  let ord = order;
+  if (ord === 'auto' && head) { const iN = head.findIndex(x => /^(n|north|northing|utara|y)$/.test(x)), iE = head.findIndex(x => /^(e|east|easting|timur|x)$/.test(x)); if (iN >= 0 && iE >= 0) ord = iN < iE ? 'PNEZ' : 'PENZ'; }
+  const parsed = [];
+  for (const { t, line } of rows) {
+    let name, a, b, z;
+    if (!isNum(t[0]) && t.length >= 4 && isNum(t[1]) && isNum(t[2]) && isNum(t[3])) { name = t[0]; a = toNum(t[1]); b = toNum(t[2]); z = toNum(t[3]); }
+    else if (isNum(t[0]) && isNum(t[1]) && isNum(t[2]) && t.length >= 4 && isNum(t[3])) { name = t[0]; a = toNum(t[1]); b = toNum(t[2]); z = toNum(t[3]); }
+    else if (isNum(t[0]) && isNum(t[1]) && isNum(t[2])) { a = toNum(t[0]); b = toNum(t[1]); z = toNum(t[2]); name = t[3] || ''; }
+    else { errors.push(`baris ${line}: perlu nama, X, Y, Z`); continue; }
+    parsed.push({ name: String(name || `GCP${parsed.length + 1}`), a, b, z, line });
+  }
+  // otomatis: kolom pertama jauh lebih besar dari kolom kedua (Northing 9.9 juta vs Easting 500 ribu) → P,N,E,Z
+  if (ord === 'auto') { const pn = parsed.filter(p => Math.abs(p.a) > 1e6 && Math.abs(p.b) < 1e6 && Math.abs(p.b) > 1e5).length; ord = parsed.length && pn > parsed.length / 2 ? 'PNEZ' : 'PENZ'; }
+  const seen = new Set();
+  for (const p of parsed) {
+    let name = p.name.replace(/\s+/g, '_');
+    if (seen.has(name)) { errors.push(`baris ${p.line}: nama ${name} ganda`); continue; }
+    seen.add(name);
+    points.push({ name, x: ord === 'PNEZ' ? p.b : p.a, y: ord === 'PNEZ' ? p.a : p.b, z: p.z, on: true });
+  }
+  return { crs, points, errors, order: ord };
+}
+// gcp_list.txt (parseGcp) → titik + penanda di foto
+function gcpFromList(g) {
+  const points = [], marks = {}, key = new Map();
+  for (const r of g.rows || []) {
+    const k = r.label || `${r.x},${r.y},${r.z}`;
+    let name = key.get(k);
+    if (!name) { name = String(r.label || `GCP${points.length + 1}`).replace(/\s+/g, '_'); key.set(k, name); points.push({ name, x: r.x, y: r.y, z: r.z, on: true }); }
+    (marks[name] = marks[name] || {})[r.img] = [r.px, r.py];
+  }
+  return { crs: g.crs ? g.crs.text : '', points, marks };
+}
+// ruang kerja GCP → isi gcp_list.txt (hanya titik aktif yang punya penanda)
+function writeGcp(ws) {
+  const out = [String(ws.crs || '').trim()];
+  const f = (v, d) => (Math.round(v * 10 ** d) / 10 ** d).toString();
+  for (const p of ws.points || []) {
+    if (p.on === false) continue;
+    const m = (ws.marks || {})[p.name] || {};
+    for (const [img, xy] of Object.entries(m)) if (xy) out.push([f(p.x, 4), f(p.y, 4), f(p.z, 4), f(xy[0], 2), f(xy[1], 2), img, p.name.replace(/\s+/g, '_')].join(' '));
+  }
+  return out.join('\n') + '\n';
+}
+// pemeriksaan sebelum diproses (teks Indonesia; dipakai juga sebagai kunci terjemahan pola)
+function gcpCheck(ws) {
+  const warn = [];
+  const on = (ws.points || []).filter(p => p.on !== false);
+  if (!on.length) return { ok: true, used: 0, warn };
+  if (!ws.crs || !parseSrsHeader(ws.crs)) warn.push('Sistem koordinat GCP belum diisi (mis. WGS84 UTM 50S atau EPSG:32750)');
+  let used = 0;
+  for (const p of on) {
+    const n = Object.values((ws.marks || {})[p.name] || {}).filter(Boolean).length;
+    if (n >= 3) used++;
+    else if (n > 0) warn.push(`${p.name}: baru ditandai di ${n} foto (disarankan ≥ 3)`);
+    else warn.push(`${p.name}: belum ditandai di foto`);
+  }
+  if (used && used < 3) warn.push(`Hanya ${used} GCP dengan ≥ 3 foto — ODM butuh minimal 3 GCP (disarankan ≥ 5, tersebar merata)`);
+  return { ok: !warn.length, used, warn };
+}
+// foto yang kemungkinan memuat titik (x, y, z) — urut jarak datar dari posisi GPS foto
+// photos: [{ name, x, y, alt, f35 }] (x/y satu sistem dengan titik); radius jejak ≈ tinggi terbang × tan(½ FOV diagonal)
+function gcpCandidates(pt, photos, o = {}) {
+  const out = [];
+  for (const p of photos) {
+    if (!isFinite(p.x) || !isFinite(p.y)) continue;
+    const d = Math.hypot(p.x - pt.x, p.y - pt.y);
+    const hgt = isFinite(p.alt) && isFinite(pt.z) && p.alt - pt.z > 5 ? p.alt - pt.z : (o.height || 100);
+    const r = hgt * 21.63 / (p.f35 > 5 ? p.f35 : 24) * 0.85;
+    out.push({ name: p.name, d, likely: d <= r, r });
+  }
+  return out.sort((a, b) => a.d - b.d);
+}
+
 module.exports = {
   ODM_PKG, STAGES, PRESETS, QUALITY, safeName, buildArgs, batArg, shArg, JOB_FILES, jobScriptWin, jobScriptSh,
   createLogParser, progressOf, resolveStatus, lateStageFailure, LATE_FAIL_NOTE, STATUS_LABEL, parseExitCode, diagnose, OUTPUTS, findOutputs,
-  parseSrsHeader, utmFromEpsg, parseGcp, summarizePhotos, hullArea, estimateNeeds, demToTin, demStep
+  parseSrsHeader, utmFromEpsg, parseGcp, summarizePhotos, hullArea, estimateNeeds, demToTin, demStep,
+  llaToEcef, ecefToLla, llaToEnu, enuToLla, rotVec, shotCenter, parseReconstruction, projectPoint, parsePlyHeader, plyPoints,
+  imageQuality, rateQuality, QUALITY_MIN, photoFlags, parseGcpCoords, gcpFromList, writeGcp, gcpCheck, gcpCandidates
 };

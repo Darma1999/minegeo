@@ -149,7 +149,8 @@ try {
   await pw.click('[data-a="imp-dem"][data-kind="dsm"]');
   await until(() => main.evaluate((n) => window.__mg.S.project.dtms.length > n, nD0), 30000, 'DTM masuk');
   const dt = await main.evaluate(() => { const d = window.__mg.S.project.dtms.at(-1); return { name: d.name, n: d.pts.length, t: d.tris.length / 3, p: d.pts[Math.floor(d.pts.length / 2)], arr: Array.isArray(d.tris) }; });
-  const zf = (x, y) => 100 + 0.02 * (x - 538000) - 0.01 * (y - 9935040) + 2 * Math.sin((x - 538000) / 9);
+  const X0 = 277412.986 - 30, Y0 = 9944701.051 + 65;   // = fake-odm/run.py
+  const zf = (x, y) => 100 + 2 * Math.sin((x - X0) / 9) + 0.01 * (y - Y0);
   ok('DSM masuk ke jendela utama sebagai DTM (Z sesuai raster)', dt.n > 100 && dt.t > 100 && dt.arr && (!isFake || Math.abs(dt.p[2] - zf(dt.p[0], dt.p[1])) < 1e-3), `${dt.name}: ${dt.n} titik, ${dt.t} segitiga`);
   const undoOk = await main.evaluate(() => { window.__mg.run('undo'); return window.__mg.S.project.dtms.length; });
   ok('Impor DTM bisa di-undo di jendela utama', undoOk === nD0);
@@ -161,7 +162,92 @@ try {
   await main.click('.modal-back .btn.primary');
   await until(() => main.evaluate((n) => window.__mg.S.images.length > n, nI0), 30000, 'ortofoto masuk');
   const im = await main.evaluate(() => { const i = window.__mg.S.images.at(-1); return { georef: i.georef, a: i.affine, name: i.name }; });
-  ok('Ortofoto masuk ke jendela utama bergeoreferensi GeoTIFF', im.georef === 'geotiff' && (!isFake || Math.abs(im.a[0] - 538000) < 1e-6), im.name);
+  ok('Ortofoto masuk ke jendela utama bergeoreferensi GeoTIFF', im.georef === 'geotiff' && (!isFake || Math.abs(im.a[0] - X0) < 1e-6), im.name);
+
+  // ===== 1b. ruang kerja proyek (tampilan ala Agisoft: Model / Ortho / Foto, foto, Referensi, GCP) =====
+  if (isFake) {
+    await pw.evaluate((id) => window.__pg.sel(id), p1);
+    const wsd = () => pw.evaluate(() => window.__pg.ws ? window.__pg.ws.debug() : null);
+    const d0 = await until(async () => { const d = await wsd(); return d && d.photos && d.analyzed === d.photos && d.thumbs >= d.photos && d.aligned > 0 ? d : null; }, 90000, 'ruang kerja: foto dianalisis', 1000);
+    ok('Ruang kerja: semua foto dibaca, dinilai ketajamannya & diberi thumbnail', d0.photos === 12 && d0.analyzed === 12 && d0.thumbs >= 12, `${d0.analyzed}/${d0.photos} dinilai · ${d0.thumbs} thumbnail`);
+    const qs = Object.entries(d0.q);
+    ok('Foto buram dikenali (DJI_0006 < 0,5; foto lain ≥ 0,5)', d0.q['DJI_0006.JPG'] < 0.5 && qs.filter(([k]) => k !== 'DJI_0006.JPG').every(([, v]) => v >= 0.5), qs.map(([k, v]) => k.slice(4, 8) + ':' + v.toFixed(2)).join(' '));
+    ok('Hasil penyelarasan OpenSfM tampil (11 kamera selaras, 1 tidak selaras, 4000 titik ikat)', d0.aligned === 11 && d0.sparse === 4000, `${d0.aligned} selaras · ${d0.sparse} titik`);
+    await pw.evaluate(() => window.__pg.ws.setCTab('model'));
+    const d1 = await until(async () => { const d = await wsd(); return d && d.dense ? d : null; }, 30000, 'awan titik rapat');
+    const m = d1.denseMean || [NaN, NaN, NaN];
+    ok('Awan titik rapat (UTM − offset ODM 3.x) dimuat & dipindah ke sistem model (ENU)', d1.dense === 30000 && Math.abs(m[0] - 30) < 2 && Math.abs(m[1] - 20) < 2 && Math.abs(m[2]) < 3, `${d1.dense} titik · rata-rata ${m.map(v => v.toFixed(2)).join(', ')}`);
+    await sleep(800);
+    await pw.screenshot({ path: path.join(OUT, 'ruang-kerja-model.png') });
+    await pw.evaluate(() => window.__pg.ws.setCTab('ortho'));
+    await until(async () => { const d = await wsd(); return d && d.layers.ortho; }, 30000, 'lapisan ortofoto');
+    await sleep(500);
+    await pw.screenshot({ path: path.join(OUT, 'ruang-kerja-ortho.png') });
+    ok('Ortofoto tampil di tab Ortho bersama posisi foto', true);
+    // nonaktifkan / aktifkan foto (dipindah ke images-nonaktif, proyek ditandai perlu diproses ulang)
+    const r0 = await pw.evaluate(() => window.__pg.ws.enable(['DJI_0006.JPG'], false));
+    await until(async () => (await wsd()).on === 11, 10000, 'foto nonaktif');
+    const offOk = fs.existsSync(path.join(s1.dir, 'images-nonaktif', 'DJI_0006.JPG')) && !fs.existsSync(path.join(s1.dir, 'images', 'DJI_0006.JPG'));
+    const wsg = await pgCall(`window.mg.pg.wsGet(${JSON.stringify(p1)})`);
+    ok('Foto buram dinonaktifkan → dipindah ke images-nonaktif & proyek ditandai perlu diproses ulang', offOk && wsg.dirty === true, JSON.stringify(r0 || ''));
+    await pw.evaluate(() => window.__pg.ws.enable(['DJI_0006.JPG'], true));
+    await until(async () => (await wsd()).on === 12, 10000, 'foto aktif lagi');
+    // GCP: impor koordinat (UTM 51S) → tandai di foto → gcp_list.txt
+    const ref = JSON.parse(fs.readFileSync(path.join(PHOTOS, '..', 'gcp-ref.json'), 'utf8'));
+    const { latLonToUTM } = await import(path.join(ROOT, 'src', 'js', 'io.js'));
+    const csv = path.join(T, 'gcp-koordinat.csv');
+    fs.writeFileSync(csv, 'Nama,X,Y,Z\n' + ref.map(g => { const u = latLonToUTM(g.lat, g.lon, 51); return `${g.name},${u[0].toFixed(3)},${u[1].toFixed(3)},${g.z}`; }).join('\n') + '\n');
+    await app.evaluate(({ dialog }, f) => { dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [f] }); }, csv);
+    await pw.click('[data-w="btab"][data-t="ref"]');
+    await pw.click('[data-w="gcpimp"]');
+    await pw.waitForSelector('#gcpCrsIn', { timeout: 10000 });
+    const crsDef = await pw.inputValue('#gcpCrsIn');
+    await pw.click('.modal-back .btn.primary');
+    const d2 = await until(async () => { const d = await wsd(); return d.gcp && d.gcp.points.length === 4 ? d : null; }, 10000, 'GCP diimpor');
+    ok('Koordinat GCP (CSV tanpa sistem koordinat) diimpor; sistem koordinat diusulkan dari foto', d2.gcp.crs === 'WGS84 UTM 51S' && crsDef === 'WGS84 UTM 51S', `${d2.gcp.points.length} titik · ${d2.gcp.crs}`);
+    // perkiraan posisi GCP1 di DJI_0007 (pusat foto e 40 n 20; GCP1 e 35 n 15 → piksel ±(240, 320))
+    await pw.evaluate(() => window.__pg.ws.setGcpAct('GCP1', false));
+    await pw.evaluate(() => window.__pg.ws.openPhoto('DJI_0007.JPG'));
+    const e1 = (await wsd()).gcpEst.find(e => e.name === 'GCP1');
+    ok('Perkiraan posisi GCP di foto (proyeksi kamera hasil penyelarasan) dekat target sebenarnya (< 15 px)', e1 && Math.hypot(e1.xy[0] - 240, e1.xy[1] - 320) < 15, e1 ? e1.xy.map(v => v.toFixed(1)).join(', ') : 'tidak ada');
+    // tandai 3 GCP masing-masing di 3 foto (pada posisi target sebenarnya di foto)
+    const truePx = (g, i) => [(g.e - ((i % 4) * 20 - 20)) / 40 * 640, (((Math.floor(i / 4)) * 20 + 15) - g.n) / 30 * 480];
+    const inside = (xy) => xy[0] > 20 && xy[0] < 620 && xy[1] > 20 && xy[1] < 460;
+    let nMark = 0;
+    for (const g of ref.slice(0, 3)) {
+      await pw.evaluate((n) => window.__pg.ws.setGcpAct(n, false), g.name);
+      const L = [...Array(12).keys()].filter(i => i !== 11 && inside(truePx(g, i))).slice(0, 3);
+      for (const i of L) {
+        const nm = `DJI_${String(i + 1).padStart(4, '0')}.JPG`;
+        await pw.evaluate((n) => window.__pg.ws.openPhoto(n), nm);
+        await pw.evaluate((xy) => window.__pg.ws.placeMark(xy), truePx(g, i)); nMark++;
+      }
+    }
+    await sleep(1200);
+    await pw.click('[data-w="btab"][data-t="photos"]');
+    await pw.evaluate(() => window.__pg.ws.setGcpAct('GCP1', false));
+    await pw.evaluate(() => window.__pg.ws.openPhoto('DJI_0007.JPG'));
+    await sleep(600);
+    await pw.screenshot({ path: path.join(OUT, 'ruang-kerja-foto-gcp.png') });
+    // GCP4 belum ditandai: perkiraan posisinya tampil (lingkaran biru) di foto yang memuatnya
+    await pw.evaluate(() => window.__pg.ws.setGcpAct('GCP4', true));
+    await sleep(800);
+    const e4 = await wsd();
+    ok('GCP belum ditandai → foto yang memuatnya dibuka otomatis dengan perkiraan posisi', e4.cur && e4.gcpEst.some(e => e.name === 'GCP4'), e4.cur);
+    await pw.screenshot({ path: path.join(OUT, 'ruang-kerja-foto-perkiraan.png') });
+    const gl = fs.existsSync(path.join(s1.dir, 'gcp_list.txt')) ? fs.readFileSync(path.join(s1.dir, 'gcp_list.txt'), 'utf8').trim().split(/\r?\n/) : [];
+    ok('Penanda GCP disimpan ke gcp_list.txt (baris 1 sistem koordinat, satu baris per penanda)', gl[0] === 'WGS84 UTM 51S' && gl.length === 1 + nMark && nMark >= 4, `${nMark} penanda · ${gl.length} baris`);
+    const job = JSON.parse(fs.readFileSync(path.join(s1.dir, 'minegeo-job', 'job.json'), 'utf8'));
+    ok('Proses berikutnya memakai GCP (--gcp gcp_list.txt di argumen ODM)', JSON.stringify(job.args || []).includes('gcp_list.txt'), (job.args || []).filter(a => /gcp/.test(a)).join(' '));
+    await pw.click('[data-w="btab"][data-t="ref"]');
+    await sleep(400);
+    await pw.screenshot({ path: path.join(OUT, 'ruang-kerja-referensi.png') });
+    await pw.click('[data-w="btab"][data-t="photos"]');
+    await pw.evaluate(() => window.__pg.ws.setGcpAct('', false));
+    await pw.evaluate(() => window.__pg.ws.setCTab('model'));
+    await sleep(600);
+    await pw.screenshot({ path: path.join(OUT, 'ruang-kerja-foto.png') });
+  }
 
   // ===== 2. crash jendela foto saat ODM berjalan =====
   fakeCfg({ stage_sec: isFake ? 1.2 : 0 });
@@ -310,6 +396,28 @@ try {
   });
   ok('Jendela foto dalam bahasa Inggris tanpa sisa teks Indonesia (formulir proyek baru)', !leftovers.length, leftovers.slice(0, 8).join(' | '));
   await pw.screenshot({ path: path.join(OUT, 'jendela-foto-en.png') });
+  // ruang kerja proyek dalam bahasa Inggris (setiap tab tengah & bawah)
+  {
+    await pw.evaluate(() => document.querySelector('.modal-back .btn') && document.querySelector('.modal-back .btn').click());
+    const p1en = (await get()).projects.find(p => p.name === 'Uji_Normal');
+    if (p1en) {
+      await pw.evaluate((id) => window.__pg.sel(id), p1en.id);
+      await until(() => pw.evaluate(() => !!(window.__pg.ws && window.__pg.ws.debug().photos)), 20000, 'ruang kerja EN');
+      const words = /\b(Kamera|Titik ikat|Awan titik|Penanda|Tandai|Aktifkan|Nonaktifkan|Galat|Lintang|Bujur|Tinggi|Pilih|Urut|Semua foto|selaras|buram|Proses ulang|Hasil|Laporan|Sistem koordinat|Masukkan|belum|aktif|Pandangan|Pas layar|Ruang kerja|titik|foto)\b/;
+      const bad = new Set();
+      const scan = () => pw.evaluate((src) => { const re = new RegExp(src); const out = []; const tw = document.createTreeWalker(document.getElementById('pgApp') || document.body, NodeFilter.SHOW_TEXT); while (tw.nextNode()) { const n = tw.currentNode; if (n.parentElement.closest('[data-noi18n],.lname,script,style')) continue; const t = n.textContent.trim(); if (t && re.test(t)) out.push(t); } return out; }, words.source);
+      for (const [c, b] of [['model', 'photos'], ['ortho', 'ref'], ['photo', 'console']]) {
+        await pw.evaluate(([c, b]) => { window.__pg.ws.setCTab(c); window.__pg.ws.setBTab(b); }, [c, b]);
+        if (c === 'photo') await pw.evaluate(() => window.__pg.ws.openPhoto('DJI_0007.JPG'));
+        await sleep(500);
+        (await scan()).forEach(t => bad.add(t));
+      }
+      await pw.evaluate(() => { window.__pg.ws.setCTab('model'); window.__pg.ws.setBTab('ref'); });
+      await sleep(500);
+      ok('Ruang kerja proyek dalam bahasa Inggris tanpa sisa teks Indonesia', !bad.size, [...bad].slice(0, 10).join(' | '));
+      await pw.screenshot({ path: path.join(OUT, 'ruang-kerja-en.png') });
+    }
+  }
   await pw.evaluate(() => { localStorage.setItem('mg-lang', 'id'); });
   await app.close().catch(() => { });
 } catch (e) {

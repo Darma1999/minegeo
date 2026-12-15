@@ -15,7 +15,14 @@ permissions:
   contents: write
 
 jobs:
+  # Pengaman rilis: installer & feed pembaruan hanya diterbitkan bila uji pembaruan nyata di Windows lulus
+  # (pasang versi lama → updater in-app → versi baru, per pengguna DAN per mesin di "C:\Program Files", rollback,
+  # gangguan antivirus, tanpa entri registry). Pembaruan yang rusak tidak pernah sampai ke pengguna.
+  uji-pembaruan:
+    uses: ./.github/workflows/update-e2e.yml
+
   build:
+    needs: uji-pembaruan
     runs-on: windows-latest
     env:
       # secret opsional (tidak pernah masuk ke aplikasi):
