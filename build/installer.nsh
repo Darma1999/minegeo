@@ -18,6 +18,82 @@
 !include LogicLib.nsh
 !include FileFunc.nsh
 
+# ---------------------------------------------------------------------------------------------------------------
+# Perbaikan /D= untuk folder yang mengandung spasi (kegagalan lapangan v6.7.0 - v6.9.0)
+#
+# multiUser.nsh bawaan electron-builder membaca /D= dengan ${StdUtils.GetParameter} $R0 "D" "". StdUtils memecah
+# baris perintah di setiap spasi, sehingga "/D=C:\Program Files\MineGeo" menjadi "C:\Program". Akibatnya setiap
+# pembaruan in-app ke folder per-mesin (C:\Program Files\MineGeo) dipasang ke C:\Program, MineGeo.exe tidak ada di
+# folder program, lalu updater memulihkan versi lama. Pemasangan pertama lewat dialog tidak terkena (tanpa /D=).
+#
+# Berkas ini dibaca SESUDAH StdUtils.nsh dan SEBELUM multiUser.nsh, jadi define StdUtils.GetParameter bisa diganti:
+# untuk nama "D" nilainya diambil dari baris perintah utuh (aturan NSIS: /D= adalah argumen terakhir, sisa baris
+# termasuk spasi adalah path). Nama lain tetap diteruskan ke StdUtils. Karena perbaikan ada di installer BARU,
+# helper versi lama (yang mengirim /D= tanpa tanda kutip, sesuai aturan NSIS) ikut tertolong.
+!macro mgGetParamD OUT DEFAULT
+  !ifndef MG_PARAMD_VAR
+    !define MG_PARAMD_VAR
+    Var /GLOBAL mgParamD
+  !endif
+  Push $R1
+  Push $R2
+  Push $R3
+  Push $R4
+  StrCpy $mgParamD "${DEFAULT}"
+  # $CMDLINE = baris perintah utuh (path installer + argumen), sama yang dibaca NSIS sendiri untuk /D=
+  StrCpy $R1 " $CMDLINE"
+  StrLen $R4 $R1
+  StrCpy $R3 0
+  ${Do}
+    ${If} $R3 >= $R4
+      ${Break}
+    ${EndIf}
+    StrCpy $R2 $R1 4 $R3
+    ${If} $R2 == " /D="
+      IntOp $R3 $R3 + 4
+      StrCpy $mgParamD $R1 "" $R3
+      ${Break}
+    ${EndIf}
+    StrCpy $R2 $R1 5 $R3
+    ${If} $R2 == ' "/D='
+      IntOp $R3 $R3 + 5
+      StrCpy $mgParamD $R1 "" $R3
+      ${Break}
+    ${EndIf}
+    IntOp $R3 $R3 + 1
+  ${Loop}
+  # buang spasi / tanda kutip di akhir dan tanda kutip di awal
+  ${Do}
+    StrCpy $R2 $mgParamD 1 -1
+    ${If} $R2 == " "
+    ${OrIf} $R2 == '"'
+      StrCpy $mgParamD $mgParamD -1
+    ${Else}
+      ${Break}
+    ${EndIf}
+  ${Loop}
+  StrCpy $R2 $mgParamD 1
+  ${If} $R2 == '"'
+    StrCpy $mgParamD $mgParamD "" 1
+  ${EndIf}
+  Pop $R4
+  Pop $R3
+  Pop $R2
+  Pop $R1
+  StrCpy ${OUT} $mgParamD
+!macroend
+
+!macro mgGetParameter OUT NAME DEFAULT
+  !if "${NAME}" == "D"
+    !insertmacro mgGetParamD ${OUT} "${DEFAULT}"
+  !else
+    !insertmacro _StdU_GetParameter ${OUT} "${NAME}" "${DEFAULT}"
+  !endif
+!macroend
+
+!undef StdUtils.GetParameter
+!define StdUtils.GetParameter '!insertmacro mgGetParameter'
+
 # tulis satu baris ke installer.log
 !macro mgLog TEXT
   Push $R9

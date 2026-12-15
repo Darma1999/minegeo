@@ -1,3 +1,9 @@
+## MineGeo 6.9.1
+
+- **Perbaikan pembaruan in-app untuk MineGeo yang terpasang di "C:\Program Files\MineGeo"** (galat *"MineGeo.exe tidak ditemukan setelah pemasangan - versi lama dipulihkan"*). Penyebabnya: installer bawaan memotong folder tujuan di spasi pertama, sehingga pembaruan dipasang ke `C:\Program` dan bukan ke `C:\Program Files\MineGeo`; updater lalu memulihkan versi lama. Sekarang installer membaca folder tujuan utuh. Perbaikan ini ada di installer baru, jadi pembaruan dari versi lama (6.7.0 – 6.9.0) langsung ke 6.9.1 ikut berhasil.
+  - Pertanyaan Windows *"Izinkan aplikasi ini (Windows PowerShell) membuat perubahan?"* setelah unduhan selesai adalah izin administrator yang memang diperlukan untuk memasang ke Program Files — pilih **Ya**.
+  - Sisa folder `C:\Program` dari percobaan pembaruan yang gagal (berisi berkas MineGeo) boleh dihapus.
+
 ## MineGeo 6.9.0
 
 - **Pengolah foto udara (ODM) di jendela terpisah.** Menu GIS & Citra → *Pengolah foto udara (ODM)* atau perintah `ODM`. Foto drone (JPG dengan GPS) diolah dengan OpenDroneMap menjadi ortofoto, DSM (permukaan), DTM (tanah), awan titik (LAZ) dan laporan kualitas (PDF).

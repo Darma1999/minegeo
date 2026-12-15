@@ -4,6 +4,8 @@
 #   3. uji PEMBARUAN: manifest 1.0.1 → aplikasi 1.0.0 memperbarui dirinya sendiri lewat updater in-app
 #   4. periksa: versi, folder sama, satu entri uninstall, shortcut, data pengguna, cadangan, unduh lanjut (Range)
 #   5. uji TANPA ENTRI REGISTRY: entri uninstall Windows dihapus, pembaruan 1.0.1 -> 1.0.2 harus tetap berhasil
+#   6. uji PER MESIN di "C:\Program Files\MineGeo" (folder BERSPASI, seperti PC pengguna): 1.0.1 -> 1.0.2 harus terpasang
+#      di folder yang sama, bukan di "C:\Program" (kegagalan lapangan v6.7.0 - v6.9.0: /D= terpotong di spasi)
 param([string]$Old, [string]$New, [string]$New2, [string]$Feed)
 $ErrorActionPreference = 'Stop'
 $fails = 0
@@ -126,6 +128,38 @@ Ok ((Get-Item $exe).VersionInfo.ProductVersion -like '1.0.2*') 'MineGeo.exe di f
 $e3 = Uninstall-Entries
 Ok ($e3.Count -eq 1 -and (Entry-Dir $e3[0]) -ieq $dir) "entri uninstall dibuat ulang untuk folder yang sama ($($e3.Count) entri)"
 Ok (@(Get-Content "$env:LOCALAPPDATA\MineGeo-Updater\updater.log" | Where-Object { $_ -match 'tidak ditemukan - lanjut tanpa cadangan registry' }).Count -ge 1) 'helper mencatat peringatan lalu lanjut (bukan gagal)'
+Ok ((Get-Content (Join-Path $ud 'e2e-marker.txt') -Raw).Trim() -eq 'data-pengguna-123') 'data pengguna (userData) tetap utuh'
+Start-Sleep 2
+Ok (@(Get-Process MineGeo -ErrorAction SilentlyContinue).Count -eq 0) 'tidak ada proses MineGeo tertinggal'
+
+Write-Host '== Uji PEMBARUAN PER MESIN 1.0.1 -> 1.0.2 di folder berspasi (C:\Program Files\MineGeo)'
+# lepas instalasi per pengguna dulu, supaya hanya ada satu MineGeo
+$un = Join-Path $dir 'Uninstall MineGeo.exe'
+if (Test-Path $un) { Start-Process $un -ArgumentList '/S', '/currentuser' -Wait | Out-Null }
+$deadline = (Get-Date).AddMinutes(2)
+while ((Get-Date) -lt $deadline -and (Test-Path $exe)) { Start-Sleep 1 }
+Ok (-not (Test-Path $exe)) 'instalasi per pengguna sudah dilepas'
+$trunc = 'C:\Program'
+Ok (-not (Test-Path $trunc)) "folder terpotong $trunc belum ada sebelum uji"
+$p = Start-Process $New -ArgumentList '/S', '/allusers' -Wait -PassThru
+Ok ($p.ExitCode -eq 0) "installer 1.0.1 per mesin selesai (kode $($p.ExitCode))"
+$pm = @(Get-ChildItem HKLM:\Software\Microsoft\Windows\CurrentVersion\Uninstall -ErrorAction SilentlyContinue | ForEach-Object { Get-ItemProperty $_.PSPath } | Where-Object { $_.DisplayName -like 'MineGeo*' })
+Ok ($pm.Count -eq 1) "satu entri uninstall per mesin (HKLM: $($pm.Count))"
+$dir = if ($pm.Count) { Entry-Dir $pm[0] } else { Join-Path $env:ProgramFiles 'MineGeo' }
+$exe = Join-Path $dir 'MineGeo.exe'
+Write-Host "  folder instalasi per mesin: $dir"
+Ok ($dir -match ' ') "folder instalasi mengandung spasi ($dir)"
+Ok ((Get-Item $exe).VersionInfo.ProductVersion -like '1.0.1*') 'MineGeo.exe per mesin versi 1.0.1'
+if (Test-Path $il) { Remove-Item $il -Force }
+$w = Invoke-Update '1.0.2' 'permesin' $New2
+if (Test-Path $il) { Write-Host '  installer.log:'; Get-Content $il | ForEach-Object { "    $_" } }
+Ok ($w.r.status -eq 'success') "status success per mesin (dapat: $($w.r.status) - $($w.r.message))"
+Ok ($w.r.runningVersion -eq '1.0.2') "MineGeo 1.0.2 berjalan otomatis (dapat $($w.r.runningVersion))"
+Ok ((Get-Item $exe).VersionInfo.ProductVersion -like '1.0.2*') "MineGeo.exe di $dir sekarang 1.0.2"
+Ok ((Test-Path $il) -and @(Select-String -Path $il -SimpleMatch -Pattern "pasang ke $dir").Count -ge 1) "installer memasang ke folder utuh: $dir"
+Ok (-not (Test-Path $trunc)) "tidak ada folder terpotong $trunc"
+$pm2 = @(Get-ChildItem HKLM:\Software\Microsoft\Windows\CurrentVersion\Uninstall -ErrorAction SilentlyContinue | ForEach-Object { Get-ItemProperty $_.PSPath } | Where-Object { $_.DisplayName -like 'MineGeo*' })
+Ok ($pm2.Count -eq 1 -and $pm2[0].DisplayVersion -eq '1.0.2' -and (Entry-Dir $pm2[0]) -ieq $dir) "entri uninstall per mesin 1.0.2 menunjuk $dir"
 Ok ((Get-Content (Join-Path $ud 'e2e-marker.txt') -Raw).Trim() -eq 'data-pengguna-123') 'data pengguna (userData) tetap utuh'
 Start-Sleep 2
 Ok (@(Get-Process MineGeo -ErrorAction SilentlyContinue).Count -eq 0) 'tidak ada proses MineGeo tertinggal'

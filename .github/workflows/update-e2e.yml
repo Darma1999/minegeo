@@ -55,7 +55,7 @@ jobs:
           [void][System.Management.Automation.Language.Parser]::ParseFile("$pwd\updater\update-helper.ps1", [ref]$null, [ref]$errs)
           if ($errs) { $errs | ForEach-Object { "::error::$($_.Extent.StartLineNumber): $($_.Message)" }; exit 1 }
           'sintaks OK'
-      - name: Uji pembaruan 1.0.0 → 1.0.1 (+ rollback) → 1.0.2 (tanpa entri registry)
+      - name: Uji pembaruan 1.0.0 → 1.0.1 (+ rollback) → 1.0.2 (tanpa entri registry) + per mesin di folder berspasi
         shell: pwsh
         run: ./tests/e2e/update-e2e.ps1 -Old e2e\old\MineGeo-Setup-1.0.0.exe -New e2e\feed\MineGeo-Setup-1.0.1.exe -New2 e2e\feed\MineGeo-Setup-1.0.2.exe -Feed e2e\feed
       - name: Log updater
