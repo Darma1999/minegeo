@@ -1,6 +1,6 @@
 # Laporan uji akurasi MineGeo
 
-Tanggal: 2026-12-15 • 845/845 uji lulus
+Tanggal: 2026-12-15 • 917/917 uji lulus
 
 Setiap uji membandingkan hasil MineGeo dengan nilai teoretis yang diketahui pasti (rumus geometri, bidang analitik, nilai referensi UTM). Koordinat uji memakai angka UTM besar (E 538.000, N 9.935.000) untuk memastikan tidak ada kehilangan presisi.
 
@@ -35,7 +35,7 @@ Setiap uji membandingkan hasil MineGeo dengan nilai teoretis yang diketahui past
 
 | Uji | Nilai seharusnya | Hasil MineGeo | Deviasi | Toleransi | Status |
 |---|---|---|---|---|---|
-| Interpolasi Z pada bidang (200 titik acak, deviasi maks) | 0 m | 5.54223333893e-13 m | 5.5e-13 | 0.000001 | ✅ lulus |
+| Interpolasi Z pada bidang (200 titik acak, deviasi maks) | 0 m | 5.68434188608e-13 m | 5.7e-13 | 0.000001 | ✅ lulus |
 | Z sepanjang breakline crest (deviasi maks) | 0 m | 0 m | 0.0e+0 | 0.000001 | ✅ lulus |
 | Sisi segitiga yang memotong breakline | 0 buah | 0 buah | 0.0e+0 | 0 | ✅ lulus |
 | Persilangan breakline beda Z terdeteksi sebagai error | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
@@ -1139,3 +1139,80 @@ Setiap uji membandingkan hasil MineGeo dengan nilai teoretis yang diketahui past
 | gcp_list.txt → dibaca kembali: titik & penanda sama | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
 | Pemeriksaan GCP: sistem koordinat kosong, G2 kurang foto, kurang dari 3 GCP siap | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
 | Foto kandidat GCP: jejak foto ±38 m (tinggi 50 m, 24 mm) → yang dekat saja | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+
+## 59. Sistem koordinat & geoid ODM: CRS Indonesia (UTM / SRGI2013 / DGN95 / TM-3 / ID74) vs pyproj, format geoid, EGM2008 / EGM96 bawaan, koreksi BM, geo.txt & gcp_list.txt ortometrik
+
+| Uji | Nilai seharusnya | Hasil MineGeo | Deviasi | Toleransi | Status |
+|---|---|---|---|---|---|
+| WGS 84 / UTM 51S: Easting | 277412.9863 m | 277412.986275 m | 2.5e-5 | 0.001 | ✅ lulus |
+| WGS 84 / UTM 51S: Northing | 9944701.051 m | 9944701.051 m | 4.7e-5 | 0.001 | ✅ lulus |
+| WGS 84 / UTM 51S (jauh dari meridian): Easting | -185504.4947 m | -185504.494748 m | 4.8e-5 | 0.001 | ✅ lulus |
+| WGS 84 / UTM 51S (jauh dari meridian): Northing | 9861032.290 m | 9861032.290 m | 4.5e-6 | 0.001 | ✅ lulus |
+| DGN95 / UTM 51S: Easting | 277412.9863 m | 277412.986275 m | 2.5e-5 | 0.001 | ✅ lulus |
+| DGN95 / UTM 51S: Northing | 9944701.051 m | 9944701.051 m | 4.7e-5 | 0.001 | ✅ lulus |
+| DGN95 / TM-3 zona 51.1: Easting | 144347.2145 m | 144347.214509 m | 9.1e-6 | 0.001 | ✅ lulus |
+| DGN95 / TM-3 zona 51.1: Northing | 1444716.258 m | 1444716.258 m | 3.3e-6 | 0.001 | ✅ lulus |
+| DGN95 / TM-3 zona 49.1: Easting | -98895.199 m | -98895.1989925 m | 7.5e-6 | 0.001 | ✅ lulus |
+| DGN95 / TM-3 zona 49.1: Northing | 813720.2232 m | 813720.223222 m | 2.2e-5 | 0.001 | ✅ lulus |
+| DGN95 / UTM 49N: Easting | 1618438.136 m | 1618438.136 m | 1.0e-5 | 0.001 | ✅ lulus |
+| DGN95 / UTM 49N: Northing | -56123.4256 m | -56123.4255567 m | 4.3e-5 | 0.001 | ✅ lulus |
+| WGS84 UTM 47N (header ODM): Easting | 500000 m | 500000 m | 0.0e+0 | 0.001 | ✅ lulus |
+| WGS84 UTM 47N (header ODM): Northing | 221060.9936 m | 221060.993591 m | 9.2e-6 | 0.001 | ✅ lulus |
+| ID74 / UTM 51S (7 parameter, ±3 m): Easting | 277382.4446 m | 277382.444634 m | 3.4e-5 | 0.01 | ✅ lulus |
+| ID74 / UTM 51S: Northing | 9944697.229 m | 9944697.229 m | 3.9e-5 | 0.01 | ✅ lulus |
+| SRGI2013 / UTM 51S = WGS84 UTM 51S secara numerik (konvensi transformasi nol) | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| TM-3 → lintang / bujur (bolak-balik): lintang | -0.5 ° | -0.49999999997 ° | 3.0e-11 | 1e-8 | ✅ lulus |
+| TM-3 → lintang / bujur (bolak-balik): bujur | 121 ° | 121 ° | 8.2e-11 | 1e-8 | ✅ lulus |
+| TM-3 → WGS84 UTM 51S langsung: Easting | 277412.9863 m | 277412.986266 m | 3.4e-5 | 0.001 | ✅ lulus |
+| CRS dari string proj4 (TM-3 51.1) | 144347.2145 m | 144347.214509 m | 9.1e-6 | 0.001 | ✅ lulus |
+| CRS dari WKT (isi berkas .prj): nama terbaca, hasil = TM-3 51.1 | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| EPSG di luar katalog → pesan minta proj4 / WKT | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| Saran CRS di (-0,5; 121): WGS84 UTM 51S, SRGI2013, DGN95, ID74, TM-3 51.1 | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| SRGI2013 / DGN95 UTM zona proses dikenali sama dengan WGS84 UTM (tanpa proyeksi ulang), TM-3 / zona lain tidak | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| EGM2008 bawaan (Int16, 5 mm): N Jakarta | 17.8259 m | 17.8250004578 m | 9.0e-4 | 0.003 | ✅ lulus |
+| EGM96 bawaan: N Jakarta | 18.0758 m | 18.0769998169 m | 1.2e-3 | 0.003 | ✅ lulus |
+| EGM2008 bawaan (Int16, 5 mm): N Balikpapan | 52.6004 m | 52.6000007629 m | 4.0e-4 | 0.003 | ✅ lulus |
+| EGM96 bawaan: N Balikpapan | 53.3048 m | 53.3049987793 m | 2.0e-4 | 0.003 | ✅ lulus |
+| EGM2008 bawaan (Int16, 5 mm): N Timika | 71.3373 m | 71.3371969604 m | 1.0e-4 | 0.003 | ✅ lulus |
+| EGM96 bawaan: N Timika | 72.4138 m | 72.4144012451 m | 6.0e-4 | 0.003 | ✅ lulus |
+| EGM2008 bawaan (Int16, 5 mm): N Morowali | 60.2351 m | 60.2338000488 m | 1.3e-3 | 0.003 | ✅ lulus |
+| EGM96 bawaan: N Morowali | 60.4217 m | 60.4220007324 m | 3.0e-4 | 0.003 | ✅ lulus |
+| EGM2008 bawaan (Int16, 5 mm): N Banda Aceh | -35.4375 m | -35.4370397644 m | 4.6e-4 | 0.003 | ✅ lulus |
+| EGM96 bawaan: N Banda Aceh | -36.1321 m | -36.1322799683 m | 1.8e-4 | 0.003 | ✅ lulus |
+| EGM2008 Indonesia: di luar cakupan → NaN; EGM96 global menyambung di bujur ±180° | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| Format geoid GTX (INAGEOID2020.gtx): N bilinear vs fungsi uji (maks 3 titik) | 0 m | 0.00000146484374852 m | 1.5e-6 | 0.0001 | ✅ lulus |
+| Format geoid NGS .bin: N bilinear vs fungsi uji (maks 3 titik) | 0 m | 0.00000146484374852 m | 1.5e-6 | 0.0001 | ✅ lulus |
+| Format geoid Surfer ASCII (DSAA): N bilinear vs fungsi uji (maks 3 titik) | 0 m | 0.00000146484374852 m | 1.5e-6 | 0.0001 | ✅ lulus |
+| Format geoid Surfer 6 biner (DSBB): N bilinear vs fungsi uji (maks 3 titik) | 0 m | 0.00000146484374852 m | 1.5e-6 | 0.0001 | ✅ lulus |
+| Format geoid Surfer 7 (DSRB): N bilinear vs fungsi uji (maks 3 titik) | 0 m | 0.00000146484374852 m | 1.5e-6 | 0.0001 | ✅ lulus |
+| Format geoid ESRI ASCII grid (.asc): N bilinear vs fungsi uji (maks 3 titik) | 0 m | 0.00000146484374852 m | 1.5e-6 | 0.0001 | ✅ lulus |
+| Format geoid ISG 2.0 (ISGeoid): N bilinear vs fungsi uji (maks 3 titik) | 0 m | 0.00000146484374852 m | 1.5e-6 | 0.0001 | ✅ lulus |
+| Format geoid ISG 1.0 (DMS): N bilinear vs fungsi uji (maks 3 titik) | 0 m | 0.00000146484374852 m | 1.5e-6 | 0.0001 | ✅ lulus |
+| Format geoid NGA .GRD (WW15MGH): N bilinear vs fungsi uji (maks 3 titik) | 0 m | 0.00000146484374852 m | 1.5e-6 | 0.0001 | ✅ lulus |
+| Format geoid NGS ASCII: N bilinear vs fungsi uji (maks 3 titik) | 0 m | 0.00000146484374852 m | 1.5e-6 | 0.0001 | ✅ lulus |
+| Format geoid CSV (judul kolom, ; koma desimal): N bilinear vs fungsi uji (maks 3 titik) | 0 m | 0.00000146484374852 m | 1.5e-6 | 0.0001 | ✅ lulus |
+| Format geoid XYZ lintang bujur N: N bilinear vs fungsi uji (maks 3 titik) | 0 m | 0.00000146484374852 m | 1.5e-6 | 0.0001 | ✅ lulus |
+| GTX: simpul nodata −88,8888 diabaikan (N dari simpul lain; tepat di simpul kosong / di luar grid → NaN) | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| Simpan ke pustaka (.mgeoid float32) → dibaca kembali identik | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| Potongan geoid → GTX (untuk skrip koreksi DEM): N sama dengan grid asal | 61.2700004578 m | 61.2700004578 m | 0.0e+0 | 0.00001 | ✅ lulus |
+| GeoTIFF PixelIsArea (pojok sel) & PixelIsPoint (simpul) → N sama | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| GeoTIFF dikenali (diserahkan ke pembaca GeoTIFF) | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| Koreksi BM konstan: rata-rata selisih N(BM) − N(EGM2008) | 1.15 m | 1.15 m | 4.4e-16 | 1e-9 | ✅ lulus |
+| Koreksi BM bidang (tanpa grid, 4 BM tepat di bidang): N di titik baru | 51.444922 m | 51.444922 m | 1.0e-12 | 0.002 | ✅ lulus |
+| Koreksi BM bidang: sisa 0, kemiringan ±2,2 m/km terdeteksi | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| Koreksi bidang dengan 2 BM → turun ke konstan | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| Zona proses dari GCP (TM-3 → WGS84 UTM 51S), foto tanpa GPS dilewati | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| Foto MSL → h = alt + N(EGM96) | 310.9105 m | 310.909999847 m | 5.0e-4 | 0.003 | ✅ lulus |
+| Foto → H = h − N(EGM2008) (tinggi untuk ODM) | 249.6419 m | 249.63999939 m | 1.9e-3 | 0.004 | ✅ lulus |
+| geo.txt: header WGS84 UTM 51S, 2 foto, E N H | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| GCP TM-3 → WGS84 UTM 51S: Easting | 277435.25745 m | 277435.25745 m | 0.0e+0 | 0.001 | ✅ lulus |
+| gcp_list.txt: WGS84 UTM, tinggi BM ortometrik tetap (101,5), penanda 2 foto, GCP nonaktif tidak ditulis | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| CRS keluaran TM-3 → perlu proyeksi ulang; SRGI2013 UTM 51S → tidak | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| GCP tinggi ellipsoid → keluaran ortometrik: z = h − N | 40.228895784 m | 40.228895784 m | 0.0e+0 | 0.000001 | ✅ lulus |
+| Keluaran ellipsoid: GCP ortometrik → z = H + N | 162.771104216 m | 162.771104216 m | 0.0e+0 | 0.000001 | ✅ lulus |
+| Koreksi BM konstan dipakai untuk foto: H = h − (N + 0,8) | 187.929999542 m | 187.929999542 m | 0.0e+0 | 0.000001 | ✅ lulus |
+| Tanpa berkas geoid, N hanya dari BM: H foto = h − (h − H) BM | 187.928895784 m | 187.928895784 m | 0.0e+0 | 0.000001 | ✅ lulus |
+| Tanpa geoid & tanpa BM: peringatan, tinggi apa adanya; ketelitian RTK & --force-gps ke ODM | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| Koordinat foto CSV (TM-3, nama tanpa ekstensi, koma desimal): posisi & tinggi ortometrik dipakai, foto lain dari EXIF | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| CSV lintang-bujur tanpa judul (CRS geografis) → X = bujur | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| Deteksi jenis tinggi EXIF: titik terbang ≈ tanah + N → ellipsoid; ≈ tanah → MSL | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |

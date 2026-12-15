@@ -2260,6 +2260,171 @@ sec('58. Ruang kerja ODM: geodesi ENU, kamera OpenSfM & proyeksi titik ke foto, 
   checkTrue('Foto kandidat GCP: jejak foto ±38 m (tinggi 50 m, 24 mm) → yang dekat saja', cand[0].name === 'dekat' && cand[0].likely && !cand[1].likely && Math.abs(cand[0].r - 50 * 21.63 / 24 * 0.85) < 1e-9);
 }
 
+sec('59. Sistem koordinat & geoid ODM: CRS Indonesia (UTM / SRGI2013 / DGN95 / TM-3 / ID74) vs pyproj, format geoid, EGM2008 / EGM96 bawaan, koreksi BM, geo.txt & gcp_list.txt ortometrik');
+{
+  const rq = createRequire(import.meta.url);
+  const CR = rq('../photogram/crs.js'), GE = rq('../photogram/geoid.js');
+  const zlib = rq('zlib');
+  // --- proyeksi: nilai acuan pyproj 3.x (PROJ 9) ---
+  const P = (code, lat, lon) => CR.fromLatLon(code, lat, lon);
+  const ref = [
+    ['EPSG:32751', 'WGS 84 / UTM 51S', -0.5, 121, 277412.9863, 9944701.0509],
+    ['EPSG:32751', 'WGS 84 / UTM 51S (jauh dari meridian)', -1.25, 116.85, -185504.4947, 9861032.2901],
+    ['EPSG:23881', 'DGN95 / UTM 51S', -0.5, 121, 277412.9863, 9944701.0509],
+    ['EPSG:23839', 'DGN95 / TM-3 zona 51.1', -0.5, 121, 144347.2145, 1444716.2576],
+    ['EPSG:23835', 'DGN95 / TM-3 zona 49.1', -6.2, 106.8, -98895.199, 813720.2232],
+    ['EPSG:23869', 'DGN95 / UTM 49N', -0.5, 121, 1618438.1356, -56123.4256],
+    ['WGS84 UTM 47N', 'WGS84 UTM 47N (header ODM)', 2, 99, 500000, 221060.9936]
+  ];
+  for (const [c, n, la, lo, x, y] of ref) { const p = P(c, la, lo); check(`${n}: Easting`, x, p[0], 0.001, 'm'); check(`${n}: Northing`, y, p[1], 0.001, 'm'); }
+  const id74 = P('EPSG:23891', -0.5, 121);
+  check('ID74 / UTM 51S (7 parameter, ±3 m): Easting', 277382.4446, id74[0], 0.01, 'm');
+  check('ID74 / UTM 51S: Northing', 9944697.2289, id74[1], 0.01, 'm');
+  // SRGI2013 = ellipsoid WGS84, parameter nol (angka UTM identik; pyproj menambah pergeseran epoch ±0,15 m yang tidak dipakai GCP)
+  const sg = P('EPSG:9491', -0.5, 121);
+  checkTrue('SRGI2013 / UTM 51S = WGS84 UTM 51S secara numerik (konvensi transformasi nol)', Math.abs(sg[0] - 277412.9863) < 0.001 && Math.abs(sg[1] - 9944701.0509) < 0.001);
+  const bk = CR.toLatLon('EPSG:23839', 144347.2145, 1444716.2576);
+  check('TM-3 → lintang / bujur (bolak-balik): lintang', -0.5, bk.lat, 1e-8, '°');
+  check('TM-3 → lintang / bujur (bolak-balik): bujur', 121, bk.lon, 1e-8, '°');
+  const tf = CR.transform('EPSG:23839', 'EPSG:32751', 144347.2145, 1444716.2576);
+  check('TM-3 → WGS84 UTM 51S langsung: Easting', 277412.9863, tf[0], 0.001, 'm');
+  // definisi bebas: proj4 & WKT (.prj)
+  const pj = CR.resolve('+proj=tmerc +lat_0=0 +lon_0=121.5 +k=0.9999 +x_0=200000 +y_0=1500000 +ellps=WGS84 +units=m +no_defs');
+  const pp = CR.fromLatLon(pj, -0.5, 121);
+  check('CRS dari string proj4 (TM-3 51.1)', 144347.2145, pp[0], 0.001, 'm');
+  const wkt = 'PROJCS["DGN95 / Indonesia TM-3 zone 51.1",GEOGCS["DGN95",DATUM["Datum_Geodesi_Nasional_1995",SPHEROID["WGS 84",6378137,298.257223563],TOWGS84[0,0,0,0,0,0,0]],PRIMEM["Greenwich",0],UNIT["degree",0.0174532925199433]],PROJECTION["Transverse_Mercator"],PARAMETER["latitude_of_origin",0],PARAMETER["central_meridian",121.5],PARAMETER["scale_factor",0.9999],PARAMETER["false_easting",200000],PARAMETER["false_northing",1500000],UNIT["metre",1]]';
+  const pw = CR.fromLatLon(CR.resolve(wkt), -0.5, 121);
+  checkTrue('CRS dari WKT (isi berkas .prj): nama terbaca, hasil = TM-3 51.1', CR.resolve(wkt).name === 'DGN95 / Indonesia TM-3 zone 51.1' && Math.abs(pw[0] - 144347.2145) < 0.001 && Math.abs(pw[1] - 1444716.2576) < 0.001);
+  let bad = ''; try { CR.resolve('EPSG:2000'); } catch (e) { bad = e.message; }
+  checkTrue('EPSG di luar katalog → pesan minta proj4 / WKT', /belum ada di katalog/.test(bad) && CR.resolve('EPSG:32650').name === 'WGS 84 / UTM zona 50N');
+  const sug = CR.suggest(-0.5, 121);
+  checkTrue('Saran CRS di (-0,5; 121): WGS84 UTM 51S, SRGI2013, DGN95, ID74, TM-3 51.1', sug[0] === 'EPSG:32751' && sug.includes('EPSG:9491') && sug.includes('EPSG:23881') && sug.includes('EPSG:23891') && sug.includes('EPSG:23839'));
+  checkTrue('SRGI2013 / DGN95 UTM zona proses dikenali sama dengan WGS84 UTM (tanpa proyeksi ulang), TM-3 / zona lain tidak', CR.sameAsUtm(CR.resolve('EPSG:9491'), CR.utmInfo(51, true)) && CR.sameAsUtm(CR.resolve('EPSG:23881'), CR.utmInfo(51, true)) && !CR.sameAsUtm(CR.resolve('EPSG:23839'), CR.utmInfo(51, true)) && !CR.sameAsUtm(CR.resolve('EPSG:23880'), CR.utmInfo(51, true)) && !CR.sameAsUtm(CR.resolve('EPSG:23891'), CR.utmInfo(51, true)));
+
+  // --- geoid bawaan vs grid penuh NGA (bilinear, PROJ-data us_nga_egm08_25 / egm96_15) ---
+  const ld = (f) => GE.readGrid(zlib.gunzipSync(fs.readFileSync(path.join(path.dirname(fileURLToPath(import.meta.url)), '../photogram/geoid', f))), f);
+  const e08 = ld('egm2008-indonesia.mgeoid.gz'), e96 = ld('egm96-global.mgeoid.gz');
+  for (const [n, la, lo, a, b] of [['Jakarta', -6.2, 106.8, 17.8259, 18.0758], ['Balikpapan', -1.25, 116.85, 52.6004, 53.3048], ['Timika', -4.55, 136.9, 71.3373, 72.4138], ['Morowali', -2.8, 122.1, 60.2351, 60.4217], ['Banda Aceh', 5.55, 95.32, -35.4375, -36.1321]]) {
+    check(`EGM2008 bawaan (Int16, 5 mm): N ${n}`, a, GE.undulation(e08, la, lo), 0.003, 'm');
+    check(`EGM96 bawaan: N ${n}`, b, GE.undulation(e96, la, lo), 0.003, 'm');
+  }
+  checkTrue('EGM2008 Indonesia: di luar cakupan → NaN; EGM96 global menyambung di bujur ±180°', isNaN(GE.undulation(e08, 20, 100)) && isNaN(GE.undulation(e08, 0, 150)) && isFinite(GE.undulation(e96, 0, 179.9)) && Math.abs(GE.undulation(e96, 0, 180) - GE.undulation(e96, 0, -180)) < 1e-6);
+
+  // --- format berkas geoid: grid uji N = 10 + 0,5·φ + 0,2·λ (bilinear tepat untuk fungsi linear) ---
+  const fN = (la, lo) => 10 + 0.5 * la + 0.2 * lo;
+  const R0 = 9, C0 = 9, la0 = -2, lo0 = 120, dd = 0.25;
+  const val = (r, c) => fN(la0 + r * dd, lo0 + c * dd);          // r = 0 selatan
+  const enc = new TextEncoder();
+  const fmts = {};
+  { // GTX big-endian
+    const b = new DataView(new ArrayBuffer(40 + R0 * C0 * 4));
+    b.setFloat64(0, la0); b.setFloat64(8, lo0); b.setFloat64(16, dd); b.setFloat64(24, dd); b.setInt32(32, R0); b.setInt32(36, C0);
+    for (let r = 0; r < R0; r++) for (let c = 0; c < C0; c++) b.setFloat32(40 + (r * C0 + c) * 4, val(r, c));
+    b.setFloat32(40 + 4 * 4, -88.8888);                           // simpul kosong (nodata GTX)
+    fmts['GTX (INAGEOID2020.gtx)'] = [new Uint8Array(b.buffer), 'uji.gtx'];
+  }
+  { // NGS .bin little-endian, ikind 1
+    const b = new DataView(new ArrayBuffer(44 + R0 * C0 * 4));
+    b.setFloat64(0, la0, true); b.setFloat64(8, lo0, true); b.setFloat64(16, dd, true); b.setFloat64(24, dd, true); b.setInt32(32, R0, true); b.setInt32(36, C0, true); b.setInt32(40, 1, true);
+    for (let i = 0; i < R0 * C0; i++) b.setFloat32(44 + i * 4, val(Math.floor(i / C0), i % C0), true);
+    fmts['NGS .bin'] = [new Uint8Array(b.buffer), 'g2018u0.bin'];
+  }
+  const rowsS = (fmt = (v) => v.toFixed(6)) => Array.from({ length: R0 }, (_, r) => Array.from({ length: C0 }, (_, c) => fmt(val(r, c))).join(' '));
+  fmts['Surfer ASCII (DSAA)'] = [enc.encode(`DSAA\n${C0} ${R0}\n${lo0} ${lo0 + 2}\n${la0} ${la0 + 2}\n0 100\n${rowsS().join('\n')}\n`), 'uji.grd'];
+  { // Surfer 6 biner
+    const b = new DataView(new ArrayBuffer(56 + R0 * C0 * 4)); [68, 83, 66, 66].forEach((c, i) => b.setUint8(i, c));
+    b.setInt16(4, C0, true); b.setInt16(6, R0, true); [lo0, lo0 + 2, la0, la0 + 2, 0, 100].forEach((v, i) => b.setFloat64(8 + i * 8, v, true));
+    for (let i = 0; i < R0 * C0; i++) b.setFloat32(56 + i * 4, val(Math.floor(i / C0), i % C0), true);
+    fmts['Surfer 6 biner (DSBB)'] = [new Uint8Array(b.buffer), 'uji6.grd'];
+  }
+  { // Surfer 7 (DSRB / GRID / DATA)
+    const n = 12 + 8 + 72 + 8 + R0 * C0 * 8, b = new DataView(new ArrayBuffer(n)); let o = 0;
+    const tag = (s, sz) => { for (let i = 0; i < 4; i++) b.setUint8(o + i, s.charCodeAt(i)); b.setInt32(o + 4, sz, true); o += 8; };
+    tag('DSRB', 4); b.setInt32(o, 2, true); o += 4;
+    tag('GRID', 72); b.setInt32(o, R0, true); b.setInt32(o + 4, C0, true); [lo0, la0, dd, dd, 0, 100, 0, 1.70141e38].forEach((v, i) => b.setFloat64(o + 8 + i * 8, v, true)); o += 72;
+    tag('DATA', R0 * C0 * 8); for (let i = 0; i < R0 * C0; i++) b.setFloat64(o + i * 8, val(Math.floor(i / C0), i % C0), true);
+    fmts['Surfer 7 (DSRB)'] = [new Uint8Array(b.buffer), 'uji7.grd'];
+  }
+  // ESRI ASCII: pojok sel (simpul = pojok + ½ sel), baris dari utara
+  fmts['ESRI ASCII grid (.asc)'] = [enc.encode(`ncols ${C0}\nnrows ${R0}\nxllcorner ${lo0 - dd / 2}\nyllcorner ${la0 - dd / 2}\ncellsize ${dd}\nNODATA_value -9999\n${rowsS().reverse().join('\n')}\n`), 'uji.asc'];
+  fmts['ISG 2.0 (ISGeoid)'] = [enc.encode(`begin_of_head ====\nmodel name     : UJI\ndata ordering  : N-to-S, W-to-E\nlat min        =  ${la0}\nlat max        =  ${la0 + 2}\nlon min        =  ${lo0}\nlon max        =  ${lo0 + 2}\ndelta lat      =  ${dd}\ndelta lon      =  ${dd}\nnrows          =  ${R0}\nncols          =  ${C0}\nnodata         =  -9999.0000\nISG format     =  2.0\nend_of_head ====\n${rowsS().reverse().join('\n')}\n`), 'uji.isg'];
+  fmts['ISG 1.0 (DMS)'] = [enc.encode(`begin_of_head ====\nlat min = -2°00'00"\nlat max = 0°00'00"\nlon min = 120°00'00"\nlon max = 122°00'00"\ndelta lat = 0°15'00"\ndelta lon = 0°15'00"\nnrows = ${R0}\nncols = ${C0}\nnodata = -9999\nISG format = 1.0\nend_of_head ====\n${rowsS().reverse().join('\n')}\n`), 'uji1.isg'];
+  fmts['NGA .GRD (WW15MGH)'] = [enc.encode(`${la0} ${la0 + 2} ${lo0} ${lo0 + 2} ${dd} ${dd}\n${rowsS().reverse().join('\n')}\n`), 'WW15MGH.GRD'];
+  fmts['NGS ASCII'] = [enc.encode(`${la0} ${lo0 + 360} ${dd} ${dd} ${R0} ${C0} 1\n${rowsS().join('\n')}\n`), 'g12b.asc'];
+  { const L = ['lon;lat;N']; for (let r = 0; r < R0; r++) for (let c = 0; c < C0; c++) L.push(`${lo0 + c * dd};${la0 + r * dd};${val(r, c).toFixed(6).replace('.', ',')}`); fmts['CSV (judul kolom, ; koma desimal)'] = [enc.encode(L.join('\n')), 'uji.csv']; }
+  { const L = []; for (let r = R0 - 1; r >= 0; r--) for (let c = 0; c < C0; c++) L.push(`${la0 + r * dd} ${lo0 + c * dd} ${val(r, c).toFixed(6)}`); fmts['XYZ lintang bujur N'] = [enc.encode(L.join('\n')), 'uji.xyz']; }
+  const tp = [[-1.13, 120.77], [-0.01, 121.99], [-1.9, 120.1]];
+  for (const [n, [b, f]] of Object.entries(fmts)) {
+    let g = null, err = ''; try { g = GE.readGrid(b, f); } catch (e) { err = e.message; }
+    const devs = g ? tp.map(([la, lo]) => Math.abs(GE.undulation(g, la, lo) - fN(la, lo))) : [1];
+    check(`Format geoid ${n}: N bilinear vs fungsi uji (maks 3 titik)${err ? ' — ' + err : ''}`, 0, Math.max(...devs), 1e-4, 'm');
+  }
+  const gtx = GE.readGrid(...fmts['GTX (INAGEOID2020.gtx)']);
+  checkTrue('GTX: simpul nodata −88,8888 diabaikan (N dari simpul lain; tepat di simpul kosong / di luar grid → NaN)', Math.abs(GE.undulation(gtx, -1.95, 121.05) - fN(-1.95, 121.05)) < 0.13 && isNaN(GE.undulation(gtx, -2, 121)) && isNaN(GE.undulation(gtx, 0.5, 121)));
+  const mg = GE.readGrid(GE.toMgeoid(GE.readGrid(...fmts['ESRI ASCII grid (.asc)'])), 'x.mgeoid');
+  checkTrue('Simpan ke pustaka (.mgeoid float32) → dibaca kembali identik', Math.abs(GE.undulation(mg, -1.13, 120.77) - fN(-1.13, 120.77)) < 1e-4 && mg.rows === R0 && mg.cols === C0);
+  const gt2 = GE.readGrid(GE.toGtx(GE.crop(e08, -0.6, 120.9, -0.4, 121.1)), 'potong.gtx');
+  check('Potongan geoid → GTX (untuk skrip koreksi DEM): N sama dengan grid asal', GE.undulation(e08, -0.5, 121), GE.undulation(gt2, -0.5, 121), 1e-5, 'm');
+  // GeoTIFF (dibaca geotiff.js di jendela foto): PixelIsArea vs PixelIsPoint
+  const vals = []; for (let r = R0 - 1; r >= 0; r--) for (let c = 0; c < C0; c++) vals.push(val(r, c));
+  const ga = GE.fromArray({ width: C0, height: R0, values: vals, west: lo0 - dd / 2, north: la0 + 2 + dd / 2, resX: dd, resY: dd, pointIsNode: false });
+  const gp = GE.fromArray({ width: C0, height: R0, values: vals, west: lo0, north: la0 + 2, resX: dd, resY: dd, pointIsNode: true });
+  checkTrue('GeoTIFF PixelIsArea (pojok sel) & PixelIsPoint (simpul) → N sama', Math.abs(GE.undulation(ga, -1.13, 120.77) - fN(-1.13, 120.77)) < 1e-4 && Math.abs(GE.undulation(gp, -1.13, 120.77) - fN(-1.13, 120.77)) < 1e-4);
+  let ge = ''; try { GE.readGrid(new Uint8Array([0x49, 0x49, 42, 0, 8, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]), 'a.tif'); } catch (e) { ge = e.code; }
+  checkTrue('GeoTIFF dikenali (diserahkan ke pembaca GeoTIFF)', ge === 'GEOTIFF');
+
+  // --- koreksi geoid dari BM (h & H) ---
+  const bms = [[-0.49, 121.01, 1.20], [-0.51, 120.99, 1.10], [-0.49, 120.99, 1.00], [-0.51, 121.01, 1.30]].map(([la, lo, d], i) => ({ name: 'BM' + i, lat: la, lon: lo, N: GE.undulation(e08, la, lo) + d }));
+  const fc = CR.fitBm(bms, 'const', (la, lo) => GE.undulation(e08, la, lo));
+  check('Koreksi BM konstan: rata-rata selisih N(BM) − N(EGM2008)', 1.15, fc.a, 1e-9, 'm');
+  const pl = [[-0.49, 121.01], [-0.51, 120.99], [-0.49, 120.99], [-0.52, 121.02]].map(([la, lo], i) => ({ name: 'B' + i, lat: la, lon: lo, N: 50 + 0.002 * (lo - 121) * 111320 + 0.001 * (la + 0.5) * 110574 }));
+  const fp = CR.fitBm(pl, 'plane', null);
+  check('Koreksi BM bidang (tanpa grid, 4 BM tepat di bidang): N di titik baru', 50 + 0.002 * 0.005 * 111320 + 0.001 * 0.003 * 110574, fp.f(-0.497, 121.005), 0.002, 'm');
+  checkTrue('Koreksi BM bidang: sisa 0, kemiringan ±2,2 m/km terdeteksi', fp.mode === 'plane' && fp.rms < 1e-3 && Math.abs(fp.tilt - Math.hypot(2, 1) * 1000) < 30);
+  checkTrue('Koreksi bidang dengan 2 BM → turun ke konstan', CR.fitBm(pl.slice(0, 2), 'plane').mode === 'const');
+
+  // --- pipa referensi: foto MSL (EGM96) + GCP ortometrik (BM) → semua ortometrik EGM2008 di WGS84 UTM ---
+  const N08 = (la, lo) => GE.undulation(e08, la, lo), N96 = (la, lo) => GE.undulation(e96, la, lo);
+  const photos = [{ name: 'A.JPG', lat: -0.5, lon: 121, alt: 250 }, { name: 'B.JPG', lat: -0.5005, lon: 121.0005, alt: 251 }, { name: 'C.JPG', lat: 0, lon: 0, alt: 1 }];
+  const tm = CR.fromLatLon('EPSG:23839', -0.5001, 121.0002);
+  const gcp = { crs: 'EPSG:23839', points: [{ name: 'BM1', x: tm[0], y: tm[1], z: 101.5, on: true }, { name: 'X', x: 0, y: 0, z: 0, on: false }], marks: { BM1: { 'A.JPG': [100, 200.123], 'B.JPG': [300, 400] } } };
+  const rr = CR.buildReference({ ref: { on: true, cam: { height: 'msl' }, gcp: { height: 'ortho' }, out: { height: 'ortho', crs: 'EPSG:23839' } }, photos, gcp, Ngrid: N08, N96 });
+  const pa = rr.photos.find(p => p.name === 'A.JPG');
+  checkTrue('Zona proses dari GCP (TM-3 → WGS84 UTM 51S), foto tanpa GPS dilewati', rr.header === 'WGS84 UTM 51S' && rr.photos.find(p => p.name === 'C.JPG').ok === false && rr.gcps.length === 1);
+  check('Foto MSL → h = alt + N(EGM96)', 250 + 60.9105, pa.h, 0.003, 'm');
+  check('Foto → H = h − N(EGM2008) (tinggi untuk ODM)', 250 + 60.9105 - 61.2686, pa.z, 0.004, 'm');
+  const gl = rr.geoTxt.trim().split('\n');
+  checkTrue('geo.txt: header WGS84 UTM 51S, 2 foto, E N H', gl[0] === 'WGS84 UTM 51S' && gl.length === 3 && gl[1].startsWith('A.JPG 277412.986 9944701.051 ') && Math.abs(+gl[1].split(' ')[3] - pa.z) < 0.001);
+  const gq = rr.gcps[0], gll = rr.gcpTxt.trim().split('\n');
+  check('GCP TM-3 → WGS84 UTM 51S: Easting', CR.fromLatLon('EPSG:32751', -0.5001, 121.0002)[0], gq.E, 0.001, 'm');
+  checkTrue('gcp_list.txt: WGS84 UTM, tinggi BM ortometrik tetap (101,5), penanda 2 foto, GCP nonaktif tidak ditulis', gll[0] === 'WGS84 UTM 51S' && gll.length === 3 && gll[1].split(' ')[2] === '101.5' && gll[1].endsWith('100 200.12 A.JPG BM1'));
+  checkTrue('CRS keluaran TM-3 → perlu proyeksi ulang; SRGI2013 UTM 51S → tidak', rr.reproject && !CR.buildReference({ ref: { on: true, out: { crs: 'EPSG:9491' } }, photos, gcp, Ngrid: N08, N96 }).reproject);
+  // GCP ellipsoid + keluaran ortometrik → H = h − N; keluaran ellipsoid → foto h
+  const re = CR.buildReference({ ref: { on: true, cam: { height: 'ellipsoid' }, gcp: { height: 'ellipsoid' }, out: { height: 'ortho' } }, photos, gcp, Ngrid: N08, N96 });
+  check('GCP tinggi ellipsoid → keluaran ortometrik: z = h − N', 101.5 - N08(-0.5001, 121.0002), re.gcps[0].z, 1e-6, 'm');
+  const rh = CR.buildReference({ ref: { on: true, cam: { height: 'msl' }, gcp: { height: 'ortho' }, out: { height: 'ellipsoid' } }, photos, gcp, Ngrid: N08, N96 });
+  check('Keluaran ellipsoid: GCP ortometrik → z = H + N', 101.5 + N08(-0.5001, 121.0002), rh.gcps[0].z, 1e-6, 'm');
+  // koreksi BM ke geoid (GCP punya kedua tinggi): N proyek = N(EGM2008) + (h − H − N(EGM2008)) rata-rata
+  const gcp2 = { ...gcp, points: [{ ...gcp.points[0], z2: 101.5 + N08(-0.5001, 121.0002) + 0.8 }] };
+  const rb = CR.buildReference({ ref: { on: true, cam: { height: 'ellipsoid' }, gcp: { height: 'ortho' }, geoid: { bm: 'const' }, out: { height: 'ortho' } }, photos, gcp: gcp2, Ngrid: N08, N96 });
+  check('Koreksi BM konstan dipakai untuk foto: H = h − (N + 0,8)', 250 - N08(-0.5, 121) - 0.8, rb.photos[0].z, 1e-6, 'm');
+  const rn = CR.buildReference({ ref: { on: true, cam: { height: 'ellipsoid' }, gcp: { height: 'ortho' }, geoid: { id: 'none', bm: 'const' }, out: { height: 'ortho' } }, photos, gcp: gcp2, Ngrid: null, N96 });
+  check('Tanpa berkas geoid, N hanya dari BM: H foto = h − (h − H) BM', 250 - (N08(-0.5001, 121.0002) + 0.8), rn.photos[0].z, 1e-6, 'm');
+  const r0 = CR.buildReference({ ref: { on: true, cam: { height: 'ellipsoid', hacc: 0.05, vacc: 0.1, forceGps: true }, out: { height: 'ortho' } }, photos, gcp: { crs: '', points: [], marks: {} }, Ngrid: null, N96 });
+  checkTrue('Tanpa geoid & tanpa BM: peringatan, tinggi apa adanya; ketelitian RTK & --force-gps ke ODM', r0.warn.some(w => /Tanpa model geoid/.test(w)) && r0.photos[0].z === 250 && r0.geoTxt.split('\n')[1].endsWith(' nan nan nan 0.05 0.1') && r0.args.includes('--force-gps') && r0.gcpTxt === '');
+  // koordinat foto dari CSV (PPK) dalam TM-3
+  const t1 = CR.fromLatLon('EPSG:23839', -0.5002, 121.0001);
+  const cc = CR.parseCamCsv(`Foto;Easting;Northing;Elevasi\nA;${t1[0].toFixed(3).replace('.', ',')};${t1[1].toFixed(3).replace('.', ',')};240,5\n`);
+  const rc = CR.buildReference({ ref: { on: true, cam: { src: 'csv', crs: 'EPSG:23839', height: 'ortho', points: cc.points }, out: { height: 'ortho' } }, photos, gcp: { crs: '', points: [], marks: {} }, Ngrid: N08, N96 });
+  checkTrue('Koordinat foto CSV (TM-3, nama tanpa ekstensi, koma desimal): posisi & tinggi ortometrik dipakai, foto lain dari EXIF', rc.photos[0].src === 'csv' && Math.abs(rc.photos[0].lat + 0.5002) < 1e-7 && Math.abs(rc.photos[0].z - 240.5) < 1e-9 && rc.photos[1].src === 'exif' && rc.warn.some(w => /tidak ada di berkas koordinat foto/.test(w)));
+  const cg = CR.parseCamCsv('A.JPG -0.5 121 250\n', { geographic: true });
+  checkTrue('CSV lintang-bujur tanpa judul (CRS geografis) → X = bujur', cg.points[0].x === 121 && cg.points[0].y === -0.5);
+  // petunjuk jenis tinggi foto dari tinggi lepas landas (RelativeAltitude DJI)
+  const dh = CR.detectCamHeight({ photos: [1, 2, 3].map(i => ({ alt: 100 + 61.27 + 120 + i, relAlt: 120 + i })), groundH: 100, N: 61.27 });
+  const dm = CR.detectCamHeight({ photos: [1, 2, 3].map(i => ({ alt: 100.5 + 120 + i, relAlt: 120 + i })), groundH: 100, N: 61.27 });
+  checkTrue('Deteksi jenis tinggi EXIF: titik terbang ≈ tanah + N → ellipsoid; ≈ tanah → MSL', dh.guess === 'ellipsoid' && dm.guess === 'msl' && CR.detectCamHeight({ photos: [], groundH: 1, N: 50 }) === null);
+}
+
 const pass = R.filter(r => r.ok).length;
 const fmtN = (v) => typeof v === 'number' ? (Math.abs(v) >= 1e6 ? v.toFixed(3) : +v.toPrecision(12)).toString() : String(v);
 let md = `# Laporan uji akurasi MineGeo\n\nTanggal: ${new Date().toISOString().slice(0, 10)} • ${pass}/${R.length} uji lulus\n\n`;
