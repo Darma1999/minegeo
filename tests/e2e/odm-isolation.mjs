@@ -8,7 +8,7 @@ import { createRequire } from 'module';
 import fs from 'fs';
 import os from 'os';
 import path from 'path';
-import { fileURLToPath } from 'url';
+import { fileURLToPath, pathToFileURL } from 'url';
 import { execFileSync } from 'child_process';
 
 const require = createRequire(import.meta.url);
@@ -194,7 +194,7 @@ try {
     await until(async () => (await wsd()).on === 12, 10000, 'foto aktif lagi');
     // GCP: impor koordinat (UTM 51S) → tandai di foto → gcp_list.txt
     const ref = JSON.parse(fs.readFileSync(path.join(PHOTOS, '..', 'gcp-ref.json'), 'utf8'));
-    const { latLonToUTM } = await import(path.join(ROOT, 'src', 'js', 'io.js'));
+    const { latLonToUTM } = await import(pathToFileURL(path.join(ROOT, 'src', 'js', 'io.js')).href);
     const csv = path.join(T, 'gcp-koordinat.csv');
     fs.writeFileSync(csv, 'Nama,X,Y,Z\n' + ref.map(g => { const u = latLonToUTM(g.lat, g.lon, 51); return `${g.name},${u[0].toFixed(3)},${u[1].toFixed(3)},${g.z}`; }).join('\n') + '\n');
     await app.evaluate(({ dialog }, f) => { dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [f] }); }, csv);
@@ -422,7 +422,9 @@ try {
   await app.close().catch(() => { });
 } catch (e) {
   ok('Uji berjalan tanpa galat', false, e && e.stack || e);
-  try { await app.close(); } catch { }
+  // jangan menggantung bila aplikasi tidak mau ditutup (mis. dialog terbuka): tunggu maks 15 dtk lalu matikan paksa
+  try { await Promise.race([app.close(), sleep(15000)]); } catch { }
+  try { if (app && app.process() && app.process().exitCode === null) killTree(app.process().pid); } catch { }
 }
 fakeCfg({ stage_sec: 0.5 });
 const md = `# Uji isolasi Pengolah Foto Udara (ODM)\n\n${new Date().toISOString()} · ${process.platform} · ODM ${isFake ? 'tiruan' : ODM}\n\n| Uji | Hasil | Catatan |\n|---|---|---|\n` + results.map(r => `| ${r.name} | ${r.ok ? '✅ lulus' : '❌ GAGAL'} | ${r.note.replace(/\|/g, '/').replace(/\n/g, ' ').slice(0, 300)} |`).join('\n') + `\n\n${results.length - failed}/${results.length} lulus\n`;
