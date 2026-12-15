@@ -316,6 +316,38 @@ try {
       const dt2 = await main.evaluate(() => { const d = window.__mg.S.project.dtms.at(-1); return d.pts[Math.floor(d.pts.length / 2)]; });
       ok('DSM TM-3 masuk ke jendela utama dengan koordinat TM-3', Math.abs(dt2[0] - ctr[0]) < 200 && Math.abs(dt2[1] - ctr[1]) < 200, dt2.map(v => v.toFixed(2)).join(', '));
     } else ok('Proyeksi ulang tanpa GDAL (ODM tiruan) gagal dengan pesan jelas, tidak mengganggu hasil ODM', /GDAL/.test(ps.post.msg || '') && ps.outputs.some(x => x.kind === 'dsm'), ps.post.msg);
+  } else if (s1.status === 'selesai') {
+    // ===== 1c (ODM asli): proyeksi ulang + koreksi tinggi dengan Python / GDAL / PDAL bawaan ODM =====
+    try {
+    const CRm = require(path.join(ROOT, 'photogram', 'crs.js')), GEm = require(path.join(ROOT, 'photogram', 'geoid.js'));
+    const zl = require('zlib');
+    const g96 = GEm.readGrid(zl.gunzipSync(fs.readFileSync(path.join(ROOT, 'photogram', 'geoid', 'egm96-global.mgeoid.gz'))), 'egm96');
+    // jendela foto membaca EXIF semua foto (posisi untuk geoid area)
+    await pw.evaluate((id) => window.__pg.sel(id), p1);
+    const nPh = fs.readdirSync(path.join(s1.dir, 'images')).length;
+    const wsE = await until(async () => { const w = await pgCall(`window.mg.pg.wsGet(${JSON.stringify(p1)})`); const m = Object.values((w.ws || {}).meta || {}).filter(x => x.exif && isFinite(x.exif.lat)); return m.length >= nPh ? m : null; }, 120000, 'EXIF foto terbaca', 1500);
+    const la = wsE.reduce((a, m) => a + m.exif.lat, 0) / wsE.length, lo = wsE.reduce((a, m) => a + m.exif.lon, 0) / wsE.length;
+    const def = `+proj=tmerc +lat_0=0 +lon_0=${(Math.round(lo * 10) / 10).toFixed(1)} +k=0.9999 +x_0=200000 +y_0=1500000 +ellps=WGS84 +towgs84=0,0,0,0,0,0,0 +units=m +no_defs`;
+    const t0p = Date.now();
+    let rv; try { rv = await pgCall(`window.mg.pg.postRun(${JSON.stringify(p1)}, { crs: ${JSON.stringify(def)}, vshift: { geoid: 'egm96', dir: 'h2H' } })`); } catch (e) { rv = { ok: false, msg: String(e && e.message || e) }; }
+    const info = (() => { try { return JSON.parse(fs.readFileSync(path.join(s1.dir, 'minegeo-crs', 'info.json'), 'utf8')); } catch { return null; } })();
+    console.log('INFO proyeksi ulang ODM asli: ' + JSON.stringify(info && { ok: info.ok, items: info.items.map(i => `${i.kind} ${i.sec}s`), errors: info.errors }));
+    ok('ODM asli: proyeksi ulang (proj4 TM kustom) + koreksi tinggi EGM96 jalan dengan GDAL / PDAL bawaan ODM', rv.ok && info && info.ok, `${((Date.now() - t0p) / 1000).toFixed(0)} dtk · ${rv.msg || ''} · ${info ? info.items.map(i => i.kind).join(',') : 'info.json tidak ada'}`);
+    ok('ODM asli: awan titik LAZ ikut diproyeksi ulang (pdal)', !!info && info.items.some(i => i.kind === 'laz') && fs.existsSync(path.join(s1.dir, 'minegeo-crs', 'odm_georeferenced_model.laz')), info && info.errors.join('; '));
+    if (rv.ok) {
+      const { fromArrayBuffer } = await import('geotiff');
+      const rd = async (f) => { const b = fs.readFileSync(f); const t = await fromArrayBuffer(b.buffer.slice(b.byteOffset, b.byteOffset + b.byteLength)); const im = await t.getImage(); const [r] = await im.readRasters(); return { im, r, nd: im.getGDALNoData(), gk: im.getGeoKeys() }; };
+      const stat = (x) => { let s = 0, n = 0; for (const v of x.r) if (isFinite(v) && v !== x.nd && v > -9000) { s += v; n++; } return n ? s / n : NaN; };
+      const ctrOf = (x) => { const o = x.im.getOrigin(), r = x.im.getResolution(); return [o[0] + r[0] * x.im.getWidth() / 2, o[1] + r[1] * x.im.getHeight() / 2]; };
+      const a = await rd(path.join(s1.dir, 'odm_dem', 'dsm.tif')), b = await rd(path.join(s1.dir, 'minegeo-crs', 'dsm.tif'));
+      const N = GEm.undulation(g96, la, lo);
+      const dm = stat(b) - stat(a);
+      ok('ODM asli: DSM ortometrik = h − N EGM96 (rata-rata, ±0,5 m)', Math.abs(dm + N) < 0.5, `selisih ${dm.toFixed(3)} m · N ${N.toFixed(3)} m`);
+      const utm = a.gk.ProjectedCSTypeGeoKey, ca = ctrOf(a), cb = ctrOf(b);
+      const ll = CRm.toLatLon('EPSG:' + utm, ca[0], ca[1]), exp = CRm.fromLatLon(def, ll.lat, ll.lon);
+      ok('ODM asli: DSM ada di CRS kustom (pusat raster sesuai proj4, ±5 m)', Math.hypot(cb[0] - exp[0], cb[1] - exp[1]) < 5, `pusat ${cb.map(v => v.toFixed(1)).join(', ')} · harapan ${exp.map(v => v.toFixed(1)).join(', ')} · UTM EPSG ${utm}`);
+    }
+    } catch (e) { ok('ODM asli: proyeksi ulang CRS / geoid', false, String(e && e.stack || e).slice(0, 300)); }
   }
 
   // ===== 2. crash jendela foto saat ODM berjalan =====

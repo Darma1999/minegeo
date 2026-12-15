@@ -1,3 +1,15 @@
+## MineGeo 6.10.0
+
+- **Pengaturan referensi di Pengolah Foto Udara (ODM), seperti *Reference Settings* di Agisoft Metashape.** Tab Referensi → *⚙ Pengaturan referensi…*:
+  - **Foto (kamera):** sumber posisi dari EXIF (WGS 84) atau berkas CSV / TXT hasil PPK / RTK dalam sistem koordinat apa pun; **jenis tinggi foto** (elipsoid / MSL-EGM96 — umumnya drone tanpa RTK / ortometrik); ketelitian posisi; pilihan *posisi foto ikut perataan walau ada GCP* (drone RTK / PPK).
+  - **GCP / BM:** sistem koordinat GCP (WGS84 UTM, SRGI2013 / DGN95 UTM, TM-3, ID74, EPSG, proj4 / WKT / berkas `.prj`) dan jenis tinggi — **tinggi ortometrik BM / waterpass bisa langsung dipakai**. Kolom *Z lain* untuk BM yang punya tinggi GNSS (h) dan tinggi BM (H).
+  - **Sistem tinggi & geoid:** hasil **ortometrik (H = h − N)** atau elipsoid. Geoid bawaan EGM2008 Indonesia dan EGM96 global; **impor geoid dari berkas apa pun** — GTX, NGS BIN / ASCII, Surfer GRD (DSAA / DSBB / DSRB), ESRI ASC, ISG (mis. INAGEOID2020), NGA GRD, XYZ / CSV, GeoTIFF — dengan pratinjau nilai N di proyek. **Koreksi geoid lokal dari BM** (konstan atau bidang miring) bila BM punya dua tinggi.
+  - **Sistem koordinat hasil:** WGS84 UTM, SRGI2013 / DGN95 UTM, **DGN95 TM-3** (46.2 – 54.1), ID74 UTM, atau CRS kustom (proj4 / WKT / `.prj`).
+- **Cara kerjanya:** ODM selalu mengolah dalam WGS84 UTM. Sebelum ODM berjalan MineGeo mengubah semua koordinat foto dan GCP ke WGS84 UTM dengan tinggi sistem yang dipilih (`geo.txt` dan `gcp_list.txt`), sehingga model 3D langsung terbentuk dalam tinggi ortometrik. Sesudah ODM selesai, ortofoto, DSM, DTM dan awan titik **diproyeksikan ulang otomatis** ke CRS hasil dengan GDAL / PDAL bawaan ODM (folder `minegeo-crs`); berkas asli ODM tetap ada.
+- **Hasil yang sudah ada tanpa proses ulang:** *Koreksi sekarang* mengubah tinggi DSM / DTM elipsoid ↔ ortometrik, *Proyeksikan ulang* mengubah CRS-nya.
+- Tabel Referensi menampilkan h (elipsoid), N (geoid), H (ortometrik) dan nilai yang dikirim ke ODM untuk setiap foto dan GCP; peringatan bila jenis tinggi foto tampak keliru (dibanding ketinggian relatif DJI) atau proyek di luar cakupan geoid.
+- Catatan: bila ada GCP, ODM memakai GCP untuk georeferensi dan **mengabaikan GPS foto** saat perataan — kecuali opsi *posisi foto ikut perataan* dinyalakan (hanya untuk drone RTK / PPK). BM hanya bisa dipakai sebagai GCP bila tandanya terlihat jelas di foto (pasang premark di atas BM sebelum terbang).
+
 ## MineGeo 6.9.2
 
 - **Ruang kerja proyek di Pengolah Foto Udara (ODM), tampilan seperti Agisoft Metashape.** Pilih proyek → layar terbagi seperti Metashape:
