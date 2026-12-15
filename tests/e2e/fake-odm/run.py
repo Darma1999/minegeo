@@ -173,7 +173,15 @@ def main():
         if cfg.get('crash_at') == s:
             os._exit(139)
         # seperti ODM asli: DEM & ortofoto ditulis sebelum tahap laporan; report.pdf di tahap odm_report
-        if s == 'dataset': coords(proj)
+        if s == 'dataset':
+            coords(proj)
+            # seperti ODM asli (stages/dataset.py): geo.txt di folder proyek / --geo → posisi foto diganti isi berkas
+            gp = a[a.index('--geo') + 1] if '--geo' in a else os.path.join(proj, 'geo.txt')
+            if os.path.isfile(gp):
+                log('INFO', 'Found image geolocation file')
+                L = [l.split() for l in open(gp, encoding='utf-8').read().strip().split('\n')[1:] if l.strip() and not l.startswith('#')]
+                log('INFO', 'Updated %d image positions' % len([x for x in L if x and x[0] in imgs]))
+            if '--force-gps' in a: log('INFO', 'Forcing GPS (bundle_use_gps)')
         if s == 'opensfm': opensfm(proj)
         if s == 'odm_filterpoints': dense(proj)
         if s == 'odm_orthophoto': outputs(proj, a)

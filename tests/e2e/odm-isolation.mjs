@@ -249,6 +249,75 @@ try {
     await pw.screenshot({ path: path.join(OUT, 'ruang-kerja-foto.png') });
   }
 
+  // ===== 1c. pengaturan referensi: tinggi ortometrik (geoid), CRS hasil TM-3, geo.txt, proyeksi ulang hasil =====
+  if (isFake) {
+    const CRm = require(path.join(ROOT, 'photogram', 'crs.js')), GEm = require(path.join(ROOT, 'photogram', 'geoid.js'));
+    const zl = require('zlib');
+    const ldG = (f) => GEm.readGrid(zl.gunzipSync(fs.readFileSync(path.join(ROOT, 'photogram', 'geoid', f))), f);
+    const g08 = ldG('egm2008-indonesia.mgeoid.gz'), g96 = ldG('egm96-global.mgeoid.gz');
+    const wsd = () => pw.evaluate(() => window.__pg.ws ? window.__pg.ws.debug() : null);
+    await pw.click('[data-w="btab"][data-t="ref"]');
+    await pw.evaluate(() => { window.__pg.ws.refSettings(); });
+    await pw.waitForSelector('.pr-dlg [data-n="prev"] table', { timeout: 20000 });
+    const geoSel = await pw.inputValue('.pr-dlg [data-k="geoid.id"]');
+    await pw.selectOption('.pr-dlg [data-crs="out"]', 'EPSG:23839');
+    await until(() => pw.evaluate(() => /TM-3 zona 51\.1/.test(document.querySelector('.pr-dlg [data-n="prev"]').textContent)), 10000, 'pratinjau CRS hasil');
+    const prevTxt = await pw.evaluate(() => document.querySelector('.pr-dlg [data-n="prev"]').textContent);
+    ok('Dialog Pengaturan referensi: geoid bawaan sesuai lokasi (EGM2008 Indonesia) & pratinjau h / N / H + CRS hasil', geoSel === 'egm2008-id' && /61[,.]2/.test(prevTxt) && /diproyeksikan ulang/.test(prevTxt), prevTxt.slice(0, 160));
+    await pw.screenshot({ path: path.join(OUT, 'referensi-pengaturan.png') });
+    await pw.click('.modal-back .btn.primary');
+    await until(async () => { const d = await wsd(); return d.ref && d.ref.on && d.refRes ? d : null; }, 15000, 'referensi diterapkan');
+    const wsg2 = await pgCall(`window.mg.pg.wsGet(${JSON.stringify(p1)})`);
+    const ex = wsg2.ws.meta['DJI_0001.JPG'].exif;
+    const geoL = fs.readFileSync(path.join(s1.dir, 'geo.txt'), 'utf8').trim().split(/\r?\n/);
+    const r1 = geoL.find(l => l.startsWith('DJI_0001.JPG ')).split(' ');
+    const zExp = ex.alt + GEm.undulation(g96, ex.lat, ex.lon) - GEm.undulation(g08, ex.lat, ex.lon);
+    const u1 = CRm.fromLatLon('EPSG:32751', ex.lat, ex.lon);
+    ok('geo.txt: WGS84 UTM 51S, 12 foto, tinggi MSL(EGM96) → ortometrik EGM2008 (H = alt + N96 − N08)', geoL[0] === 'WGS84 UTM 51S' && geoL.length === 13 && Math.abs(+r1[3] - zExp) < 0.002 && Math.abs(+r1[1] - u1[0]) < 0.002 && Math.abs(+r1[2] - u1[1]) < 0.002, `${r1.join(' ')} · harapan Z ${zExp.toFixed(3)}`);
+    const gl2 = fs.readFileSync(path.join(s1.dir, 'gcp_list.txt'), 'utf8').trim().split(/\r?\n/);
+    ok('gcp_list.txt: GCP ortometrik (BM) tetap Z = 100 di WGS84 UTM 51S', gl2[0] === 'WGS84 UTM 51S' && gl2.slice(1).every(l => l.split(' ')[2] === '100'), gl2[1]);
+    const job2 = JSON.parse(fs.readFileSync(path.join(s1.dir, 'minegeo-job', 'job.json'), 'utf8'));
+    ok('Argumen ODM memakai --geo geo.txt; CRS hasil TM-3 51.1 dijadwalkan diproyeksi ulang', job2.args.includes('--geo') && job2.args.some(a => /geo\.txt$/.test(a)) && job2.ref.reproject && job2.ref.outCrs.code === 'EPSG:23839' && job2.dirty === true, job2.args.slice(-6).join(' '));
+    const thTxt = await pw.evaluate(() => [...document.querySelectorAll('#wsBBody th')].map(t => t.textContent).join('|'));
+    ok('Tabel Referensi menampilkan h / N / H / nilai ke ODM untuk foto & GCP', /N \(m\)/.test(thTxt) && /Ke ODM/.test(thTxt) && /Z lain/.test(thTxt), thTxt.slice(0, 120));
+    await pw.screenshot({ path: path.join(OUT, 'referensi-tabel.png') });
+    // BM dengan dua tinggi → koreksi geoid lokal (konstan)
+    const gref = JSON.parse(fs.readFileSync(path.join(PHOTOS, '..', 'gcp-ref.json'), 'utf8'));
+    const bmh = 100 + GEm.undulation(g08, gref[0].lat, gref[0].lon) + 0.35;
+    const pv = await pgCall(`window.mg.pg.refPreview(${JSON.stringify(p1)}, { ref: { ...${JSON.stringify(wsg2.ws.ref)}, geoid: { id: 'egm2008-id', bm: 'const' } }, gcp: { ...${JSON.stringify(wsg2.ws.gcp)}, points: ${JSON.stringify(wsg2.ws.gcp.points)}.map((p, i) => i === 0 ? { ...p, z2: ${bmh} } : p) } })`);
+    ok('Koreksi geoid dari BM (h GNSS + H BM): selisih 0,35 m terhadap EGM2008 terbaca', pv.fit && Math.abs(pv.fit.a - 0.35) < 1e-3 && pv.fit.n === 1, pv.fit && JSON.stringify({ a: pv.fit.a, n: pv.fit.n }));
+    // proses ulang dengan referensi → ODM membaca geo.txt; sesudah selesai hasil diproyeksi ulang ke TM-3 (GDAL / PDAL ODM)
+    fakeCfg({ stage_sec: 0.2 });
+    await pgCall(`window.mg.pg.start(${JSON.stringify(p1)})`);
+    const s1b = await waitStatus(pw, p1, 'selesai', 120000);
+    const lg = fs.readFileSync(path.join(s1.dir, 'minegeo-job', 'odm.log'), 'utf8');
+    ok('ODM membaca geo.txt (12 posisi foto diganti)', /Found image geolocation file/.test(lg) && /Updated 12 image positions/.test(lg));
+    const ps = await until(async () => { const p = await proj(pw, p1); return p.post && p.post.state !== 'berjalan' ? p : null; }, 120000, 'proyeksi ulang hasil');
+    if (ps.post.state === 'selesai') {
+      const o = ps.outputs.find(x => x.kind === 'dsm');
+      ok('Hasil diproyeksi ulang ke DGN95 / TM-3 51.1 (GDAL ODM); hasil asli ODM tetap tercantum', o && /minegeo-crs/.test(o.path) && ps.crs && /TM-3 zona 51\.1/.test(ps.crs.text) && ps.crs.epsg === 23839 && ps.outputs.some(x => x.kind === 'dsm-odm'), o && o.path);
+      const { fromArrayBuffer } = await import('geotiff');
+      const rd = async (f) => { const b = fs.readFileSync(f); const t = await fromArrayBuffer(b.buffer.slice(b.byteOffset, b.byteOffset + b.byteLength)); const im = await t.getImage(); const r = await im.readRasters({ interleave: true }); return { im, r, gk: im.getGeoKeys() }; };
+      const a = await rd(o.path);
+      const ctr = CRm.fromLatLon('EPSG:23839', -0.5, 121);
+      ok('DSM TM-3: EPSG 23839 di GeoKey, lokasi sesuai (pusat area ±50 m dari 144347 / 1444716)', a.gk.ProjectedCSTypeGeoKey === 23839 && Math.abs(a.im.getOrigin()[0] - ctr[0]) < 120 && Math.abs(a.im.getOrigin()[1] - ctr[1]) < 120, a.im.getOrigin().map(v => v.toFixed(1)).join(', '));
+      // koreksi tinggi tanpa proses ulang (ellipsoid → ortometrik): DSM berkurang N EGM2008 ≈ 61,27 m
+      const mid = (x) => x.r[(x.im.getHeight() >> 1) * x.im.getWidth() + (x.im.getWidth() >> 1)];
+      const before = mid(a);
+      const rv = await pgCall(`window.mg.pg.postRun(${JSON.stringify(p1)}, { vshift: { geoid: 'egm2008-id', dir: 'h2H' } })`);
+      const b2 = await rd(path.join(s1.dir, 'minegeo-crs', 'dsm.tif'));
+      const after = mid(b2);
+      ok('Koreksi DSM tanpa proses ulang: h → H (− N EGM2008 ≈ 61,27 m)', rv.ok && Math.abs((before - after) - GEm.undulation(g08, -0.5, 121)) < 0.05, `${before.toFixed(3)} → ${after.toFixed(3)}`);
+      // impor DSM hasil TM-3 ke jendela utama
+      const nD1 = await main.evaluate(() => window.__mg.S.project.dtms.length);
+      await pw.evaluate((id) => window.__pg.sel(id), p1);
+      await pw.click('[data-a="imp-dem"][data-kind="dsm"]');
+      await until(() => main.evaluate((n) => window.__mg.S.project.dtms.length > n, nD1), 30000, 'DTM TM-3 masuk');
+      const dt2 = await main.evaluate(() => { const d = window.__mg.S.project.dtms.at(-1); return d.pts[Math.floor(d.pts.length / 2)]; });
+      ok('DSM TM-3 masuk ke jendela utama dengan koordinat TM-3', Math.abs(dt2[0] - ctr[0]) < 200 && Math.abs(dt2[1] - ctr[1]) < 200, dt2.map(v => v.toFixed(2)).join(', '));
+    } else ok('Proyeksi ulang tanpa GDAL (ODM tiruan) gagal dengan pesan jelas, tidak mengganggu hasil ODM', /GDAL/.test(ps.post.msg || '') && ps.outputs.some(x => x.kind === 'dsm'), ps.post.msg);
+  }
+
   // ===== 2. crash jendela foto saat ODM berjalan =====
   fakeCfg({ stage_sec: isFake ? 1.2 : 0 });
   const p2 = await newProject(pw, 'Uji_CrashFoto');
@@ -415,6 +484,17 @@ try {
       await pw.evaluate(() => { window.__pg.ws.setCTab('model'); window.__pg.ws.setBTab('ref'); });
       await sleep(500);
       ok('Ruang kerja proyek dalam bahasa Inggris tanpa sisa teks Indonesia', !bad.size, [...bad].slice(0, 10).join(' | '));
+      // dialog Pengaturan referensi dalam bahasa Inggris (seluruh isi dialog dipindai, termasuk pilihan CRS & pratinjau)
+      if (isFake) {
+        await pw.evaluate(() => { window.__pg.ws.refSettings(); });
+        await pw.waitForSelector('.pr-dlg [data-n="prev"] table', { timeout: 20000 });
+        await sleep(600);
+        const words2 = /\b(Foto|Sumber|Jenis tinggi|Ketelitian|Ortometrik|Tinggi hasil|Koreksi|Bidang|Konstan|Sistem|Pratinjau|Masukan|Timur|Utara|zona|lintang|bujur|Lainnya|Otomatis|Muat|Terapkan|Batal|Matikan|Cakupan|proyek|berkas|sesudah|identik|tanpa|Hasil)\b/;
+        const bad2 = await pw.evaluate((src) => { const re = new RegExp(src); const out = []; const root = document.querySelector('.modal-back:last-of-type') || document.body; const tw = document.createTreeWalker(root, NodeFilter.SHOW_TEXT); while (tw.nextNode()) { const n = tw.currentNode; if (n.parentElement.closest('[data-noi18n],script,style')) continue; const t = n.textContent.trim(); if (t && re.test(t)) out.push(t); } return out; }, words2.source);
+        await pw.screenshot({ path: path.join(OUT, 'referensi-pengaturan-en.png') });
+        ok('Dialog Pengaturan referensi dalam bahasa Inggris tanpa sisa teks Indonesia', !bad2.length, bad2.slice(0, 10).join(' | '));
+        await pw.evaluate(() => { const b = [...document.querySelectorAll('.modal-back .btn')].find(x => !x.classList.contains('primary')); if (b) b.click(); });
+      }
       await pw.screenshot({ path: path.join(OUT, 'ruang-kerja-en.png') });
     }
   }

@@ -1340,3 +1340,29 @@ td.st-al { color: #60a5fa; } td.st-na { color: #fb7185; }
 .ws-log { max-height: none; height: 100%; box-sizing: border-box; border-radius: 0; border: 0; }
 .ws-gwarn { max-height: 52px; overflow: auto; margin: 6px 0 0; padding: 4px 8px; font-size: 12px; }
 .ws-help { margin-left: auto; font-size: 11.5px; color: var(--muted, #94a3b8); cursor: help; font-weight: normal; }
+
+/* Pengolah foto udara: dialog Pengaturan referensi (pgref.js) */
+.pr-dlg { display: flex; flex-direction: column; gap: 10px; max-height: 76vh; overflow: auto; }
+.pr-grid { display: grid; grid-template-columns: repeat(2, minmax(320px, 1fr)); gap: 10px 16px; }
+.pr-grid section { border: 1px solid var(--border); border-radius: 8px; padding: 8px 10px; background: var(--panel-2); }
+.pr-grid h4, .pr-prev h4 { margin: 0 0 6px; font-size: 13px; }
+.pr-row { display: grid; grid-template-columns: 130px 1fr; gap: 6px; align-items: center; margin: 4px 0; font-size: 12px; }
+.pr-row > span { color: var(--muted); }
+.pr-row select, .pr-row input, .pr-crs { width: 100%; min-width: 0; }
+.pr-acc { display: flex; gap: 6px; align-items: center; }
+.pr-acc input { width: 70px !important; }
+.pr-geo { display: flex; gap: 4px; align-items: center; }
+.pr-geo select { flex: 1; }
+.pr-ck { display: flex; gap: 6px; align-items: center; font-size: 12px; margin: 6px 0 2px; }
+.pr-custom { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 4px; }
+.pr-custom textarea { width: 100%; font: 11px Consolas, monospace; }
+.pr-hint { margin: 2px 0 4px 136px; }
+.pr-post { border-top: 1px dashed var(--border); margin-top: 8px; padding-top: 6px; font-size: 12px; }
+.pr-prev { border: 1px solid var(--border); border-radius: 8px; padding: 8px 10px; }
+.pr-prevb { max-height: 240px; overflow: auto; }
+.pr-tbl td, .pr-tbl th { padding: 2px 6px; text-align: right; }
+.pr-tbl td:first-child, .pr-tbl th:first-child { text-align: left; }
+.pr-tbl .pr-sub td { text-align: left; font-weight: 600; color: var(--muted); }
+.ws-refsum { max-width: 360px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pg-out tr.pg-orig td { opacity: .75; }
+@media (max-width: 900px) { .pr-grid { grid-template-columns: 1fr; } .pr-hint { margin-left: 0; } }

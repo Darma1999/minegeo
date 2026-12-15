@@ -2277,6 +2277,7 @@ sec('59. Sistem koordinat & geoid ODM: CRS Indonesia (UTM / SRGI2013 / DGN95 / T
     ['WGS84 UTM 47N', 'WGS84 UTM 47N (header ODM)', 2, 99, 500000, 221060.9936]
   ];
   for (const [c, n, la, lo, x, y] of ref) { const p = P(c, la, lo); check(`${n}: Easting`, x, p[0], 0.001, 'm'); check(`${n}: Northing`, y, p[1], 0.001, 'm'); }
+  checkTrue('Nama zona TM-3: EPSG:23830 = 46.2, 23831 = 47.1, 23839 = 51.1, 23845 = 54.1; zona dari bujur', CR.nameOf('EPSG:23830') === 'DGN95 / TM-3 zona 46.2' && CR.nameOf('EPSG:23831') === 'DGN95 / TM-3 zona 47.1' && CR.nameOf('EPSG:23839') === 'DGN95 / TM-3 zona 51.1' && CR.nameOf('EPSG:23845') === 'DGN95 / TM-3 zona 54.1' && CR.tm3Of(121).code === 'EPSG:23839' && CR.tm3Of(106.8).code === 'EPSG:23834');
   const id74 = P('EPSG:23891', -0.5, 121);
   check('ID74 / UTM 51S (7 parameter, ±3 m): Easting', 277382.4446, id74[0], 0.01, 'm');
   check('ID74 / UTM 51S: Northing', 9944697.2289, id74[1], 0.01, 'm');

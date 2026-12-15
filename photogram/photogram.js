@@ -17,6 +17,9 @@ const os = require('os');
 const path = require('path');
 const { spawn, execFile } = require('child_process');
 const OC = require('./odmcore');
+const CR = require('./crs');
+const GE = require('./geoid');
+const zlib = require('zlib');
 const UC = require('../updater/core');
 
 const IS_WIN = process.platform === 'win32';
@@ -297,9 +300,18 @@ async function startJob(id, { fresh = false } = {}) {
   const job = await readJob(p); if (!job) throw new Error('job.json proyek tidak ditemukan');
   if (!job.prepared) throw new Error('Foto belum siap');
   const cur = await refresh(p); if (cur.status === 'berjalan') return cur;
+  // pengaturan referensi aktif: geo.txt / gcp_list.txt ditulis ulang dari data terbaru (EXIF, GCP, geoid)
+  const ws0 = await wsRead(p, job);
+  if (ws0.ref && ws0.ref.on) {
+    const a = await applyReference(p, job, ws0);
+    if (a.res && a.res.noMeta) throw new Error(`${a.res.noMeta} foto belum terbaca posisi GPS-nya — buka ruang kerja proyek (tab Foto) sampai semua terbaca, lalu mulai lagi`);
+  }
   // foto dinonaktifkan / GCP diubah sesudah pernah diproses → ODM harus mengulang dari awal agar perubahan dipakai
   if (job.dirty && job.runs.length) fresh = true;
   job.dirty = false;
+  // hasil proyeksi ulang lama tidak berlaku lagi untuk hasil yang akan dibuat
+  postRun.delete(id); job.post = null;
+  await fsp.rm(path.join(p.dir, POST_DIR, 'info.json'), { force: true }).catch(() => { });
   const args = fresh ? [...job.args.slice(0, -1), '--rerun-all', job.args[job.args.length - 1]] : job.args;
   const jd = path.join(p.dir, JOBDIR);
   for (const f of [OC.JOB_FILES.exit, OC.JOB_FILES.cancel, 'exitcode.tmp']) { try { await fsp.unlink(path.join(jd, f)); } catch { } }
@@ -405,19 +417,40 @@ async function refresh(p) {
   const prev = r.last; r.last = status;
   const outputs = (status === 'selesai' || status === 'gagal' || status === 'dibatalkan' || status === 'terputus') ? await listOutputs(p) : [];
   if (prev === 'berjalan' && (status === 'selesai' || status === 'gagal') && !r.notified) { r.notified = true; notifyDone(p, status); }
+  if (status === 'selesai') autoPost(p, job);
   const lastRun = job.runs[job.runs.length - 1];
   return {
     id: p.id, name: p.name, dir: p.dir, root: p.root, created: p.created, status, statusLabel: OC.STATUS_LABEL[status] || (status === 'belumsiap' ? 'Persiapan foto belum selesai' : status),
     photos: job.photos.length - (job.off || []).length, photosAll: job.photos.length, dirty: !!job.dirty, bytes: job.bytes, opts: job.opts, gcp: !!job.gcp, prep: r.prep ? { done: r.prep.done, total: r.prep.total, error: r.prep.error, active: r.prep.active, linked: r.prep.linked } : null,
     startError: r.startError || '', pid: info && info.pid, startedAt: lastRun && lastRun.start, runs: job.runs.length,
+    ref: job.ref || null, post: postRun.get(p.id) || (job.post ? { state: 'selesai', ...job.post } : null), outHeight: outputs.height || '',
     progress: prog, warn: late ? OC.LATE_FAIL_NOTE : '', hints: status === 'gagal' || status === 'terputus' ? OC.diagnose(r.parser.raw.tail) : [], tail: r.parser.raw.tail.slice(-80), outputs
   };
 }
 async function listOutputs(p) {
   const out = [];
-  for (const o of OC.OUTPUTS) { const st = await exists(path.join(p.dir, ...o.rel.split('/'))); if (st) out.push({ ...o, size: st.size, path: path.join(p.dir, ...o.rel.split('/')) }); }
+  // hasil langkah MineGeo (proyeksi ulang / koreksi tinggi) didahulukan; hasil asli ODM tetap tercantum
+  const info = UC.readJson(path.join(p.dir, POST_DIR, 'info.json'));
+  const post = info && info.ok ? info : null;
+  const conv = new Set();
+  if (post) for (const it of post.items || []) {
+    const st = await exists(it.dst); if (!st) continue;
+    const o = OC.OUTPUTS.find(x => x.kind === it.kind); if (!o) continue;
+    conv.add(it.kind);
+    out.push({ ...o, size: st.size, path: it.dst, crsName: post.crs ? post.crs.name : '', height: post.height || '', converted: true });
+  }
+  for (const o of OC.OUTPUTS) {
+    const st = await exists(path.join(p.dir, ...o.rel.split('/'))); if (!st) continue;
+    out.push({ ...o, kind: conv.has(o.kind) ? o.kind + '-odm' : o.kind, size: st.size, path: path.join(p.dir, ...o.rel.split('/')), original: conv.has(o.kind) });
+  }
   const coords = await readText(path.join(p.dir, 'odm_georeferencing', 'coords.txt'));
   if (coords) { const c = OC.parseSrsHeader(coords.split(/\r?\n/)[0]); if (c) out.crs = c; }
+  if (post && post.crs && conv.size) {
+    const u = /^EPSG:(\d+)$/.exec(post.crs.code || ''), z = u ? OC.utmFromEpsg(+u[1]) : null;
+    out.crsOdm = out.crs;
+    out.crs = { text: post.crs.name, epsg: u ? +u[1] : null, zone: z ? z.zone : null, south: z ? z.south : null };
+  }
+  if (post) out.height = post.height || '';
   return out;
 }
 let lastList = [];
@@ -483,33 +516,248 @@ async function wsGet(id) {
   }
   return { id, name: p.name, dir: p.dir, photos, ws: await wsRead(p, job), files: await artifacts(p), dirty: !!job.dirty, runs: job.runs.length, opts: job.opts };
 }
-// simpan bagian ruang kerja: meta (EXIF + kualitas, cache), gcp (titik + penanda → gcp_list.txt + argumen ODM)
+// simpan bagian ruang kerja: meta (EXIF + kualitas, cache), gcp (titik + penanda), ref (pengaturan referensi)
+// → gcp_list.txt / geo.txt + argumen ODM
 async function wsSave(id, patch = {}) {
   const p = proj(id), job = await readJob(p); if (!job) throw new Error('job.json proyek tidak ditemukan');
   const ws = await wsRead(p, job);
   if (patch.meta) Object.assign(ws.meta, patch.meta);
   if (patch.view) ws.view = patch.view;
-  let gcpChanged = false;
-  if (patch.gcp) {
-    ws.gcp = { crs: String(patch.gcp.crs || ''), points: Array.isArray(patch.gcp.points) ? patch.gcp.points : [], marks: patch.gcp.marks || {} };
-    const txt = OC.writeGcp(ws.gcp), rows = txt.trim().split('\n').length - 1;
-    const f = path.join(p.dir, 'gcp_list.txt'), fOff = path.join(p.dir, 'gcp_list.nonaktif.txt');
-    const prev = await readText(f);
-    if (rows > 0) { if (prev !== txt) { await fsp.writeFile(f, txt, 'utf8'); gcpChanged = true; } job.gcp = f; }
-    else {
-      // ODM memakai gcp_list.txt di folder proyek walau tanpa --gcp → disingkirkan bila semua penanda dihapus
-      if (prev !== null) { await fsp.rename(f, fOff).catch(() => { }); gcpChanged = true; }
-      job.gcp = null;
-    }
-    job.args = OC.buildArgs({ ...job.opts, name: job.name, projectRoot: job.root, gcpPath: job.gcp });
-    if (gcpChanged && job.runs.length) job.dirty = true;
+  if (patch.gcp) ws.gcp = { crs: String(patch.gcp.crs || ''), points: Array.isArray(patch.gcp.points) ? patch.gcp.points : [], marks: patch.gcp.marks || {} };
+  if (patch.ref) ws.ref = CR.normRef(patch.ref);
+  let changed = false, res = null;
+  if (patch.gcp || patch.ref) {
+    const a = await applyReference(p, job, ws);
+    changed = a.changed; res = a.res;
     UC.writeJsonAtomic(jobPath(p, OC.JOB_FILES.job), job);
-    if (gcpChanged) log(`GCP ${p.name}: ${rows} pengamatan`);
   }
   UC.writeJsonAtomic(jobPath(p, WS_FILE), ws);
-  if (gcpChanged) push();
-  return { ok: true, gcpChanged, dirty: !!job.dirty };
+  if (changed) push();
+  return { ok: true, gcpChanged: changed, dirty: !!job.dirty, warn: res ? res.warn : [] };
 }
+
+// ======================================================================
+// Sistem koordinat & tinggi (gaya Reference Settings Metashape) — lihat crs.js / geoid.js
+// ======================================================================
+const GEO_DIR = path.join(HOME, 'geoid'), GEO_INDEX = path.join(GEO_DIR, 'index.json');
+const geoCache = new Map(), geoInfo = new Map();
+const geoIndex = () => { const l = UC.readJson(GEO_INDEX); return Array.isArray(l) ? l : []; };
+function geoFile(id) {
+  const b = GE.BUILTIN.find(x => x.id === id); if (b) return path.join(__dirname, 'geoid', b.file);
+  const u = geoIndex().find(x => x.id === id); if (u) return path.join(GEO_DIR, u.file);
+  return null;
+}
+async function geoidLoad(id) {
+  if (!id || id === 'none') return null;
+  if (geoCache.has(id)) return geoCache.get(id);
+  const f = geoFile(id); if (!f) throw new Error('Model geoid tidak ditemukan di pustaka: ' + id);
+  let b = await fsp.readFile(f);
+  if (b[0] === 0x1f && b[1] === 0x8b) b = zlib.gunzipSync(b);
+  const g = GE.readGrid(new Uint8Array(b.buffer, b.byteOffset, b.byteLength), path.basename(f));
+  if (geoCache.size > 4) geoCache.delete(geoCache.keys().next().value);
+  geoCache.set(id, g);
+  return g;
+}
+async function geoidList() {
+  const out = [];
+  for (const b of GE.BUILTIN) {
+    if (!geoInfo.has(b.id)) { try { geoInfo.set(b.id, GE.info(await geoidLoad(b.id))); } catch (e) { geoInfo.set(b.id, { error: errMsg(e) }); } }
+    out.push({ id: b.id, name: b.name, note: b.note, builtin: true, info: geoInfo.get(b.id) });
+  }
+  for (const u of geoIndex()) out.push({ ...u, builtin: false });
+  return out;
+}
+async function geoidStore(g, srcName) {
+  await fsp.mkdir(GEO_DIR, { recursive: true });
+  const id = 'u' + Date.now().toString(36) + Math.random().toString(36).slice(2, 5);
+  const file = id + '.mgeoid.gz';
+  await fsp.writeFile(path.join(GEO_DIR, file), zlib.gzipSync(Buffer.from(GE.toMgeoid(g)), { level: 6 }));
+  const info = GE.info(g);
+  const item = { id, name: g.name || srcName, file, src: srcName, format: g.format, info, added: new Date().toISOString() };
+  const l = geoIndex(); l.push(item); UC.writeJsonAtomic(GEO_INDEX, l);
+  geoCache.set(id, g);
+  log(`geoid ditambahkan: ${item.name} (${g.format}, ${g.rows}×${g.cols}) dari ${srcName}`);
+  return item;
+}
+// impor berkas geoid (format apa pun yang dikenal geoid.js; GeoTIFF dibaca di jendela foto lalu dikirim lewat pg:geoid-add-grid)
+async function geoidImport(file) {
+  const st = await exists(file); if (!st) throw new Error('Berkas tidak ada');
+  if (st.size > 600e6) throw new Error('Berkas geoid terlalu besar (> 600 MB)');
+  let b = await fsp.readFile(file);
+  if (b[0] === 0x1f && b[1] === 0x8b) b = zlib.gunzipSync(b);
+  try { return { ok: true, item: await geoidStore(GE.readGrid(new Uint8Array(b.buffer, b.byteOffset, b.byteLength), file), path.basename(file)) }; }
+  catch (e) { if (e.code === 'GEOTIFF') return { ok: false, geotiff: true, path: file }; throw e; }
+}
+async function geoidAddGrid(o) {
+  const g = GE.fromArray({ ...o, values: o.values instanceof Float32Array || o.values instanceof Float64Array ? o.values : Float32Array.from(o.values || []) });
+  if (o.name) g.name = String(o.name);
+  return { ok: true, item: await geoidStore(g, String(o.src || o.name || 'geotiff')) };
+}
+async function geoidRemove(id) {
+  const l = geoIndex(), u = l.find(x => x.id === id); if (!u) return { ok: false };
+  await fsp.unlink(path.join(GEO_DIR, u.file)).catch(() => { });
+  UC.writeJsonAtomic(GEO_INDEX, l.filter(x => x.id !== id)); geoCache.delete(id);
+  return { ok: true };
+}
+async function geoidSample(id, pts) {
+  const g = await geoidLoad(id);
+  return (pts || []).map(([la, lo]) => { const v = g ? GE.undulation(g, la, lo) : NaN; return isFinite(v) ? v : null; });
+}
+
+// koordinat & tinggi foto / GCP untuk proyek (tabel Referensi, geo.txt, gcp_list.txt)
+async function refCompute(p, job, ws, refIn) {
+  const ref = CR.normRef(refIn || ws.ref);
+  const warn = [];
+  const photos = job.photos.map(n => {
+    const e = ((ws.meta || {})[n] || {}).exif || {};
+    // ODM memakai AbsoluteAltitude (XMP DJI) bila ada, selain itu GPSAltitude EXIF
+    return { name: n, lat: e.lat, lon: e.lon, alt: isFinite(e.AbsoluteAltitude) ? e.AbsoluteAltitude : e.alt, relAlt: e.RelativeAltitude, noMeta: !((ws.meta || {})[n] || {}).exif };
+  });
+  let grid = null;
+  if (ref.geoid.id !== 'none') { try { grid = await geoidLoad(ref.geoid.id); } catch (e) { warn.push(errMsg(e)); } }
+  const e96 = await geoidLoad('egm96');
+  const res = CR.buildReference({ ref, photos, gcp: ws.gcp, Ngrid: grid ? (la, lo) => GE.undulation(grid, la, lo) : null, N96: (la, lo) => GE.undulation(e96, la, lo) });
+  res.warn = [...warn, ...res.warn];
+  const noMeta = photos.filter(x => x.noMeta).length;
+  if (noMeta) res.warn.push(`${noMeta} foto belum terbaca posisi GPS-nya — buka tab Foto sampai semua terbaca`);
+  res.noMeta = noMeta;
+  if (grid) {
+    const out = res.photos.filter(x => x.ok && !isFinite(GE.undulation(grid, x.lat, x.lon))).length + res.gcps.filter(x => isFinite(x.lat) && !isFinite(GE.undulation(grid, x.lat, x.lon))).length;
+    if (out) res.warn.push(`${out} foto / GCP di luar cakupan geoid ${grid.name}`);
+  }
+  // petunjuk jenis tinggi EXIF (RelativeAltitude DJI vs tinggi tanah dari GCP)
+  const gH = res.gcps.map(q => q.H).filter(isFinite).sort((a, b) => a - b);
+  const Ns = res.photos.map(x => x.N).filter(isFinite).sort((a, b) => a - b);
+  const N96s = res.photos.map(x => x.N96).filter(isFinite).sort((a, b) => a - b);
+  const Nm = Ns.length ? Ns[Ns.length >> 1] : N96s[N96s.length >> 1];
+  res.hint = ref.cam.src === 'exif' ? CR.detectCamHeight({ photos, groundH: gH.length ? gH[gH.length >> 1] : NaN, N: Nm }) : null;
+  res.geoidName = grid ? grid.name : '';
+  return res;
+}
+// tulis gcp_list.txt & geo.txt dan argumen ODM. ref.on = false → perilaku lama (GCP apa adanya, tanpa geo.txt).
+async function applyReference(p, job, ws) {
+  const fG = path.join(p.dir, 'gcp_list.txt'), fGoff = path.join(p.dir, 'gcp_list.nonaktif.txt');
+  const fP = path.join(p.dir, 'geo.txt'), fPoff = path.join(p.dir, 'geo.nonaktif.txt');
+  const ref = CR.normRef(ws.ref);
+  let gcpTxt, geoTxt = null, res = null;
+  if (ref.on) {
+    res = await refCompute(p, job, ws, ref);
+    gcpTxt = res.gcpTxt || '';
+    geoTxt = res.geoTxt;
+  } else gcpTxt = OC.writeGcp(ws.gcp || {});
+  let changed = false;
+  // ODM memakai gcp_list.txt / geo.txt di folder proyek walau tanpa --gcp / --geo → disingkirkan bila tidak dipakai
+  const put = async (f, fOff, txt) => {
+    const prev = await readText(f);
+    if (txt && txt.trim().split('\n').length > 1) { if (prev !== txt) { await fsp.writeFile(f, txt, 'utf8'); changed = true; } return f; }
+    if (prev !== null) { await fsp.rm(fOff, { force: true }).catch(() => { }); await fsp.rename(f, fOff).catch(() => { }); changed = true; }
+    return null;
+  };
+  job.gcp = await put(fG, fGoff, gcpTxt);
+  const geo = await put(fP, fPoff, geoTxt);
+  const prevRef = JSON.stringify(job.ref || null);
+  job.ref = ref.on && res ? {
+    on: true, header: res.header, outHeight: res.outHeight, camHeight: ref.cam.height, gcpHeight: ref.gcp.height, geoid: ref.geoid.id, geoidName: res.geoidName,
+    bm: res.fit ? { mode: res.fit.mode, n: res.fit.n, a: res.fit.a, rms: res.fit.rms } : null, forceGps: ref.cam.forceGps,
+    outCrs: res.outCrs ? { code: res.outCrs.code, name: res.outCrs.name, def: res.outCrs.def } : null, reproject: !!res.reproject
+  } : null;
+  if (JSON.stringify(job.ref) !== prevRef) changed = true;
+  const prevArgs = JSON.stringify(job.args);
+  job.args = OC.buildArgs({ ...job.opts, name: job.name, projectRoot: job.root, gcpPath: job.gcp, geoPath: geo, forceGps: !!(job.ref && job.ref.forceGps) });
+  if (JSON.stringify(job.args) !== prevArgs) changed = true;
+  if (changed && job.runs.length) job.dirty = true;
+  if (changed) log(`referensi ${p.name}: ${job.ref ? `${job.ref.header}, tinggi ${job.ref.outHeight}${job.ref.geoidName ? ' (' + job.ref.geoidName + ')' : ''}${job.ref.outCrs ? ', keluaran ' + job.ref.outCrs.name : ''}` : 'bawaan'}; GCP ${job.gcp ? 'ya' : 'tidak'}, geo.txt ${geo ? 'ya' : 'tidak'}`);
+  return { changed, res };
+}
+// tabel Referensi (h / N / H) untuk pengaturan yang sedang diedit (belum disimpan)
+async function refPreview(id, o = {}) {
+  const p = proj(id), job = await readJob(p); if (!job) throw new Error('job.json proyek tidak ditemukan');
+  const ws = await wsRead(p, job);
+  const res = await refCompute(p, job, { ...ws, gcp: o.gcp || ws.gcp }, o.ref ? { ...o.ref, on: true } : ws.ref);
+  const strip = (x) => { const r = {}; for (const [k, v] of Object.entries(x)) if (typeof v !== 'function') r[k] = typeof v === 'number' && !isFinite(v) ? null : v; return r; };
+  return {
+    ok: true, header: res.header, photos: res.photos.map(strip), gcps: res.gcps.map(strip), warn: res.warn, hint: res.hint, geoidName: res.geoidName,
+    fit: res.fit ? { mode: res.fit.mode, n: res.fit.n, a: res.fit.a, b: res.fit.b, c: res.fit.c, rms: res.fit.rms, tilt: res.fit.tilt, resid: res.fit.resid } : null,
+    outCrs: res.outCrs ? { code: res.outCrs.code, name: res.outCrs.name } : null, reproject: !!res.reproject, geoTxt: (res.geoTxt || '').split('\n').slice(0, 6).join('\n'), gcpTxt: (res.gcpTxt || '').split('\n').slice(0, 6).join('\n')
+  };
+}
+
+// ---------- langkah sesudah ODM: proyeksi ulang ke CRS keluaran / koreksi tinggi DEM (Python ODM: GDAL + PDAL) ----------
+const POST_DIR = 'minegeo-crs';
+const POST_ITEMS = [['ortho', 'odm_orthophoto/odm_orthophoto.tif', 'odm_orthophoto.tif'], ['dsm', 'odm_dem/dsm.tif', 'dsm.tif'], ['dtm', 'odm_dem/dtm.tif', 'dtm.tif'], ['laz', 'odm_georeferencing/odm_georeferenced_model.laz', 'odm_georeferenced_model.laz']];
+async function postConfig(p, job, o = {}) {
+  const out = path.join(p.dir, POST_DIR);
+  const r = job.ref || {};
+  const tgt = o.crs ? CR.resolve(o.crs) : r.reproject && r.outCrs ? CR.resolve(r.outCrs.code) : null;
+  let vshift = null;
+  if (o.vshift) {
+    // koreksi tinggi DEM: geoid dipotong ke area proyek → GTX kecil untuk skrip Python
+    const g = await geoidLoad(o.vshift.geoid); if (!g) throw new Error('Pilih model geoid untuk koreksi tinggi');
+    const ws = await wsRead(p, job);
+    const ll = job.photos.map(n => ((ws.meta || {})[n] || {}).exif || {}).filter(e => isFinite(e.lat) && isFinite(e.lon) && !(e.lat === 0 && e.lon === 0));
+    if (!ll.length) throw new Error('Posisi foto belum terbaca — buka tab Foto dulu');
+    const la = ll.map(e => e.lat), lo = ll.map(e => e.lon);
+    const s0 = Math.min(...la) - 0.05, n0 = Math.max(...la) + 0.05, w0 = Math.min(...lo) - 0.05, e0 = Math.max(...lo) + 0.05;
+    const c = GE.crop(g, s0, w0, n0, e0, 3);
+    await fsp.mkdir(out, { recursive: true });
+    const gtx = path.join(out, 'geoid-area.gtx');
+    await fsp.writeFile(gtx, Buffer.from(GE.toGtx(c)));
+    const Ns = []; for (const e of ll) { const v = GE.undulation(g, e.lat, e.lon); if (isFinite(v)) Ns.push(v); }
+    if (!Ns.length) throw new Error('Area proyek di luar cakupan geoid ' + g.name);
+    const mean = Ns.reduce((a, b) => a + b, 0) / Ns.length, span = Math.max(...Ns) - Math.min(...Ns);
+    // awan titik: koreksi konstan hanya bila N hampir rata di area (< 5 cm)
+    vshift = { gtx, sign: o.vshift.dir === 'H2h' ? 1 : -1, lazConst: span < 0.05 ? mean : null, geoid: g.name, dir: o.vshift.dir === 'H2h' ? 'H2h' : 'h2H', nSpan: span };
+  }
+  const items = POST_ITEMS.map(([kind, rel, name]) => ({ kind, src: path.join(p.dir, ...rel.split('/')), dst: path.join(out, name) }));
+  const heightOut = vshift ? (vshift.dir === 'h2H' ? 'ortho' : 'ellipsoid') : (r.outHeight || null);
+  return {
+    outDir: out, target: tgt ? { def: tgt.def, label: /^EPSG:\d+$/.test(tgt.code) ? tgt.code : tgt.def, name: tgt.name } : null, vshift, items,
+    info: { crs: tgt ? { code: tgt.code, name: tgt.name } : (job.ref ? { code: CR.utmInfo(+(/(\d+)/.exec(job.ref.header) || [])[1], /S$/.test(job.ref.header)).code, name: job.ref.header } : null), height: heightOut, geoid: vshift ? vshift.geoid : (r.geoidName || ''), vshift: vshift ? { dir: vshift.dir, lazConst: vshift.lazConst, nSpan: vshift.nSpan } : null, srcRun: job.runs.length }
+  };
+}
+const postRun = new Map();   // id → { state, msg, at }
+async function runPost(id, o = {}) {
+  const p = proj(id), job = await readJob(p); if (!job) throw new Error('job.json proyek tidak ditemukan');
+  if (!S.odm) throw new Error('Komponen ODM belum terpasang');
+  if (busyNow(id)) throw new Error('Tunggu pengolahan selesai');
+  const cur = postRun.get(id); if (cur && cur.state === 'berjalan') return cur;
+  const cfg = await postConfig(p, job, o);
+  if (!cfg.target && !cfg.vshift) throw new Error('Tidak ada yang perlu diproyeksikan ulang');
+  const jd = path.join(p.dir, JOBDIR);
+  await fsp.mkdir(cfg.outDir, { recursive: true });
+  const cfgF = path.join(jd, 'minegeo-crs.json'), py = path.join(jd, 'minegeo_crs.py');
+  await fsp.writeFile(cfgF, JSON.stringify(cfg, null, 1), 'utf8');
+  await fsp.writeFile(py, await fsp.readFile(path.join(__dirname, 'minegeo_crs.py')));   // dari app.asar ke folder proyek
+  const st = { state: 'berjalan', msg: '', at: new Date().toISOString() }; postRun.set(id, st); push();
+  log(`proyeksi ulang ${p.name}: ${cfg.target ? cfg.target.name : '-'}${cfg.vshift ? `, koreksi tinggi ${cfg.vshift.dir} (${cfg.vshift.geoid})` : ''}`);
+  const od = S.odm.dir.replace(/[\\/]+$/, '');
+  let cmd, args;
+  if (IS_WIN) {
+    const script = path.join(jd, 'post-crs.cmd');
+    await fsp.writeFile(script, ['@echo off', 'setlocal', 'cd /d "%~dp0"', 'set "MPLBACKEND=Agg"', `call ${OC.batArg(od + '\\win32env.bat')}`,
+      `start "" /b /wait /belownormal python -X utf8 ${OC.batArg(py)} ${OC.batArg(cfgF)} >>"odm.log" 2>&1`, 'exit /b %ERRORLEVEL%', ''].join('\r\n'), 'utf8');
+    cmd = process.env.ComSpec || 'C:\\Windows\\System32\\cmd.exe'; args = ['/d', '/s', '/c', `"${script}"`];
+  } else { cmd = '/bin/sh'; args = ['-c', `cd ${OC.shArg(jd)} && nice -n 10 ${OC.shArg(process.env.MINEGEO_PG_PYTHON || 'python3')} ${OC.shArg(py)} ${OC.shArg(cfgF)} >> odm.log 2>&1`]; }   // Linux: ODM dari sumber (python3 dengan GDAL)
+  const code = await new Promise((res) => {
+    const ch = spawn(cmd, args, { cwd: jd, windowsHide: true, windowsVerbatimArguments: IS_WIN, stdio: 'ignore' });
+    ch.on('error', () => res(-1)); ch.on('exit', (c) => res(c));
+  });
+  const info = UC.readJson(path.join(cfg.outDir, 'info.json'));
+  st.state = code === 0 && info && info.ok ? 'selesai' : 'gagal';
+  st.msg = info && info.errors && info.errors.length ? info.errors.join('; ') : code === 0 ? '' : `kode ${code}`;
+  if (st.state === 'selesai') { job.post = { at: new Date().toISOString(), crs: cfg.info.crs, height: cfg.info.height, vshift: cfg.info.vshift, run: job.runs.length }; UC.writeJsonAtomic(jobPath(p, OC.JOB_FILES.job), job); }
+  log(`proyeksi ulang ${p.name}: ${st.state}${st.msg ? ' — ' + st.msg : ''}`);
+  push();
+  return { ok: st.state === 'selesai', ...st };
+}
+// otomatis sesudah ODM selesai (juga bila MineGeo ditutup saat ODM berjalan: dikerjakan saat status selesai terbaca)
+async function autoPost(p, job) {
+  if (!job || !job.ref || !job.ref.reproject || !S.odm) return;
+  if (postRun.has(p.id) || (job.post && job.post.run === job.runs.length)) return;
+  if (!(await exists(path.join(p.dir, 'odm_orthophoto', 'odm_orthophoto.tif'))) && !(await exists(path.join(p.dir, 'odm_dem', 'dsm.tif')))) return;
+  runPost(p.id).catch(e => { postRun.set(p.id, { state: 'gagal', msg: errMsg(e) }); log('proyeksi ulang: ' + errMsg(e)); });
+}
+
 // aktif / nonaktifkan foto (tidak ikut diproses): dipindah antara images/ dan images-nonaktif/ (instan, satu drive)
 async function photoEnable(id, names, on) {
   const p = proj(id);
@@ -694,6 +942,18 @@ function init(o = {}) {
   H('pg:photo-enable', (_e, id, names, on) => photoEnable(id, names, !!on));
   H('pg:thumb-get', (_e, id, name) => thumbGet(id, name));
   H('pg:thumb-put', (_e, id, name, bytes) => thumbPut(id, name, bytes));
+  // sistem koordinat & geoid
+  H('pg:geoid-list', () => geoidList());
+  H('pg:geoid-import', async (e, file) => {
+    if (!file) { const r = await dialog.showOpenDialog(BrowserWindow.fromWebContents(e.sender), { title: tx('Pilih berkas model geoid', 'Choose a geoid model file'), filters: [{ name: 'Geoid', extensions: ['gtx', 'tif', 'tiff', 'bin', 'byn', 'grd', 'asc', 'isg', 'gri', 'xyz', 'csv', 'txt', 'dat', 'gz', 'mgeoid'] }, { name: '*', extensions: ['*'] }], properties: ['openFile'] }); if (r.canceled || !r.filePaths[0]) return { ok: false, canceled: true }; file = r.filePaths[0]; }
+    return geoidImport(file);
+  });
+  H('pg:geoid-add-grid', (_e, o) => geoidAddGrid(o));
+  H('pg:geoid-remove', (_e, id) => geoidRemove(id));
+  H('pg:geoid-sample', (_e, id, pts) => geoidSample(id, pts));
+  H('pg:crs-catalog', () => CR.CATALOG.map(c => ({ code: c.code, name: c.name, group: c.group })));
+  H('pg:ref-preview', (_e, id, o) => refPreview(id, o || {}));
+  H('pg:post-run', (_e, id, o) => runPost(id, o || {}));
   H('pg:read-bin', async (_e, p, max) => { const st = await exists(p); if (!st) throw new Error('Berkas tidak ada'); if (st.size > (max || 400e6)) throw new Error('Berkas terlalu besar'); return new Uint8Array(await fsp.readFile(p)); });
   H('pg:save-text', async (e, title, name, text) => { const r = await dialog.showSaveDialog(BrowserWindow.fromWebContents(e.sender), { title, defaultPath: name }); if (r.canceled || !r.filePath) return { ok: false, canceled: true }; await fsp.writeFile(r.filePath, text, 'utf8'); return { ok: true, path: r.filePath }; });
   ipcMain.on('pg:lang', (_e, l) => { if (l && l !== S.lang) { S.lang = String(l); saveState(); } });

@@ -60,6 +60,8 @@ function buildArgs(o) {
   a.push('--cog');                                       // GeoTIFF dengan overview → cepat dibuka di MineGeo
   if (o.threads) a.push('--max-concurrency', String(Math.round(num(o.threads, 1, 256, 1))));
   if (o.gcpPath) a.push('--gcp', String(o.gcpPath));
+  if (o.geoPath) a.push('--geo', String(o.geoPath));      // posisi foto hasil pengaturan referensi (WGS84 UTM, tinggi keluaran)
+  if (o.forceGps) a.push('--force-gps');                  // RTK / PPK: posisi foto ikut perataan berkas walau ada GCP
   a.push(name);
   return a;
 }

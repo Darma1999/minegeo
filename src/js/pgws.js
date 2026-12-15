@@ -6,10 +6,12 @@
 // Hasil antara ODM (penyelarasan, awan titik, ortofoto, DEM) dimuat otomatis begitu ditulis ODM, jadi hasil terlihat
 // selama pengolahan, bukan hanya angka progres. Semua data dibaca dari folder proyek; ODM tidak disentuh.
 import OC from '../../photogram/odmcore.js';
+import CR from '../../photogram/crs.js';
+import { openRefDialog } from './pgref.js';
 import { readExif } from './camera.js';
 import { latLonToUTM, utmToLatLon } from './io.js';
 import { toast, message, esc } from './ui.js';
-import { t as tr, numLoc } from './i18n.js';
+import { t as tr, trS, numLoc } from './i18n.js';
 import { ModelView } from './pgmodel.js';
 import { PhotoViewer, OrthoViewer, analyzePhoto, rasterPreview, isJpeg } from './pgimage.js';
 
@@ -74,7 +76,7 @@ export function createWorkspace(host, ctx) {
     W.by = new Map(W.photos.map(x => [x.name, x]));
     rateAll(); positions();
     renderAll();
-    readExifAll().then(() => { positions(); refreshViews(); renderBottom(); analyzeAll(); });
+    readExifAll().then(() => { flushMeta(); positions(); refreshViews(); renderBottom(); analyzeAll(); loadRefRes(); });
     loadArtifacts(true);
   }
   function update(p, force) {
@@ -160,15 +162,18 @@ export function createWorkspace(host, ctx) {
     }
   }
   const gcpCrs = () => W.ws && W.ws.gcp && W.ws.gcp.crs ? OC.parseSrsHeader(W.ws.gcp.crs) : null;
-  // titik GCP → { utm: [x,y], enu: [e,n,u] } (bila sistem koordinat dikenal)
+  // titik GCP → { utm: [x,y], enu: [e,n,u] } (bila sistem koordinat dikenal; CRS apa pun dari katalog / proj4 / WKT)
+  // Tinggi: bila pengaturan referensi aktif dipakai tinggi yang dikirim ke ODM (sistem tinggi hasil), selain itu Z apa adanya.
   function gcpPos(g) {
     const c = gcpCrs(); if (!c) return null;
     let lat, lon;
     if (c.zone) { [lat, lon] = utmToLatLon(g.x, g.y, c.zone, c.south); }
-    else if (c.epsg === 4326) { lat = g.y; lon = g.x; }
-    else return null;
-    const out = { lla: [lat, lon, g.z] };
-    if (W.ref) out.enu = OC.llaToEnu(lat, lon, g.z, W.ref);
+    else { try { const ll = CR.toLatLon(W.ws.gcp.crs, g.x, g.y); lat = ll.lat; lon = ll.lon; } catch { return null; } }
+    if (!isFinite(lat) || !isFinite(lon)) return null;
+    const rz = W.refRes && W.refRes.gz.get(g.name);
+    const z = rz != null && isFinite(rz) ? rz : g.z;
+    const out = { lla: [lat, lon, z] };
+    if (W.ref) out.enu = OC.llaToEnu(lat, lon, z, W.ref);
     if (W.zone) { if (c.zone === W.zone.zone) out.utm = [g.x, g.y]; else { const u = latLonToUTM(lat, lon, W.zone.zone); out.utm = [u[0], u[1]]; } }
     return out;
   }
@@ -389,6 +394,7 @@ export function createWorkspace(host, ctx) {
       if (r && r.ok === false) toast(r.error, 'error');
       else if (r && r.dirty) W.dirty = true;
       renderTree(); renderLeft();
+      loadRefRes();
     }, 400);
     refreshModel(); if (orthoV) orthoV.render();
   }
@@ -405,7 +411,7 @@ export function createWorkspace(host, ctx) {
     if (!crsText) {
       const def = W.zone ? `WGS84 UTM ${W.zone.zone}${W.zone.south ? 'S' : 'N'}` : 'WGS84 UTM 50S';
       const body = document.createElement('div');
-      body.innerHTML = `<p>${esc(tr('Berkas tidak menyebut sistem koordinat. Koordinat GCP memakai sistem apa?'))}</p><input id="gcpCrsIn" style="width:100%" value="${esc(def)}" data-noi18n><p class="muted small">${esc(tr('Contoh: WGS84 UTM 50S · EPSG:32750 · EPSG:4326 (lintang/bujur). Sistem lokal (mis. TM-3) harus diubah ke UTM dulu.'))}</p>`;
+      body.innerHTML = `<p>${esc(tr('Berkas tidak menyebut sistem koordinat. Koordinat GCP memakai sistem apa?'))}</p><input id="gcpCrsIn" list="gcpCrsList" style="width:100%" value="${esc(def)}" data-noi18n><datalist id="gcpCrsList">${CR.CATALOG.map(c => `<option value="${c.code}">${esc(c.name)}</option>`).join('')}</datalist><p class="muted small">${esc(tr('Contoh: WGS84 UTM 50S · EPSG:32750 · EPSG:23839 (DGN95 TM-3 51.1) · EPSG:9491 (SRGI2013 UTM 51S) · EPSG:4326 (lintang/bujur) · string proj4.'))}</p>`;
       const ok = await message(tr('Sistem koordinat GCP'), '', { body, buttons: [{ label: 'Batal', value: null }, { label: 'OK', primary: true, value: 1 }] });
       if (!ok) return;
       crsText = (body.querySelector('#gcpCrsIn').value || '').trim();
@@ -521,8 +527,12 @@ export function createWorkspace(host, ctx) {
         + `<button class="btn sm" data-w="off" ${W.sel.size ? '' : 'disabled'}>${esc(tr('Nonaktifkan'))}</button><button class="btn sm" data-w="on" ${W.sel.size ? '' : 'disabled'}>${esc(tr('Aktifkan'))}</button>`
         + `<span class="muted small">${W.sel.size ? esc(tr('{n} terpilih', { n: W.sel.size })) : ''}${W.analyzing ? ' · ' + esc(tr('menilai kualitas {a}/{b}', { a: W.analyzing.done, b: W.analyzing.total })) : ''}</span>`;
     } else if (t === 'ref') {
-      h = `<button class="btn sm" data-w="gcpimp">${esc(tr('Impor koordinat GCP…'))}</button><button class="btn sm" data-w="gcpadd">${esc(tr('Tambah GCP'))}</button><button class="btn sm" data-w="gcpexp" ${gcpList().length ? '' : 'disabled'}>${esc(tr('Ekspor gcp_list.txt…'))}</button>`
-        + `<label class="ws-ck">${esc(tr('Sistem koordinat'))} <input data-w="gcpcrs" value="${esc(W.ws.gcp.crs || '')}" placeholder="${esc(tr('mis. WGS84 UTM 50S'))}" style="width:150px" data-noi18n></label>`;
+      const rf = W.ws.ref && W.ws.ref.on ? W.ws.ref : null;
+      h = `<button class="btn sm ${rf ? 'primary' : ''}" data-w="refset" title="${esc(tr('Sistem koordinat foto / GCP / hasil, sistem tinggi & geoid'))}">⚙ ${esc(tr('Pengaturan referensi…'))}</button>`
+        + `<span class="muted small ws-refsum">${rf ? esc(refSummary(rf)) : esc(tr('bawaan: EXIF & GCP apa adanya'))}</span><span class="ws-sep"></span>`
+        + `<button class="btn sm" data-w="gcpimp">${esc(tr('Impor koordinat GCP…'))}</button><button class="btn sm" data-w="gcpadd">${esc(tr('Tambah GCP'))}</button><button class="btn sm" data-w="gcpexp" ${gcpList().length ? '' : 'disabled'}>${esc(tr('Ekspor gcp_list.txt…'))}</button>`
+        + `<label class="ws-ck">${esc(tr('Sistem koordinat'))} <input data-w="gcpcrs" list="wsCrsList" value="${esc(W.ws.gcp.crs || '')}" placeholder="${esc(tr('mis. WGS84 UTM 50S'))}" title="${esc(CR.nameOf(W.ws.gcp.crs || ''))}" style="width:150px" data-noi18n></label>`
+        + `<datalist id="wsCrsList">${CR.CATALOG.map(c => `<option value="${c.code}">${esc(c.name)}</option>`).join('')}</datalist>`;
     } else if (t === 'console') {
       h = `<button class="btn sm" data-a="log">${esc(tr('Log lengkap'))}</button>`;
     }
@@ -567,21 +577,60 @@ export function createWorkspace(host, ctx) {
     const rmse = (k) => errs.length ? Math.sqrt(errs.reduce((a, v) => a + (k === 'xy' ? v[0] ** 2 + v[1] ** 2 : v[2] ** 2), 0) / errs.length) : null;
     const cams = W.photos.slice(0, 5000);   // tabel kamera selalu semua foto (seperti panel Reference Metashape)
     const c = gcpCheck();
+    const RR = W.refRes;                       // pengaturan referensi aktif: tinggi ellipsoid h, geoid N, ortometrik H, nilai ke ODM
+    const hdrH = RR ? `<th>h (m)</th><th>N (m)</th><th>H (m)</th><th>${esc(tr('Ke ODM (m)'))}</th>` : '';
+    const colH = (r) => RR ? (r ? `<td>${nf(r.h, 3)}</td><td>${nf(r.N, 3)}</td><td>${nf(r.H, 3)}</td><td><b>${nf(r.z, 3)}</b></td>` : '<td></td><td></td><td></td><td></td>') : '';
     body.innerHTML = `<div class="ws-ref">
       <div class="ws-refc"><h4>${esc(tr('Kamera'))} <span class="muted small">${errs.length ? esc(tr('RMSE posisi vs GPS: datar {a} m · tinggi {b} m', { a: nf(rmse('xy'), 2), b: nf(rmse('z'), 2) })) : esc(tr('galat tampil setelah penyelarasan foto'))}</span></h4>
-        <div class="ws-scroll"><table class="ws-tbl"><thead><tr><th></th><th>${esc(tr('Foto'))}</th><th>${esc(tr('Bujur'))}</th><th>${esc(tr('Lintang'))}</th><th>${esc(tr('Tinggi (m)'))}</th><th>${esc(tr('Galat X (m)'))}</th><th>${esc(tr('Galat Y (m)'))}</th><th>${esc(tr('Galat Z (m)'))}</th><th>${esc(tr('Galat (m)'))}</th></tr></thead><tbody>${cams.map(x => {
+        <div class="ws-scroll"><table class="ws-tbl"><thead><tr><th></th><th>${esc(tr('Foto'))}</th><th>${esc(tr('Bujur'))}</th><th>${esc(tr('Lintang'))}</th><th>${esc(tr('Tinggi (m)'))}</th>${hdrH}<th>${esc(tr('Galat X (m)'))}</th><th>${esc(tr('Galat Y (m)'))}</th><th>${esc(tr('Galat Z (m)'))}</th><th>${esc(tr('Galat (m)'))}</th></tr></thead><tbody>${cams.map(x => {
           const e = (x.meta && x.meta.exif) || {}, v = camErrV(x);
-          return `<tr data-ph="${esc(x.name)}" class="${W.sel.has(x.name) ? 'sel' : ''} ${x.on ? '' : 'off'}"><td><input type="checkbox" data-w="phon1" ${x.on ? 'checked' : ''}></td><td data-noi18n>${esc(x.name)}</td><td>${nf(e.lon, 7)}</td><td>${nf(e.lat, 7)}</td><td>${nf(e.alt, 2)}</td><td>${v ? nf(v[0], 2) : ''}</td><td>${v ? nf(v[1], 2) : ''}</td><td>${v ? nf(v[2], 2) : ''}</td><td class="${v && Math.hypot(...v) > 10 ? 'q-bad' : ''}">${v ? nf(Math.hypot(...v), 2) : ''}</td></tr>`;
+          return `<tr data-ph="${esc(x.name)}" class="${W.sel.has(x.name) ? 'sel' : ''} ${x.on ? '' : 'off'}"><td><input type="checkbox" data-w="phon1" ${x.on ? 'checked' : ''}></td><td data-noi18n>${esc(x.name)}</td><td>${nf(e.lon, 7)}</td><td>${nf(e.lat, 7)}</td><td>${nf(isFinite(e.AbsoluteAltitude) ? e.AbsoluteAltitude : e.alt, 2)}</td>${colH(RR && RR.p.get(x.name))}<td>${v ? nf(v[0], 2) : ''}</td><td>${v ? nf(v[1], 2) : ''}</td><td>${v ? nf(v[2], 2) : ''}</td><td class="${v && Math.hypot(...v) > 10 ? 'q-bad' : ''}">${v ? nf(Math.hypot(...v), 2) : ''}</td></tr>`;
         }).join('')}</tbody></table></div></div>
       <div class="ws-refc"><h4>${esc(tr('Penanda (GCP)'))} <span class="muted small" data-noi18n>${esc(W.ws.gcp.crs || '')}</span><span class="ws-help" title="${esc(tr('Cara menandai: pilih GCP → foto yang kemungkinan memuatnya dibuka satu per satu di tab Foto → klik tepat di tengah tanda GCP. Setelah foto diselaraskan, perkiraan posisi GCP tampil sebagai lingkaran biru.'))}">ⓘ ${esc(tr('Cara menandai'))}</span></h4>
-        <div class="ws-scroll"><table class="ws-tbl ws-gcp"><thead><tr><th></th><th>${esc(tr('Nama'))}</th><th>X / ${esc(tr('Timur'))}</th><th>Y / ${esc(tr('Utara'))}</th><th>Z</th><th>${esc(tr('Foto ditandai'))}</th><th>${esc(tr('Perkiraan foto'))}</th><th></th></tr></thead><tbody>${gcpList().map((g, i) => {
+        <div class="ws-scroll"><table class="ws-tbl ws-gcp"><thead><tr><th></th><th>${esc(tr('Nama'))}</th><th>X / ${esc(tr('Timur'))}</th><th>Y / ${esc(tr('Utara'))}</th><th>Z${RR ? ` (${esc(RR.gh === 'ellipsoid' ? 'h' : 'H')})` : ''}</th>${RR ? `<th title="${esc(tr('Tinggi jenis lainnya (h GNSS bila Z = H BM, atau sebaliknya) — untuk koreksi geoid dari BM'))}">${esc(tr('Z lain'))} (${RR.gh === 'ellipsoid' ? 'H' : 'h'})</th><th>N (m)</th><th>${esc(tr('Ke ODM (m)'))}</th>` : ''}<th>${esc(tr('Foto ditandai'))}</th><th>${esc(tr('Perkiraan foto'))}</th><th></th></tr></thead><tbody>${gcpList().map((g, i) => {
           const n = markCount(g), cand = gcpPhotos(g.name).length;
-          return `<tr class="${g.name === W.gcpAct ? 'sel' : ''} ${g.on === false ? 'off' : ''}" data-g="${i}"><td><input type="checkbox" data-w="gon" ${g.on !== false ? 'checked' : ''}></td><td><input data-w="gedit" data-k="name" value="${esc(g.name)}" data-noi18n></td><td><input data-w="gedit" data-k="x" value="${g.x}" data-noi18n></td><td><input data-w="gedit" data-k="y" value="${g.y}" data-noi18n></td><td><input data-w="gedit" data-k="z" value="${g.z}" data-noi18n class="sm"></td><td class="${n >= 3 ? 'q-good' : n ? 'q-mid' : 'q-bad'}">${n}</td><td>${cand}</td><td class="ws-nowrap"><button class="btn sm ${g.name === W.gcpAct ? 'primary' : ''}" data-w="gmark">${esc(tr('Tandai di foto'))}</button><button class="ib" data-w="gdel" title="Hapus GCP">✕</button></td></tr>`;
-        }).join('') || `<tr><td colspan="8" class="muted">${esc(tr('Belum ada GCP. Klik "Impor koordinat GCP…" (CSV / TXT: nama, X, Y, Z) atau "Tambah GCP", lalu tandai setiap GCP di minimal 3 foto.'))}</td></tr>`}</tbody></table></div>
-        ${c.warn.length ? `<div class="pg-warn ws-gwarn">${c.warn.slice(0, 12).map(w => `<div>⚠ ${esc(tr(w))}</div>`).join('')}</div>` : ''}
+          return `<tr class="${g.name === W.gcpAct ? 'sel' : ''} ${g.on === false ? 'off' : ''}" data-g="${i}"><td><input type="checkbox" data-w="gon" ${g.on !== false ? 'checked' : ''}></td><td><input data-w="gedit" data-k="name" value="${esc(g.name)}" data-noi18n></td><td><input data-w="gedit" data-k="x" value="${g.x}" data-noi18n></td><td><input data-w="gedit" data-k="y" value="${g.y}" data-noi18n></td><td><input data-w="gedit" data-k="z" value="${g.z}" data-noi18n class="sm"></td>${RR ? (() => { const r = RR.g.get(g.name); return `<td><input data-w="gedit" data-k="z2" value="${g.z2 ?? ''}" data-noi18n class="sm"></td><td>${nf(r && r.N, 3)}</td><td><b>${nf(r && r.z, 3)}</b></td>`; })() : ''}<td class="${n >= 3 ? 'q-good' : n ? 'q-mid' : 'q-bad'}">${n}</td><td>${cand}</td><td class="ws-nowrap"><button class="btn sm ${g.name === W.gcpAct ? 'primary' : ''}" data-w="gmark">${esc(tr('Tandai di foto'))}</button><button class="ib" data-w="gdel" title="Hapus GCP">✕</button></td></tr>`;
+        }).join('') || `<tr><td colspan="${RR ? 11 : 8}" class="muted">${esc(tr('Belum ada GCP. Klik "Impor koordinat GCP…" (CSV / TXT: nama, X, Y, Z) atau "Tambah GCP", lalu tandai setiap GCP di minimal 3 foto.'))}</td></tr>`}</tbody></table></div>
+        ${c.warn.length || (RR && RR.warn.length) ? `<div class="pg-warn ws-gwarn">${[...c.warn, ...(RR ? RR.warn : [])].slice(0, 14).map(w => `<div>⚠ ${esc(tr(w))}</div>`).join('')}</div>` : ''}
       </div></div>`;
   }
   function gcpCheck() { return OC.gcpCheck(W.ws.gcp); }
+  // ringkasan pengaturan referensi (bilah alat tab Referensi)
+  function refSummary(r) {
+    const hl = { ellipsoid: tr('ellipsoid'), ortho: tr('ortometrik') };
+    const parts = [tr('tinggi hasil {h}', { h: hl[r.out.height] || r.out.height })];
+    if (W.refRes && W.refRes.geoidName && (r.out.height === 'ortho' || r.gcp.height !== r.out.height)) parts.push(W.refRes.geoidName);
+    if (r.geoid.bm !== 'off') parts.push(tr('koreksi BM'));
+    if (r.out.crs && r.out.crs !== 'auto') parts.push('→ ' + trS(CR.nameOf(r.out.crs)));
+    if (r.cam.src === 'csv') parts.push(tr('koordinat foto dari berkas'));
+    return parts.join(' · ');
+  }
+  // tabel h / N / H dari proses utama (sama persis dengan isi geo.txt / gcp_list.txt)
+  let refT = 0;
+  function loadRefRes() {
+    clearTimeout(refT);
+    if (!W.ws || !W.ws.ref || !W.ws.ref.on) { if (W.refRes) { W.refRes = null; if (W.btab === 'ref') renderRef(); } return; }
+    refT = setTimeout(async () => {
+      const r = await pg.refPreview(W.id, {});
+      if (!r || r.ok === false || W.closed) return;
+      W.refRes = { p: new Map(r.photos.map(x => [x.name, x])), g: new Map(r.gcps.map(x => [x.name, x])), gz: new Map(r.gcps.map(x => [x.name, x.z])), warn: r.warn || [], geoidName: r.geoidName, gh: W.ws.ref.gcp.height, header: r.header };
+      if (W.btab === 'ref') { renderBTools(); renderRef(); }
+      refreshModel(); if (orthoV) orthoV.render();
+    }, 300);
+  }
+  async function refSettings() {
+    const gps = W.photos.map(x => x.meta && x.meta.exif).filter(e => e && isFinite(e.lat) && isFinite(e.lon) && !(e.lat === 0 && e.lon === 0));
+    const center = gps.length ? { lat: gps.reduce((a, e) => a + e.lat, 0) / gps.length, lon: gps.reduce((a, e) => a + e.lon, 0) / gps.length } : null;
+    flushMeta();
+    const r = await openRefDialog({ pg, id: W.id, ws: W.ws, center, outputs: !!(W.files.ortho || W.files.dsm || W.files.dtm) });
+    if (!r) return;
+    W.ws.ref = r.ref; W.ws.gcp.crs = r.gcpCrs;
+    const res = await pg.wsSave(W.id, { ref: r.ref, gcp: W.ws.gcp });
+    if (res && res.ok === false) { toast(res.error, 'error'); return; }
+    if (res && res.dirty) W.dirty = true;
+    toast(r.ref.on ? tr('Pengaturan referensi diterapkan — geo.txt & gcp_list.txt diperbarui') : tr('Pengaturan referensi dimatikan — EXIF & GCP dipakai apa adanya'), 'ok');
+    positions(); loadRefRes(); renderBottom(); renderLeft(); renderTree(); refreshViews();
+  }
   function renderConsole() {
     const p = W.p; const lines = (p && p.tail) || [];
     const key = lines.length + ':' + (lines[lines.length - 1] || '');
@@ -627,6 +676,7 @@ export function createWorkspace(host, ctx) {
       if (a === 'off') return enable([...W.sel], false);
       if (a === 'on') return enable([...W.sel], true);
       if (a === 'gcpimp') return importGcp();
+      if (a === 'refset') return refSettings();
       if (a === 'gcpexp') return exportGcp();
       if (a === 'gcpadd') {
         let k = gcpList().length + 1; while (gcpList().some(g => g.name === 'GCP' + k)) k++;
@@ -676,7 +726,8 @@ export function createWorkspace(host, ctx) {
         const nn = w.value.trim().replace(/\s+/g, '_'); if (!nn || gcpList().some((q, j) => j !== i && q.name === nn)) { toast(tr('Nama GCP kosong / sudah dipakai'), 'warn'); w.value = g.name; return; }
         if (W.ws.gcp.marks[g.name]) { W.ws.gcp.marks[nn] = W.ws.gcp.marks[g.name]; delete W.ws.gcp.marks[g.name]; }
         if (W.gcpAct === g.name) W.gcpAct = nn; g.name = nn;
-      } else { const v = +String(w.value).replace(',', '.'); if (!isFinite(v)) { toast(tr('Angka tidak valid'), 'warn'); w.value = g[k]; return; } g[k] = v; }
+      } else if (k === 'z2' && !String(w.value).trim()) { delete g.z2; }
+      else { const v = +String(w.value).replace(',', '.'); if (!isFinite(v)) { toast(tr('Angka tidak valid'), 'warn'); w.value = g[k] ?? ''; return; } g[k] = v; }
       saveGcp(); renderCTools(); return;
     }
   }
@@ -710,7 +761,7 @@ export function createWorkspace(host, ctx) {
     host.classList.remove('ws-host'); host.innerHTML = '';
   }
   // untuk uji otomatis
-  const debug = () => ({ id: W.id, photos: W.photos.length, aligned: W.recon ? W.recon.nShots : 0, sparse: W.recon ? W.recon.nPts : 0, dense: W.dense && W.dense.n || 0, denseMean: W.dense && W.dense.n ? [0, 1, 2].map(k => { let a = 0; for (let i = k; i < W.dense.points.length; i += 3) a += W.dense.points[i]; return a / W.dense.n; }) : null, gcpEst: W.cur ? estimates(W.cur) : [], analyzed: W.photos.filter(x => x.meta && x.meta.stats).length, thumbs: W.thumbs.size, gcp: W.ws && W.ws.gcp, layers: Object.fromEntries(Object.entries(W.layers).map(([k, v]) => [k, !!(v && v.bmp)])), ctab: W.ctab, btab: W.btab, cur: W.cur, sel: [...W.sel], est: W.cur ? estimates(W.cur) : [], q: Object.fromEntries(W.photos.map(x => [x.name, x.q])), on: W.photos.filter(x => x.on).length });
-  return { open, update, close, get id() { return W.id; }, debug, openPhoto, setCTab, setBTab, setGcpAct, placeMark: (xy) => placeMark(xy), pickPhoto, enable, loadArtifacts: () => loadArtifacts(false) };
+  const debug = () => ({ id: W.id, photos: W.photos.length, aligned: W.recon ? W.recon.nShots : 0, sparse: W.recon ? W.recon.nPts : 0, dense: W.dense && W.dense.n || 0, denseMean: W.dense && W.dense.n ? [0, 1, 2].map(k => { let a = 0; for (let i = k; i < W.dense.points.length; i += 3) a += W.dense.points[i]; return a / W.dense.n; }) : null, gcpEst: W.cur ? estimates(W.cur) : [], analyzed: W.photos.filter(x => x.meta && x.meta.stats).length, thumbs: W.thumbs.size, gcp: W.ws && W.ws.gcp, layers: Object.fromEntries(Object.entries(W.layers).map(([k, v]) => [k, !!(v && v.bmp)])), ctab: W.ctab, btab: W.btab, cur: W.cur, sel: [...W.sel], est: W.cur ? estimates(W.cur) : [], q: Object.fromEntries(W.photos.map(x => [x.name, x.q])), on: W.photos.filter(x => x.on).length, ref: W.ws && W.ws.ref, refRes: W.refRes ? { header: W.refRes.header, warn: W.refRes.warn, g: [...W.refRes.g.values()], p: [...W.refRes.p.values()].slice(0, 3) } : null });
+  return { open, update, close, get id() { return W.id; }, debug, refSettings, openPhoto, setCTab, setBTab, setGcpAct, placeMark: (xy) => placeMark(xy), pickPhoto, enable, loadArtifacts: () => loadArtifacts(false) };
 }
 const cssq = (s) => String(s).replace(/["\\]/g, '\\$&');

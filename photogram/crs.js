@@ -37,7 +37,8 @@ for (let z = 46; z <= 54; z++) for (const s of [false, true]) {
 }
 const TM3 = [];
 for (let i = 0; i < 16; i++) {
-  const lon0 = 94.5 + 3 * i, label = `${46 + (i >> 1)}.${(i & 1) + 1}`;
+  // EPSG:23830 = zona 46.2 (94,5°), 23831 = 47.1, 23832 = 47.2, … 23845 = 54.1 (139,5°)
+  const lon0 = 94.5 + 3 * i, label = `${46 + ((i + 1) >> 1)}.${i % 2 ? 1 : 2}`;
   TM3.push({ code: `EPSG:${23830 + i}`, label, lon0 });
   add(`EPSG:${23830 + i}`, `DGN95 / TM-3 zona ${label}`, 'DGN95 TM-3', `+proj=tmerc +lat_0=0 +lon_0=${lon0} +k=0.9999 +x_0=200000 +y_0=1500000 ${ELL0} +units=m +no_defs`);
 }

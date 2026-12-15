@@ -1,6 +1,6 @@
 # Laporan uji akurasi MineGeo
 
-Tanggal: 2026-12-15 • 917/917 uji lulus
+Tanggal: 2026-12-15 • 918/918 uji lulus
 
 Setiap uji membandingkan hasil MineGeo dengan nilai teoretis yang diketahui pasti (rumus geometri, bidang analitik, nilai referensi UTM). Koordinat uji memakai angka UTM besar (E 538.000, N 9.935.000) untuk memastikan tidak ada kehilangan presisi.
 
@@ -48,7 +48,7 @@ Setiap uji membandingkan hasil MineGeo dengan nilai teoretis yang diketahui past
 | Penyederhanaan 5 cm: vertex berkurang, bentuk menyimpang < 5 cm | benar 208 → 64 | benar 208 → 64 | 0.0e+0 | 0 | ✅ lulus |
 | Batas polygon: kontur tertutup terpotong jadi 1 busur di dalam batas | benar 1 | benar 1 | 0.0e+0 | 0 | ✅ lulus |
 | Panjang busur setengah lingkaran r 20 m | 62.8318530718 m | 62.8224029779 m | 9.5e-3 | 0.5 | ✅ lulus |
-| Kontur 500 rb segitiga, 99 level < 4 dtk (0.36 dtk) | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| Kontur 500 rb segitiga, 99 level < 4 dtk (0.38 dtk) | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
 
 ## 4. Volume (metode eksak segitiga TIN)
 
@@ -1158,6 +1158,7 @@ Setiap uji membandingkan hasil MineGeo dengan nilai teoretis yang diketahui past
 | DGN95 / UTM 49N: Northing | -56123.4256 m | -56123.4255567 m | 4.3e-5 | 0.001 | ✅ lulus |
 | WGS84 UTM 47N (header ODM): Easting | 500000 m | 500000 m | 0.0e+0 | 0.001 | ✅ lulus |
 | WGS84 UTM 47N (header ODM): Northing | 221060.9936 m | 221060.993591 m | 9.2e-6 | 0.001 | ✅ lulus |
+| Nama zona TM-3: EPSG:23830 = 46.2, 23831 = 47.1, 23839 = 51.1, 23845 = 54.1; zona dari bujur | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
 | ID74 / UTM 51S (7 parameter, ±3 m): Easting | 277382.4446 m | 277382.444634 m | 3.4e-5 | 0.01 | ✅ lulus |
 | ID74 / UTM 51S: Northing | 9944697.229 m | 9944697.229 m | 3.9e-5 | 0.01 | ✅ lulus |
 | SRGI2013 / UTM 51S = WGS84 UTM 51S secara numerik (konvensi transformasi nol) | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |

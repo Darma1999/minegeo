@@ -5,7 +5,7 @@ import OC from '../../photogram/odmcore.js';
 import { readExif } from './camera.js';
 import { latLonToUTM } from './io.js';
 import { toast, message, esc } from './ui.js';
-import { startAutoTranslate, setLang, getLang, trDom, numLoc, t as tr } from './i18n.js';
+import { startAutoTranslate, setLang, getLang, trDom, numLoc, t as tr, trS } from './i18n.js';
 import { demToTinFile } from './demread.js';
 import { createWorkspace } from './pgws.js';
 
@@ -234,13 +234,21 @@ function outputsView(p) {
     else if (x.kind === 'dsm' || x.kind === 'dtm') act = `<button class="btn primary" data-a="imp-dem" data-kind="${x.kind}">Masukkan sebagai DTM</button>`;
     else if (x.kind === 'report') act = `<button class="btn" data-a="open" data-path="${esc(x.path)}">Buka</button>`;
     else act = `<button class="btn" data-a="reveal" data-path="${esc(x.path)}">Tampilkan di folder</button>`;
-    return `<tr><td>${esc(x.label)}</td><td class="muted">${fmtB(x.size)}</td><td class="pg-act">${act}</td></tr>`;
+    // hasil langkah MineGeo (CRS hasil / koreksi tinggi) dan hasil asli ODM (WGS84 UTM) dibedakan
+    const tag = x.converted ? `<div class="muted small" data-noi18n>${esc(trS(x.crsName || ''))}</div>` : x.original ? `<div class="muted small">asli ODM (WGS84 UTM)</div>` : '';
+    return `<tr class="${x.original ? 'pg-orig' : ''}"><td>${esc(x.label)}${tag}</td><td class="muted">${fmtB(x.size)}</td><td class="pg-act">${act}</td></tr>`;
   };
+  const rf = p.ref, po = p.post;
+  const hl = { ortho: 'ortometrik', ellipsoid: 'ellipsoid' };
+  const refLine = rf && rf.on ? `<p class="muted small">${esc(tr('Sistem tinggi hasil: {h}', { h: tr(hl[p.outHeight || rf.outHeight] || '') }))}${rf.geoidName && (p.outHeight || rf.outHeight) === 'ortho' ? ` · <span data-noi18n>${esc(rf.geoidName)}</span>` : ''}${rf.bm ? ' · ' + esc(tr('koreksi BM {a} m', { a: nf(rf.bm.a, 3) })) : ''}</p>` : (p.outHeight ? `<p class="muted small">${esc(tr('Sistem tinggi hasil: {h}', { h: tr(hl[p.outHeight] || '') }))}</p>` : '');
+  const postLine = po && po.state === 'berjalan' ? `<p class="pg-busy">${esc(tr('Memproses hasil ke CRS hasil / koreksi tinggi (GDAL / PDAL ODM)…'))}</p>`
+    : po && po.state === 'gagal' ? `<p class="pg-err">${esc(tr('Proyeksi ulang hasil gagal'))}: <span data-noi18n>${esc(po.msg || '')}</span></p>` : '';
   const hasDem = o.some(x => x.kind === 'dsm' || x.kind === 'dtm');
   return `<div class="pg-card"><h3>Hasil</h3>
     <table class="pg-out">${o.map(row).join('')}</table>
     ${hasDem ? `<div class="pg-form"><label>Jarak grid DTM</label><select id="spc"><option value="0">Otomatis (≤ 1 juta titik)</option><option value="0.5">0,5 m</option><option value="1">1 m</option><option value="2">2 m</option><option value="5">5 m</option><option value="10">10 m</option></select></div>` : ''}
-    ${crs ? `<p class="muted small">Sistem koordinat hasil: <span data-noi18n>${esc(crs.text || '')}${crs.epsg ? ' (EPSG:' + crs.epsg + ')' : ''}</span></p>` : ''}
+    ${crs ? `<p class="muted small">Sistem koordinat hasil: <span data-noi18n>${esc(trS(crs.text || ''))}${crs.epsg ? ' (EPSG:' + crs.epsg + ')' : ''}</span></p>` : ''}
+    ${refLine}${postLine}
     ${busyMsg ? `<p class="pg-busy">${esc(busyMsg)}</p>` : ''}
   </div>`;
 }
