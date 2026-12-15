@@ -6,18 +6,25 @@ name: Uji E2E Pengolah Foto Udara (Windows)
 #  - asli: ODM 3.6.2 dipasang lewat tombol aplikasi (unduhan resmi + SHA-256 + installer senyap tanpa admin),
 #    lalu 24 foto drone sungguhan (odm_data_toledo) diolah sampai ortofoto/DSM/DTM dan dimasukkan ke jendela utama,
 #    sambil mengukur responsivitas jendela utama; skenario crash diulang dengan ODM asli.
+# Hemat menit Actions (Windows dihitung 2×): push ke main hanya menjalankan ODM tiruan (±10 menit);
+# ODM asli (±75–90 menit) hanya lewat "Run workflow" manual (pilihan "asli"). Push ke branch claude/** tidak menjalankan apa pun.
 on:
   workflow_dispatch:
     inputs:
+      asli:
+        description: 'Jalankan juga uji dengan ODM asli (±75–90 menit Windows)'
+        type: boolean
+        default: true
       full:
         description: 'ODM asli: jalankan setiap skenario sampai selesai (lama)'
         type: boolean
         default: false
   push:
-    branches: [ main, 'claude/**' ]
+    branches: [ main ]
     paths:
       - 'photogram/**'
       - 'src/js/photo.js'
+      - 'src/js/pg*.js'
       - 'src/js/odmimport.js'
       - 'src/js/demread.js'
       - 'src/photo.html'
@@ -26,7 +33,11 @@ on:
       - 'tests/e2e/odm-isolation.mjs'
       - 'tests/e2e/fake-odm/**'
       - 'tests/e2e/make-photos.py'
-      - '.github/workflows/odm-e2e.yml'
+
+# run lama untuk ref yang sama dibatalkan bila ada push / jalan manual baru
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
 
 jobs:
   tiruan:
@@ -60,10 +71,11 @@ jobs:
         continue-on-error: true
         with:
           name: odm-e2e-tiruan
-          retention-days: 7
+          retention-days: 3
           path: e2e-odm/
 
   asli:
+    if: github.event_name == 'workflow_dispatch' && inputs.asli
     runs-on: windows-latest
     timeout-minutes: 180
     steps:
@@ -110,5 +122,5 @@ jobs:
         continue-on-error: true
         with:
           name: odm-e2e-asli
-          retention-days: 7
+          retention-days: 3
           path: e2e-odm/

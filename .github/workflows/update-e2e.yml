@@ -4,19 +4,11 @@ name: Uji E2E Pembaruan (Windows)
 # (cek manifest → unduh dengan jeda & lanjut → verifikasi SHA-256 → helper → installer NSIS di folder yang sama
 # → jalankan ulang), plus uji rollback (installer tidak menghasilkan versi yang dijanjikan → versi lama dipulihkan).
 # Juga dipanggil build-windows.yml (workflow_call) sebelum setiap rilis: rilis & feed pembaruan hanya terbit bila uji ini lulus.
+# Hemat menit Actions: tidak lagi berjalan pada setiap push branch claude/**. Tetap dijalankan otomatis sebelum setiap rilis
+# (build-windows.yml → workflow_call) dan bisa dijalankan manual ("Run workflow").
 on:
   workflow_dispatch:
   workflow_call:
-  push:
-    branches: [ 'claude/**' ]
-    paths:
-      - 'updater/**'
-      - 'build/installer.nsh'
-      - 'main.js'
-      - 'package.json'
-      - 'scripts/make-update-manifest.cjs'
-      - 'tests/e2e/**'
-      - '.github/workflows/update-e2e.yml'
 
 jobs:
   e2e:
@@ -73,7 +65,7 @@ jobs:
         continue-on-error: true
         with:
           name: update-e2e-logs
-          retention-days: 7
+          retention-days: 3
           path: |
             e2e/logs/
             e2e/**/*.json

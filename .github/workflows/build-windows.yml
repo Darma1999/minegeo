@@ -11,6 +11,11 @@ on:
       - '.github/**'
   workflow_dispatch:
 
+# push beruntun ke main: run yang sedang berjalan diselesaikan, yang menunggu hanya yang terbaru (hemat menit Windows)
+concurrency:
+  group: rilis-main
+  cancel-in-progress: false
+
 permissions:
   contents: write
 
