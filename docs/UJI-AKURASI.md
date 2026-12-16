@@ -1,6 +1,6 @@
 # Laporan uji akurasi MineGeo
 
-Tanggal: 2026-12-16 • 942/942 uji lulus
+Tanggal: 2026-12-16 • 964/964 uji lulus
 
 Setiap uji membandingkan hasil MineGeo dengan nilai teoretis yang diketahui pasti (rumus geometri, bidang analitik, nilai referensi UTM). Koordinat uji memakai angka UTM besar (E 538.000, N 9.935.000) untuk memastikan tidak ada kehilangan presisi.
 
@@ -48,7 +48,7 @@ Setiap uji membandingkan hasil MineGeo dengan nilai teoretis yang diketahui past
 | Penyederhanaan 5 cm: vertex berkurang, bentuk menyimpang < 5 cm | benar 208 → 64 | benar 208 → 64 | 0.0e+0 | 0 | ✅ lulus |
 | Batas polygon: kontur tertutup terpotong jadi 1 busur di dalam batas | benar 1 | benar 1 | 0.0e+0 | 0 | ✅ lulus |
 | Panjang busur setengah lingkaran r 20 m | 62.8318530718 m | 62.8224029779 m | 9.5e-3 | 0.5 | ✅ lulus |
-| Kontur 500 rb segitiga, 99 level < 4 dtk (0.74 dtk) | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| Kontur 500 rb segitiga, 99 level < 4 dtk (0.33 dtk) | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
 
 ## 4. Volume (metode eksak segitiga TIN)
 
@@ -1228,7 +1228,7 @@ Setiap uji membandingkan hasil MineGeo dengan nilai teoretis yang diketahui past
 | Model OBJ: folder odm_texturing disalin utuh | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
 | Hasil yang belum ada → pesan; format tak dikenal → format pertama (GeoTIFF); awalan kosong → "hasil" | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
 | Tanpa pilihan → pesan "Pilih minimal satu hasil" | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
-| Daftar format: ortofoto GeoTIFF / JPEG / KMZ, DEM GeoTIFF / ASC / XYZ / CSV, awan titik LAZ / LAS / XYZ / CSV | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| Daftar format: ortofoto GeoTIFF / JPEG / KMZ, DEM GeoTIFF / ASC / XYZ / CSV, awan titik LAZ / LAS / XYZ / CSV / STR | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
 
 ## 61. Penanda GCP ala Metashape: kebalikan distorsi lensa, sinar piksel, triangulasi + galat reproyeksi, kamera EXIF (gimbal DJI) sebelum penyelarasan
 
@@ -1251,3 +1251,30 @@ Setiap uji membandingkan hasil MineGeo dengan nilai teoretis yang diketahui past
 | EXIF gimbal miring 45° ke utara: titik 100 m di depan (tinggi 100 m) tepat di pusat foto | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
 | Kamera EXIF: piksel → sinar → kembali ke titik tanah (yaw 33°) | 0 m | 1.9860273226e-15 m | 2.0e-15 | 0.000001 | ✅ lulus |
 | Perkiraan EXIF dengan GPS meleset 2 m & arah 2°: bergeser 118 px (< 6 % lebar foto) → tanda GCP tetap terlihat di sekitar lingkaran perkiraan | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+
+## 62. Sunting awan titik ala Metashape (seleksi persegi / laso di layar, tambah / kurang, hapus / potong) + minegeo_pc.py (LAS, ENU, penipisan, STR) = rumus JS
+
+| Uji | Nilai seharusnya | Hasil MineGeo | Deviasi | Toleransi | Status |
+|---|---|---|---|---|---|
+| Seleksi persegi di layar = titik di dalam kerucut pandang persegi itu (seluruh kedalaman), 2625 dari 20000 titik | benar 0 beda | benar 0 beda | 0.0e+0 | 0 | ✅ lulus |
+| Titik di belakang kamera tidak terpilih | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| Seleksi laso (poligon) = uji titik-dalam-poligon di layar | benar 0 beda | benar 0 beda | 0.0e+0 | 0 | ✅ lulus |
+| Gabungan seleksi berurutan: tambah, kurangi (lubang), tambah lagi | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| Hapus terpilih + potong (simpan terpilih saja): hasil = gabungan, tidak bergantung urutan | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| Laso 3000 titik disederhanakan ≤ 200 titik (luas berubah < 0,5 %) | 0 % | 0.139241993819 % | 1.4e-1 | 0.5 | ✅ lulus |
+| … jumlah titik laso sesudah disederhanakan ≤ 200 | benar 64 | benar 64 | 0.0e+0 | 0 | ✅ lulus |
+| Laso tertutup (titik akhir = awal) disederhanakan menjadi persegi 4 sudut, luas tetap | benar [[0,0],[0.2,0],[0.2,0.2],[0,0.2]] | benar [[0,0],[0.2,0],[0.2,0.2],[0,0.2]] | 0.0e+0 | 0 | ✅ lulus |
+| Operasi sunting dibersihkan dua kali tidak berubah; tanda tangan sama, kosong = "" | benar f6ef09ba:1491 | benar f6ef09ba:1491 | 0.0e+0 | 0 | ✅ lulus |
+| Operasi rusak (matriks bukan 16 angka / poligon < 3 titik) dibuang | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| LAS 1.2 format 3: minegeo_pc.py menghapus titik yang sama persis dengan rumus JS (789 dari 6000 dihapus) | benar {"ok":true,"errors":[],"total":6000,"deleted":789,"kept":5211,"sec":0.01} | benar {"ok":true,"errors":[],"total":6000,"deleted":789,"kept":5211,"sec":0.01} | 0.0e+0 | 0 | ✅ lulus |
+| … LAS 1.2: jumlah & batas header diperbarui, VLR dan isi rekaman (kelas, warna) utuh, cadangan asli tersimpan | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| … LAS 1.2: terapkan ulang dari cadangan asli; tanpa operasi = awan titik asli kembali (berkas identik) | benar [{"ok":true,"errors":[],"total":6000,"deleted":0,"kept":6000,"sec":0.01},{"ok":true,"errors":[],"total":6000,"deleted":0,"kept":6000,"restored":true,"sec":0}] | benar [{"ok":true,"errors":[],"total":6000,"deleted":0,"kept":6000,"sec":0.01},{"ok":true,"errors":[],"total":6000,"deleted":0,"kept":6000,"restored":true,"sec":0}] | 0.0e+0 | 0 | ✅ lulus |
+| LAS 1.4 format 7: minegeo_pc.py menghapus titik yang sama persis dengan rumus JS (789 dari 6000 dihapus) | benar {"ok":true,"errors":[],"total":6000,"deleted":789,"kept":5211,"sec":0} | benar {"ok":true,"errors":[],"total":6000,"deleted":789,"kept":5211,"sec":0} | 0.0e+0 | 0 | ✅ lulus |
+| … LAS 1.4: jumlah & batas header diperbarui, VLR + EVLR dan isi rekaman (kelas, warna) utuh, cadangan asli tersimpan | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| … LAS 1.4: terapkan ulang dari cadangan asli; tanpa operasi = awan titik asli kembali (berkas identik) | benar [{"ok":true,"errors":[],"total":6000,"deleted":0,"kept":6000,"sec":0},{"ok":true,"errors":[],"total":6000,"deleted":0,"kept":6000,"restored":true,"sec":0}] | benar [{"ok":true,"errors":[],"total":6000,"deleted":0,"kept":6000,"sec":0},{"ok":true,"errors":[],"total":6000,"deleted":0,"kept":6000,"restored":true,"sec":0}] | 0.0e+0 | 0 | ✅ lulus |
+| Penipisan grid 10 m, min: 942 titik = pembanding JS | benar {"ok":true,"errors":[],"total":6000,"n":942,"rgb":true,"classes":{"1":370,"2":572},"sec":0} | benar {"ok":true,"errors":[],"total":6000,"n":942,"rgb":true,"classes":{"1":370,"2":572},"sec":0} | 0.0e+0 | 0 | ✅ lulus |
+| Penipisan grid 10 m, max: 942 titik = pembanding JS | benar {"ok":true,"errors":[],"total":6000,"n":942,"rgb":true,"classes":{"1":367,"2":575},"sec":0} | benar {"ok":true,"errors":[],"total":6000,"n":942,"rgb":true,"classes":{"1":367,"2":575},"sec":0} | 0.0e+0 | 0 | ✅ lulus |
+| Penipisan grid 7.5 m, mean: 1608 titik = pembanding JS | benar {"ok":true,"errors":[],"total":6000,"n":1608,"rgb":true,"classes":{"1":655,"2":953},"sec":0.01} | benar {"ok":true,"errors":[],"total":6000,"n":1608,"rgb":true,"classes":{"1":655,"2":953},"sec":0.01} | 0.0e+0 | 0 | ✅ lulus |
+| Penipisan grid 10 m, center, tanah saja: 911 titik = pembanding JS | benar {"ok":true,"errors":[],"total":6000,"n":911,"rgb":true,"classes":{"2":911},"sec":0} | benar {"ok":true,"errors":[],"total":6000,"n":911,"rgb":true,"classes":{"2":911},"sec":0} | 0.0e+0 | 0 | ✅ lulus |
+| Ekspor STR Surpac: string titik (nomor string = kelas LAS, Y X Z), terbaca lagi oleh pembaca STR MineGeo | benar 942 / 942 | benar 942 / 942 | 0.0e+0 | 0 | ✅ lulus |
+| Batas jumlah titik untuk jendela utama: ditolak bila lebih (tanpa berkas) | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
