@@ -11,6 +11,18 @@ $ErrorActionPreference = 'Stop'
 $fails = 0
 function Ok([bool]$c, [string]$m) { if ($c) { Write-Host "  [LULUS] $m" -ForegroundColor Green } else { Write-Host "::error::[GAGAL] $m"; $script:fails++ } }
 function Uninstall-Entries { @(Get-ChildItem HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall, HKLM:\Software\Microsoft\Windows\CurrentVersion\Uninstall -ErrorAction SilentlyContinue | ForEach-Object { Get-ItemProperty $_.PSPath } | Where-Object { $_.DisplayName -like 'MineGeo*' }) }
+# Pemasangan PERSIAPAN (versi lama / per mesin sebelum uji pembaruan): installer NSIS kadang crash 0xC0000005
+# (-1073741819) sesaat setelah mulai di runner Windows GitHub (juga terjadi pada v6.9.2, lulus saat diulang).
+# Itu bukan bagian yang diuji, jadi diulang sampai 3x; pembaruan in-app sendiri (helper → installer) TIDAK diberi keringanan.
+function Install-Setup([string]$exe, [string[]]$argv, [string]$what) {
+  for ($i = 1; $i -le 3; $i++) {
+    $p = Start-Process $exe -ArgumentList $argv -Wait -PassThru
+    if ($p.ExitCode -ne -1073741819) { break }
+    Write-Host "  ($what crash 0xC0000005 di runner, percobaan $i - diulang)"
+    Start-Sleep 5
+  }
+  return $p
+}
 $Feed = (Resolve-Path $Feed).Path
 $New = (Resolve-Path $New).Path
 $New2 = (Resolve-Path $New2).Path
@@ -19,7 +31,7 @@ $srv = Start-Process node -ArgumentList @("tests/e2e/feed-server.cjs", "`"$Feed`
 Start-Sleep 2
 
 Write-Host '== Pasang MineGeo 1.0.0'
-$p = Start-Process (Resolve-Path $Old).Path -ArgumentList '/S', '/currentuser' -Wait -PassThru
+$p = Install-Setup (Resolve-Path $Old).Path @('/S', '/currentuser') 'installer 1.0.0'
 Ok ($p.ExitCode -eq 0) "installer 1.0.0 selesai (kode $($p.ExitCode))"
 $e = Uninstall-Entries
 Ok ($e.Count -eq 1) "satu entri uninstall MineGeo (ada $($e.Count))"
@@ -141,7 +153,7 @@ while ((Get-Date) -lt $deadline -and (Test-Path $exe)) { Start-Sleep 1 }
 Ok (-not (Test-Path $exe)) 'instalasi per pengguna sudah dilepas'
 $trunc = 'C:\Program'
 Ok (-not (Test-Path $trunc)) "folder terpotong $trunc belum ada sebelum uji"
-$p = Start-Process $New -ArgumentList '/S', '/allusers' -Wait -PassThru
+$p = Install-Setup $New @('/S', '/allusers') 'installer 1.0.1 per mesin'
 Ok ($p.ExitCode -eq 0) "installer 1.0.1 per mesin selesai (kode $($p.ExitCode))"
 $pm = @(Get-ChildItem HKLM:\Software\Microsoft\Windows\CurrentVersion\Uninstall -ErrorAction SilentlyContinue | ForEach-Object { Get-ItemProperty $_.PSPath } | Where-Object { $_.DisplayName -like 'MineGeo*' })
 Ok ($pm.Count -eq 1) "satu entri uninstall per mesin (HKLM: $($pm.Count))"
