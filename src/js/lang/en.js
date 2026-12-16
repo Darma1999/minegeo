@@ -6357,5 +6357,9 @@ export default {
   "Posisi penanda hasil triangulasi dari foto selaras − koordinat GCP": "Marker position triangulated from aligned photos − GCP coordinates",
   "Galat reproyeksi RMS penanda di foto (piksel)": "RMS reprojection error of the marker in the photos (pixels)",
   "Galat (px)": "Error (px)",
-  "Koordinat disalin": "Coordinates copied"
+  "Koordinat disalin": "Coordinates copied",
+  "tinggi foto / GCP apa adanya": "photo / GCP heights as is",
+  "Sistem tinggi": "Height system",
+  "Ketinggian": "Elevation",
+  "Tinggi objek di atas tanah": "Object height above ground"
 };

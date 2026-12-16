@@ -335,27 +335,36 @@ export function createWorkspace(host, ctx) {
     const b = el('wsPin'), p = W.pin;
     if (model) model.setPin(p && p.enu ? p.enu : null, p ? tr('Titik') : '');
     if (!p || (W.ctab !== 'ortho' && W.ctab !== 'model')) { b.innerHTML = ''; b.classList.remove('on'); return; }
-    const hs = outH(), z = p.zPt ?? p.zDsm ?? p.zDtm, Nn = nAt(p.lat, p.lon);
-    const zName = hs === 'H' ? tr('H ortometrik') : hs === 'h' ? tr('h ellipsoid') : 'Z';
-    const row = (k, v, cls = '') => `<tr class="${cls}"><th>${esc(k)}</th><td data-noi18n>${v}</td></tr>`;
-    const zn = W.zone ? `WGS84 UTM ${W.zone.zone}${W.zone.south ? 'S' : 'N'}` : '';
+    const hs = outH(), Nn = nAt(p.lat, p.lon), m = (v) => v != null && isFinite(v) ? nf(v, 3) : null;
+    // nilai utama: titik yang diklik (3D) atau permukaan DSM (ortho); sumbernya tampil sebagai lencana
+    const zMain = p.zPt ?? p.zDsm ?? p.zDtm, mainL = tr('Titik');
+    const kindL = { surf: tr('permukaan'), dsm: tr('permukaan DSM'), dtm: tr('permukaan DTM'), dense: tr('awan titik rapat'), sparse: tr('titik ikat') }[p.kind] || (p.zPt == null && zMain != null ? (p.zDsm != null ? tr('permukaan DSM') : tr('permukaan DTM')) : '');
+    const wait = p.exact ? '–' : '…';
+    const cell = (k, v, t = '') => `<div class="pc"${t ? ` title="${esc(t)}"` : ''}><span>${esc(k)}</span><b data-noi18n>${v ?? wait}</b></div>`;
+    const kv = (k, v) => `<span class="pk">${esc(k)}</span><span class="pv" data-noi18n>${v}</span>`;
+    const hsName = hs === 'H' ? tr('ortometrik') + (W.refRes && W.refRes.geoidName ? ` (${W.refRes.geoidName})` : '') : hs === 'h' ? tr('ellipsoid') : tr('tinggi foto / GCP apa adanya');
+    const zn = W.zone ? `WGS84 UTM ${W.zone.zone}${W.zone.south ? 'S' : 'N'}` : 'UTM';
     let oc = '';
-    const oc0 = outCrs(); if (oc0) { try { const q = CR.fromLatLon(oc0, p.lat, p.lon); oc = row(trS(CR.nameOf(oc0)), `X ${nf(q[0], 3)} · Y ${nf(q[1], 3)}`); } catch { } }
-    const kindL = { surf: tr('permukaan'), dsm: tr('permukaan DSM'), dtm: tr('permukaan DTM'), dense: tr('awan titik rapat'), sparse: tr('titik ikat') }[p.kind] || '';
+    const oc0 = outCrs(); if (oc0) { try { const q = CR.fromLatLon(oc0, p.lat, p.lon); oc = `<div class="ws-pins"><i>${esc(trS(CR.nameOf(oc0)))}</i></div><div class="ws-pinkv">${kv('X', nf(q[0], 3))}${kv('Y', nf(q[1], 3))}</div>`; } catch { } }
     let hh = '';
-    if (hs && z != null && Nn != null) { const h = hs === 'H' ? z + Nn : z, H = hs === 'H' ? z : z - Nn; hh = row(tr('h ellipsoid'), nf(h, 3) + ' m') + row(tr('H ortometrik'), nf(H, 3) + ' m') + row(tr('N geoid'), nf(Nn, 3) + ' m'); }
+    if (hs && zMain != null && Nn != null) {
+      const h = hs === 'H' ? zMain + Nn : zMain, H = hs === 'H' ? zMain : zMain - Nn;
+      hh = `<div class="ws-pins"><i>${esc(tr('Sistem tinggi'))}</i></div><div class="ws-pinc">${cell('h ' + tr('ellipsoid'), m(h), tr('Tinggi ellipsoid'))}${cell('N geoid', m(Nn), tr('Undulasi geoid'))}${cell('H ' + tr('ortometrik'), m(H), tr('Tinggi ortometrik'))}</div>`;
+    }
     b.innerHTML = `<div class="ws-pinh"><b>${esc(tr('Identifikasi titik'))}</b><button class="ib" data-w="pincopy" title="${esc(tr('Salin'))}">⧉</button><button class="ib" data-w="pinx" title="${esc(tr('Tutup'))}">✕</button></div>
-      <table>${row(zn, `E ${nf(p.E, 3)} · N ${nf(p.N, 3)}`)}${oc}${row(tr('Lintang / Bujur'), `${nf(p.lat, 8)} · ${nf(p.lon, 8)}`)}
-      ${p.zPt != null ? row(`${zName} ${tr('titik')}${kindL ? ` (${kindL})` : ''}`, `<b>${nf(p.zPt, 3)} m</b>`) : ''}
-      ${row(tr('Z DSM'), p.zDsm != null ? `<b>${nf(p.zDsm, 3)} m</b>` : W.files.dsm ? (p.exact ? '–' : '…') : esc(tr('belum ada')))}
-      ${row(tr('Z DTM'), p.zDtm != null ? `${nf(p.zDtm, 3)} m` : W.files.dtm ? (p.exact ? '–' : '…') : esc(tr('belum ada')))}
-      ${p.zDsm != null && p.zDtm != null ? row(tr('DSM − DTM'), nf(p.zDsm - p.zDtm, 3) + ' m') : ''}${hh}</table>
-      <div class="muted small">${esc(hs ? tr('Z = sistem tinggi hasil ({h})', { h: hs === 'H' ? tr('ortometrik') : tr('ellipsoid') }) : tr('Z = sistem tinggi foto / GCP apa adanya'))}${p.exact ? '' : ' · ' + esc(tr('membaca nilai tepat…'))}</div>`;
+      <div class="ws-pins"><i>${esc(tr('Ketinggian'))}</i><em>${esc(hsName)}</em></div>
+      <div class="ws-pinz"><span>${esc(mainL)}${kindL ? `<small>${esc(kindL)}</small>` : ''}</span><b data-noi18n>${zMain != null ? nf(zMain, 3) + ' m' : wait}</b></div>
+      <div class="ws-pinc">${cell('Z DSM', W.files.dsm ? m(p.zDsm) : tr('belum ada'))}${cell('Z DTM', W.files.dtm ? m(p.zDtm) : tr('belum ada'))}${cell('DSM − DTM', p.zDsm != null && p.zDtm != null ? m(p.zDsm - p.zDtm) : '–', tr('Tinggi objek di atas tanah'))}</div>
+      <div class="ws-pins"><i>${esc(tr('Koordinat'))}</i><em data-noi18n>${esc(zn)}</em></div>
+      <div class="ws-pinkv">${kv('E', nf(p.E, 3))}${kv('N', nf(p.N, 3))}${kv(tr('Lintang'), nf(p.lat, 8) + '°')}${kv(tr('Bujur'), nf(p.lon, 8) + '°')}</div>
+      ${oc}${hh}${p.exact ? '' : `<div class="muted small">${esc(tr('membaca nilai tepat…'))}</div>`}`;
     b.classList.add('on');
   }
   function pinText() {
     const p = W.pin; if (!p) return '';
-    return [`E\t${p.E.toFixed(3)}`, `N\t${p.N.toFixed(3)}`, `Lat\t${p.lat.toFixed(9)}`, `Lon\t${p.lon.toFixed(9)}`, p.zPt != null ? `Z\t${p.zPt.toFixed(3)}` : '', p.zDsm != null ? `Z DSM\t${p.zDsm.toFixed(3)}` : '', p.zDtm != null ? `Z DTM\t${p.zDtm.toFixed(3)}` : ''].filter(Boolean).join('\n');
+    const hs = outH(), Nn = nAt(p.lat, p.lon), z = p.zPt ?? p.zDsm ?? p.zDtm;
+    const hh = hs && z != null && Nn != null ? [`h\t${(hs === 'H' ? z + Nn : z).toFixed(3)}`, `N geoid\t${Nn.toFixed(3)}`, `H\t${(hs === 'H' ? z : z - Nn).toFixed(3)}`] : [];
+    return [`E\t${p.E.toFixed(3)}`, `N\t${p.N.toFixed(3)}`, `Lat\t${p.lat.toFixed(9)}`, `Lon\t${p.lon.toFixed(9)}`, p.zPt != null ? `Z\t${p.zPt.toFixed(3)}` : '', p.zDsm != null ? `Z DSM\t${p.zDsm.toFixed(3)}` : '', p.zDtm != null ? `Z DTM\t${p.zDtm.toFixed(3)}` : '', ...hh].filter(Boolean).join('\n');
   }
 
   // ---------------- permukaan DSM / DTM di tampilan 3D ----------------
