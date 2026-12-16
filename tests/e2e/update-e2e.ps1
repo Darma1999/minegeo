@@ -14,11 +14,26 @@ function Uninstall-Entries { @(Get-ChildItem HKCU:\Software\Microsoft\Windows\Cu
 # Pemasangan PERSIAPAN (versi lama / per mesin sebelum uji pembaruan): installer NSIS kadang crash 0xC0000005
 # (-1073741819) sesaat setelah mulai di runner Windows GitHub (juga terjadi pada v6.9.2, lulus saat diulang).
 # Itu bukan bagian yang diuji, jadi diulang sampai 3x; pembaruan in-app sendiri (helper → installer) TIDAK diberi keringanan.
+# Diagnosis crash: modul yang gagal (Application Error 1000 / WER 1001) dan deteksi Defender, untuk dicari akar masalahnya
+function Show-CrashInfo([string]$exe) {
+  $since = (Get-Date).AddMinutes(-3)
+  try {
+    Get-WinEvent -FilterHashtable @{ LogName = 'Application'; Id = 1000, 1001, 1026; StartTime = $since } -ErrorAction Stop |
+      Select-Object -First 4 | ForEach-Object { Write-Host "    [event $($_.Id)] $($_.Message -replace '\s+', ' ')" }
+  } catch { Write-Host "    (tidak ada event Application Error: $($_.Exception.Message))" }
+  try {
+    Get-WinEvent -FilterHashtable @{ LogName = 'Microsoft-Windows-Windows Defender/Operational'; StartTime = $since } -ErrorAction Stop |
+      Select-Object -First 4 | ForEach-Object { Write-Host "    [defender $($_.Id)] $($_.Message -replace '\s+', ' ')" }
+  } catch { Write-Host "    (tidak ada event Defender)" }
+  $f = Get-Item $exe
+  Write-Host "    berkas: $($f.Length) byte, SHA256 $((Get-FileHash $exe).Hash)"
+}
 function Install-Setup([string]$exe, [string[]]$argv, [string]$what) {
   for ($i = 1; $i -le 3; $i++) {
     $p = Start-Process $exe -ArgumentList $argv -Wait -PassThru
     if ($p.ExitCode -ne -1073741819) { break }
     Write-Host "  ($what crash 0xC0000005 di runner, percobaan $i - diulang)"
+    Show-CrashInfo $exe
     Start-Sleep 5
   }
   return $p

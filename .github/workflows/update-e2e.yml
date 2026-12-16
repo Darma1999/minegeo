@@ -70,3 +70,14 @@ jobs:
             e2e/logs/
             e2e/**/*.json
             e2e/feed-server.log
+      # installer yang gagal ikut diunggah (1 hari) supaya penyebab crash bisa diperiksa
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        continue-on-error: true
+        with:
+          name: update-e2e-installer
+          retention-days: 1
+          compression-level: 0
+          path: |
+            e2e/old/*.exe
+            e2e/feed/MineGeo-Setup-1.0.1.exe
