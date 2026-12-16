@@ -133,6 +133,14 @@ def run_op(o, gdal, osr, np, tmpdir):
         os.replace(tmp, dst)
         write_prj(dst, srs_of(gdal.Open(src), osr, o.get('srs')))
         return {'points': n}
+    if kind == 'laz' and fmt == 'str':
+        # string titik Surpac: ditipiskan per sel grid (minegeo_pc.py, folder yang sama), nomor string = kelas LAS
+        sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+        import minegeo_pc as pc
+        xyz, cls, rgb = pc.read_any(src, tmpdir, np)
+        p, c, col = pc.thin(xyz, cls, rgb, float(o.get('step') or 0), o.get('agg') or 'min', o.get('cls') or 'all', np)
+        pc.write_str(dst, p, c, os.path.splitext(os.path.basename(dst))[0], (o.get('cls') or 'all') == 'all')
+        return {'points': int(p.shape[0])}
     if kind == 'laz':
         if fmt == 'las':
             w = {'type': 'writers.las', 'filename': tmp + '.las', 'compression': 'none', 'forward': 'all'}
@@ -158,19 +166,28 @@ def main():
             json.dump(res, f, ensure_ascii=False, indent=1)
         os.replace(cfg['result'] + '.tmp', cfg['result'])
     try:
-        from osgeo import gdal, osr
         import numpy as np
-        gdal.UseExceptions()
-        osr.UseExceptions()
-        gdal.SetConfigOption('GDAL_PAM_ENABLED', 'NO')   # tanpa berkas .aux.xml di folder tujuan
     except Exception as e:
         res['errors'].append('GDAL / numpy tidak tersedia: %s' % e)
         save()
         return 3
+    # GDAL dibutuhkan semua format kecuali awan titik → STR (cukup numpy; LAZ lewat pdal bila terkompresi)
+    gdal = osr = None
+    gerr = ''
+    try:
+        from osgeo import gdal, osr
+        gdal.UseExceptions()
+        osr.UseExceptions()
+        gdal.SetConfigOption('GDAL_PAM_ENABLED', 'NO')   # tanpa berkas .aux.xml di folder tujuan
+    except Exception as e:
+        gdal = osr = None
+        gerr = 'GDAL / numpy tidak tersedia: %s' % e
     tmpdir = os.path.dirname(os.path.abspath(sys.argv[1]))
     for o in cfg['ops']:
         t0 = time.time()
         try:
+            if gdal is None and not (o['kind'] == 'laz' and o['fmt'] == 'str'):
+                raise RuntimeError(gerr)
             extra = run_op(o, gdal, osr, np, tmpdir)
             res['done'].append(dict({'dst': o['dst'], 'kind': o['kind'], 'fmt': o['fmt'], 'op': o['op'], 'sec': round(time.time() - t0, 1)}, **extra))
             log('%s → %s (%.1f dtk)' % (o['kind'], os.path.basename(o['dst']), time.time() - t0))

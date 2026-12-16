@@ -258,7 +258,7 @@ try {
     await pw.evaluate(() => window.__pg.ws.setCTab('model'));
     const d1 = await until(async () => { const d = await wsd(); return d && d.dense ? d : null; }, 30000, 'awan titik rapat');
     const m = d1.denseMean || [NaN, NaN, NaN];
-    ok('Awan titik rapat (UTM − offset ODM 3.x) dimuat & dipindah ke sistem model (ENU)', d1.dense === 30000 && Math.abs(m[0] - 30) < 2 && Math.abs(m[1] - 20) < 2 && Math.abs(m[2]) < 3, `${d1.dense} titik · rata-rata ${m.map(v => v.toFixed(2)).join(', ')}`);
+    ok('Awan titik rapat (UTM − offset ODM 3.x) dimuat & dipindah ke sistem model (ENU)', d1.dense === 30300 && Math.abs(m[0] - 30) < 2 && Math.abs(m[1] - 20) < 2 && Math.abs(m[2]) < 3, `${d1.dense} titik · rata-rata ${m.map(v => v.toFixed(2)).join(', ')}`);
     await sleep(800);
     await pw.screenshot({ path: path.join(OUT, 'ruang-kerja-model.png') });
     await pw.evaluate(() => window.__pg.ws.setCTab('ortho'));
@@ -606,6 +606,146 @@ try {
     const glE = fs.readFileSync(path.join(RESULTS_ROOT, 'Uji_EXIF', 'gcp_list.txt'), 'utf8');
     ok('Penanda GCP bisa dipasang sebelum diproses (gcp_list.txt dibuat untuk proses pertama)', /240 320 DJI_0007\.JPG GCP1/.test(glE), glE.split('\n')[1]);
     await pw.screenshot({ path: path.join(OUT, 'gcp-sebelum-proses-exif.png') });
+  }
+
+  // ===== 1f. sunting awan titik ala Metashape (seleksi → hapus → terapkan ke LAZ → bangun ulang DSM) + impor titik / STR =====
+  if (isFake) {
+    const wsd = () => pw.evaluate(() => window.__pg.ws ? window.__pg.ws.debug() : null);
+    const lazF = path.join(s1.dir, 'odm_georeferencing', 'odm_georeferenced_model.laz'), bakF = path.join(s1.dir, 'odm_georeferencing', 'odm_georeferenced_model.minegeo-asli.laz');
+    const lasN = (f) => { try { const b = fs.readFileSync(f); return b.toString('latin1', 0, 4) === 'LASF' ? b.readUInt32LE(107) : -1; } catch { return -1; } };
+    const { fromArrayBuffer } = await import('geotiff');
+    const X0f = 277412.986 - 30, Y0f = 9944701.051 + 65, zfF = (x, y) => 100 + 2 * Math.sin((x - X0f) / 9) + 0.01 * (y - Y0f);
+    // DSM di sekitar gumpalan noise (ENU 50, 20 ±1 m): tertinggi − tanah
+    const spike = async () => {
+      const b = fs.readFileSync(path.join(s1.dir, 'odm_dem', 'dsm.tif')); const t = await fromArrayBuffer(b.buffer.slice(b.byteOffset, b.byteOffset + b.byteLength)); const im = await t.getImage(); const [r] = await im.readRasters();
+      let d = -Infinity; for (let j = 87; j <= 93; j++) for (let i = 157; i <= 163; i++) { const x = X0f + (i + 0.5) * 0.5, y = Y0f - (j + 0.5) * 0.5; d = Math.max(d, r[j * im.getWidth() + i] - zfF(x, y)); }
+      return d;
+    };
+    await pw.evaluate((id) => window.__pg.sel(id), p1);
+    await until(async () => { const d = await wsd(); return d && d.id === p1 && d.dense === 30300 ? d : null; }, 60000, 'awan titik rapat p1');
+    const n0 = lasN(lazF), sp0 = await spike();
+    ok('ODM tiruan: LAZ georeferensi 30300 titik (300 titik noise) & noise tampak sebagai paku di DSM', n0 === 30300 && sp0 > 10, `LAZ ${n0} titik · paku DSM ${sp0.toFixed(2)} m`);
+    await pw.evaluate(() => window.__pg.ws.setCTab('model'));
+    await pw.click('[data-w="pcedit"]');
+    await until(() => pw.evaluate(() => document.querySelector('#wsPcBar.on [data-w="pcapply"]') && window.__pg.ws.debug().pc.st), 20000, 'panel sunting awan titik');
+    // tampak depan (dari selatan): noise 15–20 m di atas tanah → persegi di atas permukaan hanya memuat noise
+    await pw.evaluate(() => window.__pg.ws.pcView('front'));
+    await sleep(300);
+    const zM = (await wsd()).denseMean[2];
+    const rect = await pw.evaluate(([z]) => { const P = window.__pg.ws.pcProject, a = P([48.6, 20, z + 8]), b = P([51.4, 20, z + 32]); return [[a[0], a[1]], [b[0], a[1]], [b[0], b[1]], [a[0], b[1]]]; }, [zM]);
+    const nSel = await pw.evaluate((q) => window.__pg.ws.pcSelect(q, 'new'), rect);
+    // pilih juga dengan menyeret mouse di kanvas (laso) dari tampak atas: Shift = tambah ke pilihan
+    await pw.evaluate(() => window.__pg.ws.pcView('top'));
+    await sleep(300);
+    const box = await pw.evaluate(() => { const r = document.querySelector('.ws-pane[data-pane="model"] canvas').getBoundingClientRect(); return { x: r.left, y: r.top, w: r.width, h: r.height }; });
+    const toPx = (q) => [box.x + (q[0] + 1) / 2 * box.w, box.y + (1 - q[1]) / 2 * box.h];
+    const cE = await pw.evaluate(([z]) => window.__pg.ws.pcProject([0, 40, z]), [zM]);
+    const [cx, cy] = toPx(cE);
+    await pw.evaluate(() => window.__pg.ws.pcSetOn(true));
+    await pw.click('[data-w="pctool"][data-t="lasso"]');
+    await pw.keyboard.down('Shift');
+    await pw.mouse.move(cx - 12, cy - 12); await pw.mouse.down();
+    for (const [dx, dy] of [[12, -12], [12, 12], [-12, 12], [-12, -12]]) await pw.mouse.move(cx + dx, cy + dy, { steps: 6 });
+    await pw.mouse.up(); await pw.keyboard.up('Shift');
+    const dL = await wsd();
+    ok('Seleksi awan titik: persegi di tampak depan memilih tepat 300 titik noise; laso (seret mouse, Shift) menambah pilihan', nSel === 300 && dL.pc.sel === 2 && dL.pc.nSel > 300 && dL.pc.tool === 'lasso', `persegi ${nSel} · sesudah laso ${dL.pc.nSel} terpilih (${dL.pc.sel} bentuk)`);
+    await pw.screenshot({ path: path.join(OUT, 'sunting-awan-titik-pilih.png') });
+    // Ctrl+Z membuang bentuk terakhir (laso), Del menghapus pilihan
+    await pw.keyboard.press('Control+z');
+    const dU = await wsd();
+    await pw.keyboard.press('Delete');
+    const dD = await wsd();
+    ok('Ctrl+Z membatalkan laso; Del menghapus 300 titik terpilih (belum diterapkan)', dU.pc.nSel === 300 && dD.pc.nDel === 300 && dD.pc.nSel === 0 && dD.pc.ops === 1 && dD.pc.pending, `Ctrl+Z → ${dU.pc.nSel} terpilih · Del → ${dD.pc.nDel} dihapus, ${dD.pc.ops} operasi`);
+    await pw.screenshot({ path: path.join(OUT, 'sunting-awan-titik-hapus.png') });
+    const wsJ = JSON.parse(fs.readFileSync(path.join(s1.dir, 'minegeo-job', 'workspace.json'), 'utf8'));
+    await sleep(600);
+    const wsJ2 = JSON.parse(fs.readFileSync(path.join(s1.dir, 'minegeo-job', 'workspace.json'), 'utf8'));
+    ok('Daftar suntingan disimpan di workspace.json (tidak hilang saat jendela ditutup)', ((wsJ2.pcEdit || wsJ.pcEdit || {}).ops || []).length === 1);
+    // terapkan ke LAZ (skrip Python: semua titik LAZ dinilai dengan bentuk & kamera yang sama)
+    await pw.click('[data-w="pcapply"]');
+    const dA = await until(async () => { const d = await wsd(); return d.pc.st && d.pc.st.applied && !d.pc.pending && !d.pc.busy ? d : null; }, 90000, 'terapkan suntingan', 500);
+    const n1 = lasN(lazF), nb = lasN(bakF);
+    ok('Terapkan: 300 titik noise dihapus dari LAZ ODM, cadangan asli disimpan', n1 === 30000 && nb === 30300 && dA.pc.st.applied.deleted === 300, `LAZ ${n1} · cadangan ${nb} · ${JSON.stringify(dA.pc.st.applied)}`);
+    // bangun ulang DSM/DTM: ODM mulai lagi dari odm_dem memakai LAZ yang sudah disunting
+    const runs0 = JSON.parse(fs.readFileSync(path.join(s1.dir, 'minegeo-job', 'job.json'), 'utf8')).runs.length;
+    await pw.click('[data-w="pcdem"]');
+    await pw.waitForSelector('.modal-back .btn.primary', { timeout: 10000 });
+    await pw.click('.modal-back .btn.primary');
+    await until(async () => { const j = JSON.parse(fs.readFileSync(path.join(s1.dir, 'minegeo-job', 'job.json'), 'utf8')); return j.runs.length > runs0; }, 30000, 'ODM mulai dari odm_dem');
+    const sR = await waitStatus(pw, p1, 'selesai', 120000);
+    const jR = JSON.parse(fs.readFileSync(path.join(s1.dir, 'minegeo-job', 'job.json'), 'utf8')), lgR = fs.readFileSync(path.join(s1.dir, 'minegeo-job', 'odm.log'), 'utf8');
+    const sp1 = await spike(), dR = await until(async () => { const d = await wsd(); return d.pc.st && d.pc.st.demAfter ? d : null; }, 20000, 'status DSM dibangun ulang').catch(() => wsd());
+    ok('Bangun ulang DSM/DTM: ODM --rerun-from odm_dem, LAZ suntingan tetap, paku noise hilang dari DSM', sR.status === 'selesai' && jR.runs.at(-1).from === 'odm_dem' && /Rerunning from: odm_dem/.test(lgR) && lasN(lazF) === 30000 && sp1 < 0.01 && dR.pc.st.demAfter, `paku ${sp0.toFixed(2)} → ${sp1.toFixed(3)} m · run ${JSON.stringify(jR.runs.at(-1).from)} · demAfter ${dR.pc.st && dR.pc.st.demAfter}`);
+    await pw.screenshot({ path: path.join(OUT, 'sunting-awan-titik-diterapkan.png') });
+    // masukkan awan titik ke jendela utama sebagai titik STR (per kelas LAS)
+    await pw.evaluate(() => window.__pg.ws.pcSetOn(false));
+    await pw.evaluate((id) => { localStorage.setItem('mg-pg-pcimp', JSON.stringify({ step: 0, agg: 'min', cls: 'all', byClass: true })); }, p1);
+    const hasL = () => main.evaluate(() => window.__mg.S.project.layers.some(l => l.name === 'Awan titik Uji_Normal'));
+    await until(() => pw.evaluate(() => !!document.querySelector('[data-a="imp-pc"]')), 20000, 'tombol impor awan titik');
+    await pw.click('[data-a="imp-pc"]');
+    await pw.waitForSelector('.modal-back .pr-dlg [data-k="step"]', { timeout: 10000 });
+    await pw.screenshot({ path: path.join(OUT, 'impor-awan-titik-dialog.png') });
+    await pw.click('.modal-back .btn.primary');
+    await until(hasL, 60000, 'layer awan titik masuk');
+    const ly = await main.evaluate(() => { const l = window.__mg.S.project.layers.find(x => x.name === 'Awan titik Uji_Normal'); const it = l.items; const p = it[0].pts[Math.floor(it[0].pts.length / 2)]; return { name: l.name, n: it.reduce((a, x) => a + x.pts.length, 0), sns: it.map(x => x.sn), type: it.map(x => x.type), p }; });
+    ok('Awan titik masuk ke jendela utama: layer titik STR (nomor string = kelas LAS), noise yang dihapus tidak ikut, Z tepat', ly.n === 30000 && ly.sns.join() === '2' && ly.type.every(t => t === 'points') && Math.abs(ly.p[2] - zfF(ly.p[0], ly.p[1])) < 0.002, `${ly.name}: ${ly.n} titik · sn ${ly.sns.join(',')} · contoh ${ly.p.slice(0, 3).map(v => v.toFixed(3)).join(', ')}`);
+    await main.evaluate(() => window.__mg.run('undo'));
+    const unOk = !(await hasL());
+    ok('Impor awan titik bisa di-undo di jendela utama', unOk);
+    // ekspor STR ditipiskan (grid 1 m, titik terendah) → dibaca kembali parser STR MineGeo
+    const EXP2 = path.join(T, 'ekspor str');
+    const rs = await pgCall(`window.mg.pg.exportResults(${JSON.stringify(p1)}, { dir: ${JSON.stringify(EXP2)}, prefix: 'Awan', pcStep: 1, pcAgg: 'min', pcCls: 'all', items: [{ kind: 'laz', fmt: 'str' }] })`);
+    const strF = path.join(EXP2, 'Awan_awan-titik.str');
+    const IOm = await import(pathToFileURL(path.join(ROOT, 'src', 'js', 'io.js')).href);
+    const st = fs.existsSync(strF) ? IOm.parseSTR(fs.readFileSync(strF, 'utf8')) : null;
+    const stI = st ? st.layers[0].items : [], nStr = stI.reduce((a, x) => a + x.pts.length, 0);
+    ok('Ekspor awan titik → Surpac STR (grid 1 m, titik terendah per sel)', rs && rs.ok !== false && nStr > 3000 && nStr < 10000 && stI.every(x => x.sn === 2 || x.sn === '2'), `${nStr} titik · ${rs && (rs.error || (rs.errors || []).join("; ") || (rs.files || []).length + " berkas")}`);
+    // kembalikan asli: LAZ 30300 titik lagi, daftar suntingan kosong
+    await pw.evaluate(() => window.__pg.ws.pcSetOn(true));
+    await until(() => pw.evaluate(() => { const b = document.querySelector('#wsPcBar [data-w="pcrestore"]'); return b && !b.disabled; }), 20000, 'tombol kembalikan asli');
+    await pw.click('[data-w="pcrestore"]');
+    await pw.waitForSelector('.modal-back .btn.primary', { timeout: 10000 });
+    await pw.click('.modal-back .btn.primary');
+    const dO = await until(async () => { const d = await wsd(); return d.pc.ops === 0 && d.pc.st && !d.pc.st.applied && !d.pc.busy ? d : null; }, 90000, 'kembalikan asli', 500);
+    ok('Kembalikan asli: LAZ kembali 30300 titik, cadangan dihapus, tampilan utuh', lasN(lazF) === 30300 && !fs.existsSync(bakF) && dO.pc.nDel === 0, `LAZ ${lasN(lazF)}`);
+    await pw.evaluate(() => window.__pg.ws.pcSetOn(false));
+  } else if (s1.status === 'selesai') {
+    // ODM asli: LAZ terkompresi (pdal translate) disunting, DSM/DTM dibangun ulang dari tahap odm_dem, impor titik & STR
+    try {
+      const wsd = () => pw.evaluate(() => window.__pg.ws ? window.__pg.ws.debug() : null);
+      const lazF = path.join(s1.dir, 'odm_georeferencing', 'odm_georeferenced_model.laz');
+      const lasN = (f) => { try { const b = fs.readFileSync(f, { flag: 'r' }).subarray(0, 375); if (b.toString('latin1', 0, 4) !== 'LASF') return -1; return b[25] >= 4 && b.length >= 255 && Number(b.readBigUInt64LE(247)) ? Number(b.readBigUInt64LE(247)) : b.readUInt32LE(107); } catch { return -1; } };
+      await pw.evaluate((id) => window.__pg.sel(id), p1);
+      await pw.evaluate(() => window.__pg.ws.setCTab('model'));
+      await until(async () => { const d = await wsd(); return d && d.dense > 1000 ? d : null; }, 300000, 'awan titik ODM asli', 2000);
+      await pw.evaluate(() => window.__pg.ws.pcSetOn(true));
+      await pw.evaluate(() => window.__pg.ws.pcView('top'));
+      await sleep(500);
+      const nSel = await pw.evaluate(() => window.__pg.ws.pcSelect([[-0.15, -0.15], [0.15, -0.15], [0.15, 0.15], [-0.15, 0.15]], 'new'));
+      await pw.evaluate(() => window.__pg.ws.pcOp('del'));
+      const n0 = lasN(lazF), t0 = Date.now();
+      await pw.evaluate(() => window.__pg.ws.pcApply());
+      const dA = await until(async () => { const d = await wsd(); return d.pc.st && (d.pc.st.applied || (d.pc.st.run && d.pc.st.run.state === 'gagal')) && !d.pc.busy ? d : null; }, 900000, 'terapkan suntingan ODM asli', 2000);
+      const n1 = lasN(lazF), a = dA.pc.st.applied;
+      ok('ODM asli: hapus titik terpilih dari LAZ terkompresi (pdal translate + numpy), cadangan asli disimpan', !!a && a.deleted > 0 && n1 === n0 - a.deleted && fs.existsSync(lazF.replace('.laz', '.minegeo-asli.laz')), `${nSel} titik tampilan terpilih · LAZ ${n0} → ${n1} · ${JSON.stringify(a || dA.pc.st.run)} · ${((Date.now() - t0) / 1000).toFixed(0)} dtk`);
+      if (a) {
+        const t1 = Date.now();
+        const rs = await pw.evaluate((id) => window.mg.pg.start(id, { from: 'odm_dem' }), p1);
+        const sR = await waitStatus(pw, p1, ['selesai', 'gagal'], 3600000);
+        const jR = JSON.parse(fs.readFileSync(path.join(s1.dir, 'minegeo-job', 'job.json'), 'utf8'));
+        ok('ODM asli: bangun ulang DSM/DTM dari LAZ suntingan (--rerun-from odm_dem), LAZ tidak ditulis ulang', rs && rs.ok !== false && sR.status === 'selesai' && jR.runs.at(-1).from === 'odm_dem' && lasN(lazF) === n1 && sR.outputs.some(o => o.kind === 'dsm'), `${sR.status} · ${((Date.now() - t1) / 60000).toFixed(1)} mnt · LAZ ${lasN(lazF)} · ${sR.warn || ''}`);
+      }
+      const ri = await pgCall(`window.mg.pg.pcImport(${JSON.stringify(p1)}, { src: 'odm', step: 1, agg: 'min', cls: 'all', byClass: true, reqId: 9001, name: 'Awan titik ODM asli' })`);
+      await sleep(3000);
+      const ly = await main.evaluate(() => { const l = window.__mg.S.project.layers.find(x => x.name === 'Awan titik ODM asli'); return l ? { n: l.items.reduce((s, x) => s + x.pts.length, 0), sn: l.items.map(x => x.sn) } : null; });
+      ok('ODM asli: awan titik ditipiskan 1 m → layer titik STR di jendela utama', ri && ri.ok && ly && ly.n === ri.n && ly.n > 100, `${JSON.stringify(ri && { n: ri.n, total: ri.total, classes: ri.classes })} · layer ${JSON.stringify(ly)}`);
+      const EXPs = path.join(T, 'ekspor str asli');
+      const re = await pgCall(`window.mg.pg.exportResults(${JSON.stringify(p1)}, { dir: ${JSON.stringify(EXPs)}, prefix: 'Asli', pcStep: 2, pcAgg: 'min', items: [{ kind: 'laz', src: 'odm', fmt: 'str' }] })`);
+      const strF = path.join(EXPs, 'Asli_awan-titik.str'), lines = fs.existsSync(strF) ? fs.readFileSync(strF, 'utf8').split('\n').length : 0;
+      ok('ODM asli: ekspor awan titik → Surpac STR (grid 2 m)', re && re.ok && lines > 100, `${lines} baris · ${re && (re.errors || []).join('; ')}`);
+      await pgCall(`window.mg.pg.pcApply(${JSON.stringify(p1)}, { ops: [] })`);
+      ok('ODM asli: kembalikan awan titik asli', lasN(lazF) === n0, `LAZ ${lasN(lazF)} · asli ${n0}`);
+    } catch (e) { ok('ODM asli: uji sunting awan titik berjalan', false, e && e.stack || e); }
   }
 
   // ===== 2. crash jendela foto saat ODM berjalan =====

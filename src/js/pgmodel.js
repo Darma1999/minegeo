@@ -30,9 +30,34 @@ export class ModelView {
     this.sel = new Set();
     let down = null;
     const cv = this.renderer.domElement;
-    cv.addEventListener('pointerdown', (e) => { down = { x: e.clientX, y: e.clientY }; });
+    // alat seleksi awan titik (persegi / laso): seret kiri = pilih, Shift = tambah, Ctrl = kurangi; seret kanan = putar
+    this.selTool = null; this.selDrag = null;
+    this.svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg'); this.svg.setAttribute('class', 'ws-selsvg'); el.appendChild(this.svg);
+    cv.addEventListener('pointerdown', (e) => {
+      down = { x: e.clientX, y: e.clientY };
+      if (this.selTool && e.button === 0) {
+        e.preventDefault(); cv.setPointerCapture(e.pointerId);
+        this.selDrag = { pts: [this._ndc(e)], px: [[e.clientX, e.clientY]], mode: e.shiftKey ? 'add' : (e.ctrlKey || e.altKey || e.metaKey) ? 'sub' : 'new' };
+      }
+    });
+    cv.addEventListener('pointermove', (e) => {
+      const d = this.selDrag; if (!d) return;
+      if (this.selTool === 'rect') { d.pts[1] = this._ndc(e); d.px[1] = [e.clientX, e.clientY]; }
+      else { const l = d.px[d.px.length - 1]; if (Math.hypot(e.clientX - l[0], e.clientY - l[1]) >= 3) { d.pts.push(this._ndc(e)); d.px.push([e.clientX, e.clientY]); } }
+      this._drawSel();
+    });
+    const endSel = (e) => {
+      const d = this.selDrag; if (!d) return; this.selDrag = null; this._drawSel();
+      let poly = null;
+      if (this.selTool === 'rect' && d.pts[1] && Math.hypot(d.px[1][0] - d.px[0][0], d.px[1][1] - d.px[0][1]) >= 4) {
+        const [a, b] = d.pts; poly = [[a[0], a[1]], [b[0], a[1]], [b[0], b[1]], [a[0], b[1]]];
+      } else if (this.selTool === 'lasso' && d.pts.length >= 3) poly = d.pts;
+      if (this.o.onSelect) this.o.onSelect(poly ? { poly, m: this.viewProj(), mode: d.mode } : null, e);
+    };
+    cv.addEventListener('pointerup', endSel); cv.addEventListener('pointercancel', endSel);
     // klik: kamera terdekat (≤ 14 px) → pilih foto; selain itu titik di permukaan DSM / DTM atau awan titik → identifikasi
     cv.addEventListener('pointerup', (e) => {
+      if (this.selTool && e.button === 0) { down = null; return; }
       if (down && Math.hypot(e.clientX - down.x, e.clientY - down.y) < 4) {
         const n = this.pick(e);
         if (n) { if (this.o.onPick) this.o.onPick(n, e); }
@@ -98,9 +123,38 @@ export class ModelView {
     if (!this.userMoved) this.fit();
     this.render();
   }
+  // alat seleksi: null | 'rect' | 'lasso' — kiri = pilih; kanan = putar (Ctrl + kanan = geser), roda = zoom
+  setSelectTool(t) {
+    this.selTool = t || null; this.selDrag = null; this._drawSel();
+    const M = THREE.MOUSE;
+    this.controls.mouseButtons = t ? { LEFT: null, MIDDLE: M.DOLLY, RIGHT: M.ROTATE } : { LEFT: M.ROTATE, MIDDLE: M.DOLLY, RIGHT: M.PAN };
+    this.renderer.domElement.style.cursor = t ? 'crosshair' : '';
+  }
+  // matriks proyeksi × tampilan kamera (16 angka kolom-utama) — dunia ENU → ruang klip
+  viewProj() {
+    this.camera.updateMatrixWorld(); this.camera.updateProjectionMatrix();
+    return Array.from(new THREE.Matrix4().multiplyMatrices(this.camera.projectionMatrix, this.camera.matrixWorldInverse).elements);
+  }
+  _ndc(e) { const r = this.renderer.domElement.getBoundingClientRect(); return [(e.clientX - r.left) / r.width * 2 - 1, 1 - (e.clientY - r.top) / r.height * 2]; }
+  _drawSel() {
+    const d = this.selDrag, r = this.renderer.domElement.getBoundingClientRect();
+    if (!d || d.px.length < 2) { this.svg.innerHTML = ''; return; }
+    const q = (this.selTool === 'rect' ? [d.px[0], [d.px[1][0], d.px[0][1]], d.px[1], [d.px[0][0], d.px[1][1]]] : d.px).map(p => `${(p[0] - r.left).toFixed(1)},${(p[1] - r.top).toFixed(1)}`).join(' ');
+    this.svg.innerHTML = `<polygon points="${q}" class="${d.mode}"/>`;
+  }
+  // pandangan mendatar: 'front' (dari selatan, menghadap utara) / 'side' (dari barat, menghadap timur)
+  sideView(which = 'front') {
+    let P = this.items.map(c => c.c); for (const k of ['sparse', 'dense', 'surf']) if (this.ptSample[k]) P = P.concat(this.ptSample[k]);
+    if (!P.length) return;
+    const e = extentOf(P), b = bboxOf(P), r = Math.max(5, 0.5 * Math.hypot(b.x1 - b.x0, b.y1 - b.y0, b.z1 - b.z0));
+    const z = (b.z0 + b.z1) / 2, dist = r / Math.tan(this.camera.fov * Math.PI / 360) * 1.05;
+    this.controls.target.set(e.cx, e.cy, z);
+    if (which === 'side') this.camera.position.set(e.cx - dist, e.cy, z + 0.001); else this.camera.position.set(e.cx, e.cy - dist, z + 0.001);
+    this.userMoved = true; this.controls.update(); this.render();
+  }
   setSelection(names) { this.sel = new Set(names); if (this.items.length) this.setCameras(this.items); }
   // titik ikat (sparse) / awan titik rapat: Float32Array xyz + Uint8Array rgb
-  setPoints(kind, pts, cols) {
+  setPoints(kind, pts, cols, keepView = false) {
     this._clear(kind);
     if (pts && pts.length) {
       const g = new THREE.BufferGeometry();
@@ -113,7 +167,7 @@ export class ModelView {
       this.ptSample[kind] = P;
       if (!this.items.length) this.extent = extentOf(P).size;
     } else delete this.ptSample[kind];
-    if (!this.userMoved) this.fit();
+    if (!this.userMoved && !keepView) this.fit();
     this.render();
   }
   // GCP: [{ name, c: [x,y,z], on, active }]
@@ -238,7 +292,7 @@ export class ModelView {
     for (const n of this.sel) { const c = this.items.find(x => x.name === n); if (!c || this.sel.size > 3) continue; const s = this._screen(c.c); if (s) out.push(`<span class="ws-lbl cam" style="left:${s[0]}px;top:${s[1]}px">${esc(n)}</span>`); }
     this.labels.innerHTML = out.join('');
   }
-  destroy() { if (this._tex) this._tex.dispose(); this.ro.disconnect(); this.controls.dispose(); for (const k in this.groups) this._clear(k); this.renderer.dispose(); this.renderer.domElement.remove(); this.labels.remove(); }
+  destroy() { if (this._tex) this._tex.dispose(); this.ro.disconnect(); this.controls.dispose(); for (const k in this.groups) this._clear(k); this.renderer.dispose(); this.renderer.domElement.remove(); this.labels.remove(); this.svg.remove(); }
 }
 function bboxOf(P) {
   let x0 = Infinity, y0 = Infinity, z0 = Infinity, x1 = -Infinity, y1 = -Infinity, z1 = -Infinity;

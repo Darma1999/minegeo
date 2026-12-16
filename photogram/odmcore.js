@@ -609,6 +609,94 @@ function plyPoints(u8, h, maxPts = 1e6) {
   return { points: k < n ? pts.subarray(0, 3 * k) : pts, colors: col && k < n ? col.subarray(0, 3 * k) : col, n: k, total: h.vertices };
 }
 
+// ---------- penyuntingan awan titik (seperti seleksi "Dense Cloud" Metashape) ----------
+// Bentuk seleksi = poligon di layar (NDC −1..1) + matriks proyeksi × tampilan kamera saat itu (16 angka, kolom-utama
+// seperti three.js). Titik terpilih bila proyeksinya di dalam poligon dan di depan kamera — seluruh kedalaman ikut,
+// seperti seleksi persegi / laso Metashape. Rumus yang SAMA ada di photogram/minegeo_pc.py (diterapkan ke LAZ penuh).
+// sh: { m: [16], poly: [[x, y], …], mode: 'add' | 'sub' }; op: { t: 'del' | 'crop', sh: [bentuk…] }
+function pcShapeIn(P, sh, out) {
+  const n = Math.floor(P.length / 3), m = sh.m, q = sh.poly || [], k = q.length;
+  out = out || new Uint8Array(n);
+  if (k < 3 || !m || m.length !== 16) return out;
+  let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+  for (const v of q) { if (v[0] < x0) x0 = v[0]; if (v[0] > x1) x1 = v[0]; if (v[1] < y0) y0 = v[1]; if (v[1] > y1) y1 = v[1]; }
+  for (let i = 0; i < n; i++) {
+    const x = P[3 * i], y = P[3 * i + 1], z = P[3 * i + 2];
+    const w = m[3] * x + m[7] * y + m[11] * z + m[15];
+    if (!(w > 1e-12)) { out[i] = 0; continue; }
+    const u = (m[0] * x + m[4] * y + m[8] * z + m[12]) / w, v = (m[1] * x + m[5] * y + m[9] * z + m[13]) / w;
+    if (u < x0 || u > x1 || v < y0 || v > y1) { out[i] = 0; continue; }
+    let c = 0;
+    for (let a = 0, b = k - 1; a < k; b = a++) {
+      const ya = q[a][1], yb = q[b][1];
+      if ((ya > v) !== (yb > v) && u < (q[b][0] - q[a][0]) * (v - ya) / (yb - ya) + q[a][0]) c ^= 1;
+    }
+    out[i] = c;
+  }
+  return out;
+}
+// gabungan bentuk berurutan: tambah (Shift) / kurangi (Ctrl) → 1 = terpilih
+function pcSelMask(P, shapes) {
+  const n = Math.floor(P.length / 3), sel = new Uint8Array(n), t = new Uint8Array(n);
+  for (const sh of shapes || []) {
+    pcShapeIn(P, sh, t);
+    if (sh.mode === 'sub') { for (let i = 0; i < n; i++) if (t[i]) sel[i] = 0; }
+    else for (let i = 0; i < n; i++) if (t[i]) sel[i] = 1;
+  }
+  return sel;
+}
+// titik terhapus oleh daftar operasi (urutan tidak berpengaruh: tiap operasi dinilai pada koordinat asli) → 1 = dihapus
+function pcDelMask(P, ops) {
+  const n = Math.floor(P.length / 3), del = new Uint8Array(n);
+  for (const op of ops || []) {
+    const s = pcSelMask(P, op.sh);
+    if (op.t === 'crop') { for (let i = 0; i < n; i++) if (!s[i]) del[i] = 1; }
+    else for (let i = 0; i < n; i++) if (s[i]) del[i] = 1;
+  }
+  return del;
+}
+// poligon laso disederhanakan (Douglas–Peucker, toleransi dinaikkan sampai ≤ maxN titik)
+function simplifyPoly(poly, maxN = 200, tol = 0.002) {
+  let q = (poly || []).filter((p, i, a) => i === 0 || p[0] !== a[i - 1][0] || p[1] !== a[i - 1][1]);
+  const dp = (pts, eps) => {
+    if (pts.length < 3) return pts;
+    const keep = new Uint8Array(pts.length); keep[0] = keep[pts.length - 1] = 1;
+    const st = [[0, pts.length - 1]];
+    while (st.length) {
+      const [a, b] = st.pop(), A = pts[a], B = pts[b], dx = B[0] - A[0], dy = B[1] - A[1], L = Math.hypot(dx, dy);
+      let im = -1, dm = eps;
+      // tali busur hampir nol (ujung = pangkal) → jarak ke titik A
+      for (let i = a + 1; i < b; i++) { const d = L > 1e-12 ? Math.abs(dy * (pts[i][0] - A[0]) - dx * (pts[i][1] - A[1])) / L : Math.hypot(pts[i][0] - A[0], pts[i][1] - A[1]); if (d > dm) { dm = d; im = i; } }
+      if (im > 0) { keep[im] = 1; st.push([a, im], [im, b]); }
+    }
+    return pts.filter((_, i) => keep[i]);
+  };
+  // poligon tertutup (laso kembali ke titik awal): titik akhir = awal dibuang, cincin dibelah di titik terjauh dari awal
+  while (q.length > 3 && q[q.length - 1][0] === q[0][0] && q[q.length - 1][1] === q[0][1]) q = q.slice(0, -1);
+  const ring = (eps) => {
+    if (q.length < 4) return q;
+    let m = 1, dm = -1;
+    for (let i = 1; i < q.length; i++) { const d = Math.hypot(q[i][0] - q[0][0], q[i][1] - q[0][1]); if (d > dm) { dm = d; m = i; } }
+    const a = dp(q.slice(0, m + 1), eps), b = dp(q.slice(m).concat([q[0]]), eps);
+    return a.concat(b.slice(1, -1));
+  };
+  let r = ring(tol);
+  while (r.length > maxN) { tol *= 1.6; r = ring(tol); }
+  return r;
+}
+// rekaman operasi aman disimpan (angka dibulatkan, poligon disederhanakan)
+function pcOpClean(op) {
+  const R = (v, d) => Math.round(v * 10 ** d) / 10 ** d;
+  // z: 1 = poligon sudah disederhanakan (membersihkan dua kali tidak mengubah bentuk → tanda tangan tetap sama)
+  return { t: op.t === 'crop' ? 'crop' : 'del', sh: (op.sh || []).filter(s => s && Array.isArray(s.m) && s.m.length === 16 && s.poly && s.poly.length >= 3).map(s => ({ m: s.m.map(v => +v), poly: (s.z ? s.poly : simplifyPoly(s.poly)).map(p => [R(+p[0], 6), R(+p[1], 6)]), mode: s.mode === 'sub' ? 'sub' : 'add', z: 1 })).filter(s => s.poly.length >= 3) };
+}
+// tanda tangan daftar operasi (FNV-1a atas JSON bersih) — untuk tahu apakah suntingan di layar sudah diterapkan ke LAZ
+function pcOpsSig(ops) {
+  const s = JSON.stringify((ops || []).map(pcOpClean).filter(o => o.sh.length));
+  let h = 0x811c9dc5; for (let i = 0; i < s.length; i++) { h ^= s.charCodeAt(i); h = Math.imul(h, 0x01000193) >>> 0; }
+  return s === '[]' ? '' : h.toString(16).padStart(8, '0') + ':' + s.length;
+}
+
 // ---------- kualitas foto (ketajaman & pencahayaan) ----------
 // g: kecerahan 0..255 (w×h, foto diperkecil ±1000 px). Ketajaman = persentil 90 rata-rata |Laplacian| per blok
 // (bagian foto yang paling tajam, seperti "Estimate Image Quality"): foto buram gerak / tidak fokus → kecil.
@@ -752,7 +840,7 @@ function gcpCandidates(pt, photos, o = {}) {
 const EXPORT_FORMATS = {
   ortho: [{ fmt: 'tif', label: 'GeoTIFF (.tif)', ext: '.tif', op: 'copy' }, { fmt: 'jpg', label: 'JPEG + world file (.jpg + .jgw + .prj)', ext: '.jpg', op: 'py' }, { fmt: 'kmz', label: 'Google Earth (.kmz)', ext: '.kmz', op: 'py' }],
   dem: [{ fmt: 'tif', label: 'GeoTIFF (.tif)', ext: '.tif', op: 'copy' }, { fmt: 'asc', label: 'ESRI ASCII Grid (.asc + .prj)', ext: '.asc', op: 'py' }, { fmt: 'xyz', label: 'Titik X Y Z (.xyz, pemisah spasi)', ext: '.xyz', op: 'py' }, { fmt: 'csv', label: 'Titik CSV (X,Y,Z)', ext: '.csv', op: 'py' }],
-  laz: [{ fmt: 'laz', label: 'LAZ (.laz)', ext: '.laz', op: 'copy' }, { fmt: 'las', label: 'LAS (.las)', ext: '.las', op: 'py' }, { fmt: 'xyz', label: 'Teks X Y Z R G B (.xyz)', ext: '.xyz', op: 'py' }, { fmt: 'csv', label: 'CSV (X,Y,Z,R,G,B)', ext: '.csv', op: 'py' }],
+  laz: [{ fmt: 'laz', label: 'LAZ (.laz)', ext: '.laz', op: 'copy' }, { fmt: 'las', label: 'LAS (.las)', ext: '.las', op: 'py' }, { fmt: 'xyz', label: 'Teks X Y Z R G B (.xyz)', ext: '.xyz', op: 'py' }, { fmt: 'csv', label: 'CSV (X,Y,Z,R,G,B)', ext: '.csv', op: 'py' }, { fmt: 'str', label: 'Surpac STR titik (.str, ditipiskan)', ext: '.str', op: 'py' }],
   report: [{ fmt: 'pdf', label: 'PDF (.pdf)', ext: '.pdf', op: 'copy' }],
   model: [{ fmt: 'obj', label: 'OBJ + tekstur (folder)', ext: '', op: 'dir' }]
 };
@@ -781,7 +869,8 @@ function exportPlan(outputs, o) {
     ops.push({
       kind: base, label: src.label, src: f.op === 'dir' ? src.path.replace(/[\\/][^\\/]+$/, '') : src.path, dst: dir + sep + name, name, op: f.op, fmt: f.fmt,
       converted: !!src.converted, side: !!o.side && f.op === 'copy' && (base === 'ortho' || isDem),
-      step: isDem && f.op === 'py' && +o.demStep > 0 ? +o.demStep : 0
+      step: isDem && f.op === 'py' && +o.demStep > 0 ? +o.demStep : base === 'laz' && f.fmt === 'str' ? Math.max(0, +o.pcStep >= 0 && o.pcStep !== '' && o.pcStep != null ? +o.pcStep : 1) : 0,
+      ...(base === 'laz' && f.fmt === 'str' ? { agg: ['min', 'max', 'mean', 'center'].includes(o.pcAgg) ? o.pcAgg : 'min', cls: ['all', 'ground', 'nonground'].includes(o.pcCls) ? o.pcCls : 'all' } : {})
     });
   }
   if (!ops.length && !errors.length) errors.push('Pilih minimal satu hasil untuk diekspor');
@@ -792,7 +881,7 @@ module.exports = {
   ODM_PKG, STAGES, PRESETS, QUALITY, safeName, buildArgs, batArg, shArg, JOB_FILES, jobScriptWin, jobScriptSh,
   createLogParser, progressOf, resolveStatus, lateStageFailure, LATE_FAIL_NOTE, STATUS_LABEL, parseExitCode, diagnose, OUTPUTS, findOutputs,
   parseSrsHeader, utmFromEpsg, parseGcp, summarizePhotos, hullArea, estimateNeeds, demToTin, demStep,
-  llaToEcef, ecefToLla, llaToEnu, enuToLla, rotVec, shotCenter, parseReconstruction, projectPoint, distortN, undistortN, pixelRay, triangulateRays, markerSolve, exifCamera, parsePlyHeader, plyPoints,
+  llaToEcef, ecefToLla, llaToEnu, enuToLla, rotVec, shotCenter, parseReconstruction, projectPoint, distortN, undistortN, pixelRay, triangulateRays, markerSolve, exifCamera, parsePlyHeader, plyPoints, pcShapeIn, pcSelMask, pcDelMask, simplifyPoly, pcOpClean, pcOpsSig,
   imageQuality, rateQuality, QUALITY_MIN, photoFlags, parseGcpCoords, gcpFromList, writeGcp, gcpCheck, gcpCandidates,
   EXPORT_FORMATS, EXPORT_BASE, exportFormats, exportName, exportPlan
 };

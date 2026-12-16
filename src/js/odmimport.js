@@ -1,7 +1,7 @@
 // MineGeo — jendela utama: menerima hasil Pengolah Foto Udara (ODM) dari jendela foto (proses terpisah).
 // Ortofoto: path GeoTIFF → jalur "Muat orthophoto" biasa (dibaca per tile). DSM/DTM: TIN yang sudah jadi
 // (dihitung di jendela foto) → DTM baru (bisa di-undo). Jendela ini tidak pernah menjalankan ODM.
-import { S, emit, addDTM, checkpoint } from './state.js';
+import { S, emit, addDTM, addLayer, checkpoint } from './state.js';
 import { toast } from './ui.js';
 import { loadOrthoFile } from './actions.js';
 import { numLoc, t as tr, getLang } from './i18n.js';
@@ -37,6 +37,22 @@ async function onImport(d) {
       toast(tr('DTM "{d}" dari ODM: {n} titik, {t} segitiga', { d: dtm.name, n: n.toLocaleString(numLoc()), t: (tris.length / 3).toLocaleString(numLoc()) }), 'ok');
       if (warn) toast(warn, 'warn');
       done(true, tr('DTM "{d}" dimasukkan ke MineGeo', { d: dtm.name }));
+    } else if (d.kind === 'points') {
+      // awan titik (sudah ditipiskan di jendela foto) → layer baru berisi titik STR; nomor string = kelas LAS bila per kelas
+      const xyz = d.xyz, cls = d.cls, n = Math.floor(xyz.length / 3), by = new Map();
+      for (let i = 0; i < n; i++) {
+        const sn = d.byClass && cls ? (cls[i] || 1) : 1;
+        let a = by.get(sn); if (!a) { a = []; by.set(sn, a); }
+        a.push([xyz[3 * i], xyz[3 * i + 1], xyz[3 * i + 2], '']);
+      }
+      if (!n) { done(false, tr('Tidak ada titik untuk dimasukkan')); return; }
+      checkpoint();
+      const ly = addLayer(d.name || tr('Awan titik ODM'), [...by.keys()].sort((a, b) => a - b).map(sn => ({ type: 'points', sn, pts: by.get(sn) })));
+      emit('changed');
+      const warn = crsNote(d.crs);
+      toast(tr('Layer "{l}" dari awan titik ODM: {n} titik{s}', { l: ly.name, n: n.toLocaleString(numLoc()), s: d.step ? ' · ' + tr('grid {g} m', { g: (+d.step).toLocaleString(numLoc()) }) : '' }), 'ok');
+      if (warn) toast(warn, 'warn');
+      done(true, tr('Awan titik "{l}" dimasukkan ke MineGeo ({n} titik)', { l: ly.name, n: n.toLocaleString(numLoc()) }));
     } else done(false, tr('Jenis data tidak dikenal'));
   } catch (e) {
     toast(tr('Gagal memasukkan hasil ODM') + ': ' + (e && e.message || e), 'error');

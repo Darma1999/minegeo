@@ -52,7 +52,7 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
-      - run: pip install pillow
+      - run: pip install pillow numpy
       - run: npm ci
       - run: npm i --no-save playwright@1.63.0
       - run: npm run bundle

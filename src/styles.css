@@ -1397,3 +1397,21 @@ td.st-al { color: #60a5fa; } td.st-na { color: #fb7185; }
 .ws-pinkv .pv { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .ws-pin .muted { margin-top: 5px; }
 .ws-lbl.pin { color: #f9a8d4; border-color: #f472b6; }
+/* sunting awan titik (seleksi persegi / laso) */
+.ws-selsvg { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; z-index: 3; }
+.ws-selsvg polygon { fill: rgba(250,204,21,.12); stroke: #facc15; stroke-width: 1.5; stroke-dasharray: 5 3; }
+.ws-selsvg polygon.add { fill: rgba(74,222,128,.12); stroke: #4ade80; }
+.ws-selsvg polygon.sub { fill: rgba(248,113,113,.12); stroke: #f87171; }
+.ws-pcbar { position: absolute; right: 8px; top: 8px; z-index: 5; display: none; width: 340px; box-sizing: border-box; font-size: 12px; color: #e2e8f0; background: rgba(15,23,42,.92); border: 1px solid #334155; border-radius: 8px; padding: 6px 9px 8px; box-shadow: 0 4px 14px rgba(0,0,0,.4); backdrop-filter: blur(3px); }
+.ws-pcbar.on { display: block; }
+.ws-pch { display: flex; align-items: center; gap: 6px; margin-bottom: 4px; }
+.ws-pch b { flex: 1; color: #fbbf24; }
+.ws-pcr { display: flex; flex-wrap: wrap; gap: 4px; margin: 4px 0; align-items: center; }
+.ws-pcr .seg { border-radius: 6px; }
+.ws-pcr .btn.on { background: color-mix(in srgb, var(--accent) 30%, transparent); border-color: var(--accent); color: var(--text); }
+.ws-pcr .btn.danger:not([disabled]) { border-color: #b91c1c; color: #fca5a5; }
+.ws-pcs { color: #cbd5e1; margin: 3px 0; font-variant-numeric: tabular-nums; }
+.ws-pcs.warn { color: #fbbf24; }
+.ws-pcs.ok { color: #86efac; }
+.ws-pcs.busy { color: #93c5fd; }
+.ws-pchint { margin-top: 5px; font-size: 10.5px; color: #64748b; line-height: 1.35; }

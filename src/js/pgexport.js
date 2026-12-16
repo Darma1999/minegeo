@@ -52,6 +52,7 @@ export async function openExportDialog({ pg, p }) {
     <table class="pg-out pe-tab"><thead><tr><th>${esc(tr('Hasil'))}</th><th>${esc(tr('Sumber'))}</th><th>${esc(tr('Format'))}</th><th>${esc(tr('Nama berkas'))}</th></tr></thead><tbody>${rows}</tbody></table>
     <label class="pr-ck"><input type="checkbox" data-k="side" ${st.side ? 'checked' : ''}> ${esc(tr('World file (.tfw) + .prj untuk GeoTIFF (untuk perangkat lunak lama / CAD)'))}</label>
     <label class="pr-row"><span>${esc(tr('Jarak titik DEM (m)'))}</span><div><input data-k="step" value="${st.step ?? 0}" style="width:80px"> <span class="muted small">${esc(tr('untuk ASCII Grid / XYZ / CSV; 0 = setiap piksel'))}</span></div></label>
+    <label class="pr-row" data-n="pcrow"><span>${esc(tr('Awan titik STR: jarak titik (m)'))}</span><div><input data-k="pcstep" value="${st.pcStep ?? 1}" style="width:80px"> <select data-k="pcagg">${[['min', 'Titik terendah per sel'], ['max', 'Titik tertinggi per sel'], ['mean', 'Rata-rata per sel'], ['center', 'Terdekat ke pusat sel']].map(([v, l]) => opt(v, l, st.pcAgg || 'min')).join('')}</select> <select data-k="pccls">${[['all', 'Semua kelas'], ['ground', 'Tanah saja (kelas 2)'], ['nonground', 'Selain tanah']].map(([v, l]) => opt(v, l, st.pcCls || 'all')).join('')}</select></div></label>
     <label class="pr-ck"><input type="checkbox" data-k="info" ${st.info === false ? '' : 'checked'}> ${esc(tr('Tulis berkas info (sistem koordinat, sistem tinggi, sumber)'))}</label>
     <p class="muted small">${esc(tr('GeoTIFF, LAZ dan PDF disalin apa adanya. Format lain dibuat dengan GDAL / PDAL bawaan ODM.'))}</p>
     <div class="pg-err small" data-n="err"></div>`;
@@ -65,7 +66,7 @@ export async function openExportDialog({ pg, p }) {
       selNow[kind] = { on, src, fmt };
       if (on) items.push({ kind, src: src || 'conv', fmt });
     }
-    return { dir, prefix: q('[data-k="prefix"]').value.trim() || p.name, items, side: q('[data-k="side"]').checked, demStep: Math.max(0, +String(q('[data-k="step"]').value).replace(',', '.') || 0), info: q('[data-k="info"]').checked, sel: selNow };
+    return { dir, prefix: q('[data-k="prefix"]').value.trim() || p.name, items, side: q('[data-k="side"]').checked, demStep: Math.max(0, +String(q('[data-k="step"]').value).replace(',', '.') || 0), pcStep: Math.max(0, +String(q('[data-k="pcstep"]').value).replace(',', '.') || 0), pcAgg: q('[data-k="pcagg"]').value, pcCls: q('[data-k="pccls"]').value, info: q('[data-k="info"]').checked, sel: selNow };
   };
   const upd = () => {
     const o = read();
@@ -75,6 +76,7 @@ export async function openExportDialog({ pg, p }) {
       tr_.querySelector('.pe-name').textContent = s.on ? `${pre}_${OC.EXPORT_BASE[tr_.dataset.kind]}${f ? f.ext : ''}${f && f.op === 'dir' ? '/' : ''}` : '';
       tr_.classList.toggle('pe-off', !s.on);
     }
+    q('[data-n="pcrow"]').style.display = o.items.some(x => x.kind === 'laz' && x.fmt === 'str') ? '' : 'none';
     q('[data-n="err"]').textContent = !dir ? tr('Pilih folder tujuan') : !o.items.length ? tr('Pilih minimal satu hasil untuk diekspor') : '';
   };
   body.addEventListener('input', upd); body.addEventListener('change', upd);
@@ -91,12 +93,12 @@ export async function openExportDialog({ pg, p }) {
   });
   if (!ans) return null;
   const o = read();
-  localStorage.setItem(LS, JSON.stringify({ dir, sel: o.sel, side: o.side, step: o.demStep, info: o.info, prefix: o.prefix, prefixSame: o.prefix === p.name }));
+  localStorage.setItem(LS, JSON.stringify({ dir, sel: o.sel, side: o.side, step: o.demStep, pcStep: o.pcStep, pcAgg: o.pcAgg, pcCls: o.pcCls, info: o.info, prefix: o.prefix, prefixSame: o.prefix === p.name }));
   return runExport(pg, p, o);
 }
 
 async function runExport(pg, p, o) {
-  const call = (overwrite) => pg.exportResults(p.id, { dir: o.dir, prefix: o.prefix, items: o.items, side: o.side, demStep: o.demStep, info: o.info, overwrite });
+  const call = (overwrite) => pg.exportResults(p.id, { dir: o.dir, prefix: o.prefix, items: o.items, side: o.side, demStep: o.demStep, pcStep: o.pcStep, pcAgg: o.pcAgg, pcCls: o.pcCls, info: o.info, overwrite });
   toast(tr('Mengekspor hasil…'), 'info');
   let r = await call(false);
   if (r && r.conflicts) {

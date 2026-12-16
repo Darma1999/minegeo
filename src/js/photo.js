@@ -233,6 +233,7 @@ function outputsView(p) {
     let act = '';
     if (x.kind === 'ortho') act = `<button class="btn primary" data-a="imp-ortho">Masukkan ke MineGeo</button>`;
     else if (x.kind === 'dsm' || x.kind === 'dtm') act = `<button class="btn primary" data-a="imp-dem" data-kind="${x.kind}">Masukkan sebagai DTM</button>`;
+    else if (x.kind === 'laz' || x.kind === 'laz-odm') act = `<button class="btn primary" data-a="imp-pc" data-src="${x.converted ? 'conv' : 'odm'}" title="${esc(tr('Awan titik sebagai titik STR di layer baru (ditipiskan per grid)'))}">${esc(tr('Masukkan ke MineGeo…'))}</button>`;
     else if (x.kind === 'report') act = `<button class="btn" data-a="open" data-path="${esc(x.path)}">Buka</button>`;
     else act = `<button class="btn" data-a="reveal" data-path="${esc(x.path)}">Tampilkan di folder</button>`;
     // hasil langkah MineGeo (CRS hasil / koreksi tinggi) dan hasil asli ODM (WGS84 UTM) dibedakan
@@ -335,6 +336,33 @@ async function importDem(p, kind) {
   busyMsg = ''; renderProj(true);
 }
 
+// awan titik LAZ → ditipiskan (Python ODM) → layer titik STR di jendela utama
+async function importPoints(p, src) {
+  if (busyMsg) return;
+  let st = {}; try { st = JSON.parse(localStorage.getItem('mg-pg-pcimp') || '{}') || {}; } catch { }
+  const o = (v, l, cur) => `<option value="${v}" ${String(cur) === String(v) ? 'selected' : ''}>${esc(tr(l))}</option>`;
+  const body = document.createElement('div'); body.className = 'pr-dlg';
+  body.innerHTML = `<label class="pr-row"><span>${esc(tr('Nama layer'))}</span><div><input data-k="name" value="${esc(tr('Awan titik {p}', { p: p.name }))}" style="width:240px" data-noi18n></div></label>
+    <label class="pr-row"><span>${esc(tr('Jarak titik (grid)'))}</span><div><select data-k="step">${[[0, 'Semua titik (tanpa penipisan)'], [0.25, '0,25 m'], [0.5, '0,5 m'], [1, '1 m'], [2, '2 m'], [5, '5 m'], [10, '10 m']].map(([v, l]) => o(v, l, st.step ?? 1)).join('')}</select></div></label>
+    <label class="pr-row"><span>${esc(tr('Titik per sel'))}</span><div><select data-k="agg">${[['min', 'Titik terendah per sel'], ['max', 'Titik tertinggi per sel'], ['mean', 'Rata-rata per sel'], ['center', 'Terdekat ke pusat sel']].map(([v, l]) => o(v, l, st.agg || 'min')).join('')}</select></div></label>
+    <label class="pr-row"><span>${esc(tr('Kelas titik'))}</span><div><select data-k="cls">${[['all', 'Semua kelas'], ['ground', 'Tanah saja (kelas 2)'], ['nonground', 'Selain tanah']].map(([v, l]) => o(v, l, st.cls || 'all')).join('')}</select></div></label>
+    <label class="pr-ck"><input type="checkbox" data-k="byClass" ${st.byClass === false ? '' : 'checked'}> ${esc(tr('Nomor string = kelas LAS (2 = tanah, 1 = belum diklasifikasi)'))}</label>
+    <p class="muted small">${esc(tr('Maksimal 3 juta titik. Untuk area luas pakai grid 0,5 – 1 m; titik terendah per sel paling cocok untuk permukaan tanah.'))}</p>`;
+  const ok = await message(tr('Masukkan awan titik ke MineGeo'), '', { body, buttons: [{ label: 'Batal', value: null }, { label: 'Masukkan', primary: true, value: 1 }] });
+  if (!ok) return;
+  const q = (k) => body.querySelector(`[data-k="${k}"]`);
+  const v = { step: +q('step').value, agg: q('agg').value, cls: q('cls').value, byClass: q('byClass').checked };
+  try { localStorage.setItem('mg-pg-pcimp', JSON.stringify(v)); } catch { }
+  busyMsg = tr('Menipiskan awan titik…'); renderProj(true);
+  try {
+    const r = await pg.pcImport(p.id, { ...v, src, name: q('name').value.trim() || tr('Awan titik {p}', { p: p.name }), reqId: ++reqN, crs: p.crs || null });
+    if (r && r.tooMany) toast(r.error, 'warn');
+    else if (!r || r.ok === false) throw new Error(r && r.error || 'gagal');
+    else toast(tr('{n} dari {t} titik dikirim ke jendela utama MineGeo', { n: nf(r.n), t: nf(r.total) }), 'ok');
+  } catch (e) { toast(tr('Gagal memasukkan awan titik') + ': ' + (e.message || e), 'error'); }
+  busyMsg = ''; renderProj(true);
+}
+
 // ---------------- aksi ----------------
 async function act(a, el) {
   const p = cur();
@@ -394,6 +422,7 @@ async function act(a, el) {
     case 'export': if (p) { if (['berjalan', 'menyiapkan'].includes(p.status)) { toast(tr('Tunggu pengolahan selesai'), 'warn'); return; } await openExportDialog({ pg, p }); } return;
     case 'imp-ortho': if (p) return importOrtho(p); return;
     case 'imp-dem': if (p) return importDem(p, el.dataset.kind); return;
+    case 'imp-pc': if (p) return importPoints(p, el.dataset.src); return;
   }
 }
 document.addEventListener('click', (e) => {

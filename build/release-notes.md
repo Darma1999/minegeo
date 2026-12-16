@@ -1,3 +1,14 @@
+## MineGeo 6.12.0
+
+- **Sunting awan titik di Pengolah Foto Udara (ODM), seperti seleksi awan titik Agisoft Metashape.** Tab **Model** → *✂ Sunting awan titik*:
+  - Pilih titik dengan **persegi** atau **laso** (seret kiri). **Shift** = tambah ke pilihan, **Ctrl** = kurangi; seret kanan = putar, roda = zoom. Tombol **Atas / Depan / Samping** memudahkan memilih noise yang melayang di atas tanah. Titik terpilih tampil merah.
+  - **Hapus terpilih** (tombol Del), **Potong ke pilihan** (hapus semua di luar pilihan), **Batal pilih** (Esc), **Urungkan** (Ctrl+Z). Daftar suntingan tersimpan di proyek.
+  - **Terapkan ke awan titik:** titik yang sama dihapus dari awan titik LAZ ODM (semua titik, bukan hanya yang tampil); awan titik asli disimpan sebagai cadangan. **Bangun ulang DSM/DTM:** ODM mengulang mulai tahap DEM memakai awan titik yang sudah bersih, jadi noise hilang dari DSM, DTM dan ortofoto. **Kembalikan asli** kapan saja.
+  - Catatan: *Proses ulang dari awal* membuat awan titik baru — suntingan perlu diterapkan lagi (aplikasi mengingatkan).
+- **Awan titik ke MineGeo sebagai titik STR.** Baris *Awan titik (LAZ)* di kartu Hasil → **Masukkan ke MineGeo…**: jarak grid (semua titik, 0,25 – 10 m), titik per sel (terendah / tertinggi / rata-rata / terdekat ke pusat sel), kelas (semua / tanah / selain tanah); nomor string = kelas LAS. Masuk sebagai layer titik baru (bisa di-undo).
+- **Ekspor awan titik sebagai Surpac STR** (*Ekspor hasil…* → Awan titik → *Surpac STR titik*), dengan pengaturan penipisan yang sama.
+- **Kartu identifikasi titik ditata ulang:** ringkas dan tidak meluber — ketinggian titik (sistem tinggi), Z DSM / DTM / tinggi objek, koordinat (E, N, lintang, bujur) dan sistem tinggi (h, N, H).
+
 ## MineGeo 6.11.0
 
 - **Penanda GCP seperti Agisoft Metashape** (tab Foto di ruang kerja ODM):

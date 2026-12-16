@@ -103,18 +103,61 @@ def coords(proj):
     os.makedirs(os.path.join(proj, 'odm_georeferencing'), exist_ok=True)
     with open(os.path.join(proj, 'odm_georeferencing', 'coords.txt'), 'w') as f: f.write('WGS84 UTM 51S\n%d %d\n' % OFFSET)
 
+NOISE = (50.0, 20.0, 300)   # gumpalan noise (e, n ENU, jumlah titik) 15–20 m di atas tanah — untuk uji sunting awan titik
+def cloud():
+    # titik awan rapat (ENU e, n, z UTM, warna, kelas LAS): 30000 titik tanah + gumpalan noise; selalu sama (benih tetap)
+    import random
+    r = random.Random(3); out = []
+    for k in range(30000):
+        e, nn = r.uniform(-20, 80), r.uniform(-15, 55)
+        out.append((e, nn, 100 + hz(e, nn), ground(e, nn, k), 2))
+    for k in range(NOISE[2]):
+        e, nn = NOISE[0] + r.uniform(-1, 1), NOISE[1] + r.uniform(-1, 1)
+        out.append((e, nn, 100 + hz(e, nn) + r.uniform(15, 20), (230, 40, 200), 1))
+    return out
+
 def dense(proj):
     # awan titik rapat (PLY biner, sistem UTM - offset seperti ODM 3.x)
-    import random
-    r = random.Random(3); n = 30000; rows = []
-    for k in range(n):
-        e, nn = r.uniform(-20, 80), r.uniform(-15, 55)
-        c = ground(e, nn, k)
-        rows.append(struct.pack('<fffBBB', UTM_REF[0] + e - OFFSET[0], UTM_REF[1] + nn - OFFSET[1], 100 + hz(e, nn), *c))
+    pts = cloud(); n = len(pts); rows = []
+    for e, nn, z, c, _ in pts:
+        rows.append(struct.pack('<fffBBB', UTM_REF[0] + e - OFFSET[0], UTM_REF[1] + nn - OFFSET[1], z, *c))
     os.makedirs(os.path.join(proj, 'odm_filterpoints'), exist_ok=True)
     head = ('ply\nformat binary_little_endian 1.0\nelement vertex %d\nproperty float x\nproperty float y\nproperty float z\n'
             'property uchar red\nproperty uchar green\nproperty uchar blue\nend_header\n' % n).encode()
     with open(os.path.join(proj, 'odm_filterpoints', 'point_cloud.ply'), 'wb') as f: f.write(head + b''.join(rows))
+
+LAZ = ('odm_georeferencing', 'odm_georeferenced_model.laz')
+def write_las(proj):
+    # seperti ODM: odm_georeferenced_model.laz (UTM mutlak). Tiruan menulis LAS 1.2 format 3 TANPA kompresi (isi berkas
+    # tetap LAS; MineGeo membaca keduanya) — jadi uji tidak butuh PDAL
+    pts = cloud(); n = len(pts); sc = 0.001
+    X = [UTM_REF[0] + p[0] for p in pts]; Y = [UTM_REF[1] + p[1] for p in pts]; Z = [p[2] for p in pts]
+    ox, oy, oz = math.floor(min(X)), math.floor(min(Y)), 0.0
+    h = bytearray(227)
+    h[0:4] = b'LASF'; h[24] = 1; h[25] = 2
+    h[26:58] = b'MineGeo fake ODM'.ljust(32, b'\0'); h[58:90] = b'fake run.py'.ljust(32, b'\0')
+    struct.pack_into('<HHHIIBHI', h, 90, 1, 2026, 227, 227, 0, 3, 34, n)
+    struct.pack_into('<5I', h, 111, n, 0, 0, 0, 0)
+    struct.pack_into('<3d3d6d', h, 131, sc, sc, sc, ox, oy, oz, max(X), min(X), max(Y), min(Y), max(Z), min(Z))
+    rec = bytearray()
+    for (e, nn, z, c, cl), x, y in zip(pts, X, Y):
+        rec += struct.pack('<iiiHBBbBHdHHH', round((x - ox) / sc), round((y - oy) / sc), round((z - oz) / sc), 100, 9, cl, 0, 0, 1, 0.0, c[0] * 257, c[1] * 257, c[2] * 257)
+    os.makedirs(os.path.join(proj, LAZ[0]), exist_ok=True)
+    with open(os.path.join(proj, *LAZ), 'wb') as f: f.write(bytes(h) + bytes(rec))
+def read_las(proj):
+    # titik (x, y, z) LAS tanpa kompresi — dari berkas yang mungkin sudah disunting MineGeo
+    p = os.path.join(proj, *LAZ)
+    if not os.path.isfile(p): return []
+    b = open(p, 'rb').read()
+    if b[:4] != b'LASF': return []
+    off, = struct.unpack_from('<I', b, 96); fmt = b[104] & 0x3f; rl, n = struct.unpack_from('<HI', b, 105)
+    if b[25] >= 4 and len(b) >= 255: n = struct.unpack_from('<Q', b, 247)[0] or n
+    s = struct.unpack_from('<3d', b, 131); o = struct.unpack_from('<3d', b, 155)
+    out = []
+    for k in range(n):
+        xi, yi, zi = struct.unpack_from('<iii', b, off + k * rl)
+        out.append((xi * s[0] + o[0], yi * s[1] + o[1], zi * s[2] + o[2]))
+    return out
 
 def outputs(proj, args):
     W, H, px = 240, 180, 0.5
@@ -125,8 +168,13 @@ def outputs(proj, args):
         for c in range(W):
             x, y = x0 + (c + 0.5) * px, y0 - (r + 0.5) * px
             dsm.append(nd if (c < 3 or (r > 170 and c > 220)) else zf(x, y))
+    dtm = [v if v == nd else v - 1 for v in dsm]
+    # seperti DSM ODM: titik awan LAZ yang jauh di atas tanah (noise) menjadi paku di DSM; DTM (tanah) tidak
+    for x, y, z in read_las(proj):
+        c, r = int((x - x0) / px), int((y0 - y) / px)
+        if 0 <= c < W and 0 <= r < H and dsm[r * W + c] != nd and z > zf(x, y) + 5: dsm[r * W + c] = max(dsm[r * W + c], z)
     if '--dsm' in args: tiff(os.path.join(proj, 'odm_dem', 'dsm.tif'), W, H, 1, 'f', dsm, (x0, px, y0, -px), nd)
-    if '--dtm' in args: tiff(os.path.join(proj, 'odm_dem', 'dtm.tif'), W, H, 1, 'f', [v if v == nd else v - 1 for v in dsm], (x0, px, y0, -px), nd)
+    if '--dtm' in args: tiff(os.path.join(proj, 'odm_dem', 'dtm.tif'), W, H, 1, 'f', dtm, (x0, px, y0, -px), nd)
     rgba = []
     for r in range(H):
         for c in range(W): rgba += list(ground(-30 + (c + 0.5) * px, 65 - (r + 0.5) * px, r * W + c)) + [255]
@@ -147,8 +195,10 @@ def main():
     imgs = [f for f in os.listdir(os.path.join(proj, 'images')) if f.lower().endswith(('.jpg', '.jpeg', '.tif'))]
     log('INFO', 'Found %d usable images' % len(imgs))
     if len(imgs) < 2: log('ERROR', 'Not enough supported images in images'); return 1
-    if '--rerun-all' in a:
-        for s in STAGES:
+    rr = STAGES[STAGES.index(a[a.index('--rerun-from') + 1]):] if '--rerun-from' in a else []
+    if rr: log('INFO', 'Rerunning from: %s' % rr[0])
+    if '--rerun-all' in a or rr:
+        for s in (rr or STAGES):
             try: os.remove(os.path.join(proj, '.%s.done' % s))
             except OSError: pass
     stages = [s for s in STAGES if not (s == 'openmvs' and '--fast-orthophoto' in a)]
@@ -184,6 +234,7 @@ def main():
             if '--force-gps' in a: log('INFO', 'Forcing GPS (bundle_use_gps)')
         if s == 'opensfm': opensfm(proj)
         if s == 'odm_filterpoints': dense(proj)
+        if s == 'odm_georeferencing': write_las(proj)
         if s == 'odm_orthophoto': outputs(proj, a)
         if s == 'odm_report':
             os.makedirs(os.path.join(proj, 'odm_report'), exist_ok=True)

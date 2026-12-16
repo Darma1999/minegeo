@@ -2449,7 +2449,7 @@ sec('60. Ekspor hasil ODM ke folder pilihan: rencana berkas (sumber hasil MineGe
   const p2 = OC.exportPlan(outs.slice(0, 2), { dir: '/x', items: [{ kind: 'laz' }, { kind: 'dsm', fmt: 'zzz' }] });
   checkTrue('Hasil yang belum ada → pesan; format tak dikenal → format pertama (GeoTIFF); awalan kosong → "hasil"', p2.errors.length === 1 && /laz/.test(p2.errors[0]) && p2.ops[0].fmt === 'tif' && p2.ops[0].dst === '/x/hasil_dsm.tif');
   checkTrue('Tanpa pilihan → pesan "Pilih minimal satu hasil"', /Pilih minimal satu/.test(OC.exportPlan(outs, { dir: '/x', items: [] }).errors[0]));
-  checkTrue('Daftar format: ortofoto GeoTIFF / JPEG / KMZ, DEM GeoTIFF / ASC / XYZ / CSV, awan titik LAZ / LAS / XYZ / CSV', OC.exportFormats('ortho').map(f => f.fmt).join() === 'tif,jpg,kmz' && OC.exportFormats('dtm').map(f => f.fmt).join() === 'tif,asc,xyz,csv' && OC.exportFormats('laz').map(f => f.fmt).join() === 'laz,las,xyz,csv');
+  checkTrue('Daftar format: ortofoto GeoTIFF / JPEG / KMZ, DEM GeoTIFF / ASC / XYZ / CSV, awan titik LAZ / LAS / XYZ / CSV / STR', OC.exportFormats('ortho').map(f => f.fmt).join() === 'tif,jpg,kmz' && OC.exportFormats('dtm').map(f => f.fmt).join() === 'tif,asc,xyz,csv' && OC.exportFormats('laz').map(f => f.fmt).join() === 'laz,las,xyz,csv,str');
 }
 
 sec('61. Penanda GCP ala Metashape: kebalikan distorsi lensa, sinar piksel, triangulasi + galat reproyeksi, kamera EXIF (gimbal DJI) sebelum penyelarasan');
@@ -2512,6 +2512,160 @@ sec('61. Penanda GCP ala Metashape: kebalikan distorsi lensa, sinar piksel, tria
   const tr = pe([20, 30, 0], ex({ yaw: 15, pitch: -90 })), er = pe([20, 30, 0], OC.exifCamera({ c: [1.4, -1.4, 100], yaw: 17, pitch: -90, w: Wd, h: Hd, f35 }));
   const dpx = Math.hypot(tr[0] - er[0], tr[1] - er[1]);
   checkTrue(`Perkiraan EXIF dengan GPS meleset 2 m & arah 2°: bergeser ${dpx.toFixed(0)} px (< 6 % lebar foto) → tanda GCP tetap terlihat di sekitar lingkaran perkiraan`, dpx < 0.06 * Wd && tr[2]);
+}
+
+sec('62. Sunting awan titik ala Metashape (seleksi persegi / laso di layar, tambah / kurang, hapus / potong) + minegeo_pc.py (LAS, ENU, penipisan, STR) = rumus JS');
+{
+  const OC = createRequire(import.meta.url)('../photogram/odmcore.js');
+  const { spawnSync } = await import('child_process');
+  // kamera perspektif tegak ke bawah di ketinggian H (fov 60°, aspek 1): proyeksi × tampilan, kolom-utama seperti three.js
+  const H = 100, fov = 60 * Math.PI / 180, f = 1 / Math.tan(fov / 2), nr = 0.1, fr = 1e6;
+  const persp = (ex, ey, ez) => {
+    // tampilan: kamera di (ex, ey, ez) menghadap −Z, atas = +Y → V = translasi −e (rotasi identitas)
+    const V = [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, -ex, -ey, -ez, 1];
+    const P = [f, 0, 0, 0, 0, f, 0, 0, 0, 0, -(fr + nr) / (fr - nr), -1, 0, 0, -2 * fr * nr / (fr - nr), 0];
+    const M = new Array(16).fill(0);
+    for (let c = 0; c < 4; c++) for (let r = 0; r < 4; r++) for (let k = 0; k < 4; k++) M[c * 4 + r] += P[k * 4 + r] * V[c * 4 + k];
+    return M;
+  };
+  const m = persp(0, 0, H);
+  let s = 5; const rnd = () => (s = (s * 16807) % 2147483647) / 2147483647;
+  const n = 20000, P = new Float64Array(n * 3);
+  for (let i = 0; i < n; i++) { P[3 * i] = (rnd() - 0.5) * 160; P[3 * i + 1] = (rnd() - 0.5) * 160; P[3 * i + 2] = (rnd() - 0.5) * 30; }
+  // persegi NDC [-0.5, 0.5]² ⇔ |x|, |y| ≤ 0.5·(H − z)/f (titik pada ketinggian z)
+  const rect = (x0, y0, x1, y1, mode = 'add') => ({ m, poly: [[x0, y0], [x1, y0], [x1, y1], [x0, y1]], mode });
+  const r1 = OC.pcShapeIn(P, rect(-0.5, -0.5, 0.5, 0.5));
+  let bad = 0, cnt = 0;
+  for (let i = 0; i < n; i++) { const L = 0.5 * (H - P[3 * i + 2]) / f, e = Math.abs(P[3 * i]) <= L && Math.abs(P[3 * i + 1]) <= L; if (e !== !!r1[i]) bad++; if (e) cnt++; }
+  checkTrue(`Seleksi persegi di layar = titik di dalam kerucut pandang persegi itu (seluruh kedalaman), ${cnt} dari ${n} titik`, bad === 0 && cnt > 1000, `${bad} beda`);
+  // titik di belakang kamera tidak pernah terpilih
+  const B = Float64Array.from([0, 0, H + 5, 1, 1, H + 50]);
+  checkTrue('Titik di belakang kamera tidak terpilih', [...OC.pcShapeIn(B, rect(-1, -1, 1, 1))].every(v => v === 0));
+  // laso segitiga; tambah (Shift) & kurangi (Ctrl)
+  const tri = { m, poly: [[-0.6, -0.6], [0.6, -0.6], [0, 0.6]], mode: 'add' };
+  const tIn = OC.pcShapeIn(P, tri);
+  let bt = 0;
+  for (let i = 0; i < n; i++) {
+    const w = (H - P[3 * i + 2]), u = f * P[3 * i] / w, v = f * P[3 * i + 1] / w;
+    const e = v >= -0.6 && v <= 0.6 && Math.abs(u) <= 0.6 * (0.6 - v) / 1.2;
+    if (Math.abs(Math.abs(u) - 0.6 * (0.6 - v) / 1.2) > 1e-9 && e !== !!tIn[i]) bt++;
+  }
+  checkTrue('Seleksi laso (poligon) = uji titik-dalam-poligon di layar', bt === 0, `${bt} beda`);
+  const comp = OC.pcSelMask(P, [rect(-0.5, -0.5, 0.5, 0.5), rect(0, 0, 0.3, 0.3, 'sub'), rect(0.6, 0.6, 0.8, 0.8)]);
+  const a = OC.pcShapeIn(P, rect(-0.5, -0.5, 0.5, 0.5)), b = OC.pcShapeIn(P, rect(0, 0, 0.3, 0.3)), c = OC.pcShapeIn(P, rect(0.6, 0.6, 0.8, 0.8));
+  checkTrue('Gabungan seleksi berurutan: tambah, kurangi (lubang), tambah lagi', [...comp].every((v, i) => v === ((a[i] && !b[i]) || c[i] ? 1 : 0)));
+  const ops = [{ t: 'del', sh: [rect(-0.2, -0.2, 0.2, 0.2)] }, { t: 'crop', sh: [rect(-0.9, -0.9, 0.9, 0.9)] }];
+  const d1 = OC.pcDelMask(P, ops), d2 = OC.pcDelMask(P, [...ops].reverse());
+  const inn = OC.pcShapeIn(P, rect(-0.2, -0.2, 0.2, 0.2)), crop = OC.pcShapeIn(P, rect(-0.9, -0.9, 0.9, 0.9));
+  checkTrue('Hapus terpilih + potong (simpan terpilih saja): hasil = gabungan, tidak bergantung urutan', [...d1].every((v, i) => v === d2[i] && v === (inn[i] || !crop[i] ? 1 : 0)));
+  // laso disederhanakan ≤ 200 titik tanpa mengubah bentuk berarti
+  const circ = Array.from({ length: 3000 }, (_, i) => [0.5 * Math.cos(i / 3000 * 2 * Math.PI) + 1e-4 * Math.sin(i * 7), 0.5 * Math.sin(i / 3000 * 2 * Math.PI)]);
+  const sp = OC.simplifyPoly(circ, 200), area = (q) => Math.abs(q.reduce((acc, p, i) => { const r = q[(i + 1) % q.length]; return acc + p[0] * r[1] - r[0] * p[1]; }, 0)) / 2;
+  check('Laso 3000 titik disederhanakan ≤ 200 titik (luas berubah < 0,5 %)', 0, Math.abs(area(sp) / area(circ) - 1) * 100, 0.5, '%');
+  checkTrue('… jumlah titik laso sesudah disederhanakan ≤ 200', sp.length <= 200 && sp.length >= 20, String(sp.length));
+  // laso yang kembali tepat ke titik awal (seret mouse melingkar) tetap poligon utuh — dulu menjadi 2 titik (tali busur nol)
+  const sqL = [[0, 0], [0.1, 0], [0.2, 0], [0.2, 0.1], [0.2, 0.2], [0.1, 0.2], [0, 0.2], [0, 0.1], [0, 0]], spL = OC.simplifyPoly(sqL);
+  checkTrue('Laso tertutup (titik akhir = awal) disederhanakan menjadi persegi 4 sudut, luas tetap', spL.length === 4 && Math.abs(area(spL) - 0.04) < 1e-12, JSON.stringify(spL));
+  // rekaman operasi: dibersihkan dua kali tetap sama (tanda tangan stabil → status "sudah diterapkan" benar)
+  const opL = { t: 'del', sh: [{ m: Array.from({ length: 16 }, (_, i) => (i % 5 ? 0 : 1) + i * 1e-3), poly: circ, mode: 'add' }] };
+  const c1 = OC.pcOpClean(opL), c2 = OC.pcOpClean(JSON.parse(JSON.stringify(c1)));
+  checkTrue('Operasi sunting dibersihkan dua kali tidak berubah; tanda tangan sama, kosong = ""', JSON.stringify(c1) === JSON.stringify(c2) && OC.pcOpsSig([opL]) === OC.pcOpsSig([c2]) && OC.pcOpsSig([]) === '' && OC.pcOpsSig([opL]) !== OC.pcOpsSig([opL, c1]), OC.pcOpsSig([opL]));
+  checkTrue('Operasi rusak (matriks bukan 16 angka / poligon < 3 titik) dibuang', OC.pcOpClean({ t: 'crop', sh: [{ m: [1, 2], poly: circ }, { m: opL.sh[0].m, poly: [[0, 0], [1, 1]] }] }).sh.length === 0);
+
+  // ---- minegeo_pc.py: LAS sintetis (UTM 50N dekat proyek pengguna) → hapus dengan rumus yang sama → bandingkan titik per titik ----
+  const py = spawnSync('python3', ['-c', 'import numpy'], { encoding: 'utf8' });
+  if (py.status !== 0) console.log('INFO sec 62: python3 + numpy tidak ada — uji minegeo_pc.py dilewati');
+  else {
+    const os = await import('os');
+    const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'mg-pc-'));
+    const zone = 50, ref = { lat: 2.2143, lon: 117.3816, alt: 160 };
+    // ref di UTM
+    const E0 = 542431.5, N0 = 244757.2;
+    const N = 6000, U = new Float64Array(N * 3), cls = new Uint8Array(N), rgb = new Uint16Array(N * 3);
+    for (let i = 0; i < N; i++) { U[3 * i] = E0 + (rnd() - 0.5) * 300; U[3 * i + 1] = N0 + (rnd() - 0.5) * 300; U[3 * i + 2] = 100 + (rnd() - 0.5) * 40; cls[i] = rnd() < 0.6 ? 2 : 1; for (let k = 0; k < 3; k++) rgb[3 * i + k] = Math.floor(rnd() * 65535); }
+    // LAS writer (uji): versi 1.2 format 3 atau 1.4 format 7 (+ EVLR)
+    const writeLas = (file, minor, fmt) => {
+      const hs = minor >= 4 ? 375 : 227, rlen = fmt === 3 ? 34 : 36, sc = 0.001, of = [E0, N0, 0];
+      const vlr = Buffer.alloc(54 + 8); vlr.writeUInt16LE(0, 0); vlr.write('MineGeoUji', 2); vlr.writeUInt16LE(1, 18); vlr.writeUInt16LE(8, 20); vlr.write('vlr uji', 22); vlr.write('VLR-DATA', 54);
+      const off = hs + vlr.length, b = Buffer.alloc(off + N * rlen + (minor >= 4 ? 60 + 4 : 0));
+      b.write('LASF', 0); b[24] = 1; b[25] = minor; b.writeUInt16LE(hs, 94); b.writeUInt32LE(off, 96); b.writeUInt32LE(1, 100); b[104] = fmt; b.writeUInt16LE(rlen, 105);
+      b.writeUInt32LE(fmt < 6 ? N : 0, 107);
+      b.writeDoubleLE(sc, 131); b.writeDoubleLE(sc, 139); b.writeDoubleLE(sc, 147); b.writeDoubleLE(of[0], 155); b.writeDoubleLE(of[1], 163); b.writeDoubleLE(of[2], 171);
+      vlr.copy(b, hs);
+      for (let i = 0; i < N; i++) {
+        const o = off + i * rlen;
+        for (let k = 0; k < 3; k++) b.writeInt32LE(Math.round((U[3 * i + k] - of[k]) / sc), o + 4 * k);
+        b[o + 14] = 1 | (1 << (fmt < 6 ? 3 : 4));
+        if (fmt < 6) b[o + 15] = cls[i]; else b[o + 16] = cls[i];
+        const ro = fmt === 3 ? 28 : 30;
+        for (let k = 0; k < 3; k++) b.writeUInt16LE(rgb[3 * i + k], o + ro + 2 * k);
+      }
+      if (minor >= 4) { b.writeBigUInt64LE(BigInt(off + N * rlen), 235); b.writeUInt32LE(1, 243); b.writeBigUInt64LE(BigInt(N), 247); b.write('EVLR-UJI-DATA', off + N * rlen + 2); }
+      fs.writeFileSync(file, b);
+      // koordinat terkuantisasi (seperti dibaca kembali)
+      return Float64Array.from(U, (v, j) => Math.round((v - of[j % 3]) / sc) * sc + of[j % 3]);
+    };
+    const enuOf = (Q) => { const R = new Float64Array(Q.length); for (let i = 0; i < Q.length; i += 3) { const [la, lo] = IO.utmToLatLon(Q[i], Q[i + 1], zone, false); const e = OC.llaToEnu(la, lo, 0, ref); R[i] = e[0]; R[i + 1] = e[1]; R[i + 2] = e[2] + Q[i + 2]; } return R; };
+    const runPy = (cfg) => { const cf = path.join(tmp, 'cfg.json'); cfg.result = path.join(tmp, 'res.json'); cfg.tmpdir = tmp; fs.writeFileSync(cf, JSON.stringify(cfg)); const r = spawnSync('python3', ['-I', path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'photogram', 'minegeo_pc.py'), cf], { encoding: 'utf8' }); try { return JSON.parse(fs.readFileSync(cfg.result, 'utf8')); } catch { return { ok: false, errors: [r.stderr || r.stdout] }; } };
+    const readLas = (file) => { const b = fs.readFileSync(file), off = b.readUInt32LE(96), rlen = b.readUInt16LE(105), minor = b[25]; const n = minor >= 4 ? Number(b.readBigUInt64LE(247)) : b.readUInt32LE(107); const sc = [b.readDoubleLE(131), b.readDoubleLE(139), b.readDoubleLE(147)], of = [b.readDoubleLE(155), b.readDoubleLE(163), b.readDoubleLE(171)]; const pts = []; for (let i = 0; i < n; i++) pts.push([0, 1, 2].map(k => b.readInt32LE(off + i * rlen + 4 * k) * sc[k] + of[k])); return { b, n, pts, off, rlen, minor }; };
+    // kamera miring (tampilan bebas dari tampilan Model 3D): di atas ref, condong — tetap memakai m pada ENU
+    const ENU = enuOf(U);
+    const cx = ENU.reduce((acc, v, i) => i % 3 === 0 ? acc + v : acc, 0) / N, cy = ENU.reduce((acc, v, i) => i % 3 === 1 ? acc + v : acc, 0) / N;
+    const m2 = persp(cx, cy, 260);
+    const opsP = [{ t: 'del', sh: [{ m: m2, poly: [[-0.3, -0.2], [0.25, -0.35], [0.4, 0.3], [-0.1, 0.45]], mode: 'add' }, { m: m2, poly: [[-0.05, -0.05], [0.05, -0.05], [0.05, 0.05], [-0.05, 0.05]], mode: 'sub' }] }, { t: 'crop', sh: [{ m: m2, poly: [[-0.95, -0.95], [0.9, -0.95], [0.9, 0.9], [-0.95, 0.9]], mode: 'add' }] }].map(OC.pcOpClean);
+    for (const [minor, fmt] of [[2, 3], [4, 7]]) {
+      const las = path.join(tmp, `uji-${minor}.laz`), bak = las.replace(/\.laz$/, '.asli.laz');
+      const Q = writeLas(las, minor, fmt);
+      const del = OC.pcDelMask(enuOf(Q), opsP), kept = new Set();
+      for (let i = 0; i < N; i++) if (!del[i]) kept.add(Array.from(Q.slice(3 * i, 3 * i + 3), v => v.toFixed(3)).join(","));
+      const r = runPy({ mode: 'edit', laz: las, backup: bak, ops: opsP, zone, south: false, ref });
+      const L = readLas(las), got = new Set(L.pts.map(p => p.map(v => v.toFixed(3)).join(',')));
+      const same = r.ok && L.n === kept.size && [...got].every(k => kept.has(k));
+      checkTrue(`LAS 1.${minor} format ${fmt}: minegeo_pc.py menghapus titik yang sama persis dengan rumus JS (${r.deleted} dari ${N} dihapus)`, same && r.deleted === N - kept.size && r.deleted > 300, JSON.stringify(r).slice(0, 200));
+      // header: jumlah, batas, VLR & EVLR utuh, rekaman titik utuh (kelas, warna)
+      const bx = L.b.readDoubleLE(179), mnx = L.b.readDoubleLE(187), xs = L.pts.map(p => p[0]);
+      const vlrOk = L.b.toString('latin1', L.off - 8, L.off) === 'VLR-DATA' && (minor < 4 || L.b.toString('latin1', Number(L.b.readBigUInt64LE(235)) + 2, Number(L.b.readBigUInt64LE(235)) + 15) === 'EVLR-UJI-DATA');
+      const src = fs.readFileSync(bak), recOk = (() => { const bo = src.readUInt32LE(96); const idx = new Map(); for (let i = 0; i < N; i++) idx.set(src.subarray(bo + i * L.rlen, bo + i * L.rlen + 12).toString('hex'), i); for (let j = 0; j < L.n; j++) { const rec = L.b.subarray(L.off + j * L.rlen, L.off + (j + 1) * L.rlen), i = idx.get(rec.subarray(0, 12).toString('hex')); if (i == null || !rec.equals(src.subarray(bo + i * L.rlen, bo + (i + 1) * L.rlen))) return false; } return true; })();
+      checkTrue(`… LAS 1.${minor}: jumlah & batas header diperbarui, VLR${minor >= 4 ? ' + EVLR' : ''} dan isi rekaman (kelas, warna) utuh, cadangan asli tersimpan`, Math.abs(bx - Math.max(...xs)) < 1e-9 && Math.abs(mnx - Math.min(...xs)) < 1e-9 && vlrOk && recOk && fs.statSync(bak).size === fs.statSync(las).size + (N - L.n) * L.rlen);
+      // menerapkan ulang selalu dari cadangan asli (operasi bertambah / dikurangi tidak menumpuk); tanpa operasi = kembali asli
+      const r2 = runPy({ mode: 'edit', laz: las, backup: bak, ops: opsP.slice(1), zone, south: false, ref });
+      const r3 = runPy({ mode: 'edit', laz: las, backup: bak, ops: [], zone, south: false, ref });
+      checkTrue(`… LAS 1.${minor}: terapkan ulang dari cadangan asli; tanpa operasi = awan titik asli kembali (berkas identik)`, r2.ok && r2.total === N && r3.ok && r3.restored && fs.readFileSync(las).equals(fs.readFileSync(bak)), JSON.stringify([r2, r3]).slice(0, 200));
+    }
+    // penipisan grid: terendah / tertinggi / rata-rata / terdekat pusat (pembanding JS), filter kelas tanah
+    const las = path.join(tmp, 'uji-2.laz'), Q = Float64Array.from(readLas(las).pts.flat());
+    const ref1 = (step, agg, which) => {
+      const xs = [], ys = []; for (let i = 0; i < N; i++) { xs.push(Q[3 * i]); ys.push(Q[3 * i + 1]); }
+      const x0 = Math.floor(Math.min(...xs) / step) * step, y0 = Math.floor(Math.min(...ys) / step) * step, G = new Map();
+      for (let i = 0; i < N; i++) {
+        if (which === 'ground' && cls[i] !== 2) continue;
+        const ix = Math.floor((Q[3 * i] - x0) / step), iy = Math.floor((Q[3 * i + 1] - y0) / step), k = iy + ',' + ix;
+        if (!G.has(k)) G.set(k, []); G.get(k).push(i);
+      }
+      const out = [];
+      for (const [k, L] of G) {
+        const [iy, ix] = k.split(',').map(Number);
+        if (agg === 'mean') { out.push([0, 1, 2].map(c => L.reduce((acc, i) => acc + Q[3 * i + c], 0) / L.length)); continue; }
+        const key = (i) => agg === 'min' ? Q[3 * i + 2] : agg === 'max' ? -Q[3 * i + 2] : (Q[3 * i] - (x0 + (ix + 0.5) * step)) ** 2 + (Q[3 * i + 1] - (y0 + (iy + 0.5) * step)) ** 2;
+        const i = L.reduce((b, i) => key(i) < key(b) ? i : b, L[0]); out.push([Q[3 * i], Q[3 * i + 1], Q[3 * i + 2]]);
+      }
+      return out;
+    };
+    for (const [step, agg, which] of [[10, 'min', 'all'], [10, 'max', 'all'], [7.5, 'mean', 'all'], [10, 'center', 'ground']]) {
+      const out = path.join(tmp, 'p.bin'), r = runPy({ mode: 'points', src: las, out, step, agg, cls: which });
+      const b = fs.readFileSync(out), n = r.n, got = []; for (let i = 0; i < n; i++) got.push([0, 1, 2].map(k => b.readDoubleLE((3 * i + k) * 8)));
+      const exp = ref1(step, agg, which), key = (p) => p.map(v => v.toFixed(4)).join(','), es = new Set(exp.map(key));
+      checkTrue(`Penipisan grid ${step} m, ${agg}${which === 'ground' ? ', tanah saja' : ''}: ${n} titik = pembanding JS`, r.ok && n === exp.length && got.every(p => es.has(key(p))) && (which !== 'ground' || [...b.subarray(n * 24, n * 25)].every(c => c === 2)), JSON.stringify(r).slice(0, 160));
+    }
+    const rs = runPy({ mode: 'str', src: las, dst: path.join(tmp, 'awan.str'), step: 10, agg: 'min', cls: 'all', title: 'Uji', byClass: true });
+    const st = fs.readFileSync(path.join(tmp, 'awan.str'), 'utf8'), parsed = IO.parseSTR ? IO.parseSTR(st, 'awan') : null;
+    const its = parsed.layers[0].items, np = its.reduce((acc, it) => acc + (it.type === 'points' ? it.pts.length : 0), 0);
+    const exS = new Set(ref1(10, 'min', 'all').map(p => p.map(v => v.toFixed(3)).join(','))), ptsOk = its.every(it => it.type === 'points' && [1, 2].includes(it.sn) && it.pts.every(p => exS.has([p[0], p[1], p[2]].map(v => v.toFixed(3)).join(','))));
+    checkTrue('Ekspor STR Surpac: string titik (nomor string = kelas LAS, Y X Z), terbaca lagi oleh pembaca STR MineGeo', rs.ok && np === rs.n && ptsOk && /^Uji,/.test(st) && /0, 0\.000, 0\.000, 0\.000, END\r\n$/.test(st), `${np} / ${rs.n}`);
+    const big = runPy({ mode: 'points', src: las, out: path.join(tmp, 'p2.bin'), step: 0, agg: 'min', cls: 'all', max: 1000 });
+    checkTrue('Batas jumlah titik untuk jendela utama: ditolak bila lebih (tanpa berkas)', big.ok && big.tooMany && big.n === N && !fs.existsSync(path.join(tmp, 'p2.bin')));
+    fs.rmSync(tmp, { recursive: true, force: true });
+  }
 }
 
 const pass = R.filter(r => r.ok).length;
