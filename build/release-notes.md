@@ -1,3 +1,8 @@
+## MineGeo 6.10.1
+
+- **Pembaruan in-app terpasang di folder yang benar.** Bila MineGeo dipasang di folder selain bawaan (mis. `D:\Aplikasi\MineGeo`) atau dijalankan dari salinan sisa pembaruan gagal versi lama (`C:\Program`), installer dulu mengabaikan folder tujuan dan memasang ke `AppData\Local\Programs\MineGeo`, lalu pembaruan dibatalkan dengan pesan "versi terpasang (…) bukan …". Sekarang pembaruan selalu terpasang di folder tempat MineGeo berjalan — juga saat memperbarui dari versi lama.
+- Semua fitur 6.10.0 (pengaturan referensi CRS & geoid ODM, ekspor hasil ke folder pilihan, installer lebih andal) ikut di versi ini.
+
 ## MineGeo 6.10.0
 
 - **Pengaturan referensi di Pengolah Foto Udara (ODM), seperti *Reference Settings* di Agisoft Metashape.** Tab Referensi → *⚙ Pengaturan referensi…*:
