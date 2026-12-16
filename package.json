@@ -13,7 +13,7 @@
   "scripts": {
     "bundle": "esbuild src/js/app.js --bundle --format=iife --target=chrome120 --outfile=src/dist/app.bundle.js --minify --sourcemap --loader:.wasm=binary --external:node:module && esbuild src/js/overlay.js --bundle --format=iife --target=chrome120 --outfile=src/dist/overlay.bundle.js --minify --sourcemap && esbuild src/js/photo.js --bundle --format=iife --target=chrome120 --outfile=src/dist/photo.bundle.js --minify --sourcemap",
     "start": "npm run bundle && electron .",
-    "dist": "npm run bundle && electron-builder --win nsis --x64 --publish never",
+    "dist": "npm run bundle && node scripts/patch-nsis-template.cjs && electron-builder --win nsis --x64 --publish never",
     "test": "node tests/accuracy.mjs"
   },
   "devDependencies": {

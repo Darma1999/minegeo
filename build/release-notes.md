@@ -14,6 +14,7 @@
 - **Hasil yang sudah ada tanpa proses ulang:** *Koreksi sekarang* mengubah tinggi DSM / DTM elipsoid ↔ ortometrik, *Proyeksikan ulang* mengubah CRS-nya.
 - Tabel Referensi menampilkan h (elipsoid), N (geoid), H (ortometrik) dan nilai yang dikirim ke ODM untuk setiap foto dan GCP; peringatan bila jenis tinggi foto tampak keliru (dibanding ketinggian relatif DJI) atau proyek di luar cakupan geoid.
 - Catatan: bila ada GCP, ODM memakai GCP untuk georeferensi dan **mengabaikan GPS foto** saat perataan — kecuali opsi *posisi foto ikut perataan* dinyalakan (hanya untuk drone RTK / PPK). BM hanya bisa dipakai sebagai GCP bila tandanya terlihat jelas di foto (pasang premark di atas BM sebelum terbang).
+- **Installer lebih andal:** pemasangan baru per pengguna kadang langsung berhenti tanpa pesan (crash di `System.dll`, acak per komputer) karena installer membaca folder *Programs* melewati batas memori. Sudah diperbaiki; pembaruan in-app dari versi lama tidak terkena masalah ini.
 
 ## MineGeo 6.9.2
 

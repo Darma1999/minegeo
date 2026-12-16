@@ -11,10 +11,11 @@ $ErrorActionPreference = 'Stop'
 $fails = 0
 function Ok([bool]$c, [string]$m) { if ($c) { Write-Host "  [LULUS] $m" -ForegroundColor Green } else { Write-Host "::error::[GAGAL] $m"; $script:fails++ } }
 function Uninstall-Entries { @(Get-ChildItem HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall, HKLM:\Software\Microsoft\Windows\CurrentVersion\Uninstall -ErrorAction SilentlyContinue | ForEach-Object { Get-ItemProperty $_.PSPath } | Where-Object { $_.DisplayName -like 'MineGeo*' }) }
-# Pemasangan PERSIAPAN (versi lama / per mesin sebelum uji pembaruan): installer NSIS kadang crash 0xC0000005
-# (-1073741819) sesaat setelah mulai di runner Windows GitHub (juga terjadi pada v6.9.2, lulus saat diulang).
-# Itu bukan bagian yang diuji, jadi diulang sampai 3x; pembaruan in-app sendiri (helper → installer) TIDAK diberi keringanan.
-# Diagnosis crash: modul yang gagal (Application Error 1000 / WER 1001) dan deteksi Defender, untuk dicari akar masalahnya
+# Pemasangan PERSIAPAN (versi lama / per mesin). Dulu installer kadang crash 0xC0000005 di System.dll sesaat setelah
+# mulai: template NSIS electron-builder 25 membaca folder Programs per pengguna melewati ujung memori (acak per mesin,
+# juga bisa terjadi di PC pengguna). Diperbaiki oleh scripts/patch-nsis-template.cjs saat `npm run dist`, jadi TIDAK
+# diulang lagi: crash di sini = installer rusak = rilis harus tertahan. Info crash dicetak untuk diagnosis.
+# Info crash: modul yang gagal (Application Error 1000 / WER 1001) dan event Defender
 function Show-CrashInfo([string]$exe) {
   $since = (Get-Date).AddMinutes(-3)
   try {
@@ -29,13 +30,8 @@ function Show-CrashInfo([string]$exe) {
   Write-Host "    berkas: $($f.Length) byte, SHA256 $((Get-FileHash $exe).Hash)"
 }
 function Install-Setup([string]$exe, [string[]]$argv, [string]$what) {
-  for ($i = 1; $i -le 3; $i++) {
-    $p = Start-Process $exe -ArgumentList $argv -Wait -PassThru
-    if ($p.ExitCode -ne -1073741819) { break }
-    Write-Host "  ($what crash 0xC0000005 di runner, percobaan $i - diulang)"
-    Show-CrashInfo $exe
-    Start-Sleep 5
-  }
+  $p = Start-Process $exe -ArgumentList $argv -Wait -PassThru
+  if ($p.ExitCode -ne 0) { Write-Host "  ($what keluar dengan kode $($p.ExitCode))"; Show-CrashInfo $exe }
   return $p
 }
 $Feed = (Resolve-Path $Feed).Path
