@@ -27,8 +27,8 @@
 # folder program, lalu updater memulihkan versi lama. Pemasangan pertama lewat dialog tidak terkena (tanpa /D=).
 #
 # Berkas ini dibaca SESUDAH StdUtils.nsh dan SEBELUM multiUser.nsh, jadi define StdUtils.GetParameter bisa diganti:
-# untuk nama "D" nilainya diambil dari baris perintah utuh (aturan NSIS: /D= adalah argumen terakhir, sisa baris
-# termasuk spasi adalah path). Nama lain tetap diteruskan ke StdUtils. Karena perbaikan ada di installer BARU,
+# untuk nama "D" nilainya diambil dari baris perintah utuh (GetCommandLineW, bukan $CMDLINE - lihat mgGetParamD;
+# aturan NSIS: /D= adalah argumen terakhir, sisa baris termasuk spasi adalah path). Nama lain tetap diteruskan ke StdUtils. Karena perbaikan ada di installer BARU,
 # helper versi lama (yang mengirim /D= tanpa tanda kutip, sesuai aturan NSIS) ikut tertolong.
 !macro mgGetParamD OUT DEFAULT
   !ifndef MG_PARAMD_VAR
@@ -40,8 +40,11 @@
   Push $R3
   Push $R4
   StrCpy $mgParamD "${DEFAULT}"
-  # $CMDLINE = baris perintah utuh (path installer + argumen), sama yang dibaca NSIS sendiri untuk /D=
-  StrCpy $R1 " $CMDLINE"
+  # Baris perintah ASLI dari Windows (GetCommandLineW). JANGAN pakai $CMDLINE: NSIS sudah memotong $CMDLINE tepat
+  # sebelum " /D=" (bagian itu dipindah ke $INSTDIR awal), jadi /D= tidak pernah terbaca dan installer memasang ke
+  # folder bawaan - kegagalan lapangan v6.10.0: pembaruan dari C:\Program terpasang di AppData\Local\Programs.
+  System::Call 'kernel32::GetCommandLineW() t .R1'
+  StrCpy $R1 " $R1"
   StrLen $R4 $R1
   StrCpy $R3 0
   ${Do}
