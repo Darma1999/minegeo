@@ -172,21 +172,29 @@ try {
       const rj = JSON.parse(fs.readFileSync(path.join(od, fs.existsSync(path.join(od, 'reconstruction.topocentric.json')) ? 'reconstruction.topocentric.json' : 'reconstruction.json'), 'utf8'));
       const rec = OCm.parseReconstruction(rj, { maxPts: 1 });
       const pts = {}; for (const r of rj) Object.assign(pts, r.points || {});
-      const obs = new Map();
-      for (const line of fs.readFileSync(path.join(od, 'tracks.csv'), 'utf8').split(/\r?\n/)) {
+      const obs = new Map(), lines = fs.readFileSync(path.join(od, 'tracks.csv'), 'utf8').split(/\r?\n/), pe = [];
+      let nL = 0, nSP = 0, nIn = 0;
+      for (const line of lines) {
         const c = line.split('\t'); if (c.length < 5 || /^OPENSFM/.test(c[0])) continue;
+        nL++;
         const s = rec.shots[c[0]], P = pts[c[1]]; if (!s || !P) continue;
+        nSP++;
         const cam = rec.cameras[s.cam], S = Math.max(cam.width, cam.height);
         const px = [+c[3] * S + cam.width / 2 - 0.5, +c[4] * S + cam.height / 2 - 0.5];
-        const q = OCm.projectPoint(P.coordinates, s, cam); if (!q || Math.hypot(q[0] - px[0], q[1] - px[1]) > 4) continue;   // pengamatan inlier OpenSfM
+        const q = OCm.projectPoint(P.coordinates, s, cam), e = q ? Math.hypot(q[0] - px[0], q[1] - px[1]) : Infinity;
+        if (pe.length < 20000) pe.push(e);
+        if (!(e <= 4)) continue;   // pengamatan inlier OpenSfM
+        nIn++;
         if (!obs.has(c[1])) obs.set(c[1], {}); obs.get(c[1])[c[0]] = px;
       }
+      pe.sort((a, b) => a - b);
+      console.log(`INFO tracks.csv ODM asli: ${lines.length} baris · ${nL} pengamatan · ${nSP} cocok foto & titik (${Object.keys(rec.shots).length} foto, ${Object.keys(pts).length} titik) · inlier ≤ 4 px ${nIn} · galat proyeksi median ${pe.length ? pe[pe.length >> 1].toFixed(3) : '-'} px · kamera ${JSON.stringify(Object.values(rec.cameras)[0])} · contoh ${JSON.stringify(lines.slice(0, 3))} · kunci foto ${JSON.stringify(Object.keys(rec.shots).slice(0, 2))} · kunci titik ${JSON.stringify(Object.keys(pts).slice(0, 2))}`);
       const tracks = [...obs.entries()].filter(([, m]) => Object.keys(m).length >= 3).slice(0, 400);
       const dd = [], rr = [], camT = new Set(Object.values(rec.cameras).map(c => c.projection_type));
       for (const [id, m] of tracks) { const ms = OCm.markerSolve(m, rec.shots, rec.cameras); if (!ms) continue; const P = pts[id].coordinates; dd.push(Math.hypot(ms.X[0] - P[0], ms.X[1] - P[1], ms.X[2] - P[2])); rr.push(ms.rms); }
       dd.sort((a, b) => a - b); rr.sort((a, b) => a - b);
       const qq = (a, f) => a[Math.min(a.length - 1, Math.floor(a.length * f))];
-      ok('ODM asli: posisi penanda dari penandaan di ≥ 3 foto (sinar + galat reproyeksi minimum) = titik 3D OpenSfM (median < 2 cm, p90 < 10 cm)', dd.length >= 50 && qq(dd, 0.5) < 0.02 && qq(dd, 0.9) < 0.10, `${dd.length} titik · kamera ${[...camT].join(',')} · selisih median ${(qq(dd, 0.5) * 100).toFixed(2)} cm, p90 ${(qq(dd, 0.9) * 100).toFixed(2)} cm · galat reproyeksi median ${qq(rr, 0.5).toFixed(2)} px`);
+      ok('ODM asli: posisi penanda dari penandaan di ≥ 3 foto (sinar + galat reproyeksi minimum) = titik 3D OpenSfM (median < 2 cm, p90 < 10 cm)', dd.length >= 50 && qq(dd, 0.5) < 0.02 && qq(dd, 0.9) < 0.10, `${dd.length} titik · kamera ${[...camT].join(',')} · selisih median ${(qq(dd, 0.5) * 100).toFixed(2)} cm, p90 ${(qq(dd, 0.9) * 100).toFixed(2)} cm · galat reproyeksi median ${rr.length ? qq(rr, 0.5).toFixed(2) : '-'} px · ${tracks.length} jejak ≥ 3 foto`);
       // perkiraan dari EXIF (sebelum diselaraskan) dibanding proyeksi kamera hasil penyelarasan — informasi (bergantung GPS / gimbal foto)
       const { readExif } = await import(pathToFileURL(path.join(ROOT, 'src', 'js', 'camera.js')).href);
       const ref = rec.ref, dpx = [];
