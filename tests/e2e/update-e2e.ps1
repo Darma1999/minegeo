@@ -6,6 +6,8 @@
 #   5. uji TANPA ENTRI REGISTRY: entri uninstall Windows dihapus, pembaruan 1.0.1 -> 1.0.2 harus tetap berhasil
 #   6. uji PER MESIN di "C:\Program Files\MineGeo" (folder BERSPASI, seperti PC pengguna): 1.0.1 -> 1.0.2 harus terpasang
 #      di folder yang sama, bukan di "C:\Program" (kegagalan lapangan v6.7.0 - v6.9.0: /D= terpotong di spasi)
+#   7. uji FOLDER PILIHAN: pasang per pengguna dengan /D= berspasi, perbarui di sana, lalu perbarui SALINAN tanpa entri
+#      uninstall di C:\Program (kegagalan lapangan v6.10.0: /D= diabaikan, terpasang ke AppData\Local\Programs)
 param([string]$Old, [string]$New, [string]$New2, [string]$Feed)
 $ErrorActionPreference = 'Stop'
 $fails = 0
@@ -183,6 +185,46 @@ Ok ((Test-Path $il) -and @(Select-String -Path $il -SimpleMatch -Pattern "pasang
 Ok (-not (Test-Path $trunc)) "tidak ada folder terpotong $trunc"
 $pm2 = @(Get-ChildItem HKLM:\Software\Microsoft\Windows\CurrentVersion\Uninstall -ErrorAction SilentlyContinue | ForEach-Object { Get-ItemProperty $_.PSPath } | Where-Object { $_.DisplayName -like 'MineGeo*' })
 Ok ($pm2.Count -eq 1 -and $pm2[0].DisplayVersion -eq '1.0.2' -and (Entry-Dir $pm2[0]) -ieq $dir) "entri uninstall per mesin 1.0.2 menunjuk $dir"
+Ok ((Get-Content (Join-Path $ud 'e2e-marker.txt') -Raw).Trim() -eq 'data-pengguna-123') 'data pengguna (userData) tetap utuh'
+Start-Sleep 2
+Ok (@(Get-Process MineGeo -ErrorAction SilentlyContinue).Count -eq 0) 'tidak ada proses MineGeo tertinggal'
+
+Write-Host '== Uji FOLDER PILIHAN per pengguna (berspasi) + SALINAN TANPA ENTRI di C:\Program (kegagalan lapangan v6.10.0)'
+# Di PC pengguna: pembaruan gagal 6.9.0 meninggalkan salinan lengkap MineGeo di C:\Program (tanpa entri uninstall) dan
+# shortcut menunjuk ke sana, sementara instalasi resmi ada di C:\Program Files\MineGeo (HKLM). Pembaruan dari salinan itu
+# mengirim /D=C:\Program, tetapi installer mengabaikan /D= (NSIS memotong $CMDLINE sebelum /D=) dan memasang ke
+# AppData\Local\Programs\MineGeo -> "versi terpasang (6.9.0.0) bukan 6.10.0". Instalasi per mesin dari uji 6 dibiarkan ada.
+$cdir = 'C:\MG Uji\Aplikasi MineGeo'
+$stray = 'C:\Program'
+$defDir = Join-Path $env:LOCALAPPDATA 'Programs\MineGeo'
+foreach ($d in @($cdir, $stray)) { if (Test-Path $d) { Remove-Item $d -Recurse -Force } }
+$p = Install-Setup $New @("/S /currentuser /D=$cdir") 'installer 1.0.1 ke folder pilihan'
+Ok ($p.ExitCode -eq 0) "installer 1.0.1 ke folder pilihan selesai (kode $($p.ExitCode))"
+$exe = Join-Path $cdir 'MineGeo.exe'
+Ok ((Test-Path $exe) -and (Get-Item $exe).VersionInfo.ProductVersion -like '1.0.1*') "pemasangan awal memakai /D=: MineGeo.exe 1.0.1 ada di $cdir"
+Ok (-not (Test-Path (Join-Path $defDir 'MineGeo.exe'))) "tidak terpasang ke folder bawaan $defDir"
+# salinan tanpa entri uninstall, seperti sisa di PC pengguna
+[void](& robocopy $cdir $stray /E /NFL /NDL /NJH /NJS /NP); $LASTEXITCODE = 0
+Ok ((Get-Item (Join-Path $stray 'MineGeo.exe')).VersionInfo.ProductVersion -like '1.0.1*') "salinan MineGeo 1.0.1 di $stray (tanpa entri uninstall)"
+
+if (Test-Path $il) { Remove-Item $il -Force }
+$f1 = Invoke-Update '1.0.2' 'folderpilihan' $New2
+if (Test-Path $il) { Write-Host '  installer.log:'; Get-Content $il | ForEach-Object { "    $_" } }
+Ok ($f1.r.status -eq 'success') "pembaruan di folder pilihan: status success (dapat: $($f1.r.status) - $($f1.r.message))"
+Ok ((Get-Item $exe).VersionInfo.ProductVersion -like '1.0.2*') "MineGeo.exe di $cdir sekarang 1.0.2"
+Ok ((Test-Path $il) -and @(Select-String -Path $il -SimpleMatch -Pattern "pasang ke $cdir").Count -ge 1) "installer memasang ke folder pilihan: $cdir"
+Start-Sleep 2
+
+$exe = Join-Path $stray 'MineGeo.exe'
+if (Test-Path $il) { Remove-Item $il -Force }
+$f2 = Invoke-Update '1.0.2' 'salinan' $New2
+if (Test-Path $il) { Write-Host '  installer.log:'; Get-Content $il | ForEach-Object { "    $_" } }
+Ok ($f2.r.status -eq 'success') "pembaruan dari salinan di $stray`: status success (dapat: $($f2.r.status) - $($f2.r.message))"
+Ok ($f2.r.runningVersion -eq '1.0.2') "MineGeo 1.0.2 berjalan otomatis dari $stray (dapat $($f2.r.runningVersion))"
+Ok ((Get-Item $exe).VersionInfo.ProductVersion -like '1.0.2*') "MineGeo.exe di $stray sekarang 1.0.2"
+Ok ((Test-Path $il) -and @(Select-String -Path $il -SimpleMatch -Pattern "pasang ke $stray").Count -ge 1) "installer memasang ke $stray, bukan ke folder bawaan"
+Ok (-not (Test-Path (Join-Path $defDir 'MineGeo.exe'))) "tidak ada MineGeo tersasar di $defDir"
+Ok ((Get-Item (Join-Path $dir 'MineGeo.exe')).VersionInfo.ProductVersion -like '1.0.2*') "instalasi per mesin di $dir tidak tersentuh"
 Ok ((Get-Content (Join-Path $ud 'e2e-marker.txt') -Raw).Trim() -eq 'data-pengguna-123') 'data pengguna (userData) tetap utuh'
 Start-Sleep 2
 Ok (@(Get-Process MineGeo -ErrorAction SilentlyContinue).Count -eq 0) 'tidak ada proses MineGeo tertinggal'
