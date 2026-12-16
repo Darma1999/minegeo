@@ -1,6 +1,6 @@
 # Laporan uji akurasi MineGeo
 
-Tanggal: 2026-12-15 • 925/925 uji lulus
+Tanggal: 2026-12-16 • 942/942 uji lulus
 
 Setiap uji membandingkan hasil MineGeo dengan nilai teoretis yang diketahui pasti (rumus geometri, bidang analitik, nilai referensi UTM). Koordinat uji memakai angka UTM besar (E 538.000, N 9.935.000) untuk memastikan tidak ada kehilangan presisi.
 
@@ -48,7 +48,7 @@ Setiap uji membandingkan hasil MineGeo dengan nilai teoretis yang diketahui past
 | Penyederhanaan 5 cm: vertex berkurang, bentuk menyimpang < 5 cm | benar 208 → 64 | benar 208 → 64 | 0.0e+0 | 0 | ✅ lulus |
 | Batas polygon: kontur tertutup terpotong jadi 1 busur di dalam batas | benar 1 | benar 1 | 0.0e+0 | 0 | ✅ lulus |
 | Panjang busur setengah lingkaran r 20 m | 62.8318530718 m | 62.8224029779 m | 9.5e-3 | 0.5 | ✅ lulus |
-| Kontur 500 rb segitiga, 99 level < 4 dtk (0.36 dtk) | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| Kontur 500 rb segitiga, 99 level < 4 dtk (0.74 dtk) | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
 
 ## 4. Volume (metode eksak segitiga TIN)
 
@@ -1229,3 +1229,25 @@ Setiap uji membandingkan hasil MineGeo dengan nilai teoretis yang diketahui past
 | Hasil yang belum ada → pesan; format tak dikenal → format pertama (GeoTIFF); awalan kosong → "hasil" | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
 | Tanpa pilihan → pesan "Pilih minimal satu hasil" | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
 | Daftar format: ortofoto GeoTIFF / JPEG / KMZ, DEM GeoTIFF / ASC / XYZ / CSV, awan titik LAZ / LAS / XYZ / CSV | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+
+## 61. Penanda GCP ala Metashape: kebalikan distorsi lensa, sinar piksel, triangulasi + galat reproyeksi, kamera EXIF (gimbal DJI) sebelum penyelarasan
+
+| Uji | Nilai seharusnya | Hasil MineGeo | Deviasi | Toleransi | Status |
+|---|---|---|---|---|---|
+| Kebalikan distorsi lensa (brown / fisheye / perspective, sampai pojok foto) bolak-balik | 0  | 2.28878339926e-16  | 2.3e-16 | 1e-12 | ✅ lulus |
+| Sinar dari piksel penanda melewati titik GCP (kamera brown, jarak tegak lurus) | 0 m | 3.62307127488e-14 m | 3.6e-14 | 1e-7 | ✅ lulus |
+| Penanda di 6 foto → dipakai 6 foto | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| Posisi penanda dari penandaan tepat = posisi GCP (galat 3D) | 0 m | 1.06950844437e-14 m | 1.1e-14 | 0.000001 | ✅ lulus |
+| Galat reproyeksi penandaan tepat | 0 px | 3.82726926332e-13 px | 3.8e-13 | 0.00001 | ✅ lulus |
+| Penandaan meleset ±0,5 px: galat reproyeksi 0.296 px (0,1–0,6), posisi meleset 1.39 cm (< 3 cm) | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| Galat reproyeksi = RMS jarak proyeksi titik hasil ke penanda (definisi Metashape "Error (pix)") | 0.295914088178 px | 0.295914088178 px | 0.0e+0 | 1e-9 | ✅ lulus |
+| Posisi penanda = minimum galat reproyeksi (geser 1 mm ke 6 arah selalu lebih buruk) | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| Penanda di 1 foto / foto belum selaras → tidak dihitung | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| Sinar sejajar → tidak ditriangulasi | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| Kamera EXIF tegak ke bawah, arah utara = matriks OpenSfM nadir diag(1, −1, −1) | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| EXIF nadir: 10 m ke timur (tinggi 100 m) → f·0,1 px ke kanan | 3100.30012905 px | 3100.30012905 px | 4.5e-13 | 0.000001 | ✅ lulus |
+| EXIF nadir arah terbang timur (yaw 90°): titik 10 m ke timur tampil di atas pusat foto | 1458.69987095 px | 1458.69987095 px | 2.3e-13 | 0.000001 | ✅ lulus |
+| EXIF yaw 90°: titik 10 m ke selatan tampil di kanan pusat foto | 3100.30012905 px | 3100.30012905 px | 4.5e-13 | 0.000001 | ✅ lulus |
+| EXIF gimbal miring 45° ke utara: titik 100 m di depan (tinggi 100 m) tepat di pusat foto | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| Kamera EXIF: piksel → sinar → kembali ke titik tanah (yaw 33°) | 0 m | 1.9860273226e-15 m | 2.0e-15 | 0.000001 | ✅ lulus |
+| Perkiraan EXIF dengan GPS meleset 2 m & arah 2°: bergeser 118 px (< 6 % lebar foto) → tanda GCP tetap terlihat di sekitar lingkaran perkiraan | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |

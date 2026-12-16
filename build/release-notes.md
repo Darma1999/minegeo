@@ -1,3 +1,17 @@
+## MineGeo 6.11.0
+
+- **Penanda GCP seperti Agisoft Metashape** (tab Foto di ruang kerja ODM):
+  - **Bendera penanda bisa diseret** untuk membetulkan posisinya di foto (ketelitian 0,01 piksel). Koordinat GCP yang diketik di tab Referensi tetap — aplikasi tidak pernah mengubahnya.
+  - **Lingkaran perkiraan bisa diseret** ke tengah tanda GCP → langsung menjadi penanda (seperti bendera biru Metashape). Biru = perkiraan dari hasil penyelarasan foto; **ungu = perkiraan dari EXIF / XMP sebelum diproses** (posisi GPS, tinggi absolut, arah & kemiringan gimbal DJI, fokus 35 mm), jadi GCP bisa ditandai sebelum pengolahan pertama.
+  - **Klik kanan di foto:** pasang penanda GCP mana pun di titik itu, hapus penanda, jadikan GCP aktif, atau **GCP baru di sini** (koordinat awal dari perpotongan sinar foto dengan DSM; ketik koordinat ukurnya di tab Referensi).
+  - **Galat penanda seperti panel Reference Metashape:** posisi penanda dihitung dari penandaan di foto selaras (triangulasi + galat reproyeksi minimum) lalu dibandingkan dengan koordinat GCP → kolom *Galat X / Y / Z (m)*, *Galat (m)*, *Galat (px)* dan RMSE titik kontrol / titik cek. GCP tanpa centang = titik cek (tidak dipakai ODM, galat tetap dihitung).
+- **Koordinat & tinggi foto:** tabel kamera bisa menampilkan posisi dalam **UTM (E / N)**, lintang / bujur, atau CRS hasil; kolom **h (elipsoid), N (geoid), H (ortometrik)** dan **tinggi kamera di atas DSM** (permukaan ortofoto) beserta Z DSM di bawah kamera.
+- **Identifikasi koordinat & ketinggian untuk pengecekan cepat:**
+  - Tab **Ortho**: klik peta → E, N, lintang / bujur, **Z DSM, Z DTM, DSM − DTM** (dibaca dari resolusi penuh), plus h / H / N dan koordinat CRS hasil bila pengaturan referensi aktif. Kursor juga menampilkan Z DSM / DTM.
+  - Tab **Model (3D)**: pilihan **Permukaan DSM / DTM** (bertekstur ortofoto atau warna ketinggian) yang bisa diputar; klik permukaan atau awan titik → koordinat dan ketinggian titik itu.
+- **Tab Ortho bisa diputar:** tombol ⟲ / ⟳ (15°), *Utara ↑*, atau klik kanan + seret; panah utara selalu tampil.
+- **Skala tidak lagi menutupi koordinat kursor:** skala & rentang Z pindah ke kanan-bawah.
+
 ## MineGeo 6.10.1
 
 - **Pembaruan in-app terpasang di folder yang benar.** Bila MineGeo dipasang di folder selain bawaan (mis. `D:\Aplikasi\MineGeo`) atau dijalankan dari salinan sisa pembaruan gagal versi lama (`C:\Program`), installer dulu mengabaikan folder tujuan dan memasang ke `AppData\Local\Programs\MineGeo`, lalu pembaruan dibatalkan dengan pesan "versi terpasang (…) bukan …". Sekarang pembaruan selalu terpasang di folder tempat MineGeo berjalan — juga saat memperbarui dari versi lama.

@@ -164,6 +164,88 @@ try {
   const im = await main.evaluate(() => { const i = window.__mg.S.images.at(-1); return { georef: i.georef, a: i.affine, name: i.name }; });
   ok('Ortofoto masuk ke jendela utama bergeoreferensi GeoTIFF', im.georef === 'geotiff' && (!isFake || Math.abs(im.a[0] - X0) < 1e-6), im.name);
 
+  // tracks.csv OpenSfM: teks v0–v2 (tab) atau biner v102 (cabang OpenSfM ODM 3.6: per pengamatan uint16 panjang foto, uint16 panjang id jejak,
+  // nama foto, id jejak, lalu struct 20 bita {int32 fitur, float32 x, y, skala, uint8 r, g, b, 1 bita pengisi}) → baris [foto, jejak, fitur, x, y]
+  function readTracks(buf) {
+    const nl = buf.indexOf(10), head = buf.subarray(0, nl < 0 ? 0 : nl).toString('latin1').trim(), m = /^OPENSFM_TRACKS_VERSION_v(\d+)/.exec(head), ver = m ? +m[1] : 0;
+    const rows = [];
+    if (ver >= 100) {
+      let o = nl + 1;
+      while (o + 4 <= buf.length) {
+        const li = buf.readUInt16LE(o), lt = buf.readUInt16LE(o + 2); o += 4;
+        if (o + li + lt + 20 > buf.length) break;
+        const img = buf.toString('utf8', o, o + li), tid = buf.toString('utf8', o + li, o + li + lt); o += li + lt;
+        rows.push([img, tid, buf.readInt32LE(o), buf.readFloatLE(o + 4), buf.readFloatLE(o + 8)]); o += 20;
+      }
+    } else {
+      for (const line of buf.toString('utf8').split(/\r?\n/)) { const c = line.split('\t'); if (c.length < 5 || /^OPENSFM/.test(c[0])) continue; rows.push([c[0], c[1], +c[2], +c[3], +c[4]]); }
+    }
+    return { rows, ver };
+  }
+  // ===== 1a (ODM asli). ketelitian penanda GCP: triangulasi dari pengamatan foto sungguhan (opensfm/tracks.csv) vs titik 3D OpenSfM =====
+  if (!isFake && s1.status === 'selesai') {
+    try {
+      const OCm = require(path.join(ROOT, 'photogram', 'odmcore.js'));
+      const od = path.join(s1.dir, 'opensfm');
+      const rj = JSON.parse(fs.readFileSync(path.join(od, fs.existsSync(path.join(od, 'reconstruction.topocentric.json')) ? 'reconstruction.topocentric.json' : 'reconstruction.json'), 'utf8'));
+      const rec = OCm.parseReconstruction(rj, { maxPts: 1 });
+      const pts = {}; for (const r of rj) Object.assign(pts, r.points || {});
+      const obs = new Map(), pe = [], { rows: lines, ver } = readTracks(fs.readFileSync(path.join(od, 'tracks.csv')));
+      let nL = 0, nSP = 0, nIn = 0;
+      for (const c of lines) {
+        nL++;
+        const s = rec.shots[c[0]], P = pts[c[1]]; if (!s || !P) continue;
+        nSP++;
+        const cam = rec.cameras[s.cam], S = Math.max(cam.width, cam.height);
+        const px = [+c[3] * S + cam.width / 2 - 0.5, +c[4] * S + cam.height / 2 - 0.5];
+        const q = OCm.projectPoint(P.coordinates, s, cam), e = q ? Math.hypot(q[0] - px[0], q[1] - px[1]) : Infinity;
+        if (pe.length < 20000) pe.push(e);
+        if (!(e <= 4)) continue;   // pengamatan inlier OpenSfM
+        nIn++;
+        if (!obs.has(c[1])) obs.set(c[1], {}); obs.get(c[1])[c[0]] = px;
+      }
+      pe.sort((a, b) => a - b);
+      console.log(`INFO tracks.csv ODM asli: ${lines.length} baris · ${nL} pengamatan · ${nSP} cocok foto & titik (${Object.keys(rec.shots).length} foto, ${Object.keys(pts).length} titik) · versi ${ver} · inlier ≤ 4 px ${nIn} · galat proyeksi median ${pe.length ? pe[pe.length >> 1].toFixed(3) : '-'} px · kamera ${JSON.stringify(Object.values(rec.cameras)[0])} · contoh ${JSON.stringify(lines.slice(0, 2))} · kunci foto ${JSON.stringify(Object.keys(rec.shots).slice(0, 2))} · kunci titik ${JSON.stringify(Object.keys(pts).slice(0, 2))}`);
+      const tracks = [...obs.entries()].filter(([, m]) => Object.keys(m).length >= 3).slice(0, 400);
+      const dd = [], rr = [], camT = new Set(Object.values(rec.cameras).map(c => c.projection_type));
+      for (const [id, m] of tracks) { const ms = OCm.markerSolve(m, rec.shots, rec.cameras); if (!ms) continue; const P = pts[id].coordinates; dd.push(Math.hypot(ms.X[0] - P[0], ms.X[1] - P[1], ms.X[2] - P[2])); rr.push(ms.rms); }
+      dd.sort((a, b) => a - b); rr.sort((a, b) => a - b);
+      const qq = (a, f) => a[Math.min(a.length - 1, Math.floor(a.length * f))];
+      ok('ODM asli: posisi penanda dari penandaan di ≥ 3 foto (sinar + galat reproyeksi minimum) = titik 3D OpenSfM (median < 2 cm, p90 < 10 cm)', dd.length >= 50 && qq(dd, 0.5) < 0.02 && qq(dd, 0.9) < 0.10, `${dd.length} titik · kamera ${[...camT].join(',')} · selisih median ${(qq(dd, 0.5) * 100).toFixed(2)} cm, p90 ${(qq(dd, 0.9) * 100).toFixed(2)} cm · galat reproyeksi median ${rr.length ? qq(rr, 0.5).toFixed(2) : '-'} px · ${tracks.length} jejak ≥ 3 foto`);
+      // perkiraan dari EXIF (sebelum diselaraskan) dibanding proyeksi kamera hasil penyelarasan — informasi (bergantung GPS / gimbal foto)
+      const { readExif } = await import(pathToFileURL(path.join(ROOT, 'src', 'js', 'camera.js')).href);
+      const ref = rec.ref, dpx = [];
+      for (const [nm, s] of Object.entries(rec.shots).slice(0, 12)) {
+        const e = readExif(fs.readFileSync(path.join(s1.dir, 'images', nm)).subarray(0, 196608));
+        const yaw = isFinite(e.GimbalYawDegree) ? e.GimbalYawDegree : e.FlightYawDegree; if (!isFinite(yaw) || !isFinite(e.lat) || !e.focal35) continue;
+        const k = OCm.exifCamera({ c: OCm.llaToEnu(e.lat, e.lon, isFinite(e.AbsoluteAltitude) ? e.AbsoluteAltitude : e.alt, ref), yaw, pitch: isFinite(e.GimbalPitchDegree) ? e.GimbalPitchDegree : -90, roll: e.GimbalRollDegree || 0, w: e.w || rec.cameras[s.cam].width, h: e.h || rec.cameras[s.cam].height, f35: e.focal35 });
+        for (const [id] of tracks.slice(0, 60)) { const a = OCm.projectPoint(pts[id].coordinates, s, rec.cameras[s.cam]), b = OCm.projectPoint(pts[id].coordinates, k, k.cam); if (a && a[2] && b) dpx.push(Math.hypot(a[0] - b[0], a[1] - b[1]) / Math.max(rec.cameras[s.cam].width, 1)); }
+      }
+      dpx.sort((a, b) => a - b);
+      console.log('INFO perkiraan EXIF vs kamera selaras (ODM asli): ' + (dpx.length ? `median ${(qq(dpx, 0.5) * 100).toFixed(1)} % lebar foto (${dpx.length} pasang)` : 'foto tanpa arah gimbal / fokus 35 mm — tidak dibandingkan'));
+    } catch (e) { ok('ODM asli: uji ketelitian penanda dari tracks.csv berjalan', false, e && e.stack || e); }
+    // identifikasi Z di tab Ortho pada DSM asli ODM (GeoTIFF ubin + kompresi + overview) = nilai piksel yang dibaca langsung
+    try {
+      await pw.evaluate((id) => window.__pg.sel(id), p1);
+      await until(() => pw.evaluate(() => !!(window.__pg.ws && window.__pg.ws.debug().photos)), 30000, 'ruang kerja ODM asli');
+      await pw.evaluate(() => window.__pg.ws.setCTab('ortho'));
+      await until(() => pw.evaluate(() => window.__pg.ws.debug().dem.dsm), 120000, 'DSM ODM asli', 1000);
+      const { fromArrayBuffer } = await import('geotiff');
+      const b = fs.readFileSync(path.join(s1.dir, 'odm_dem', 'dsm.tif')); const t = await fromArrayBuffer(b.buffer.slice(b.byteOffset, b.byteOffset + b.byteLength)); const im = await t.getImage();
+      const o = im.getOrigin(), r = im.getResolution(), nd = im.getGDALNoData();
+      const res = [];
+      for (const [fx, fy] of [[0.5, 0.5], [0.37, 0.61], [0.62, 0.42]]) {
+        const i = Math.floor(im.getWidth() * fx), j = Math.floor(im.getHeight() * fy);
+        const [v] = await im.readRasters({ window: [i, j, i + 1, j + 1] }); const z = v[0]; if (!isFinite(z) || z === nd || z < -9000) continue;
+        const E = o[0] + (i + 0.5) * r[0], N = o[1] + (j + 0.5) * r[1];
+        await pw.evaluate((u) => window.__pg.ws.identify({ utm: u }), [E, N]);
+        const pin = await until(async () => { const p = (await pw.evaluate(() => window.__pg.ws.debug())).pin; return p && p.exact ? p : null; }, 30000, 'identifikasi ODM asli');
+        res.push([z, pin.zDsm]);
+      }
+      ok('ODM asli: identifikasi Z DSM di pusat piksel = nilai piksel GeoTIFF ODM (< 1 mm)', res.length >= 2 && res.every(([a, c]) => Math.abs(a - c) < 1e-3), res.map(([a, c]) => `${a.toFixed(3)}/${c == null ? '–' : c.toFixed(3)}`).join(' · '));
+    } catch (e) { ok('ODM asli: uji identifikasi DSM berjalan', false, e && e.stack || e); }
+  }
+
   // ===== 1b. ruang kerja proyek (tampilan ala Agisoft: Model / Ortho / Foto, foto, Referensi, GCP) =====
   if (isFake) {
     await pw.evaluate((id) => window.__pg.sel(id), p1);
@@ -242,6 +324,118 @@ try {
     await pw.click('[data-w="btab"][data-t="ref"]');
     await sleep(400);
     await pw.screenshot({ path: path.join(OUT, 'ruang-kerja-referensi.png') });
+    // ===== 1b2. penanda GCP ala Metashape: galat penanda, seret penanda / perkiraan, menu klik kanan, identifikasi, putar, 3D =====
+    {
+      const OCm = require(path.join(ROOT, 'photogram', 'odmcore.js'));
+      const recT = JSON.parse(fs.readFileSync(path.join(s1.dir, 'opensfm', 'reconstruction.topocentric.json'), 'utf8'));
+      const rec = OCm.parseReconstruction(recT, { ref: JSON.parse(fs.readFileSync(path.join(s1.dir, 'opensfm', 'reference_lla.json'), 'utf8')) });
+      const two = (d) => d.gcp.points.filter(g => Object.keys(d.gcp.marks[g.name] || {}).length >= 2);
+      const dm = await until(async () => { const d = await wsd(); return d.mErr && two(d).length >= 2 && two(d).every(g => d.mErr[g.name]) ? d : null; }, 15000, 'galat penanda');
+      let worst = 0; const inf = [];
+      for (const g of two(dm)) {
+        const ms = OCm.markerSolve(dm.gcp.marks[g.name], rec.shots, rec.cameras), l = OCm.enuToLla(...ms.X, rec.ref), u = latLonToUTM(l[0], l[1], 51), e = dm.mErr[g.name];
+        worst = Math.max(worst, Math.abs(e.est[0] - u[0]), Math.abs(e.est[1] - u[1]), Math.abs(e.est[2] - l[2]), Math.abs(e.d[0] - (u[0] - g.x)), Math.abs(e.d[2] - (l[2] - g.z)), Math.abs(e.px - ms.rms) / 100);
+        inf.push(`${g.name}: ${e.d.map(v => v.toFixed(3)).join('/')} m · ${e.px.toFixed(2)} px`);
+      }
+      ok('Galat penanda GCP (X / Y / Z m & px, ala Metashape) = triangulasi independen di Node (< 1 mm); galat wajar untuk kamera tiruan ±0,3 m & basis 20 m (< 1,5 m)', worst < 1e-3 && two(dm).every(g => dm.mErr[g.name].tot < 1.5 && dm.mErr[g.name].n === Object.keys(dm.gcp.marks[g.name]).length), `selisih maks ${worst.toExponential(1)} · ` + inf.join(' · '));
+      const rtab = await pw.evaluate(() => { const t = document.querySelector('#wsBBody .ws-gcp'); return t ? [...t.querySelectorAll('th')].map(x => x.textContent).join('|') + ' || ' + document.querySelector('#wsBBody .ws-refc:nth-child(2) h4').textContent : ''; });
+      ok('Tabel Penanda: kolom Galat X / Y / Z / (m) / (px) + RMSE titik kontrol', /Galat \(px\)/.test(rtab) && /RMSE titik kontrol/.test(rtab), rtab.slice(-160));
+      // seret bendera penanda (klik kiri tahan) → posisi pindah sebesar geseran / skala; gcp_list.txt diperbarui
+      const pc = async () => pw.evaluate(() => { const r = document.querySelector('.ws-pane[data-pane="photo"] canvas').getBoundingClientRect(); return { x: r.left, y: r.top }; });
+      const g1p = Object.keys(dm.gcp.marks.GCP1)[0];
+      await pw.evaluate(() => window.__pg.ws.setGcpAct('GCP1', false));
+      await pw.evaluate((n) => window.__pg.ws.openPhoto(n), g1p);
+      await sleep(500);
+      let d = await wsd(); const T = d.photoT, m0 = d.gcp.marks.GCP1[g1p], o = await pc();
+      const sx = o.x + m0[0] * T.s + T.ox, sy = o.y + m0[1] * T.s + T.oy;
+      await pw.mouse.move(sx, sy); await pw.mouse.down(); await pw.mouse.move(sx + 12, sy + 6, { steps: 4 }); await pw.mouse.move(sx + 30, sy + 20, { steps: 4 }); await pw.mouse.up();
+      d = await wsd(); const m1 = d.gcp.marks.GCP1[g1p];
+      ok('Penanda GCP diseret di foto → pindah tepat sebesar geseran (0,01 px), koordinat GCP tidak berubah', Math.abs(m1[0] - (m0[0] + 30 / T.s)) < 0.02 && Math.abs(m1[1] - (m0[1] + 20 / T.s)) < 0.02 && d.gcp.points[0].x === dm.gcp.points[0].x && d.gcp.points[0].z === dm.gcp.points[0].z, `${m0} → ${m1}`);
+      await sleep(900);
+      const gl3 = fs.readFileSync(path.join(s1.dir, 'gcp_list.txt'), 'utf8');
+      ok('Posisi penanda hasil seret tersimpan di gcp_list.txt', gl3.includes(`${m1[0]} ${m1[1]} ${g1p} GCP1`), gl3.split('\n').find(l => l.includes(g1p) && l.includes('GCP1')));
+      // kembalikan (tetap lewat seret)
+      await pw.mouse.move(sx + 30, sy + 20); await pw.mouse.down(); await pw.mouse.move(sx + 10, sy + 5, { steps: 4 }); await pw.mouse.move(sx, sy, { steps: 4 }); await pw.mouse.up();
+      d = await wsd();
+      ok('Seret balik → kembali ke posisi semula', Math.hypot(d.gcp.marks.GCP1[g1p][0] - m0[0], d.gcp.marks.GCP1[g1p][1] - m0[1]) < 0.05);
+      // seret lingkaran perkiraan GCP4 (biru) → menjadi penanda terpasang
+      await pw.evaluate(() => window.__pg.ws.setGcpAct('GCP4', true));
+      await sleep(700);
+      d = await wsd(); const ph4 = d.cur, e4b = d.est.find(e => e.name === 'GCP4');
+      const n4 = Object.keys((d.gcp.marks.GCP4 || {})).length, o4 = await pc(), T4 = d.photoT;
+      const ex4 = o4.x + e4b.xy[0] * T4.s + T4.ox, ey4 = o4.y + e4b.xy[1] * T4.s + T4.oy;
+      await pw.mouse.move(ex4 + 8, ey4); await pw.mouse.down(); await pw.mouse.move(ex4 + 14, ey4 + 4, { steps: 4 }); await pw.mouse.move(ex4 + 18, ey4 + 6, { steps: 3 }); await pw.mouse.up();
+      d = await wsd(); const mk4 = (d.gcp.marks.GCP4 || {})[ph4];
+      ok('Lingkaran perkiraan diseret → menjadi penanda GCP di foto itu (seperti bendera biru Metashape)', mk4 && Object.keys(d.gcp.marks.GCP4).length === n4 + 1 && Math.abs(mk4[0] - (e4b.xy[0] + 10 / T4.s)) < 0.05 && Math.abs(mk4[1] - (e4b.xy[1] + 6 / T4.s)) < 0.05, `${ph4}: ${e4b.xy.map(v => v.toFixed(2))} → ${mk4}`);
+      // menu klik kanan: "GCP baru di sini" di target GCP4 pada DJI_0001 → koordinat perkiraan dari sinar × DSM
+      await pw.evaluate(() => window.__pg.ws.openPhoto('DJI_0001.JPG'));
+      await sleep(500);
+      d = await wsd(); const T1 = d.photoT, o1 = await pc(), g4 = ref[3], px4 = truePx(g4, 0);
+      await pw.mouse.click(o1.x + px4[0] * T1.s + T1.ox, o1.y + px4[1] * T1.s + T1.oy, { button: 'right' });
+      await pw.waitForSelector('.ctxmenu', { timeout: 5000 });
+      const menu = await pw.evaluate(() => [...document.querySelectorAll('.ctxmenu .dd-item span:first-child, .ctxmenu .dd-head')].map(x => x.textContent));
+      await pw.evaluate(() => [...document.querySelectorAll('.ctxmenu .dd-item')].find(b => /GCP baru di sini/.test(b.textContent)).click());
+      d = await until(async () => { const q = await wsd(); return q.gcp.points.length === 5 ? q : null; }, 5000, 'GCP baru');
+      const g5 = d.gcp.points[4], u4 = latLonToUTM(g4.lat, g4.lon, 51);
+      ok('Klik kanan di foto: menu Pasang penanda (setiap GCP) & GCP baru di sini', menu.includes('GCP1') && menu.some(t => /GCP baru di sini/.test(t)) && menu.some(t => /Pasang penanda di sini/.test(t)), menu.join(' | '));
+      ok('GCP baru dari klik kanan: koordinat awal = perpotongan sinar foto dengan DSM (± 1,5 m dari target; Z = DSM di titik itu) & penanda terpasang', g5.name === 'GCP5' && Math.hypot(g5.x - u4[0], g5.y - u4[1]) < 1.5 && Math.abs(g5.z - zf(g5.x, g5.y)) < 0.05 && d.gcp.marks.GCP5 && d.gcp.marks.GCP5['DJI_0001.JPG'], `${g5.x}, ${g5.y}, ${g5.z} · target ${u4[0].toFixed(3)}, ${u4[1].toFixed(3)}`);
+      await pw.evaluate(() => window.__pg.ws.removeGcp('GCP5'));
+      await until(async () => (await wsd()).gcp.points.length === 4, 5000, 'GCP5 dihapus');
+      // tab Ortho: putar 30°, klik → identifikasi E / N / Z DSM / DTM dari resolusi penuh
+      await pw.evaluate(() => window.__pg.ws.setCTab('ortho'));
+      await until(async () => { const q = await wsd(); return q.layers.ortho && q.dem.dsm && q.dem.dtm ? q : null; }, 20000, 'DEM siap');
+      await pw.click('[data-w="rotr"]'); await pw.click('[data-w="rotr"]');
+      await sleep(300);
+      d = await wsd();
+      const P = [277412.986 + 10.3, 9944701.051 + 9.7], To = d.orthoT, oo = await pw.evaluate(() => { const r = document.querySelector('.ws-pane[data-pane="ortho"] canvas').getBoundingClientRect(); return { x: r.left, y: r.top }; });
+      const a = P[0] * To.s, b = -P[1] * To.s, cx = oo.x + a * Math.cos(To.r) - b * Math.sin(To.r) + To.ox, cy = oo.y + a * Math.sin(To.r) + b * Math.cos(To.r) + To.oy;
+      await pw.mouse.click(cx, cy);
+      const pin = (await until(async () => { const q = await wsd(); return q.pin && q.pin.exact ? q : null; }, 10000, 'identifikasi')).pin;
+      ok('Ortho diputar 30° (tombol ⟳ 2×) → klik peta tetap tepat di koordinat dunia (± 1 piksel layar)', Math.abs(d.rot - 30) < 1e-6 && Math.hypot(pin.E - P[0], pin.N - P[1]) < 1.5 / To.s, `rot ${d.rot.toFixed(1)}° · E ${pin.E.toFixed(3)} N ${pin.N.toFixed(3)} · harapan ${P.map(v => v.toFixed(3))}`);
+      ok('Identifikasi titik: Z DSM resolusi penuh = permukaan sebenarnya (< 3 mm), Z DTM = DSM − 1 m', Math.abs(pin.zDsm - zf(pin.E, pin.N)) < 0.003 && Math.abs(pin.zDtm - (pin.zDsm - 1)) < 0.003, `DSM ${pin.zDsm.toFixed(4)} · harapan ${zf(pin.E, pin.N).toFixed(4)} · DTM ${pin.zDtm.toFixed(4)}`);
+      const card = await pw.evaluate(() => document.getElementById('wsPin').textContent);
+      ok('Kartu identifikasi tampil (E, N, lintang/bujur, Z DSM, Z DTM)', /Identifikasi titik/.test(card) && /Z DSM/.test(card) && /Lintang/.test(card), card.slice(0, 120));
+      await sleep(300);
+      await pw.screenshot({ path: path.join(OUT, 'ortho-putar-identifikasi.png') });
+      // skala (kanan-bawah) & koordinat kursor (kiri-bawah) tidak saling menutupi
+      await pw.mouse.move(cx + 3, cy + 3);
+      const ov = await pw.evaluate(() => { const i = document.getElementById('wsInfo').getBoundingClientRect(), c = document.querySelector('.ws-pane[data-pane="ortho"] canvas').getBoundingClientRect(); return { infoR: i.right - c.left, infoT: i.top - c.top, w: c.width, h: c.height, txt: document.getElementById('wsInfo').textContent }; });
+      const m120 = 120 / To.s, nl = (v) => { const e = 10 ** Math.floor(Math.log10(v)), f = v / e; return (f < 1.5 ? 1 : f < 3.5 ? 2 : f < 7.5 ? 5 : 10) * e; }, barL = ov.w - nl(m120) * To.s - 66;
+      ok('Skala di kanan-bawah tidak menutupi koordinat kursor di kiri-bawah', ov.infoR < barL && /Z DSM/.test(ov.txt), `koordinat s.d. x=${ov.infoR.toFixed(0)} · skala mulai x≈${barL.toFixed(0)} · "${ov.txt}"`);
+      await pw.click('[data-w="north"]');
+      ok('Tombol "Utara ↑" mengembalikan arah utara', Math.abs((await wsd()).rot) < 1e-9);
+      // tab Model: permukaan DSM bertekstur ortofoto + klik → koordinat & ketinggian
+      await pw.evaluate(() => window.__pg.ws.setCTab('model'));
+      await pw.selectOption('[data-w="surf"]', 'dsm');
+      d = await until(async () => { const q = await wsd(); return q.surf && q.surf.tex ? q : null; }, 20000, 'permukaan 3D');
+      ok('Model 3D: permukaan DSM bertekstur ortofoto', d.surf.tris > 50000, `${d.surf.tris} segitiga`);
+      await pw.uncheck('[data-w="show"][data-k="cams"]');
+      await pw.click('[data-w="top"]'); await sleep(400);
+      const mc = await pw.evaluate(() => { const r = document.querySelector('.ws-pane[data-pane="model"] canvas').getBoundingClientRect(); return { x: r.left + r.width / 2 + 37, y: r.top + r.height / 2 + 23 }; });
+      await pw.mouse.click(mc.x, mc.y);
+      const pm = (await until(async () => { const q = await wsd(); return q.pin && q.pin.exact && q.pin.zPt != null && q.pin.kind ? q : null; }, 10000, 'identifikasi 3D')).pin;
+      ok('Model 3D: klik permukaan / awan titik → E, N, Z (Z = permukaan sebenarnya ± 5 cm, = DSM di titik itu ± 5 cm)', Math.abs(pm.zPt - zf(pm.E, pm.N)) < 0.05 && Math.abs(pm.zPt - pm.zDsm) < 0.05, `${pm.kind}: E ${pm.E.toFixed(3)} N ${pm.N.toFixed(3)} Z ${pm.zPt.toFixed(3)} · DSM ${pm.zDsm.toFixed(3)} · harapan ${zf(pm.E, pm.N).toFixed(3)}`);
+      await sleep(300);
+      await pw.screenshot({ path: path.join(OUT, 'model-permukaan-identifikasi.png') });
+      await pw.check('[data-w="show"][data-k="cams"]');
+      // tabel kamera: koordinat UTM & tinggi kamera di atas DSM
+      await pw.click('[data-w="btab"][data-t="ref"]');
+      d = await until(async () => { const q = await wsd(); return q.dem.dsm ? q : null; }, 10000, 'DSM tabel');
+      await sleep(400);
+      const row = await pw.evaluate(() => { const t = document.querySelector('#wsBBody .ws-tbl'); const th = [...t.querySelectorAll('thead th')].map(x => x.textContent); const tr = t.querySelector('tr[data-ph="DJI_0007.JPG"]'); return { th, td: [...tr.querySelectorAll('td')].map(x => x.textContent) }; });
+      const col = (re) => row.td[row.th.findIndex(h => re.test(h))];
+      const num = (s) => +String(s).replace(/\./g, '').replace(',', '.');
+      const ex7 = (await pgCall(`window.mg.pg.wsGet(${JSON.stringify(p1)})`)).ws.meta['DJI_0007.JPG'].exif, u7 = latLonToUTM(ex7.lat, ex7.lon, 51);
+      const s7 = rec.shots['DJI_0007.JPG'], l7 = OCm.enuToLla(...s7.c, rec.ref), uu7 = latLonToUTM(l7[0], l7[1], 51), agl = l7[2] - zf(uu7[0], uu7[1]);
+      ok('Tabel kamera: koordinat UTM (E / N) foto = konversi EXIF (± 1 mm)', Math.abs(num(col(/^E \(m\)/)) - u7[0]) < 0.0015 && Math.abs(num(col(/^N \(m\)/)) - u7[1]) < 0.0015, `${col(/^E \(m\)/)} / ${col(/^N \(m\)/)}`);
+      ok('Tabel kamera: tinggi kamera di atas DSM (posisi hasil penyelarasan − DSM) ± 3 cm', Math.abs(num(col(/Di atas DSM/)) - agl) < 0.03, `${col(/Di atas DSM/)} · harapan ${agl.toFixed(2)}`);
+      await pw.selectOption('[data-w="camcrs"]', 'll');
+      const thLL = await pw.evaluate(() => [...document.querySelectorAll('#wsBBody .ws-tbl thead th')].map(x => x.textContent).join('|'));
+      ok('Kolom posisi kamera bisa diganti UTM ↔ lintang / bujur', /Bujur/.test(thLL) && !/^E \(m\)/.test(thLL));
+      await pw.selectOption('[data-w="camcrs"]', 'utm');
+      await pw.screenshot({ path: path.join(OUT, 'referensi-kamera-utm.png') });
+      await pw.click('[data-w="btab"][data-t="photos"]');
+    }
     await pw.click('[data-w="btab"][data-t="photos"]');
     await pw.evaluate(() => window.__pg.ws.setGcpAct('', false));
     await pw.evaluate(() => window.__pg.ws.setCTab('model'));
@@ -389,6 +583,29 @@ try {
       const prj = fs.existsSync(path.join(EXP, 'Format_dsm.prj')) ? fs.readFileSync(path.join(EXP, 'Format_dsm.prj'), 'utf8') : '';
       ok('Ekspor format (GDAL ODM): DSM → XYZ 2 m dalam TM-3 + .prj, DTM asli → ASCII Grid, ortofoto → JPEG + .jgw', r2.ok && xyz.length > 50 && a.length === 3 && Math.abs(a[0] - ctr[0]) < 200 && Math.abs(a[1] - ctr[1]) < 200 && /TM|Transverse/i.test(prj) && fs.existsSync(path.join(EXP, 'Format_dtm.asc')) && /^ncols/.test(fs.readFileSync(path.join(EXP, 'Format_dtm.asc'), 'utf8')) && fs.existsSync(path.join(EXP, 'Format_ortofoto.jpg')) && fs.existsSync(path.join(EXP, 'Format_ortofoto.jgw')), `${xyz.length} titik · ${xyz[0]} · ${(r2.errors || []).join('; ')}`);
     }
+  }
+
+  // ===== 1e. GCP sebelum diproses: perkiraan posisi dari EXIF / XMP (GPS + gimbal DJI + fokus 35 mm), seperti Metashape =====
+  if (isFake) {
+    const pE = await newProject(pw, 'Uji_EXIF', { autostart: false });
+    await until(async () => { const p = await proj(pw, pE); return p && p.status === 'siap' ? p : null; }, 60000, 'proyek EXIF siap');
+    const ws1 = await pgCall(`window.mg.pg.wsGet(${JSON.stringify(p1)})`);
+    await pgCall(`window.mg.pg.wsSave(${JSON.stringify(pE)}, { gcp: ${JSON.stringify({ crs: ws1.ws.gcp.crs, points: ws1.ws.gcp.points, marks: {} })} })`);
+    await pw.evaluate((id) => window.__pg.sel(id), pE);
+    const wsd = () => pw.evaluate(() => window.__pg.ws ? window.__pg.ws.debug() : null);
+    await until(async () => { const d = await wsd(); return d && d.id === pE && d.photos === 12 && d.gcp && d.gcp.points.length === 4 ? d : null; }, 20000, 'ruang kerja EXIF');
+    await sleep(1500);
+    await pw.evaluate(() => window.__pg.ws.setGcpAct('GCP1', false));
+    await pw.evaluate(() => window.__pg.ws.openPhoto('DJI_0007.JPG'));
+    const dE = await until(async () => { const d = await wsd(); return d.est && d.est.length ? d : null; }, 10000, 'perkiraan EXIF');
+    const eE = dE.est.find(e => e.name === 'GCP1');
+    ok('Sebelum diproses: perkiraan posisi GCP di foto dari EXIF/XMP (GPS, tinggi absolut, gimbal yaw/pitch, fokus 35 mm) < 5 px dari target', dE.aligned === 0 && eE && dE.estSrc.every(s => s === 'exif') && Math.hypot(eE.xy[0] - 240, eE.xy[1] - 320) < 5, eE ? `${eE.xy.map(v => v.toFixed(1))} · target 240, 320` : JSON.stringify(dE.est));
+    // seret perkiraan EXIF → penanda; foto kandidat dari proyeksi EXIF
+    await pw.evaluate(() => window.__pg.ws.setMark('GCP1', 'DJI_0007.JPG', [240, 320]));
+    await sleep(900);
+    const glE = fs.readFileSync(path.join(RESULTS_ROOT, 'Uji_EXIF', 'gcp_list.txt'), 'utf8');
+    ok('Penanda GCP bisa dipasang sebelum diproses (gcp_list.txt dibuat untuk proses pertama)', /240 320 DJI_0007\.JPG GCP1/.test(glE), glE.split('\n')[1]);
+    await pw.screenshot({ path: path.join(OUT, 'gcp-sebelum-proses-exif.png') });
   }
 
   // ===== 2. crash jendela foto saat ODM berjalan =====
@@ -566,7 +783,7 @@ try {
         const bad2 = await pw.evaluate((src) => { const re = new RegExp(src); const out = []; const root = document.querySelector('.modal-back:last-of-type') || document.body; const tw = document.createTreeWalker(root, NodeFilter.SHOW_TEXT); while (tw.nextNode()) { const n = tw.currentNode; if (n.parentElement.closest('[data-noi18n],script,style')) continue; const t = n.textContent.trim(); if (t && re.test(t)) out.push(t); } return out; }, words2.source);
         await pw.screenshot({ path: path.join(OUT, 'referensi-pengaturan-en.png') });
         ok('Dialog Pengaturan referensi dalam bahasa Inggris tanpa sisa teks Indonesia', !bad2.length, bad2.slice(0, 10).join(' | '));
-        await pw.evaluate(() => { const b = [...document.querySelectorAll('.modal-back .btn')].find(x => !x.classList.contains('primary')); if (b) b.click(); });
+        await pw.evaluate(() => { const b = [...document.querySelectorAll('.modal-back .btn')].find(x => /^(Batal|Cancel)$/.test(x.textContent.trim())); if (b) b.click(); });
       }
       // dialog Ekspor hasil dalam bahasa Inggris
       await pw.click('[data-a="export"]');

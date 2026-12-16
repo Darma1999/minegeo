@@ -454,6 +454,124 @@ function projectPoint(X, shot, cam) {
   return [px, py, px >= 0 && py >= 0 && px < w && py < h];
 }
 
+// ---------- penanda GCP ala Metashape: kamera EXIF, sinar piksel, triangulasi & galat penanda ----------
+// distorsi lensa OpenSfM: koordinat ternormalisasi (x, y) = (X/Z, Y/Z) → (u, v) dalam satuan max(lebar, tinggi), terhadap pusat foto
+function distortN(x, y, cam) {
+  const r2 = x * x + y * y, type = cam.projection_type || 'perspective';
+  if (type === 'brown') {
+    const rad = 1 + (cam.k1 || 0) * r2 + (cam.k2 || 0) * r2 * r2 + (cam.k3 || 0) * r2 ** 3, p1 = cam.p1 || 0, p2 = cam.p2 || 0;
+    const xd = x * rad + 2 * p1 * x * y + p2 * (r2 + 2 * x * x), yd = y * rad + p1 * (r2 + 2 * y * y) + 2 * p2 * x * y;
+    return [(cam.focal_x || cam.focal) * xd + (cam.c_x || 0), (cam.focal_y || cam.focal_x || cam.focal) * yd + (cam.c_y || 0)];
+  }
+  if (type === 'fisheye') {
+    const r = Math.sqrt(r2), th = Math.atan(r), d = 1 + (cam.k1 || 0) * th * th + (cam.k2 || 0) * th ** 4, sc = r > 1e-12 ? th * d / r : 1;
+    return [cam.focal * sc * x, cam.focal * sc * y];
+  }
+  if (type === 'perspective' || type === 'simple_radial' || type === 'radial') {
+    const d = 1 + (cam.k1 || 0) * r2 + (cam.k2 || 0) * r2 * r2;
+    return [(cam.focal || cam.focal_x) * d * x, (cam.focal || cam.focal_y || cam.focal_x) * d * y];
+  }
+  return null;
+}
+// kebalikan distortN (Newton, Jacobian numerik) → (x, y) ternormalisasi
+function undistortN(u, v, cam) {
+  const f0 = cam.focal || cam.focal_x || 1;
+  let x = (u - (cam.c_x || 0)) / f0, y = (v - (cam.c_y || 0)) / (cam.focal_y || f0);
+  if (!distortN(x, y, cam)) return null;
+  for (let it = 0; it < 30; it++) {
+    const q = distortN(x, y, cam), ex = q[0] - u, ey = q[1] - v;
+    if (Math.abs(ex) + Math.abs(ey) < 1e-15) break;
+    const h = 1e-7 * (1 + Math.abs(x) + Math.abs(y));
+    const qx = distortN(x + h, y, cam), qy = distortN(x, y + h, cam);
+    const a = (qx[0] - q[0]) / h, b = (qy[0] - q[0]) / h, c = (qx[1] - q[1]) / h, d = (qy[1] - q[1]) / h, det = a * d - b * c;
+    if (!isFinite(det) || Math.abs(det) < 1e-18) return null;
+    let dx = (d * ex - b * ey) / det, dy = (a * ey - c * ex) / det;
+    const st = Math.hypot(dx, dy); if (st > 0.5) { dx *= 0.5 / st; dy *= 0.5 / st; }
+    x -= dx; y -= dy;
+    if (st < 1e-14) break;
+  }
+  const q = distortN(x, y, cam);
+  return q && Math.hypot(q[0] - u, q[1] - v) < 1e-9 ? [x, y] : null;
+}
+// piksel foto (konvensi projectPoint: pusat piksel 0 di 0) → sinar dunia { c: pusat kamera, d: arah satuan }
+function pixelRay(px, py, shot, cam) {
+  const w = +cam.width, h = +cam.height, S = Math.max(w, h);
+  const n = undistortN((px + 0.5 - w / 2) / S, (py + 0.5 - h / 2) / S, cam); if (!n) return null;
+  const R = shot.R, v = [n[0], n[1], 1];
+  const d = [R[0] * v[0] + R[3] * v[1] + R[6] * v[2], R[1] * v[0] + R[4] * v[1] + R[7] * v[2], R[2] * v[0] + R[5] * v[1] + R[8] * v[2]];
+  const L = Math.hypot(d[0], d[1], d[2]);
+  return { c: shot.c || shotCenter(R, shot.t), d: [d[0] / L, d[1] / L, d[2] / L] };
+}
+function solve3(A, b) {
+  const det = A[0] * (A[4] * A[8] - A[5] * A[7]) - A[1] * (A[3] * A[8] - A[5] * A[6]) + A[2] * (A[3] * A[7] - A[4] * A[6]);
+  if (!isFinite(det) || Math.abs(det) < 1e-300) return null;
+  const inv = [A[4] * A[8] - A[5] * A[7], A[2] * A[7] - A[1] * A[8], A[1] * A[5] - A[2] * A[4], A[5] * A[6] - A[3] * A[8], A[0] * A[8] - A[2] * A[6], A[2] * A[3] - A[0] * A[5], A[3] * A[7] - A[4] * A[6], A[1] * A[6] - A[0] * A[7], A[0] * A[4] - A[1] * A[3]];
+  return [0, 1, 2].map(i => (inv[3 * i] * b[0] + inv[3 * i + 1] * b[1] + inv[3 * i + 2] * b[2]) / det);
+}
+// titik terdekat ke beberapa sinar (kuadrat terkecil jarak tegak lurus); null bila < 2 sinar atau sinar hampir sejajar
+function triangulateRays(rays) {
+  if (!rays || rays.length < 2) return null;
+  const A = [0, 0, 0, 0, 0, 0, 0, 0, 0], b = [0, 0, 0];
+  let maxAng = 0;
+  for (const r of rays) {
+    const d = r.d;
+    for (let i = 0; i < 3; i++) for (let j = 0; j < 3; j++) { const m = (i === j ? 1 : 0) - d[i] * d[j]; A[3 * i + j] += m; b[i] += m * r.c[j]; }
+    for (const q of rays) maxAng = Math.max(maxAng, Math.acos(Math.max(-1, Math.min(1, d[0] * q.d[0] + d[1] * q.d[1] + d[2] * q.d[2]))));
+  }
+  if (maxAng < 0.2 * Math.PI / 180) return null;
+  return solve3(A, b);
+}
+// posisi penanda dari penandaan di foto (seperti "estimated" Metashape): sinar → titik awal, lalu Gauss-Newton
+// meminimalkan galat reproyeksi (piksel). marks: { foto: [px, py] }; shots / cameras dari parseReconstruction.
+// hasil: { X, n, rms (px, RMS galat reproyeksi), per: { foto: px } } atau null (kurang dari 2 foto selaras)
+function markerSolve(marks, shots, cameras) {
+  const obs = [];
+  for (const [ph, xy] of Object.entries(marks || {})) {
+    const s = shots[ph]; if (!s || !xy) continue;
+    const cam = cameras[s.cam]; if (!cam) continue;
+    const r = pixelRay(xy[0], xy[1], s, cam); if (r) obs.push({ ph, xy, s, cam, r });
+  }
+  let X = triangulateRays(obs.map(o => o.r)); if (!X) return null;
+  const res = (P) => { const out = []; for (const o of obs) { const q = projectPoint(P, o.s, o.cam); if (!q) return null; out.push(q[0] - o.xy[0], q[1] - o.xy[1]); } return out; };
+  let r0 = res(X); if (!r0) return null;
+  let e0 = r0.reduce((a, v) => a + v * v, 0), lam = 1e-3;
+  for (let it = 0; it < 30; it++) {
+    const h = 1e-4 * (1 + Math.abs(X[0]) + Math.abs(X[1]) + Math.abs(X[2])) * 1e-3;
+    const J = [0, 1, 2].map(k => { const P = X.slice(); P[k] += h; const r = res(P); return r ? r.map((v, i) => (v - r0[i]) / h) : null; });
+    if (J.some(j => !j)) break;
+    const A = [0, 0, 0, 0, 0, 0, 0, 0, 0], g = [0, 0, 0];
+    for (let i = 0; i < r0.length; i++) for (let a = 0; a < 3; a++) { g[a] += J[a][i] * r0[i]; for (let b = 0; b < 3; b++) A[3 * a + b] += J[a][i] * J[b][i]; }
+    let ok = false;
+    for (let tr = 0; tr < 10; tr++) {
+      const Ad = A.slice(); for (let a = 0; a < 3; a++) Ad[4 * a] *= 1 + lam;
+      const dx = solve3(Ad, g); if (!dx) { lam *= 10; continue; }
+      const P = [X[0] - dx[0], X[1] - dx[1], X[2] - dx[2]], r = res(P);
+      const e = r ? r.reduce((a, v) => a + v * v, 0) : Infinity;
+      if (e < e0) { const de = e0 - e; X = P; r0 = r; e0 = e; lam = Math.max(lam / 4, 1e-9); ok = de > 1e-14 * (1 + e); break; }
+      lam *= 10;
+    }
+    if (!ok) break;
+  }
+  const per = {};
+  obs.forEach((o, i) => { per[o.ph] = Math.hypot(r0[2 * i], r0[2 * i + 1]); });
+  return { X, n: obs.length, rms: Math.sqrt(e0 / obs.length), per };
+}
+// kamera dari EXIF / XMP sebelum foto diselaraskan (perkiraan posisi GCP di foto, seperti Metashape sebelum Align):
+// c = pusat kamera (ENU), yaw (° dari utara searah jarum jam), pitch (°; −90 = tegak ke bawah), roll (°), w × h piksel,
+// f35 = panjang fokus ekuivalen 35 mm (diagonal 43,27 mm). Hasil { R, t, c, cam } dipakai langsung oleh projectPoint.
+function exifCamera({ c, yaw = 0, pitch = -90, roll = 0, w, h, f35 }) {
+  if (!c || !(w > 0) || !(h > 0) || !(f35 > 0)) return null;
+  const ps = yaw * D2R, th = (isFinite(pitch) ? pitch : -90) * D2R, ph = (roll || 0) * D2R;
+  const fw = [Math.cos(th) * Math.sin(ps), Math.cos(th) * Math.cos(ps), Math.sin(th)];
+  let r = [Math.cos(ps), -Math.sin(ps), 0];
+  let d = [fw[1] * r[2] - fw[2] * r[1], fw[2] * r[0] - fw[0] * r[2], fw[0] * r[1] - fw[1] * r[0]];
+  if (ph) { const cr = Math.cos(ph), sr = Math.sin(ph); const r2 = r.map((v, i) => cr * v + sr * d[i]), d2 = d.map((v, i) => cr * v - sr * r[i]); r = r2; d = d2; }
+  const R = [...r, ...d, ...fw];
+  const t = [0, 1, 2].map(i => -(R[3 * i] * c[0] + R[3 * i + 1] * c[1] + R[3 * i + 2] * c[2]));
+  const fpx = f35 * Math.hypot(w, h) / 43.2666;
+  return { R, t, c: c.slice(), cam: { projection_type: 'perspective', width: w, height: h, focal: fpx / Math.max(w, h) } };
+}
+
 // ---------- awan titik PLY (odm_filterpoints/point_cloud.ply) ----------
 const PLY_T = { char: 1, uchar: 1, int8: 1, uint8: 1, short: 2, ushort: 2, int16: 2, uint16: 2, int: 4, uint: 4, int32: 4, uint32: 4, float: 4, float32: 4, double: 8, float64: 8 };
 function parsePlyHeader(u8) {
@@ -674,7 +792,7 @@ module.exports = {
   ODM_PKG, STAGES, PRESETS, QUALITY, safeName, buildArgs, batArg, shArg, JOB_FILES, jobScriptWin, jobScriptSh,
   createLogParser, progressOf, resolveStatus, lateStageFailure, LATE_FAIL_NOTE, STATUS_LABEL, parseExitCode, diagnose, OUTPUTS, findOutputs,
   parseSrsHeader, utmFromEpsg, parseGcp, summarizePhotos, hullArea, estimateNeeds, demToTin, demStep,
-  llaToEcef, ecefToLla, llaToEnu, enuToLla, rotVec, shotCenter, parseReconstruction, projectPoint, parsePlyHeader, plyPoints,
+  llaToEcef, ecefToLla, llaToEnu, enuToLla, rotVec, shotCenter, parseReconstruction, projectPoint, distortN, undistortN, pixelRay, triangulateRays, markerSolve, exifCamera, parsePlyHeader, plyPoints,
   imageQuality, rateQuality, QUALITY_MIN, photoFlags, parseGcpCoords, gcpFromList, writeGcp, gcpCheck, gcpCandidates,
   EXPORT_FORMATS, EXPORT_BASE, exportFormats, exportName, exportPlan
 };
