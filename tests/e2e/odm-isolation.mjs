@@ -164,6 +164,24 @@ try {
   const im = await main.evaluate(() => { const i = window.__mg.S.images.at(-1); return { georef: i.georef, a: i.affine, name: i.name }; });
   ok('Ortofoto masuk ke jendela utama bergeoreferensi GeoTIFF', im.georef === 'geotiff' && (!isFake || Math.abs(im.a[0] - X0) < 1e-6), im.name);
 
+  // tracks.csv OpenSfM: teks v0–v2 (tab) atau biner v102 (cabang OpenSfM ODM 3.6: per pengamatan uint16 panjang foto, uint16 panjang id jejak,
+  // nama foto, id jejak, lalu struct 20 bita {int32 fitur, float32 x, y, skala, uint8 r, g, b, 1 bita pengisi}) → baris [foto, jejak, fitur, x, y]
+  function readTracks(buf) {
+    const nl = buf.indexOf(10), head = buf.subarray(0, nl < 0 ? 0 : nl).toString('latin1').trim(), m = /^OPENSFM_TRACKS_VERSION_v(\d+)/.exec(head), ver = m ? +m[1] : 0;
+    const rows = [];
+    if (ver >= 100) {
+      let o = nl + 1;
+      while (o + 4 <= buf.length) {
+        const li = buf.readUInt16LE(o), lt = buf.readUInt16LE(o + 2); o += 4;
+        if (o + li + lt + 20 > buf.length) break;
+        const img = buf.toString('utf8', o, o + li), tid = buf.toString('utf8', o + li, o + li + lt); o += li + lt;
+        rows.push([img, tid, buf.readInt32LE(o), buf.readFloatLE(o + 4), buf.readFloatLE(o + 8)]); o += 20;
+      }
+    } else {
+      for (const line of buf.toString('utf8').split(/\r?\n/)) { const c = line.split('\t'); if (c.length < 5 || /^OPENSFM/.test(c[0])) continue; rows.push([c[0], c[1], +c[2], +c[3], +c[4]]); }
+    }
+    return { rows, ver };
+  }
   // ===== 1a (ODM asli). ketelitian penanda GCP: triangulasi dari pengamatan foto sungguhan (opensfm/tracks.csv) vs titik 3D OpenSfM =====
   if (!isFake && s1.status === 'selesai') {
     try {
@@ -172,10 +190,9 @@ try {
       const rj = JSON.parse(fs.readFileSync(path.join(od, fs.existsSync(path.join(od, 'reconstruction.topocentric.json')) ? 'reconstruction.topocentric.json' : 'reconstruction.json'), 'utf8'));
       const rec = OCm.parseReconstruction(rj, { maxPts: 1 });
       const pts = {}; for (const r of rj) Object.assign(pts, r.points || {});
-      const obs = new Map(), lines = fs.readFileSync(path.join(od, 'tracks.csv'), 'utf8').split(/\r?\n/), pe = [];
+      const obs = new Map(), pe = [], { rows: lines, ver } = readTracks(fs.readFileSync(path.join(od, 'tracks.csv')));
       let nL = 0, nSP = 0, nIn = 0;
-      for (const line of lines) {
-        const c = line.split('\t'); if (c.length < 5 || /^OPENSFM/.test(c[0])) continue;
+      for (const c of lines) {
         nL++;
         const s = rec.shots[c[0]], P = pts[c[1]]; if (!s || !P) continue;
         nSP++;
@@ -188,7 +205,7 @@ try {
         if (!obs.has(c[1])) obs.set(c[1], {}); obs.get(c[1])[c[0]] = px;
       }
       pe.sort((a, b) => a - b);
-      console.log(`INFO tracks.csv ODM asli: ${lines.length} baris · ${nL} pengamatan · ${nSP} cocok foto & titik (${Object.keys(rec.shots).length} foto, ${Object.keys(pts).length} titik) · inlier ≤ 4 px ${nIn} · galat proyeksi median ${pe.length ? pe[pe.length >> 1].toFixed(3) : '-'} px · kamera ${JSON.stringify(Object.values(rec.cameras)[0])} · contoh ${JSON.stringify(lines.slice(0, 3))} · kunci foto ${JSON.stringify(Object.keys(rec.shots).slice(0, 2))} · kunci titik ${JSON.stringify(Object.keys(pts).slice(0, 2))}`);
+      console.log(`INFO tracks.csv ODM asli: ${lines.length} baris · ${nL} pengamatan · ${nSP} cocok foto & titik (${Object.keys(rec.shots).length} foto, ${Object.keys(pts).length} titik) · versi ${ver} · inlier ≤ 4 px ${nIn} · galat proyeksi median ${pe.length ? pe[pe.length >> 1].toFixed(3) : '-'} px · kamera ${JSON.stringify(Object.values(rec.cameras)[0])} · contoh ${JSON.stringify(lines.slice(0, 2))} · kunci foto ${JSON.stringify(Object.keys(rec.shots).slice(0, 2))} · kunci titik ${JSON.stringify(Object.keys(pts).slice(0, 2))}`);
       const tracks = [...obs.entries()].filter(([, m]) => Object.keys(m).length >= 3).slice(0, 400);
       const dd = [], rr = [], camT = new Set(Object.values(rec.cameras).map(c => c.projection_type));
       for (const [id, m] of tracks) { const ms = OCm.markerSolve(m, rec.shots, rec.cameras); if (!ms) continue; const P = pts[id].coordinates; dd.push(Math.hypot(ms.X[0] - P[0], ms.X[1] - P[1], ms.X[2] - P[2])); rr.push(ms.rms); }
