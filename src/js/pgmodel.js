@@ -9,7 +9,7 @@ export class ModelView {
   // o: { onPick(name, ev), onOpen(name) }
   constructor(el, o = {}) {
     this.el = el; this.o = o;
-    this.show = { cams: true, sparse: true, dense: true, gcp: true, path: true };
+    this.show = { cams: true, sparse: true, dense: true, gcp: true, path: true, surf: true };
     this.renderer = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true });
     this.renderer.setPixelRatio(devicePixelRatio || 1);
     this.renderer.setClearColor(0x05080f);
@@ -23,14 +23,23 @@ export class ModelView {
     this.controls.screenSpacePanning = true;
     this.controls.addEventListener('change', () => this.render());
     this.groups = {};
-    for (const k of ['cams', 'sparse', 'dense', 'gcp', 'path']) { this.groups[k] = new THREE.Group(); this.scene.add(this.groups[k]); }
+    for (const k of ['cams', 'sparse', 'dense', 'gcp', 'path', 'surf', 'pin']) { this.groups[k] = new THREE.Group(); this.scene.add(this.groups[k]); }
+    this.pin = null;
     this.items = [];   // { name, c: [x,y,z] }
     this.gcps = [];
     this.sel = new Set();
     let down = null;
     const cv = this.renderer.domElement;
     cv.addEventListener('pointerdown', (e) => { down = { x: e.clientX, y: e.clientY }; });
-    cv.addEventListener('pointerup', (e) => { if (down && Math.hypot(e.clientX - down.x, e.clientY - down.y) < 4) { const n = this.pick(e); if (n !== undefined && this.o.onPick) this.o.onPick(n, e); } down = null; });
+    // klik: kamera terdekat (≤ 14 px) → pilih foto; selain itu titik di permukaan DSM / DTM atau awan titik → identifikasi
+    cv.addEventListener('pointerup', (e) => {
+      if (down && Math.hypot(e.clientX - down.x, e.clientY - down.y) < 4) {
+        const n = this.pick(e);
+        if (n) { if (this.o.onPick) this.o.onPick(n, e); }
+        else { const h = this.pickPoint(e); if (h) { if (this.o.onIdentify) this.o.onIdentify(h, e); } else if (n !== undefined && this.o.onPick) this.o.onPick(null, e); }
+      }
+      down = null;
+    });
     cv.addEventListener('dblclick', (e) => { const n = this.pick(e); if (n && this.o.onOpen) this.o.onOpen(n); });
     this.ro = new ResizeObserver(() => this.resize()); this.ro.observe(el);
     this.extent = 100; this.fitted = false; this.userMoved = false; this.ptSample = {};
@@ -98,7 +107,7 @@ export class ModelView {
       g.setAttribute('position', new THREE.Float32BufferAttribute(pts, 3));
       if (cols) g.setAttribute('color', new THREE.Uint8BufferAttribute(cols, 3, true));
       const m = new THREE.PointsMaterial({ size: kind === 'dense' ? 1.5 : 2.5, sizeAttenuation: false, vertexColors: !!cols, color: cols ? 0xffffff : 0xcbd5e1 });
-      this.groups[kind].add(new THREE.Points(g, m));
+      const pts3 = new THREE.Points(g, m); pts3.userData.kind = kind; this.groups[kind].add(pts3);
       const P = [], st = 3 * Math.max(1, Math.floor(pts.length / 3 / 3000));
       for (let i = 0; i < pts.length; i += st) P.push([pts[i], pts[i + 1], pts[i + 2]]);
       this.ptSample[kind] = P;
@@ -121,7 +130,7 @@ export class ModelView {
   }
   // pas layar: kamera + titik (sampel) masuk pandangan, dilihat miring dari barat daya (seperti tampilan awal Metashape)
   fit(P) {
-    if (!P) { P = this.items.map(c => c.c); for (const k of ['sparse', 'dense']) if (this.ptSample[k]) P = P.concat(this.ptSample[k]); }
+    if (!P) { P = this.items.map(c => c.c); for (const k of ['sparse', 'dense', 'surf']) if (this.ptSample[k]) P = P.concat(this.ptSample[k]); }
     if (!P.length) return;
     const e = extentOf(P), b = bboxOf(P);
     const ctr = new THREE.Vector3(e.cx, e.cy, (b.z0 + b.z1) / 2);
@@ -136,7 +145,7 @@ export class ModelView {
   // tombol "Pas layar": juga mengembalikan penyesuaian otomatis
   refit() { this.userMoved = false; this.fit(); }
   top() {
-    let P = this.items.map(c => c.c); for (const k of ['sparse', 'dense']) if (this.ptSample[k]) P = P.concat(this.ptSample[k]);
+    let P = this.items.map(c => c.c); for (const k of ['sparse', 'dense', 'surf']) if (this.ptSample[k]) P = P.concat(this.ptSample[k]);
     if (!P.length) return;
     const e = extentOf(P), b = bboxOf(P), r = Math.max(5, 0.5 * Math.hypot(b.x1 - b.x0, b.y1 - b.y0));
     this.controls.target.set(e.cx, e.cy, b.z0);
@@ -156,6 +165,65 @@ export class ModelView {
     const r = this.renderer.domElement.getBoundingClientRect();
     return [(v.x + 1) / 2 * r.width, (1 - v.y) / 2 * r.height];
   }
+  // titik 3D di bawah kursor: permukaan (segitiga) atau titik awan terdekat dari kamera → { p: [x,y,z], kind }
+  pickPoint(e) {
+    const r = this.renderer.domElement.getBoundingClientRect();
+    const ndc = new THREE.Vector2((e.clientX - r.left) / r.width * 2 - 1, -((e.clientY - r.top) / r.height) * 2 + 1);
+    const rc = new THREE.Raycaster(); rc.setFromCamera(ndc, this.camera);
+    const dist = this.camera.position.distanceTo(this.controls.target);
+    rc.params.Points.threshold = 5 * dist * 2 * Math.tan(this.camera.fov * Math.PI / 360) / Math.max(1, r.height);
+    const objs = [];
+    for (const k of ['surf', 'dense', 'sparse']) if (this.show[k] !== false && this.groups[k].visible) objs.push(...this.groups[k].children);
+    if (!objs.length) return null;
+    const hits = rc.intersectObjects(objs, false);
+    if (!hits.length) return null;
+    // permukaan: titik potong sinar; awan titik: posisi titik itu sendiri (yang paling dekat ke sinar di antara yang terdepan)
+    const h0 = hits[0];
+    if (h0.object.isMesh) return { p: [h0.point.x, h0.point.y, h0.point.z], kind: h0.object.userData.kind || 'surf' };
+    const near = hits.filter(h => h.object.isPoints && h.distance < h0.distance + Math.max(0.5, rc.params.Points.threshold * 4));
+    near.sort((a, b) => a.distanceToRay - b.distanceToRay);
+    const h = near[0] || h0, pa = h.object.geometry.attributes.position;
+    return { p: [pa.getX(h.index), pa.getY(h.index), pa.getZ(h.index)], kind: h.object.userData.kind || 'dense' };
+  }
+  // permukaan DSM / DTM (grid ENU): { pos: Float32Array, idx: Uint32Array, uv?, col? (Uint8 rgb), tex? (ImageBitmap) } | null
+  setSurface(m, kind = 'dsm') {
+    this._clear('surf');
+    if (this._tex) { this._tex.dispose(); this._tex = null; }
+    if (m && m.idx && m.idx.length) {
+      const g = new THREE.BufferGeometry();
+      g.setAttribute('position', new THREE.Float32BufferAttribute(m.pos, 3));
+      g.setIndex(new THREE.BufferAttribute(m.idx, 1));
+      let mat;
+      if (m.tex && m.uv) {
+        g.setAttribute('uv', new THREE.Float32BufferAttribute(m.uv, 2));
+        const t = new THREE.Texture(m.tex); t.flipY = false; t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 4; t.needsUpdate = true; this._tex = t;
+        mat = new THREE.MeshBasicMaterial({ map: t, side: THREE.DoubleSide });
+      } else {
+        g.setAttribute('color', new THREE.Uint8BufferAttribute(m.col, 3, true));
+        mat = new THREE.MeshBasicMaterial({ vertexColors: true, side: THREE.DoubleSide });
+      }
+      const mesh = new THREE.Mesh(g, mat); mesh.userData.kind = kind;
+      this.groups.surf.add(mesh);
+      if (!this.items.length && !Object.keys(this.ptSample).length) {
+        const P = []; for (let i = 0; i < m.pos.length; i += 3 * Math.max(1, Math.floor(m.pos.length / 3 / 3000))) P.push([m.pos[i], m.pos[i + 1], m.pos[i + 2]]);
+        this.ptSample.surf = P; this.extent = extentOf(P).size;
+      }
+    } else delete this.ptSample.surf;
+    if (!this.userMoved) this.fit();
+    this.render();
+  }
+  // titik identifikasi (penanda merah muda + garis tegak) — null = hapus
+  setPin(p, label) {
+    this._clear('pin'); this.pin = p ? { p, label } : null;
+    if (p) {
+      const s = this.extent * 0.012;
+      const m = new THREE.Mesh(new THREE.SphereGeometry(s * 0.5, 16, 12), new THREE.MeshBasicMaterial({ color: 0xf472b6, depthTest: false }));
+      m.position.set(p[0], p[1], p[2]); m.renderOrder = 10; this.groups.pin.add(m);
+      const lg = new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(p[0], p[1], p[2]), new THREE.Vector3(p[0], p[1], p[2] + s * 6)]);
+      const l = new THREE.Line(lg, new THREE.LineBasicMaterial({ color: 0xf472b6, depthTest: false })); l.renderOrder = 10; this.groups.pin.add(l);
+    }
+    this.render();
+  }
   pick(e) {
     if (!this.show.cams) return undefined;
     const r = this.renderer.domElement.getBoundingClientRect(), x = e.clientX - r.left, y = e.clientY - r.top;
@@ -166,10 +234,11 @@ export class ModelView {
   _labels() {
     const out = [];
     if (this.show.gcp) for (const g of this.gcps) { const s = this._screen([g.c[0], g.c[1], g.c[2] + this.extent * 0.025]); if (s) out.push(`<span class="ws-lbl gcp${g.active ? ' on' : ''}" style="left:${s[0]}px;top:${s[1]}px">${esc(g.name)}</span>`); }
+    if (this.pin && this.pin.label) { const s = this._screen([this.pin.p[0], this.pin.p[1], this.pin.p[2] + this.extent * 0.012 * 6]); if (s) out.push(`<span class="ws-lbl pin" style="left:${s[0]}px;top:${s[1]}px">${esc(this.pin.label)}</span>`); }
     for (const n of this.sel) { const c = this.items.find(x => x.name === n); if (!c || this.sel.size > 3) continue; const s = this._screen(c.c); if (s) out.push(`<span class="ws-lbl cam" style="left:${s[0]}px;top:${s[1]}px">${esc(n)}</span>`); }
     this.labels.innerHTML = out.join('');
   }
-  destroy() { this.ro.disconnect(); this.controls.dispose(); for (const k in this.groups) this._clear(k); this.renderer.dispose(); this.renderer.domElement.remove(); this.labels.remove(); }
+  destroy() { if (this._tex) this._tex.dispose(); this.ro.disconnect(); this.controls.dispose(); for (const k in this.groups) this._clear(k); this.renderer.dispose(); this.renderer.domElement.remove(); this.labels.remove(); }
 }
 function bboxOf(P) {
   let x0 = Infinity, y0 = Infinity, z0 = Infinity, x1 = -Infinity, y1 = -Infinity, z1 = -Infinity;

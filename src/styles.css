@@ -1374,3 +1374,13 @@ td.st-al { color: #60a5fa; } td.st-na { color: #fb7185; }
 .pe-tab { width: 100%; } .pe-tab select { max-width: 240px; width: 100%; } .pe-tab tr.pe-off td:not(:first-child) { opacity: .45; }
 .pe-name { word-break: break-all; max-width: 220px; }
 .pe-files { max-height: 40vh; overflow: auto; margin: 4px 0; padding-left: 18px; }
+/* ruang kerja ODM: kartu identifikasi titik (Ortho / Model) */
+.ws-pin { position: absolute; left: 8px; top: 8px; z-index: 4; display: none; min-width: 250px; max-width: 360px; font-size: 12px; color: #e2e8f0; background: rgba(15,23,42,.88); border: 1px solid #334155; border-radius: 8px; padding: 6px 8px; box-shadow: 0 4px 14px rgba(0,0,0,.4); }
+.ws-pin.on { display: block; }
+.ws-pinh { display: flex; align-items: center; gap: 4px; margin-bottom: 4px; }
+.ws-pinh b { flex: 1; color: #f9a8d4; }
+.ws-pin table { border-collapse: collapse; width: 100%; }
+.ws-pin th { text-align: left; font-weight: normal; color: #94a3b8; padding: 1px 8px 1px 0; white-space: nowrap; }
+.ws-pin td { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.ws-pin .muted { margin-top: 4px; }
+.ws-lbl.pin { color: #f9a8d4; border-color: #f472b6; }

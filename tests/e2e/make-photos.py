@@ -35,7 +35,20 @@ for i in range(n):
     ex[0x010F] = 'DJI'; ex[0x0110] = 'FC6310'
     g = ex.get_ifd(0x8825)
     g[1] = 'S'; g[2] = dms(lat); g[3] = 'E'; g[4] = dms(lon); g[5] = 0; g[6] = 150.0
-    im.save(os.path.join(out, 'DJI_%04d.JPG' % (i + 1)), exif=ex.tobytes(), quality=88)
+    # panjang fokus ekuivalen 35 mm: 640 px lebar, f = 800 px (= kamera ODM tiruan) → 800·43,27/800 ≈ 43 mm
+    ei = ex.get_ifd(0x8769); ei[0xA405] = 43; ei[0xA002] = 640; ei[0xA003] = 480
+    fn = os.path.join(out, 'DJI_%04d.JPG' % (i + 1))
+    im.save(fn, exif=ex.tobytes(), quality=88)
+    # XMP DJI (arah & kemiringan gimbal, tinggi absolut) disisipkan sesudah segmen EXIF — untuk perkiraan posisi GCP sebelum diproses
+    xmp = ('<x:xmpmeta xmlns:x="adobe:ns:meta/"><rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#">'
+           '<rdf:Description xmlns:drone-dji="http://www.dji.com/drone-dji/1.0/" drone-dji:AbsoluteAltitude="+150.000" '
+           'drone-dji:RelativeAltitude="+50.000" drone-dji:GimbalRollDegree="+0.00" drone-dji:GimbalYawDegree="+0.00" '
+           'drone-dji:GimbalPitchDegree="-90.00" drone-dji:FlightYawDegree="+0.00"/></rdf:RDF></x:xmpmeta>').encode()
+    seg = b'http://ns.adobe.com/xap/1.0/\x00' + xmp
+    b = open(fn, 'rb').read()
+    p = 2
+    if b[2:4] == b'\xff\xe1': p = 4 + (b[4] << 8 | b[5])
+    open(fn, 'wb').write(b[:p] + b'\xff\xe1' + (len(seg) + 2).to_bytes(2, 'big') + seg + b[p:])
 # posisi target GCP (lintang/bujur/tinggi) untuk uji impor & penandaan GCP — ditulis di samping folder foto
 import json
 with open(os.path.join(out, '..', 'gcp-ref.json'), 'w') as f:

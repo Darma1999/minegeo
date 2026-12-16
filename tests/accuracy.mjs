@@ -2452,6 +2452,68 @@ sec('60. Ekspor hasil ODM ke folder pilihan: rencana berkas (sumber hasil MineGe
   checkTrue('Daftar format: ortofoto GeoTIFF / JPEG / KMZ, DEM GeoTIFF / ASC / XYZ / CSV, awan titik LAZ / LAS / XYZ / CSV', OC.exportFormats('ortho').map(f => f.fmt).join() === 'tif,jpg,kmz' && OC.exportFormats('dtm').map(f => f.fmt).join() === 'tif,asc,xyz,csv' && OC.exportFormats('laz').map(f => f.fmt).join() === 'laz,las,xyz,csv');
 }
 
+sec('61. Penanda GCP ala Metashape: kebalikan distorsi lensa, sinar piksel, triangulasi + galat reproyeksi, kamera EXIF (gimbal DJI) sebelum penyelarasan');
+{
+  const OC = createRequire(import.meta.url)('../photogram/odmcore.js');
+  const camB = { projection_type: 'brown', width: 5472, height: 3648, focal_x: 0.66, focal_y: 0.661, c_x: 0.004, c_y: -0.003, k1: -0.012, k2: 0.018, k3: -0.011, p1: 0.0006, p2: -0.0004 };
+  const camF = { projection_type: 'fisheye', width: 4000, height: 3000, focal: 0.48, k1: -0.03, k2: 0.004 };
+  const camP = { projection_type: 'perspective', width: 4000, height: 3000, focal: 0.85, k1: -0.08, k2: 0.02 };
+  let rt = 0;
+  for (const cam of [camB, camF, camP]) for (const [x, y] of [[0, 0], [0.31, -0.22], [-0.52, 0.37], [0.6, 0.41]]) {
+    const q = OC.distortN(x, y, cam), b = OC.undistortN(q[0], q[1], cam); rt = Math.max(rt, Math.hypot(b[0] - x, b[1] - y));
+  }
+  check('Kebalikan distorsi lensa (brown / fisheye / perspective, sampai pojok foto) bolak-balik', 0, rt, 1e-12);
+  // pemotretan sintetis: 6 kamera brown di ketinggian ±120 m (miring hingga 12°), GCP di tanah
+  const rot = (ax, ay, az) => { const m = (A, B) => [0, 1, 2].flatMap(i => [0, 1, 2].map(j => A[3 * i] * B[j] + A[3 * i + 1] * B[3 + j] + A[3 * i + 2] * B[6 + j])); return m(m(OC.rotVec([ax, 0, 0]), OC.rotVec([0, ay, 0])), OC.rotVec([0, 0, az])); };
+  const tOf = (R, c) => [0, 1, 2].map(i => -(R[3 * i] * c[0] + R[3 * i + 1] * c[1] + R[3 * i + 2] * c[2]));
+  const shots = {}, cams = { c: camB };
+  [[0, 0, 120], [40, 5, 121], [80, -3, 119], [5, 45, 122], [45, 50, 118], [85, 42, 120]].forEach((c, i) => {
+    const R = rot(Math.PI + (i % 3 - 1) * 0.12, (i % 2 ? 1 : -1) * 0.08, 0.3 * i);
+    shots['F' + i + '.JPG'] = { R, t: tOf(R, c), c, cam: 'c' };
+  });
+  const G = [42.137, 21.904, 3.25];
+  const marks = {};
+  for (const [n, s] of Object.entries(shots)) { const q = OC.projectPoint(G, s, camB); if (q && q[2]) marks[n] = [q[0], q[1]]; }
+  const ray = OC.pixelRay(...marks['F0.JPG'], shots['F0.JPG'], camB);
+  const v = G.map((g, i) => g - ray.c[i]), tt = v[0] * ray.d[0] + v[1] * ray.d[1] + v[2] * ray.d[2];
+  check('Sinar dari piksel penanda melewati titik GCP (kamera brown, jarak tegak lurus)', 0, Math.hypot(v[0] - tt * ray.d[0], v[1] - tt * ray.d[1], v[2] - tt * ray.d[2]), 1e-7, 'm');
+  const ms = OC.markerSolve(marks, shots, cams);
+  checkTrue('Penanda di 6 foto → dipakai 6 foto', ms && ms.n === 6 && Object.keys(marks).length === 6);
+  check('Posisi penanda dari penandaan tepat = posisi GCP (galat 3D)', 0, Math.hypot(ms.X[0] - G[0], ms.X[1] - G[1], ms.X[2] - G[2]), 1e-6, 'm');
+  check('Galat reproyeksi penandaan tepat', 0, ms.rms, 1e-5, 'px');
+  // penandaan meleset ±0,5 px (acak tetap) → galat reproyeksi RMS ±0,5 px, posisi tetap teliti (sentimeter)
+  let sd = 7; const rnd = () => { sd = (sd * 16807) % 2147483647; return sd / 2147483647 - 0.5; };
+  const noisy = Object.fromEntries(Object.entries(marks).map(([n, xy]) => [n, [xy[0] + rnd(), xy[1] + rnd()]]));
+  const mn = OC.markerSolve(noisy, shots, cams);
+  checkTrue(`Penandaan meleset ±0,5 px: galat reproyeksi ${mn.rms.toFixed(3)} px (0,1–0,6), posisi meleset ${(100 * Math.hypot(mn.X[0] - G[0], mn.X[1] - G[1], mn.X[2] - G[2])).toFixed(2)} cm (< 3 cm)`, mn.rms > 0.1 && mn.rms < 0.6 && Math.hypot(mn.X[0] - G[0], mn.X[1] - G[1], mn.X[2] - G[2]) < 0.03);
+  const resid = Object.entries(noisy).map(([n, xy]) => { const q = OC.projectPoint(mn.X, shots[n], camB); return (q[0] - xy[0]) ** 2 + (q[1] - xy[1]) ** 2; });
+  check('Galat reproyeksi = RMS jarak proyeksi titik hasil ke penanda (definisi Metashape "Error (pix)")', Math.sqrt(resid.reduce((a, b) => a + b, 0) / resid.length), mn.rms, 1e-9, 'px');
+  // kuadrat terkecil: hasil Gauss-Newton tidak bisa diperbaiki dengan menggeser titik 1 mm ke segala arah
+  const e0 = resid.reduce((a, b) => a + b, 0);
+  let worse = true;
+  for (const d of [[1, 0, 0], [-1, 0, 0], [0, 1, 0], [0, -1, 0], [0, 0, 1], [0, 0, -1]]) { const P = mn.X.map((x, i) => x + 0.001 * d[i]); const e = Object.entries(noisy).reduce((a, [n, xy]) => { const q = OC.projectPoint(P, shots[n], camB); return a + (q[0] - xy[0]) ** 2 + (q[1] - xy[1]) ** 2; }, 0); if (e < e0) worse = false; }
+  checkTrue('Posisi penanda = minimum galat reproyeksi (geser 1 mm ke 6 arah selalu lebih buruk)', worse);
+  checkTrue('Penanda di 1 foto / foto belum selaras → tidak dihitung', OC.markerSolve({ 'F0.JPG': marks['F0.JPG'] }, shots, cams) === null && OC.markerSolve({ 'X.JPG': [1, 1], 'Y.JPG': [2, 2] }, shots, cams) === null);
+  checkTrue('Sinar sejajar → tidak ditriangulasi', OC.triangulateRays([{ c: [0, 0, 0], d: [0, 0, -1] }, { c: [1, 0, 0], d: [0, 0, -1] }]) === null);
+  // --- kamera EXIF (sebelum penyelarasan): DJI 24 mm ekuivalen, 5472 × 3648 ---
+  const f35 = 24, Wd = 5472, Hd = 3648, fpx = f35 * Math.hypot(Wd, Hd) / 43.2666;
+  const ex = (o) => OC.exifCamera({ c: [0, 0, 100], w: Wd, h: Hd, f35, ...o });
+  const pe = (X, k) => OC.projectPoint(X, k, k.cam);
+  const n0 = ex({ yaw: 0, pitch: -90 });
+  checkTrue('Kamera EXIF tegak ke bawah, arah utara = matriks OpenSfM nadir diag(1, −1, −1)', n0.R.every((v, i) => Math.abs(v - [1, 0, 0, 0, -1, 0, 0, 0, -1][i]) < 1e-12));
+  check('EXIF nadir: 10 m ke timur (tinggi 100 m) → f·0,1 px ke kanan', Wd / 2 - 0.5 + fpx * 0.1, pe([10, 0, 0], n0)[0], 1e-6, 'px');
+  check('EXIF nadir arah terbang timur (yaw 90°): titik 10 m ke timur tampil di atas pusat foto', Hd / 2 - 0.5 - fpx * 0.1, pe([10, 0, 0], ex({ yaw: 90, pitch: -90 }))[1], 1e-6, 'px');
+  check('EXIF yaw 90°: titik 10 m ke selatan tampil di kanan pusat foto', Wd / 2 - 0.5 + fpx * 0.1, pe([0, -10, 0], ex({ yaw: 90, pitch: -90 }))[0], 1e-6, 'px');
+  const ob = pe([0, 100, 0], ex({ yaw: 0, pitch: -45 }));
+  checkTrue('EXIF gimbal miring 45° ke utara: titik 100 m di depan (tinggi 100 m) tepat di pusat foto', Math.abs(ob[0] - (Wd / 2 - 0.5)) < 1e-6 && Math.abs(ob[1] - (Hd / 2 - 0.5)) < 1e-6);
+  const ys = ex({ yaw: 33, pitch: -90 }), q1 = pe([12, -7, 2], ys), rb = OC.pixelRay(q1[0], q1[1], { ...ys, c: [0, 0, 100] }, ys.cam), tq = (2 - 100) / rb.d[2];
+  check('Kamera EXIF: piksel → sinar → kembali ke titik tanah (yaw 33°)', 0, Math.hypot(rb.c[0] + tq * rb.d[0] - 12, rb.c[1] + tq * rb.d[1] + 7), 1e-6, 'm');
+  // GCP 36 m dari kamera, posisi GPS kamera meleset 2 m datar & arah 2° → perkiraan bergeser ±(2 m + 36 m·sin 2°)/100 m·f px: cukup untuk menemukan tanda di foto
+  const tr = pe([20, 30, 0], ex({ yaw: 15, pitch: -90 })), er = pe([20, 30, 0], OC.exifCamera({ c: [1.4, -1.4, 100], yaw: 17, pitch: -90, w: Wd, h: Hd, f35 }));
+  const dpx = Math.hypot(tr[0] - er[0], tr[1] - er[1]);
+  checkTrue(`Perkiraan EXIF dengan GPS meleset 2 m & arah 2°: bergeser ${dpx.toFixed(0)} px (< 6 % lebar foto) → tanda GCP tetap terlihat di sekitar lingkaran perkiraan`, dpx < 0.06 * Wd && tr[2]);
+}
+
 const pass = R.filter(r => r.ok).length;
 const fmtN = (v) => typeof v === 'number' ? (Math.abs(v) >= 1e6 ? v.toFixed(3) : +v.toPrecision(12)).toString() : String(v);
 let md = `# Laporan uji akurasi MineGeo\n\nTanggal: ${new Date().toISOString().slice(0, 10)} • ${pass}/${R.length} uji lulus\n\n`;
