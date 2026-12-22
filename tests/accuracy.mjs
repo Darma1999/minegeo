@@ -12,11 +12,11 @@ import { planeSlope } from '../src/js/dtmstyle.js';
 import * as E from '../src/js/edit.js';
 import * as BND from '../src/js/boundary.js';
 import * as CAM from '../src/js/camera.js';
-import { S, addLayer } from '../src/js/state.js';
+import { S, addLayer, selItems, cleanSel } from '../src/js/state.js';
 import * as DSG from '../src/js/design.js';
 import * as DS from '../src/js/datastudio.js';
 import * as IMG from '../src/js/imagery.js';
-import { layerSig } from '../src/js/layerfile.js';
+import { layerSig, markClean, isDirty } from '../src/js/layerfile.js';
 import * as SHP from '../src/js/shapes.js';
 import * as CAD from '../src/js/cad.js';
 import * as CV from '../src/js/convert.js';
@@ -2666,6 +2666,27 @@ sec('62. Sunting awan titik ala Metashape (seleksi persegi / laso di layar, tamb
     checkTrue('Batas jumlah titik untuk jendela utama: ditolak bila lebih (tanpa berkas)', big.ok && big.tooMany && big.n === N && !fs.existsSync(path.join(tmp, 'p2.bin')));
     fs.rmSync(tmp, { recursive: true, force: true });
   }
+}
+
+sec('63. Audit: status belum disimpan, seleksi & objek berukuran besar');
+{
+  const mk = () => ({ id: 1, name: 'a', fields: [{ name: 'KODE', type: 'C', len: 10, dec: 0 }], items: [
+    { id: 11, sn: 1, type: 'line', closed: false, pts: [[0, 0, 1, ''], [5, 5, 2, '']], attr: { KODE: 'X1' } }, { id: 12, sn: 2, type: 'line', closed: true, pts: [[0, 0, 1, ''], [5, 5, 2, ''], [9, 0, 1, '']] }] });
+  const l = mk(); markClean(l);
+  checkTrue('Layer yang baru disimpan dianggap bersih', !isDirty(l));
+  l.items[0].attr = { KODE: 'X2' }; checkTrue('Mengubah nilai atribut menandai layer belum tersimpan', isDirty(l));
+  l.items[0].attr = { KODE: 'X1' }; checkTrue('Nilai atribut dikembalikan → layer bersih lagi', !isDirty(l));
+  l.items[1].attr = { KODE: '' }; checkTrue('Atribut kosong bukan perubahan', !isDirty(l));
+  l.fields.push({ name: 'LUAS', type: 'F', len: 12, dec: 2 }); checkTrue('Menambah kolom atribut menandai layer belum tersimpan', isDirty(l));
+  const o = mk(); markClean(o); delete o.savedAttr; o.items[0].attr = { KODE: 'Z' }; checkTrue('Proyek lama (tanpa sidik atribut) tidak tiba-tiba dianggap berubah', !isDirty(o));
+  const keep = S.project.layers, keepSel = S.sel;
+  const N = 60000, big = { id: 900, name: 'b', visible: true, items: Array.from({ length: N }, (_, i) => ({ id: 1000 + i, sn: i, type: 'line', closed: false, pts: [[i, 0, 0], [i, 1, 0]] })) };
+  S.project.layers = [big]; S.sel = big.items.map(i => ({ layerId: 900, itemId: i.id })); S.sel.push({ layerId: 900, itemId: 5 });
+  const t0 = Date.now(), si = selItems(); cleanSel(); const ms = Date.now() - t0;
+  check('Seleksi 60.000 objek: semua objek ditemukan', N, si.length, 0);
+  check('Objek yang sudah tidak ada dibuang dari seleksi', N, S.sel.length, 0);
+  checkTrue(`Seleksi 60.000 objek tanpa penelusuran kuadratik (${ms < 3000 ? '< 3 dtk' : ms + ' ms'})`, ms < 3000);
+  S.project.layers = keep; S.sel = keepSel;
 }
 
 const pass = R.filter(r => r.ok).length;

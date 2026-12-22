@@ -36,11 +36,11 @@ const toImg = (x, y) => [(x - st.view.ox) / st.view.s, (y - st.view.oy) / st.vie
 function reproject() {
   st.proj = null;
   if (!st.cam || !st.data) return;
-  const B = CAM.basis(st.cam); const out = [];
+  const B = CAM.basis(st.cam); const out = [], selId = new Set(st.data.sel);
   for (const L of st.data.layers) {
     if (!L.visible || st.hidden.has(L.id)) continue;
     for (const it of L.items) {
-      out.push({ it, L, segs: CAM.projectPolyline(st.cam, it.pts, it.closed, B), sel: st.data.sel.includes(it.id) });
+      out.push({ it, L, segs: CAM.projectPolyline(st.cam, it.pts, it.closed, B), sel: selId.has(it.id) });
     }
   }
   let dtm = [];
@@ -118,7 +118,7 @@ const redraw = () => { reproject(); draw(); };
 // ---------------- foto & kamera ----------------
 async function loadPhoto(f, keepCam) {
   const blob = new Blob([f.data]);
-  const img = await createImageBitmap(blob);
+  let img; try { img = await createImageBitmap(blob); } catch { throw new Error('Foto tidak dapat dibaca (rusak / format tidak didukung) — simpan sebagai JPG atau PNG'); }
   st.img = img; st.w = img.width; st.h = img.height; st.imgName = f.name; st.imgPath = f.path || null;
   st.exif = CAM.readExif(f.data);
   if (!keepCam || !st.cam) camFromExif(); else { st.cam.cx = st.w / 2; st.cam.cy = st.h / 2; }
@@ -131,7 +131,7 @@ function camFromExif() {
   const crs = st.data && st.data.crs;
   if (e.lat !== undefined && e.lon !== undefined) {
     const u = latLonToUTM(e.lat, e.lon, crs && crs.zone);
-    cam.x = u[0]; cam.y = u[1]; if (crs && crs.south === false && e.lat < 0) cam.y -= 10000000;
+    cam.x = u[0]; cam.y = u[1]; if (crs && crs.south === false && e.lat < 0) cam.y -= 10000000; else if (crs && crs.south && e.lat >= 0 && u[1] < 5e6) cam.y += 10000000;   // proyek zona S, foto sedikit di utara khatulistiwa
     cam.z = e.AbsoluteAltitude ?? e.alt ?? 100;
   } else lookAtData(cam);
   st.cam = cam;
@@ -257,8 +257,8 @@ const ACT = {
     const f = await api.openBinary({ title: 'Buka foto udara / drone', filters: [{ name: 'Foto', extensions: ['jpg', 'jpeg', 'png', 'tif', 'tiff', 'webp'] }] });
     if (!f) return;
     const keep = st.cam && st.gcps.length && confirm('Pertahankan kamera & titik kontrol sebelumnya?');
-    if (!keep) st.gcps = [];
     await loadPhoto(f, keep);
+    if (!keep) { st.gcps = []; st.pending = null; renderGcps(); draw(); saveState(); }
     toast(st.exif.lat !== undefined ? 'Posisi & sudut kamera awal diambil dari EXIF/XMP — tambahkan titik kontrol untuk ketelitian' : 'Foto tanpa GPS — atur kamera manual atau pakai titik kontrol', 'ok');
   },
   solve, fit,

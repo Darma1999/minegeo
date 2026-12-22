@@ -78,7 +78,7 @@ function fail(phase, e) {
 
 // ---------- HTTP lewat Electron net (ikut pengaturan proxy Windows) ----------
 const STALL_MS = 60000;
-function bodyIter(res, signal) {
+function bodyIter(res, signal, stop) {
   const q = []; let done = false, err = null, wake = null;
   const poke = () => { if (wake) { const w = wake; wake = null; w(); } };
   res.on('data', c => { q.push(Buffer.from(c)); if (q.length > 64 && res.pause) res.pause(); poke(); });
@@ -94,7 +94,7 @@ function bodyIter(res, signal) {
         if (err) throw err;
         if (done) return;
         // koneksi "diam" (putus tanpa pemberitahuan): jangan menunggu selamanya → galat jaringan, unduhan dicoba lagi & dilanjutkan
-        await new Promise(r => { const tm = setTimeout(() => { err = err || new Error('net::ERR_TIMED_OUT (tidak ada data selama 60 detik)'); poke(); }, STALL_MS); wake = () => { clearTimeout(tm); r(); }; });
+        await new Promise(r => { const tm = setTimeout(() => { err = err || new Error('net::ERR_TIMED_OUT (tidak ada data selama 60 detik)'); poke(); if (stop) stop(); }, STALL_MS); wake = () => { clearTimeout(tm); r(); }; });
       }
     }
   };
@@ -111,7 +111,7 @@ function netRequest(url, headers = {}, signal) {
     req.on('redirect', (_code, _m, to) => { urls.push(to); if (urls.length > 10) { req.abort(); reject(new Error('Terlalu banyak pengalihan')); } else req.followRedirect(); });
     req.on('response', (res) => {
       clearTimeout(tm);
-      resolve({ status: res.statusCode, header: (n) => { const v = res.headers[String(n).toLowerCase()]; return Array.isArray(v) ? v[0] : v; }, body: bodyIter(res, signal), urls });
+      resolve({ status: res.statusCode, header: (n) => { const v = res.headers[String(n).toLowerCase()]; return Array.isArray(v) ? v[0] : v; }, body: bodyIter(res, signal, () => { try { req.abort(); } catch { } }), urls });
     });
     req.on('error', (e) => { clearTimeout(tm); reject(signal && signal.aborted ? new C.AbortError() : e); });
     req.on('abort', () => { clearTimeout(tm); reject(new C.AbortError()); });

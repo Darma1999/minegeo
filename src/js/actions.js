@@ -3316,9 +3316,10 @@ export async function loadOrthoFile(f, { note = '' } = {}) {
       { key: 'd', label: 'DTM', type: 'select', value: dtm ? String(dtm.id) : '', options: dtmOptions(), show: v => v.mode === 'drape' },
       { key: 'geo', label: 'Lanjut georeferensi 2 titik sekarang', type: 'checkbox', value: img.georef === 'none' }
     ], { okText: 'OK' });
-    if (v) { img.mode = v.mode; img.dtmId = v.d ? +v.d : null; }
+    if (!v) { IMG.removeImage(img.id); emit('images'); toast('Citra tidak dimasukkan'); return null; }   // Batal = benar-benar batal
+    img.mode = v.mode; img.dtmId = v.d ? +v.d : null;
     S.dirty = true; emit('images');
-    if (v && v.geo) await georef2(img.id);
+    if (v.geo) await georef2(img.id);
     return img;
   } catch (e) { toast('Gagal membaca citra: ' + e.message, 'error'); throw e; }
 }

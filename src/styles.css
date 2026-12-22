@@ -250,6 +250,7 @@ body.dlg-open main .panel .del, body.dlg-open main .panel .sv, body.dlg-open mai
 body.dlg-open #shapePanel { opacity: .5; pointer-events: none; }
 .modal { width: 440px; max-width: 94vw; max-height: 88vh; display: flex; flex-direction: column; background: var(--panel); border: 1px solid var(--border); border-radius: 14px; box-shadow: var(--shadow); user-select: text; }
 .modal.wide { width: 620px; }
+.modal.wide:has(table.rep th:nth-child(6)) { width: min(780px, 94vw); }   /* tabel hasil 6+ kolom (volume) tidak perlu digulir ke samping */
 .modal.xwide { width: 1080px; }
 .style-top { display: flex; gap: 18px; margin-bottom: 8px; }
 .style-tools { display: flex; gap: 6px; margin-bottom: 8px; }

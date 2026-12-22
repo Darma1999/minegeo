@@ -22,7 +22,8 @@ async function onImport(d) {
     if (d.kind === 'ortho') {
       const warn = crsNote(d.crs);
       const img = await loadOrthoFile({ path: d.path, name: d.name, size: d.size }, { note: warn ? `<p class="warn">${warn}</p>` : '' });
-      if (img && d.label) img.name = d.label;
+      if (!img) { done(false, tr('Ortofoto tidak dimasukkan (dibatalkan)')); return; }
+      if (d.label) img.name = d.label;
       emit('images');
       done(true, tr('Ortofoto dimasukkan ke MineGeo'));
     } else if (d.kind === 'dtm') {
