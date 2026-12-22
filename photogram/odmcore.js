@@ -881,7 +881,52 @@ function exportPlan(outputs, o) {
   return { ops, errors };
 }
 
+// ---------- posisi & ketelitian RTK di foto ----------
+// ODM hanya membaca ketelitian RTK bertanda "drone-dji:" (DJI). Drone RTK lain (mis. Autel: "drone:RtkStdLon") dianggap GPS biasa
+// (ketelitian 10 m) sehingga posisi teliti di foto nyaris tidak dipakai → MineGeo membaca sendiri dan menuliskannya ke geo.txt.
+// head: isi awal berkas JPEG (Uint8Array). Kembalian { lat, lon, alt, hacc, vacc, dji } — alt seperti ODM (AbsoluteAltitude DJI, lalu
+// GPSAltitude); hacc / vacc = 2 × simpangan baku di foto (cara ODM memperlakukan ketelitian foto).
+function photoGeo(head) {
+  const r = {};
+  const b = Buffer.from(head.buffer, head.byteOffset, head.byteLength), s = b.toString('latin1');
+  const i0 = s.indexOf('<x:xmpmeta'), i1 = s.indexOf('</x:xmpmeta>'), xmp = i0 >= 0 ? s.slice(i0, i1 > i0 ? i1 : undefined) : '';
+  const xv = (ns, k) => { const m = xmp.match(new RegExp(`[\\s<](${ns}):${k}(?:\\s*=\\s*"([^"]*)"|>([^<]*)<)`)); const v = m ? parseFloat(m[2] !== undefined ? m[2] : m[3]) : NaN; return isFinite(v) ? { v, ns: m[1] } : null; };
+  try { exifGps(b, r); } catch { }
+  const da = xv('drone-dji', 'AbsoluteAltitude'); if (da) r.alt = da.v;
+  const P = '[A-Za-z][\\w-]*', x = xv(P, 'RtkStdLon'), y = xv(P, 'RtkStdLat'), z = xv(P, 'RtkStdHgt');
+  let h = x && y ? Math.max(x.v, y.v) : NaN, v = z ? z.v : NaN;
+  if (!(h > 0)) { const a = xv('Camera', 'GPSXYAccuracy'), c = xv('Camera', 'GPSZAccuracy'); h = a ? a.v : NaN; v = c ? c.v : NaN; r.dji = !!a; }
+  else r.dji = x.ns === 'drone-dji';     // sudah dibaca sendiri oleh ODM
+  if (h > 0) { r.hacc = 2 * h; r.vacc = 2 * (v > 0 ? v : h); } else r.dji = false;
+  return r;
+}
+function exifGps(b, r) {
+  let i = 2;
+  while (i + 4 < b.length && b[i] === 0xFF && b[i + 1] !== 0xDA) {
+    if (b[i + 1] === 0xE1 && b.toString('latin1', i + 4, i + 8) === 'Exif') break;
+    i += 2 + b.readUInt16BE(i + 2);
+  }
+  if (!(i + 10 < b.length) || b.toString('latin1', i + 4, i + 8) !== 'Exif') return;
+  const t0 = i + 10, le = b[t0] === 0x49;
+  const u16 = (o) => le ? b.readUInt16LE(t0 + o) : b.readUInt16BE(t0 + o), u32 = (o) => le ? b.readUInt32LE(t0 + o) : b.readUInt32BE(t0 + o);
+  const ifd = (o) => { const t = {}; for (let k = 0, n = u16(o); k < n; k++) t[u16(o + 2 + k * 12)] = o + 2 + k * 12; return t; };
+  const rat = (e, k) => { const o = u32(e + 8) + k * 8, d = u32(o + 4); return d ? u32(o) / d : NaN; };
+  const g0 = ifd(u32(4))[0x8825]; if (g0 === undefined) return;
+  const g = ifd(u32(g0 + 8)), ch = (e) => String.fromCharCode(b[t0 + e + 8]);
+  const dms = (e) => rat(e, 0) + (rat(e, 1) || 0) / 60 + (rat(e, 2) || 0) / 3600;
+  if (g[2] !== undefined && g[4] !== undefined) { r.lat = dms(g[2]) * (g[1] !== undefined && ch(g[1]) === 'S' ? -1 : 1); r.lon = dms(g[4]) * (g[3] !== undefined && ch(g[3]) === 'W' ? -1 : 1); }
+  if (g[6] !== undefined) r.alt = rat(g[6], 0) * (g[5] !== undefined && b[t0 + g[5] + 8] === 1 ? -1 : 1);
+}
+// geo.txt otomatis (pengaturan Referensi mati): posisi foto apa adanya + ketelitian RTK. null bila tidak ada yang perlu dibantu
+// (foto tanpa ketelitian, atau DJI yang sudah dibaca ODM). list: [{ name, lat, lon, alt, hacc, vacc, dji }]
+function rtkGeoTxt(list) {
+  const ok = (list || []).filter(p => isFinite(p.lat) && isFinite(p.lon) && isFinite(p.alt) && !(p.lat === 0 && p.lon === 0) && p.hacc > 0);
+  if (!ok.some(p => !p.dji)) return null;
+  return 'EPSG:4326\n' + ok.map(p => `${p.name} ${p.lon.toFixed(9)} ${p.lat.toFixed(9)} ${p.alt.toFixed(4)} nan nan nan ${p.hacc.toFixed(3)} ${p.vacc.toFixed(3)}`).join('\n') + '\n';
+}
+
 module.exports = {
+  photoGeo, rtkGeoTxt,
   ODM_PKG, STAGES, PRESETS, QUALITY, safeName, buildArgs, batArg, shArg, JOB_FILES, jobScriptWin, jobScriptSh,
   createLogParser, progressOf, resolveStatus, lateStageFailure, LATE_FAIL_NOTE, STATUS_LABEL, parseExitCode, diagnose, OUTPUTS, findOutputs,
   parseSrsHeader, utmFromEpsg, parseGcp, summarizePhotos, hullArea, estimateNeeds, demToTin, demStep,

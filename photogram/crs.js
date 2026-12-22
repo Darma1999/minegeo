@@ -214,7 +214,7 @@ function buildReference(o) {
   const needN = ref.out.height === 'ortho' || ref.gcp.height !== ref.out.height || ref.cam.height === 'ortho';
   if (!N && needN) warn.push('Tanpa model geoid: tinggi tidak dapat diubah antara ellipsoid dan ortometrik — tinggi dipakai apa adanya');
   // 3) foto: dari EXIF (WGS84) atau CSV (CRS bebas)
-  let cams = (o.photos || []).filter(p => p.on !== false).map(p => ({ name: p.name, lat: +p.lat, lon: +p.lon, alt: +p.alt, relAlt: p.relAlt, src: 'exif' }));
+  let cams = (o.photos || []).filter(p => p.on !== false).map(p => ({ name: p.name, lat: +p.lat, lon: +p.lon, alt: +p.alt, relAlt: p.relAlt, hacc: p.hacc, vacc: p.vacc, src: 'exif' }));
   if (ref.cam.src === 'csv') {
     let ccrs = null; try { ccrs = resolve(ref.cam.crs); } catch (e) { warn.push('Koordinat foto: ' + e.message); }
     const byName = new Map(ref.cam.points.map(p => [p.name.toLowerCase(), p]));
@@ -224,7 +224,7 @@ function buildReference(o) {
       const p = byName.get(c.name.toLowerCase()) || byBase.get(c.name.toLowerCase().replace(/\.[^.]+$/, ''));
       if (!p || !ccrs) { miss++; return c; }
       const ll = toLatLon(ccrs, p.x, p.y);
-      return { ...c, lat: ll.lat, lon: ll.lon, alt: p.z != null ? p.z : c.alt, src: 'csv' };
+      return { ...c, lat: ll.lat, lon: ll.lon, alt: p.z != null ? p.z : c.alt, hacc: undefined, vacc: undefined, src: 'csv' };
     });
     if (miss) warn.push(`${miss} foto tidak ada di berkas koordinat foto — dipakai posisi EXIF`);
   }
@@ -238,7 +238,7 @@ function buildReference(o) {
   // 5) tinggi
   const outOrtho = ref.out.height === 'ortho';
   const photos = cams.map(c => {
-    const r = { name: c.name, lat: c.lat, lon: c.lon, alt: c.alt, src: c.src, ok: isFinite(c.lat) && isFinite(c.lon) && !(c.lat === 0 && c.lon === 0) };
+    const r = { name: c.name, lat: c.lat, lon: c.lon, alt: c.alt, hacc: c.hacc, vacc: c.vacc, src: c.src, ok: isFinite(c.lat) && isFinite(c.lon) && !(c.lat === 0 && c.lon === 0) };
     if (!r.ok) return r;
     [r.E, r.Nn] = fromLatLon(UC, c.lat, c.lon);
     r.N = N ? N(c.lat, c.lon) : NaN;
@@ -266,13 +266,16 @@ function buildReference(o) {
   });
   if (photos.some(p => p.ok && p.asIs && isFinite(p.alt))) warn.push('Sebagian tinggi foto tidak dapat dikonversi (di luar cakupan geoid) — dipakai apa adanya');
   if (gout.some(p => p.asIs)) warn.push('Sebagian tinggi GCP tidak dapat dikonversi (di luar cakupan geoid) — dipakai apa adanya');
-  // 6) geo.txt (posisi foto untuk ODM) — header WGS84 UTM, Z = tinggi keluaran, ketelitian opsional (yaw/pitch/roll = nan)
+  // 6) geo.txt (posisi foto untuk ODM) — header WGS84 UTM, Z = tinggi keluaran, ketelitian opsional (yaw/pitch/roll = nan).
+  // Tanpa isian pengguna dipakai ketelitian RTK dari foto: geo.txt tanpa kolom ketelitian membuat ODM membuang ketelitian foto (→ 10 m).
   const acc = ref.cam.hacc || ref.cam.vacc;
+  if (!acc && photos.some(p => p.ok && p.src === 'csv')) warn.push('Ketelitian koordinat foto dari berkas belum diisi — ODM menganggapnya 10 m. Isi ketelitiannya (mis. PPK / RTK 0,03 dan 0,05 m)');
   const gl = [U.header];
   for (const p of photos) {
     if (!p.ok || !isFinite(p.z)) continue;
     const row = [p.name, r4(p.E, 3), r4(p.Nn, 3), r4(p.z, 3)];
     if (acc) row.push('nan', 'nan', 'nan', r4(ref.cam.hacc || ref.cam.vacc, 3), r4(ref.cam.vacc || ref.cam.hacc, 3));
+    else if (p.hacc > 0) row.push('nan', 'nan', 'nan', r4(p.hacc, 3), r4(p.vacc || p.hacc, 3));
     gl.push(row.join(' '));
   }
   const geoTxt = gl.length > 1 ? gl.join('\n') + '\n' : null;
@@ -286,6 +289,7 @@ function buildReference(o) {
   const gcpTxt = gl2.length > 1 ? gl2.join('\n') + '\n' : '';
   if (gcps.length && gcpIn.crs && !gcrs) warn.push('gcp_list.txt tidak dapat dibuat: sistem koordinat GCP tidak valid');
   const args = [];
+  if (!ref.cam.forceGps && gl2.length > 1 && photos.some(p => p.ok && p.hacc > 0 && p.hacc < 0.2)) warn.push('Foto mempunyai ketelitian RTK, tetapi posisinya tidak ikut perataan karena ada GCP — centang "Posisi foto ikut perataan walau ada GCP" agar hasil lebih teliti');
   if (ref.cam.forceGps) args.push('--force-gps');
   // CRS keluaran: 'auto' = WGS84 UTM zona proses (tanpa proyeksi ulang)
   let outCrs = null;

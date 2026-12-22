@@ -92,6 +92,7 @@ export async function openRefDialog(ctx) {
         <label class="pr-row"><span>${esc(tr('Jenis tinggi foto'))}</span><select data-k="cam.height">${hOpt('msl', tr('MSL / EGM96 (umumnya drone tanpa RTK)'), ref.cam.height)}${hOpt('ellipsoid', tr('Ellipsoid (RTK / PPK, GNSS mentah)'), ref.cam.height)}${hOpt('ortho', tr('Ortometrik (sudah dalam geoid proyek)'), ref.cam.height)}</select></label>
         <div class="pr-hint muted small" data-n="hint"></div>
         <label class="pr-row"><span>${esc(tr('Ketelitian (m)'))}</span><div class="pr-acc">${esc(tr('datar'))} <input data-k="cam.hacc" value="${ref.cam.hacc ?? ''}" placeholder="${esc(tr('EXIF'))}"> ${esc(tr('tinggi'))} <input data-k="cam.vacc" value="${ref.cam.vacc ?? ''}" placeholder="${esc(tr('EXIF'))}"></div></label>
+        <div class="pr-hint muted small" data-n="rtk"></div>
         <label class="pr-ck"><input type="checkbox" data-k="cam.forceGps" ${ref.cam.forceGps ? 'checked' : ''}> ${esc(tr('Posisi foto ikut perataan walau ada GCP (drone RTK / PPK)'))}</label>
       </section>
       <section><h4>2. ${esc(tr('GCP / BM'))}</h4>
@@ -137,6 +138,7 @@ export async function openRefDialog(ctx) {
       const lbl = r.hint.guess === 'ellipsoid' ? tr('ellipsoid') : tr('MSL / EGM96');
       hn.innerHTML = `${esc(tr('Dari tinggi lepas landas (DJI): titik terbang {a} m, tanah (GCP) {b} m, N {c} m → tinggi EXIF kemungkinan {d}.', { a: nf(r.hint.takeoff, 1), b: nf(r.hint.groundH, 1), c: nf(r.hint.N, 1), d: lbl }))}${r.hint.guess !== ref.cam.height ? ` <button type="button" class="btn sm" data-a="useguess" data-v="${r.hint.guess}">${esc(tr('Pakai'))}</button>` : ' ✓'}`;
     } else hn.textContent = '';
+    q('[data-n="rtk"]').textContent = r.rtk && !ref.cam.hacc && !ref.cam.vacc ? tr('Ketelitian RTK terbaca di {n} foto: datar {h} m, tinggi {v} m — dipakai bila isian ketelitian kosong.', { n: r.rtk.n, h: nf(r.rtk.h, 3), v: nf(r.rtk.v, 3) }) : '';
     // info geoid
     const g = lib.find(x => x.id === ref.geoid.id), ph = r.photos.filter(x => x.ok);
     const mid = ph[ph.length >> 1];

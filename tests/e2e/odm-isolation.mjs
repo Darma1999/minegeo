@@ -443,6 +443,26 @@ try {
     await pw.screenshot({ path: path.join(OUT, 'ruang-kerja-foto.png') });
   }
 
+  // ===== 1b2. drone RTK selain DJI: ketelitian di foto diteruskan ke ODM lewat geo.txt tanpa pengaturan apa pun =====
+  if (isFake) {
+    const RTK = path.join(T, 'foto-rtk'); fs.mkdirSync(RTK, { recursive: true });
+    for (const n of fs.readdirSync(PHOTOS).filter(x => /\.jpe?g$/i.test(x))) {
+      const old = 'drone-dji:RelativeAltitude="+50.000" drone-dji:GimbalRollDegree="+0.00" drone-dji:GimbalYawDegree="+0.00"';
+      const b = fs.readFileSync(path.join(PHOTOS, n)), k = b.indexOf(old, 0, 'latin1'); if (k < 0) throw new Error('XMP foto uji berubah');
+      b.write('drone:RtkFlag="50" drone:RtkStdLon="0.0137" drone:RtkStdLat="0.0121" drone:RtkStdHgt="0.0300"'.padEnd(old.length), k, 'latin1');
+      fs.writeFileSync(path.join(RTK, n), b);
+    }
+    const c = await pw.evaluate((o) => window.mg.pg.create(o), { name: 'Uji_RTK', root: RESULTS_ROOT, photosDir: RTK, opts: { preset: 'standar', dsm: true, dtm: false, threads: 2 } });
+    if (!c || !c.ok) throw new Error('proyek RTK: ' + (c && c.error));
+    const sR = await waitStatus(pw, c.id, 'selesai', 120000);
+    const gR = fs.readFileSync(path.join(sR.dir, 'geo.txt'), 'utf8').trim().split(/\r?\n/), jR = JSON.parse(fs.readFileSync(path.join(sR.dir, 'minegeo-job', 'job.json'), 'utf8'));
+    ok('Foto RTK selain DJI: geo.txt otomatis berisi ketelitian (0,027 / 0,060 m) & dibaca ODM', gR[0] === 'EPSG:4326' && gR.length === 13 && gR[1].endsWith(' nan nan nan 0.027 0.060') && jR.args.includes('--geo') && /Updated 12 image positions/.test(fs.readFileSync(path.join(sR.dir, 'minegeo-job', 'odm.log'), 'utf8')), gR[1]);
+    const pv = await pw.evaluate(([i]) => window.mg.pg.refPreview(i, { ref: { on: true } }), [c.id]);
+    ok('Pengaturan Referensi melaporkan ketelitian RTK foto', pv && pv.rtk && pv.rtk.n === 12 && Math.abs(pv.rtk.h - 0.0274) < 1e-6, JSON.stringify(pv && pv.rtk));
+    ok('Foto tanpa RTK: perilaku lama (tanpa geo.txt)', !fs.existsSync(path.join(s1.dir, 'geo.txt')));
+    await pw.evaluate((i) => window.mg.pg.remove && window.mg.pg.remove(i, false), c.id);
+  }
+
   // ===== 1c. pengaturan referensi: tinggi ortometrik (geoid), CRS hasil TM-3, geo.txt, proyeksi ulang hasil =====
   if (isFake) {
     const CRm = require(path.join(ROOT, 'photogram', 'crs.js')), GEm = require(path.join(ROOT, 'photogram', 'geoid.js'));

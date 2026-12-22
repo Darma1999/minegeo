@@ -445,6 +445,14 @@ sec('12. Foto udara: kamera & titik kontrol');
   check('EXIF GPS bujur (123°12′36″ E)', 123 + 12 / 60 + 36 / 3600, e.lon, 1e-9, '°');
   check('EXIF ketinggian', 312.5, e.alt, 1e-9, 'm');
   checkTrue('XMP DJI: yaw/pitch gimbal, ketinggian absolut & relatif, fokus 35 mm', e.GimbalYawDegree === -63.4 && e.GimbalPitchDegree === -35.2 && e.AbsoluteAltitude === 412.53 && e.RelativeAltitude === 120.1 && e.focal35 === 24, JSON.stringify(e));
+  const OC = createRequire(import.meta.url)('../photogram/odmcore.js');
+  // pembaca posisi + ketelitian RTK di proses utama: sama dengan pembaca EXIF, tanda selain DJI (Autel "drone:") dikenali
+  const jx = (x) => new Uint8Array([0xFF, 0xD8, ...seg(0xE1, exif), ...seg(0xE1, [...new TextEncoder().encode('http://ns.adobe.com/xap/1.0/\0<x:xmpmeta><rdf:Description ' + x + '/></x:xmpmeta>')]), 0xFF, 0xDA, 0, 2, 0xFF, 0xD9]);
+  const pA = OC.photoGeo(jx('drone:AbsoluteAltitude="99" drone:RtkFlag="50" drone:RtkStdLon="0.01370" drone:RtkStdLat="0.01210" drone:RtkStdHgt="0.03000"')), pD = OC.photoGeo(jx('drone-dji:AbsoluteAltitude="+412.53" drone-dji:RtkStdLon="0.01" drone-dji:RtkStdLat="0.02" drone-dji:RtkStdHgt="0.03"')), pN = OC.photoGeo(jx('drone-dji:RtkFlag="0"'));
+  checkTrue('Ketelitian RTK foto: Autel & DJI terbaca (2 × simpangan baku), tanpa RTK kosong', Math.abs(pA.hacc - 0.0274) < 1e-9 && Math.abs(pA.vacc - 0.06) < 1e-9 && !pA.dji && pD.dji && pD.hacc === 0.04 && pN.hacc === undefined, JSON.stringify(pA));
+  checkTrue('Posisi foto di proses utama = pembaca EXIF; tinggi mengikuti ODM', Math.abs(pA.lat - e.lat) < 1e-12 && Math.abs(pA.lon - e.lon) < 1e-12 && pA.alt === 312.5 && pD.alt === 412.53);
+  const gt = OC.rtkGeoTxt([{ name: 'a.jpg', ...pA }, { name: 'b.jpg', ...pN }]);
+  checkTrue('geo.txt otomatis hanya untuk RTK selain DJI (DJI sudah dibaca ODM)', gt === `EPSG:4326\na.jpg ${e.lon.toFixed(9)} ${e.lat.toFixed(9)} 312.5000 nan nan nan 0.027 0.060\n` && OC.rtkGeoTxt([{ name: 'c.jpg', ...pD }, { name: 'd.jpg', ...pN }]) === null, gt);
   check('Fokus piksel dari 24 mm ekuivalen (foto 5472×3648)', 24 * Math.hypot(5472, 3648) / 43.2666, CAM.focalPx(24, 5472, 3648), 1e-9, 'px');
 }
 
@@ -2418,6 +2426,14 @@ sec('59. Sistem koordinat & geoid ODM: CRS Indonesia (UTM / SRGI2013 / DGN95 / T
   check('Tanpa berkas geoid, N hanya dari BM: H foto = h − (h − H) BM', 250 - (N08(-0.5001, 121.0002) + 0.8), rn.photos[0].z, 1e-6, 'm');
   const r0 = CR.buildReference({ ref: { on: true, cam: { height: 'ellipsoid', hacc: 0.05, vacc: 0.1, forceGps: true }, out: { height: 'ortho' } }, photos, gcp: { crs: '', points: [], marks: {} }, Ngrid: null, N96 });
   checkTrue('Tanpa geoid & tanpa BM: peringatan, tinggi apa adanya; ketelitian RTK & --force-gps ke ODM', r0.warn.some(w => /Tanpa model geoid/.test(w)) && r0.photos[0].z === 250 && r0.geoTxt.split('\n')[1].endsWith(' nan nan nan 0.05 0.1') && r0.args.includes('--force-gps') && r0.gcpTxt === '');
+  // ketelitian RTK dari foto → geo.txt; isian pengguna tetap didahulukan; tanpa ketelitian: baris 4 kolom
+  const pr = photos.map((p, i) => i ? p : { ...p, hacc: 0.028, vacc: 0.06 });
+  const kosong = { crs: '', points: [], marks: {} };
+  const ra = CR.buildReference({ ref: { on: true, cam: { height: 'msl' }, out: { height: 'ortho' } }, photos: pr, gcp: kosong, Ngrid: N08, N96 }).geoTxt.split('\n');
+  const ru = CR.buildReference({ ref: { on: true, cam: { height: 'msl', hacc: 0.1 }, out: { height: 'ortho' } }, photos: pr, gcp: kosong, Ngrid: N08, N96 }).geoTxt.split('\n');
+  checkTrue('Ketelitian RTK foto masuk geo.txt bila isian kosong; isian pengguna didahulukan', ra[1].endsWith(' nan nan nan 0.028 0.06') && ra[2].split(' ').length === 4 && ru[1].endsWith(' nan nan nan 0.1 0.1'), ra[1]);
+  const fw = (o) => CR.buildReference({ ref: { on: true, cam: { height: 'msl', ...o }, out: { height: 'ortho' } }, photos: pr, gcp, Ngrid: N08, N96 }).warn.some(w => /ikut perataan walau ada GCP/.test(w));
+  checkTrue('Foto RTK + GCP tanpa --force-gps: disarankan mengikutkan posisi foto; sudah dicentang: tidak', fw({}) && !fw({ forceGps: true }) && !rr.warn.some(w => /ikut perataan walau/.test(w)));
   // koordinat foto dari CSV (PPK) dalam TM-3
   const t1 = CR.fromLatLon('EPSG:23839', -0.5002, 121.0001);
   const cc = CR.parseCamCsv(`Foto;Easting;Northing;Elevasi\nA;${t1[0].toFixed(3).replace('.', ',')};${t1[1].toFixed(3).replace('.', ',')};240,5\n`);

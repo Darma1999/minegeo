@@ -311,9 +311,9 @@ async function startJob(id, o = {}) {
   // pengaturan referensi aktif: geo.txt / gcp_list.txt ditulis ulang dari data terbaru (EXIF, GCP, geoid)
   const ws0 = await wsRead(p, job);
   if (ws0.ref && ws0.ref.on) {
-    const a = await applyReference(p, job, ws0);
+    const a = await applyReference(p, job, ws0, { fresh });
     if (a.res && a.res.noMeta) throw new Error(`${a.res.noMeta} foto belum terbaca posisi GPS-nya — buka ruang kerja proyek (tab Foto) sampai semua terbaca, lalu mulai lagi`);
-  }
+  } else if (!job.runs.length || fresh || job.dirty || job.rtkGeo) await applyReference(p, job, ws0, { geoOnly: true, fresh });
   // foto dinonaktifkan / GCP diubah sesudah pernah diproses → ODM harus mengulang dari awal agar perubahan dipakai
   if (job.dirty && job.runs.length) fresh = true;
   job.dirty = false;
@@ -636,14 +636,36 @@ async function geoidSample(id, pts) {
   return (pts || []).map(([la, lo]) => { const v = g ? GE.undulation(g, la, lo) : NaN; return isFinite(v) ? v : null; });
 }
 
+// posisi & ketelitian RTK yang tercatat di foto (dibaca sekali per foto; simpanan sementara di memori)
+const rtkCache = new Map();
+async function photoGeos(p, job) {
+  const off = new Set(job.off || []), names = job.photos.filter(n => !off.has(n) && /\.jpe?g$/i.test(n)), out = new Map();
+  let k = 0;
+  const work = async () => {
+    while (k < names.length) {
+      const n = names[k++], key = p.dir + '|' + n;
+      if (!rtkCache.has(key)) {
+        let g = null;
+        for (const f of [path.join(p.dir, 'images', n), path.join(job.photosDir, n)]) { try { g = OC.photoGeo(await readHead(f, 196608)); break; } catch { } }
+        if (!g) continue;                                          // foto tidak terbaca sekarang → dicoba lagi nanti
+        rtkCache.set(key, g);
+      }
+      out.set(n, { name: n, ...rtkCache.get(key) });
+    }
+  };
+  await Promise.all(Array.from({ length: 6 }, work));
+  return out;
+}
+
 // koordinat & tinggi foto / GCP untuk proyek (tabel Referensi, geo.txt, gcp_list.txt)
 async function refCompute(p, job, ws, refIn) {
   const ref = CR.normRef(refIn || ws.ref);
   const warn = [];
+  const geos = await photoGeos(p, job);
   const photos = job.photos.map(n => {
     const e = ((ws.meta || {})[n] || {}).exif || {};
     // ODM memakai AbsoluteAltitude (XMP DJI) bila ada, selain itu GPSAltitude EXIF
-    return { name: n, lat: e.lat, lon: e.lon, alt: isFinite(e.AbsoluteAltitude) ? e.AbsoluteAltitude : e.alt, relAlt: e.RelativeAltitude, noMeta: !((ws.meta || {})[n] || {}).exif };
+    return { name: n, lat: e.lat, lon: e.lon, alt: isFinite(e.AbsoluteAltitude) ? e.AbsoluteAltitude : e.alt, relAlt: e.RelativeAltitude, hacc: (geos.get(n) || {}).hacc, vacc: (geos.get(n) || {}).vacc, noMeta: !((ws.meta || {})[n] || {}).exif };
   });
   let grid = null;
   if (ref.geoid.id !== 'none') { try { grid = await geoidLoad(ref.geoid.id); } catch (e) { warn.push(errMsg(e)); } }
@@ -653,6 +675,8 @@ async function refCompute(p, job, ws, refIn) {
   const noMeta = photos.filter(x => x.noMeta).length;
   if (noMeta) res.warn.push(`${noMeta} foto belum terbaca posisi GPS-nya — buka tab Foto sampai semua terbaca`);
   res.noMeta = noMeta;
+  const acc = photos.filter(x => x.hacc > 0), med = (k) => { const v = acc.map(x => x[k]).sort((a, b) => a - b); return v[v.length >> 1]; };
+  res.rtk = ref.cam.src === 'exif' && acc.length ? { n: acc.length, h: med('hacc'), v: med('vacc') } : null;
   if (grid) {
     const out = res.photos.filter(x => x.ok && !isFinite(GE.undulation(grid, x.lat, x.lon))).length + res.gcps.filter(x => isFinite(x.lat) && !isFinite(GE.undulation(grid, x.lat, x.lon))).length;
     if (out) res.warn.push(`${out} foto / GCP di luar cakupan geoid ${grid.name}`);
@@ -667,7 +691,7 @@ async function refCompute(p, job, ws, refIn) {
   return res;
 }
 // tulis gcp_list.txt & geo.txt dan argumen ODM. ref.on = false → perilaku lama (GCP apa adanya, tanpa geo.txt).
-async function applyReference(p, job, ws) {
+async function applyReference(p, job, ws, o = {}) {
   const fG = path.join(p.dir, 'gcp_list.txt'), fGoff = path.join(p.dir, 'gcp_list.nonaktif.txt');
   const fP = path.join(p.dir, 'geo.txt'), fPoff = path.join(p.dir, 'geo.nonaktif.txt');
   const ref = CR.normRef(ws.ref);
@@ -677,6 +701,17 @@ async function applyReference(p, job, ws) {
     gcpTxt = res.gcpTxt || '';
     geoTxt = res.geoTxt;
   } else gcpTxt = OC.writeGcp(ws.gcp || {});
+  // referensi mati: foto drone RTK selain DJI dibantu geo.txt berisi posisi apa adanya + ketelitiannya. Proyek yang sudah pernah
+  // diproses tanpa itu tidak diubah diam-diam (baru dipakai bila memang diproses ulang dari awal).
+  if (!ref.on && (job.rtkGeo || !job.runs.length || job.dirty || o.fresh)) geoTxt = OC.rtkGeoTxt([...(await photoGeos(p, job)).values()]);
+  if (o.geoOnly && !geoTxt && !job.rtkGeo) return { changed: false, res };     // tidak ada yang dibantu: berkas pengguna dibiarkan
+  job.rtkGeo = !ref.on && !!geoTxt;
+  // referensi aktif & hasil sudah ada: ketelitian RTK dari foto baru ditambahkan saat diproses ulang (melanjutkan / membangun ulang DSM
+  // dari awan titik yang sudah disunting tidak boleh berubah menjadi pengolahan ulang dari awal)
+  if (ref.on && geoTxt && job.runs.length && !job.dirty && !o.fresh && !ref.cam.hacc && !ref.cam.vacc) {
+    const prev = await readText(fP);
+    if (prev !== null && prev === geoTxt.replace(/ nan nan nan \S+ \S+$/gm, '')) geoTxt = prev;
+  }
   let changed = false;
   // ODM memakai gcp_list.txt / geo.txt di folder proyek walau tanpa --gcp / --geo → disingkirkan bila tidak dipakai
   const put = async (f, fOff, txt) => {
@@ -685,7 +720,7 @@ async function applyReference(p, job, ws) {
     if (prev !== null) { await fsp.rm(fOff, { force: true }).catch(() => { }); await fsp.rename(f, fOff).catch(() => { }); changed = true; }
     return null;
   };
-  job.gcp = await put(fG, fGoff, gcpTxt);
+  if (!o.geoOnly) job.gcp = await put(fG, fGoff, gcpTxt);
   const geo = await put(fP, fPoff, geoTxt);
   const prevRef = JSON.stringify(job.ref || null);
   job.ref = ref.on && res ? {
@@ -708,7 +743,7 @@ async function refPreview(id, o = {}) {
   const res = await refCompute(p, job, { ...ws, gcp: o.gcp || ws.gcp }, o.ref ? { ...o.ref, on: true } : ws.ref);
   const strip = (x) => { const r = {}; for (const [k, v] of Object.entries(x)) if (typeof v !== 'function') r[k] = typeof v === 'number' && !isFinite(v) ? null : v; return r; };
   return {
-    ok: true, header: res.header, photos: res.photos.map(strip), gcps: res.gcps.map(strip), warn: res.warn, hint: res.hint, geoidName: res.geoidName,
+    ok: true, header: res.header, photos: res.photos.map(strip), gcps: res.gcps.map(strip), warn: res.warn, hint: res.hint, geoidName: res.geoidName, rtk: res.rtk,
     fit: res.fit ? { mode: res.fit.mode, n: res.fit.n, a: res.fit.a, b: res.fit.b, c: res.fit.c, rms: res.fit.rms, tilt: res.fit.tilt, resid: res.fit.resid } : null,
     outCrs: res.outCrs ? { code: res.outCrs.code, name: res.outCrs.name } : null, reproject: !!res.reproject, geoTxt: (res.geoTxt || '').split('\n').slice(0, 6).join('\n'), gcpTxt: (res.gcpTxt || '').split('\n').slice(0, 6).join('\n')
   };
