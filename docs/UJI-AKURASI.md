@@ -1,6 +1,6 @@
 # Laporan uji akurasi MineGeo
 
-Tanggal: 2026-12-16 • 964/964 uji lulus
+Tanggal: 2026-12-22 • 979/979 uji lulus
 
 Setiap uji membandingkan hasil MineGeo dengan nilai teoretis yang diketahui pasti (rumus geometri, bidang analitik, nilai referensi UTM). Koordinat uji memakai angka UTM besar (E 538.000, N 9.935.000) untuk memastikan tidak ada kehilangan presisi.
 
@@ -48,7 +48,7 @@ Setiap uji membandingkan hasil MineGeo dengan nilai teoretis yang diketahui past
 | Penyederhanaan 5 cm: vertex berkurang, bentuk menyimpang < 5 cm | benar 208 → 64 | benar 208 → 64 | 0.0e+0 | 0 | ✅ lulus |
 | Batas polygon: kontur tertutup terpotong jadi 1 busur di dalam batas | benar 1 | benar 1 | 0.0e+0 | 0 | ✅ lulus |
 | Panjang busur setengah lingkaran r 20 m | 62.8318530718 m | 62.8224029779 m | 9.5e-3 | 0.5 | ✅ lulus |
-| Kontur 500 rb segitiga, 99 level < 4 dtk (0.33 dtk) | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| Kontur 500 rb segitiga, 99 level < 4 dtk (0.30 dtk) | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
 
 ## 4. Volume (metode eksak segitiga TIN)
 
@@ -194,6 +194,13 @@ Setiap uji membandingkan hasil MineGeo dengan nilai teoretis yang diketahui past
 | EXIF GPS bujur (123°12′36″ E) | 123.21 ° | 123.21 ° | 0.0e+0 | 1e-9 | ✅ lulus |
 | EXIF ketinggian | 312.5 m | 312.5 m | 0.0e+0 | 1e-9 | ✅ lulus |
 | XMP DJI: yaw/pitch gimbal, ketinggian absolut & relatif, fokus 35 mm | benar {"GimbalYawDegree":-63.4,"GimbalPitchDegree":-35.2,"GimbalRollDegree":0,"AbsoluteAltitude":412.53,"RelativeAltitude":120.1,"focal35":24,"lat":-0.9075,"lon":123.21000000000001,"alt":312.5} | benar {"GimbalYawDegree":-63.4,"GimbalPitchDegree":-35.2,"GimbalRollDegree":0,"AbsoluteAltitude":412.53,"RelativeAltitude":120.1,"focal35":24,"lat":-0.9075,"lon":123.21000000000001,"alt":312.5} | 0.0e+0 | 0 | ✅ lulus |
+| Ketelitian RTK foto: Autel & DJI terbaca (2 × simpangan baku), tanpa RTK kosong | benar {"lat":-0.9075,"lon":123.21000000000001,"alt":312.5,"dji":false,"hacc":0.0274,"vacc":0.06} | benar {"lat":-0.9075,"lon":123.21000000000001,"alt":312.5,"dji":false,"hacc":0.0274,"vacc":0.06} | 0.0e+0 | 0 | ✅ lulus |
+| Posisi foto di proses utama = pembaca EXIF; tinggi mengikuti ODM | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| geo.txt otomatis hanya untuk RTK selain DJI (DJI sudah dibaca ODM) | benar EPSG:4326
+a.jpg 123.210000000 -0.907500000 312.5000 nan nan nan 0.027 0.060
+ | benar EPSG:4326
+a.jpg 123.210000000 -0.907500000 312.5000 nan nan nan 0.027 0.060
+ | 0.0e+0 | 0 | ✅ lulus |
 | Fokus piksel dari 24 mm ekuivalen (foto 5472×3648) | 3648.00129048 px | 3648.00129048 px | 0.0e+0 | 1e-9 | ✅ lulus |
 
 ## 14. Bentuk ala AutoCAD (persegi, lingkaran, busur, poligon, elips)
@@ -1085,6 +1092,7 @@ Setiap uji membandingkan hasil MineGeo dengan nilai teoretis yang diketahui past
 | Galat di tahap ortofoto / DSM / OpenSfM tetap gagal | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
 | Kode keluar dibaca dari "0\r\n" / "-1073741819 " | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
 | Diagnosa: disk penuh & foto kurang | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| Diagnosa log asli: hanya saran yang sesuai galat, hanya proses terakhir | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
 | Hasil: ortofoto, DSM, DTM, laporan ditemukan; LAZ tidak | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
 | CRS: WGS84 UTM 50S, EPSG:32651, +proj=utm +zone=49 +south | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
 | GCP: 3 baris sah, 2 titik GCP, galat foto hilang & angka salah | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
@@ -1214,6 +1222,8 @@ Setiap uji membandingkan hasil MineGeo dengan nilai teoretis yang diketahui past
 | Koreksi BM konstan dipakai untuk foto: H = h − (N + 0,8) | 187.929999542 m | 187.929999542 m | 0.0e+0 | 0.000001 | ✅ lulus |
 | Tanpa berkas geoid, N hanya dari BM: H foto = h − (h − H) BM | 187.928895784 m | 187.928895784 m | 0.0e+0 | 0.000001 | ✅ lulus |
 | Tanpa geoid & tanpa BM: peringatan, tinggi apa adanya; ketelitian RTK & --force-gps ke ODM | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| Ketelitian RTK foto masuk geo.txt bila isian kosong; isian pengguna didahulukan | benar A.JPG 277412.986 9944701.051 249.64 nan nan nan 0.028 0.06 | benar A.JPG 277412.986 9944701.051 249.64 nan nan nan 0.028 0.06 | 0.0e+0 | 0 | ✅ lulus |
+| Foto RTK + GCP tanpa --force-gps: disarankan mengikutkan posisi foto; sudah dicentang: tidak | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
 | Koordinat foto CSV (TM-3, nama tanpa ekstensi, koma desimal): posisi & tinggi ortometrik dipakai, foto lain dari EXIF | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
 | CSV lintang-bujur tanpa judul (CRS geografis) → X = bujur | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
 | Deteksi jenis tinggi EXIF: titik terbang ≈ tanah + N → ellipsoid; ≈ tanah → MSL | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
@@ -1268,13 +1278,27 @@ Setiap uji membandingkan hasil MineGeo dengan nilai teoretis yang diketahui past
 | Operasi rusak (matriks bukan 16 angka / poligon < 3 titik) dibuang | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
 | LAS 1.2 format 3: minegeo_pc.py menghapus titik yang sama persis dengan rumus JS (789 dari 6000 dihapus) | benar {"ok":true,"errors":[],"total":6000,"deleted":789,"kept":5211,"sec":0.01} | benar {"ok":true,"errors":[],"total":6000,"deleted":789,"kept":5211,"sec":0.01} | 0.0e+0 | 0 | ✅ lulus |
 | … LAS 1.2: jumlah & batas header diperbarui, VLR dan isi rekaman (kelas, warna) utuh, cadangan asli tersimpan | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
-| … LAS 1.2: terapkan ulang dari cadangan asli; tanpa operasi = awan titik asli kembali (berkas identik) | benar [{"ok":true,"errors":[],"total":6000,"deleted":0,"kept":6000,"sec":0.01},{"ok":true,"errors":[],"total":6000,"deleted":0,"kept":6000,"restored":true,"sec":0}] | benar [{"ok":true,"errors":[],"total":6000,"deleted":0,"kept":6000,"sec":0.01},{"ok":true,"errors":[],"total":6000,"deleted":0,"kept":6000,"restored":true,"sec":0}] | 0.0e+0 | 0 | ✅ lulus |
-| LAS 1.4 format 7: minegeo_pc.py menghapus titik yang sama persis dengan rumus JS (789 dari 6000 dihapus) | benar {"ok":true,"errors":[],"total":6000,"deleted":789,"kept":5211,"sec":0} | benar {"ok":true,"errors":[],"total":6000,"deleted":789,"kept":5211,"sec":0} | 0.0e+0 | 0 | ✅ lulus |
+| … LAS 1.2: terapkan ulang dari cadangan asli; tanpa operasi = awan titik asli kembali (berkas identik) | benar [{"ok":true,"errors":[],"total":6000,"deleted":0,"kept":6000,"sec":0},{"ok":true,"errors":[],"total":6000,"deleted":0,"kept":6000,"restored":true,"sec":0}] | benar [{"ok":true,"errors":[],"total":6000,"deleted":0,"kept":6000,"sec":0},{"ok":true,"errors":[],"total":6000,"deleted":0,"kept":6000,"restored":true,"sec":0}] | 0.0e+0 | 0 | ✅ lulus |
+| LAS 1.4 format 7: minegeo_pc.py menghapus titik yang sama persis dengan rumus JS (789 dari 6000 dihapus) | benar {"ok":true,"errors":[],"total":6000,"deleted":789,"kept":5211,"sec":0.01} | benar {"ok":true,"errors":[],"total":6000,"deleted":789,"kept":5211,"sec":0.01} | 0.0e+0 | 0 | ✅ lulus |
 | … LAS 1.4: jumlah & batas header diperbarui, VLR + EVLR dan isi rekaman (kelas, warna) utuh, cadangan asli tersimpan | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
 | … LAS 1.4: terapkan ulang dari cadangan asli; tanpa operasi = awan titik asli kembali (berkas identik) | benar [{"ok":true,"errors":[],"total":6000,"deleted":0,"kept":6000,"sec":0},{"ok":true,"errors":[],"total":6000,"deleted":0,"kept":6000,"restored":true,"sec":0}] | benar [{"ok":true,"errors":[],"total":6000,"deleted":0,"kept":6000,"sec":0},{"ok":true,"errors":[],"total":6000,"deleted":0,"kept":6000,"restored":true,"sec":0}] | 0.0e+0 | 0 | ✅ lulus |
 | Penipisan grid 10 m, min: 942 titik = pembanding JS | benar {"ok":true,"errors":[],"total":6000,"n":942,"rgb":true,"classes":{"1":370,"2":572},"sec":0} | benar {"ok":true,"errors":[],"total":6000,"n":942,"rgb":true,"classes":{"1":370,"2":572},"sec":0} | 0.0e+0 | 0 | ✅ lulus |
 | Penipisan grid 10 m, max: 942 titik = pembanding JS | benar {"ok":true,"errors":[],"total":6000,"n":942,"rgb":true,"classes":{"1":367,"2":575},"sec":0} | benar {"ok":true,"errors":[],"total":6000,"n":942,"rgb":true,"classes":{"1":367,"2":575},"sec":0} | 0.0e+0 | 0 | ✅ lulus |
-| Penipisan grid 7.5 m, mean: 1608 titik = pembanding JS | benar {"ok":true,"errors":[],"total":6000,"n":1608,"rgb":true,"classes":{"1":655,"2":953},"sec":0.01} | benar {"ok":true,"errors":[],"total":6000,"n":1608,"rgb":true,"classes":{"1":655,"2":953},"sec":0.01} | 0.0e+0 | 0 | ✅ lulus |
+| Penipisan grid 7.5 m, mean: 1608 titik = pembanding JS | benar {"ok":true,"errors":[],"total":6000,"n":1608,"rgb":true,"classes":{"1":655,"2":953},"sec":0} | benar {"ok":true,"errors":[],"total":6000,"n":1608,"rgb":true,"classes":{"1":655,"2":953},"sec":0} | 0.0e+0 | 0 | ✅ lulus |
 | Penipisan grid 10 m, center, tanah saja: 911 titik = pembanding JS | benar {"ok":true,"errors":[],"total":6000,"n":911,"rgb":true,"classes":{"2":911},"sec":0} | benar {"ok":true,"errors":[],"total":6000,"n":911,"rgb":true,"classes":{"2":911},"sec":0} | 0.0e+0 | 0 | ✅ lulus |
 | Ekspor STR Surpac: string titik (nomor string = kelas LAS, Y X Z), terbaca lagi oleh pembaca STR MineGeo | benar 942 / 942 | benar 942 / 942 | 0.0e+0 | 0 | ✅ lulus |
 | Batas jumlah titik untuk jendela utama: ditolak bila lebih (tanpa berkas) | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+
+## 63. Audit: status belum disimpan, seleksi & objek berukuran besar
+
+| Uji | Nilai seharusnya | Hasil MineGeo | Deviasi | Toleransi | Status |
+|---|---|---|---|---|---|
+| Layer yang baru disimpan dianggap bersih | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| Mengubah nilai atribut menandai layer belum tersimpan | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| Nilai atribut dikembalikan → layer bersih lagi | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| Atribut kosong bukan perubahan | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| Menambah kolom atribut menandai layer belum tersimpan | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| Proyek lama (tanpa sidik atribut) tidak tiba-tiba dianggap berubah | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| Seleksi 60.000 objek: semua objek ditemukan | 60000  | 60000  | 0.0e+0 | 0 | ✅ lulus |
+| Objek yang sudah tidak ada dibuang dari seleksi | 60000  | 60000  | 0.0e+0 | 0 | ✅ lulus |
+| Seleksi 60.000 objek tanpa penelusuran kuadratik (< 3 dtk) | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |

@@ -1,3 +1,21 @@
+## MineGeo 6.12.1
+
+Versi perbaikan (hasil pemeriksaan menyeluruh). Tidak ada fitur yang diubah atau dihapus.
+
+- **ODM lebih teliti dengan drone RTK:**
+  - Ketelitian RTK foto dari drone selain DJI (mis. Autel) sekarang dibaca dan diteruskan ke ODM. Sebelumnya ODM menganggapnya GPS biasa.
+  - Pengaturan Referensi tidak lagi membuang ketelitian RTK foto bila kolom ketelitian dikosongkan (termasuk DJI). Ketelitian yang terbaca ditampilkan di jendela itu.
+  - Bila foto RTK dan GCP dipakai bersama, MineGeo mengingatkan untuk mencentang *Posisi foto ikut perataan walau ada GCP*; koordinat foto dari berkas tanpa ketelitian juga diberi peringatan.
+  - Proyek lama yang sudah selesai tidak berubah; ketelitian baru dipakai saat diproses ulang dari awal.
+- **Saran saat ODM gagal** hanya diambil dari proses terakhir, jadi tidak lagi menyebut penyebab yang keliru.
+- **Data lebih aman:** file disimpan secara utuh (tidak rusak bila komputer mati saat menyimpan), galat saat menyimpan atau menjalankan perintah selalu tampil, dan perubahan tabel atribut ditandai belum disimpan.
+- **Layer terkunci:** memindah, menggabung, atau menempel objek tidak lagi membuat objek hilang.
+- **Data besar:** identifikasi, tabel, tata letak, volume, dan DXF gabungan tidak lagi gagal pada ratusan ribu titik.
+- **Citra & foto:** *Batal* saat memuat citra benar-benar membatalkan; overlay foto benar di zona UTM selatan.
+- **Tampilan:** dialog dan panel tidak keluar dari layar kecil, tautan terbaca di tema gelap, teks bahasa Inggris dilengkapi, jendela yang macet bisa ditutup.
+- **Pembaruan:** unduhan yang macet diputus dan bisa dicoba lagi, tidak menggantung.
+- **Proyek ODM** yang foldernya dipindah tetap bisa diproses.
+
 ## MineGeo 6.12.0
 
 - **Sunting awan titik di Pengolah Foto Udara (ODM), seperti seleksi awan titik Agisoft Metashape.** Tab **Model** → *✂ Sunting awan titik*:
