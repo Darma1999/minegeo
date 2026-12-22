@@ -233,6 +233,9 @@ async function createProject(o) {
   return { ok: true, id };
 }
 async function readJob(p) { return UC.readJson(jobPath(p, OC.JOB_FILES.job)); }
+// ubah sebagian job.json dari isi TERBARU di disk: langkah yang lama (salin foto, proyeksi ulang, sunting awan titik) tidak
+// boleh menimpa perubahan lain yang disimpan selama langkah itu berjalan (GCP, referensi, foto nonaktif)
+async function patchJob(p, job, fn) { const j = (await readJob(p)) || job; fn(j); fn(job); UC.writeJsonAtomic(jobPath(p, OC.JOB_FILES.job), j); }
 function R(id) { if (!rt.has(id)) rt.set(id, { parser: OC.createLogParser(), off: 0, prep: null, verified: null, last: null, notified: false }); return rt.get(id); }
 
 // salin foto (hard link bila satu drive → instan & tanpa ruang tambahan; selain itu salin), bisa dilanjutkan
@@ -260,7 +263,7 @@ async function prepare(id, { autostart = true } = {}) {
       }
       r.prep.done++; push();
     }
-    job.prepared = true; UC.writeJsonAtomic(jobPath(p, OC.JOB_FILES.job), job);
+    await patchJob(p, job, j => { j.prepared = true; });
     r.prep = null;
     log(`foto siap: ${p.name}`);
     if (autostart) { try { await startJob(id); } catch (e) { log('mulai otomatis: ' + errMsg(e)); r.startError = errMsg(e); } }
@@ -301,6 +304,10 @@ async function startJob(id, o = {}) {
   const job = await readJob(p); if (!job) throw new Error('job.json proyek tidak ditemukan');
   if (!job.prepared) throw new Error('Foto belum siap');
   const cur = await refresh(p); if (cur.status === 'berjalan') return cur;
+  // langkah MineGeo yang masih memakai berkas hasil (sunting awan titik, proyeksi ulang, ekspor) diselesaikan dulu
+  if (pcRun.get(id) && pcRun.get(id).state === 'berjalan') throw new Error(tx('Tunggu awan titik selesai diproses', 'Wait until the point cloud has been processed'));
+  if (postRun.get(id) && postRun.get(id).state === 'berjalan') throw new Error(tx('Tunggu proyeksi ulang hasil selesai', 'Wait until the results have been reprojected'));
+  if (exportBusy.has(id)) throw new Error(tx('Tunggu ekspor hasil selesai', 'Wait until the results have been exported'));
   // pengaturan referensi aktif: geo.txt / gcp_list.txt ditulis ulang dari data terbaru (EXIF, GCP, geoid)
   const ws0 = await wsRead(p, job);
   if (ws0.ref && ws0.ref.on) {
@@ -315,7 +322,7 @@ async function startJob(id, o = {}) {
   await fsp.rm(path.join(p.dir, POST_DIR, 'info.json'), { force: true }).catch(() => { });
   // bangun ulang DSM / DTM dari awan titik yang sudah disunting: ODM mengulang mulai tahap odm_dem (LAZ dipakai apa adanya)
   const from = !fresh && o.from === 'odm_dem' ? 'odm_dem' : '';
-  if (from) { if (!(await exists(path.join(p.dir, ...PC_LAZ.split('/'))))) throw new Error(tx('Awan titik LAZ belum ada', 'The LAZ point cloud does not exist yet')); if (pcRun.get(id) && pcRun.get(id).state === 'berjalan') throw new Error(tx('Tunggu awan titik selesai diproses', 'Wait until the point cloud has been processed')); }
+  if (from) { if (!(await exists(path.join(p.dir, ...PC_LAZ.split('/'))))) throw new Error(tx('Awan titik LAZ belum ada', 'The LAZ point cloud does not exist yet')); }
   const args = fresh ? [...job.args.slice(0, -1), '--rerun-all', job.args[job.args.length - 1]] : from ? [...job.args.slice(0, -1), '--rerun-from', from, job.args[job.args.length - 1]] : job.args;
   const jd = path.join(p.dir, JOBDIR);
   for (const f of [OC.JOB_FILES.exit, OC.JOB_FILES.cancel, 'exitcode.tmp']) { try { await fsp.unlink(path.join(jd, f)); } catch { } }
@@ -381,7 +388,17 @@ async function addExisting(dir) {
   const j = UC.readJson(path.join(dir, JOBDIR, OC.JOB_FILES.job));
   if (!j || !j.id) throw new Error('Folder ini bukan proyek Pengolah Foto Udara MineGeo (minegeo-job/job.json tidak ada)');
   if (projects.some(p => p.id === j.id)) throw new Error('Proyek sudah ada di daftar');
-  j.dir = dir; j.root = path.dirname(dir); UC.writeJsonAtomic(path.join(dir, JOBDIR, OC.JOB_FILES.job), j);
+  // folder proyek dipindah / diganti nama: lokasi di argumen ODM & berkas GCP ikut lokasi sekarang (bukan lokasi lama)
+  const moved = j.dir && path.resolve(j.dir) !== path.resolve(dir);
+  j.dir = dir; j.root = path.dirname(dir);
+  if (moved) {
+    j.name = path.basename(dir);
+    if (OC.safeName(j.name) !== j.name) throw new Error(tx(`Nama folder "${j.name}" tidak bisa dipakai ODM — ganti menjadi "${OC.safeName(j.name)}" lalu tambahkan lagi`, `ODM cannot use the folder name "${j.name}" — rename it to "${OC.safeName(j.name)}" and add it again`));
+    const inDir = async (n) => { const f = path.join(dir, n); return (await exists(f)) ? f : null; };
+    j.gcp = j.gcp ? await inDir('gcp_list.txt') : null;
+    j.args = OC.buildArgs({ ...(j.opts || {}), name: j.name, projectRoot: j.root, gcpPath: j.gcp, geoPath: await inDir('geo.txt'), forceGps: !!(j.ref && j.ref.forceGps) });
+  }
+  UC.writeJsonAtomic(path.join(dir, JOBDIR, OC.JOB_FILES.job), j);
   projects.unshift({ id: j.id, name: j.name, root: j.root, dir, created: j.created }); saveProjects();
   push(); return { ok: true, id: j.id };
 }
@@ -765,7 +782,7 @@ async function runPost(id, o = {}) {
   const info = UC.readJson(path.join(cfg.outDir, 'info.json'));
   st.state = code === 0 && info && info.ok ? 'selesai' : 'gagal';
   st.msg = info && info.errors && info.errors.length ? info.errors.join('; ') : code === 0 ? '' : `kode ${code}`;
-  if (st.state === 'selesai') { job.post = { at: new Date().toISOString(), crs: cfg.info.crs, height: cfg.info.height, vshift: cfg.info.vshift, run: job.runs.length }; UC.writeJsonAtomic(jobPath(p, OC.JOB_FILES.job), job); }
+  if (st.state === 'selesai') { const post = { at: new Date().toISOString(), crs: cfg.info.crs, height: cfg.info.height, vshift: cfg.info.vshift, run: job.runs.length }; await patchJob(p, job, j => { j.post = post; }); }
   log(`proyeksi ulang ${p.name}: ${st.state}${st.msg ? ' — ' + st.msg : ''}`);
   push();
   return { ok: st.state === 'selesai', ...st };
@@ -830,8 +847,8 @@ async function pcApply(id, o = {}) {
   log(`awan titik ${p.name}: ${ops.length ? ops.length + ' operasi hapus / potong' : 'kembalikan asli'}`);
   try {
     const r = await runPcPython(p, { mode: 'edit', laz, backup: bak, ops, zone: +o.zone, south: !!o.south, ref: o.ref }, 'sunting');
-    job.pc = { ...(job.pc || {}), applied: ops.length ? { kept: r.kept, total: r.total, deleted: r.deleted, ops: ops.length, sig: OC.pcOpsSig(ops), at: new Date().toISOString() } : null, appliedRun: job.runs.length, demRun: null };
-    UC.writeJsonAtomic(jobPath(p, OC.JOB_FILES.job), job);
+    const pc = { ...(job.pc || {}), applied: ops.length ? { kept: r.kept, total: r.total, deleted: r.deleted, ops: ops.length, sig: OC.pcOpsSig(ops), at: new Date().toISOString() } : null, appliedRun: job.runs.length, demRun: null };
+    await patchJob(p, job, x => { x.pc = pc; });
     if (!ops.length) await fsp.rm(bak, { force: true }).catch(() => { });
     st.state = 'selesai'; st.res = r;
     log(`awan titik ${p.name}: ${r.deleted || 0} dari ${r.total} titik dihapus (${r.sec} dtk)`);

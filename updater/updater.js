@@ -57,7 +57,7 @@ function status() {
     arch: process.arch, platform: process.platform, packaged: app.isPackaged, canInstall: process.platform === 'win32' && app.isPackaged,
     folders: { app: installDir(), userData: app.getPath('userData'), updater: D },
     lastResult: P.lastResult && !P.lastResult.reported ? P.lastResult : null, notice: st.notice,
-    hasPackage: !!(P.ready && P.ready.path && fs.existsSync(P.ready.path)), releasesPage: releasesPage()
+    hasPackage: !!(P.ready && P.ready.path && fs.existsSync(P.ready.path))
   };
 }
 let lastSend = 0, sendTimer = null;
@@ -77,6 +77,7 @@ function fail(phase, e) {
 }
 
 // ---------- HTTP lewat Electron net (ikut pengaturan proxy Windows) ----------
+const STALL_MS = 60000;
 function bodyIter(res, signal) {
   const q = []; let done = false, err = null, wake = null;
   const poke = () => { if (wake) { const w = wake; wake = null; w(); } };
@@ -92,7 +93,8 @@ function bodyIter(res, signal) {
         if (q.length) { const c = q.shift(); if (q.length < 16 && res.resume) res.resume(); yield c; continue; }
         if (err) throw err;
         if (done) return;
-        await new Promise(r => { wake = r; });
+        // koneksi "diam" (putus tanpa pemberitahuan): jangan menunggu selamanya → galat jaringan, unduhan dicoba lagi & dilanjutkan
+        await new Promise(r => { const tm = setTimeout(() => { err = err || new Error('net::ERR_TIMED_OUT (tidak ada data selama 60 detik)'); poke(); }, STALL_MS); wake = () => { clearTimeout(tm); r(); }; });
       }
     }
   };
@@ -105,12 +107,14 @@ function netRequest(url, headers = {}, signal) {
     try { req = net.request({ url, method: 'GET', redirect: 'manual', cache: 'no-store', useSessionCookies: false }); } catch (e) { return reject(e); }
     req.setHeader('User-Agent', `MineGeo-Updater/${app.getVersion()} (${process.platform}; ${process.arch})`);
     for (const [k, v] of Object.entries(headers)) req.setHeader(k, v);
+    const tm = setTimeout(() => { reject(new Error('net::ERR_TIMED_OUT (server tidak menjawab)')); try { req.abort(); } catch { } }, STALL_MS);
     req.on('redirect', (_code, _m, to) => { urls.push(to); if (urls.length > 10) { req.abort(); reject(new Error('Terlalu banyak pengalihan')); } else req.followRedirect(); });
     req.on('response', (res) => {
+      clearTimeout(tm);
       resolve({ status: res.statusCode, header: (n) => { const v = res.headers[String(n).toLowerCase()]; return Array.isArray(v) ? v[0] : v; }, body: bodyIter(res, signal), urls });
     });
-    req.on('error', (e) => reject(signal && signal.aborted ? new C.AbortError() : e));
-    req.on('abort', () => reject(new C.AbortError()));
+    req.on('error', (e) => { clearTimeout(tm); reject(signal && signal.aborted ? new C.AbortError() : e); });
+    req.on('abort', () => { clearTimeout(tm); reject(new C.AbortError()); });
     if (signal) signal.addEventListener('abort', () => { try { req.abort(); } catch { } }, { once: true });
     req.end();
   });
@@ -347,8 +351,7 @@ async function install() {
 
 // ---------- pasang manual (cadangan bila updater helper gagal) ----------
 // Menjalankan installer yang sudah terverifikasi secara biasa (wizard NSIS, bukan senyap) lalu menutup MineGeo.
-// Bila paket belum / tidak lagi ada, buka halaman unduhan rilis di browser.
-const releasesPage = () => `https://github.com/${REPO}/releases/latest`;
+// Bila paket belum / tidak lagi ada, paket diunduh ulang di dalam aplikasi (pengguna tidak pernah diarahkan ke browser).
 async function manualInstall() {
   try {
     const R = P.ready;
@@ -373,9 +376,10 @@ async function manualInstall() {
       setTimeout(() => { if (quitFn) quitFn(); else app.exit(0); }, 1500);
       return { ok: true, mode: 'installer', path: R.path };
     }
-    log('pasang manual: paket tidak ada, buka halaman unduhan');
-    await shell.openExternal(releasesPage());
-    return { ok: true, mode: 'browser', url: releasesPage() };
+    log('pasang manual: paket tidak ada, unduh ulang di aplikasi');
+    if (!P.latest) { await check(); if (!P.latest) throw new Error(st.error || 'Tidak ada paket pembaruan untuk dipasang'); }
+    download().catch(e => fail('download', netMsg(e)));
+    return { ok: true, mode: 'download' };
   } catch (e) {
     log('pasang manual gagal: ' + e.message);
     return { ok: false, error: e.message };

@@ -2,7 +2,7 @@
 // Data string diterima langsung dari jendela desain (selalu sinkron); jendela ini tidak mengubah data desain.
 import * as CAM from './camera.js';
 import { latLonToUTM } from './io.js';
-import { toast, form, esc } from './ui.js';
+import { installErrorToast, toast, form, esc } from './ui.js';
 import { startAutoTranslate, setLang, trDom, numLoc } from './i18n.js';
 
 const api = window.mg;
@@ -319,5 +319,6 @@ setMode('nav'); renderSide(); resize();
 window.__ov = { st, ACT, redraw, solve, CAM, addGcp, setMode, toImg, toScr };
 
 // bahasa tampilan: sama dengan jendela utama (localStorage 'mg-lang'); ikut berganti bila diganti di jendela utama
+installErrorToast();
 startAutoTranslate(document.body);
 window.addEventListener('storage', (e) => { if (e.key === 'mg-lang') { setLang(e.newValue || 'id'); trDom(document.body); } });

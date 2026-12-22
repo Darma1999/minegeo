@@ -95,7 +95,8 @@ export async function confirmDiscard() {
       for (const d of dd) { const ok = await saveDTM(d.id); if (!ok) return false; }
     }
   }
-  if (S.path && S.dirty && api) {
+  // tata letak peta hanya tersimpan di proyek .mgp: proyek yang belum punya file pun ditanyakan, supaya tata letak tidak hilang
+  if (S.dirty && api && (S.path || (S.project.layouts || []).length)) {
     const r = await api.confirm({ message: 'Proyek MineGeo (.mgp) belum disimpan.', detail: 'Simpan proyek sebelum melanjutkan?', buttons: ['Simpan', 'Jangan simpan', 'Batal'], type: 'warning' });
     if (r === 0) return !!(await saveProject());
     return r === 1;
@@ -1174,7 +1175,7 @@ export function duplicateLayer(id) {
   const c = structuredClone(src);
   c.id = newId(); c.name = copyName(src.name, new Set(S.project.layers.map(l => l.name)));
   for (const it of c.items) it.id = newId();
-  delete c.file; delete c.savedSig; delete c.locked; delete c.contour; delete c.pin;
+  delete c.file; delete c.savedSig; delete c.savedAttr; delete c.locked; delete c.contour; delete c.pin;
   S.project.layers.splice(S.project.layers.indexOf(src) + 1, 0, c);
   S.activeLayerId = c.id;
   emit('changed');
@@ -1786,7 +1787,7 @@ export async function volume(stockpile = false, preset = null) {
         const tin = buildTIN(bp, { boundary: bp });
         const r = volumeExact(topD, tin, [{ name: b.name, pts: bp }], { collect: true });
         results.push({ name: b.name, ...r.total });
-        if (!pieces) pieces = r.pieces; else { pieces.cut.push(...r.pieces.cut); pieces.fill.push(...r.pieces.fill); }
+        if (!pieces) pieces = r.pieces; else { for (const t of r.pieces.cut) pieces.cut.push(t); for (const t of r.pieces.fill) pieces.fill.push(t); }
       }
       base = 'Bidang dasar dari batas' + (v.drape ? ' (Z dari DTM)' : ' (Z string)');
       const tot = results.reduce((a, r) => { for (const k of ['cut', 'fill', 'net', 'area']) a[k] += r[k]; a.maxCut = Math.max(a.maxCut, r.maxCut); return a; }, { cut: 0, fill: 0, net: 0, area: 0, maxCut: 0 });
@@ -2700,7 +2701,7 @@ export async function saveLayer(id, as = false, target = null) {
       // layer asli & tautan file aslinya tidak disentuh; file baru menjadi layer baru yang terpisah
       const c = structuredClone(ly);
       c.id = newId(); for (const it of c.items) it.id = newId();
-      delete c.locked; delete c.contour; delete c.savedSig;
+      delete c.locked; delete c.contour; delete c.savedSig; delete c.savedAttr;
       const stem = stripExt(String(path).split(/[\\/]/).pop()) || ly.name + ' (baru)';
       c.name = S.project.layers.some(l => l.name === stem) ? copyName(stem, new Set(S.project.layers.map(l => l.name))) : stem;
       c.file = { path, format: fmt };
@@ -3308,7 +3309,7 @@ export async function loadOrthoFile(f, { note = '' } = {}) {
     const ovInfo = !lv.length ? '' : lv.length > 1
       ? `<p class="muted">GeoTIFF ${lv[0][2] ? 'tiled' : 'strip'} dengan ${lv.length - 1} level overview — detail tajam dimuat otomatis saat diperbesar.</p>`
       : `<p class="muted">GeoTIFF ${lv[0][2] ? 'tiled' : 'strip'} tanpa overview. Detail tetap dimuat saat diperbesar; untuk file sangat besar, buat overview (QGIS: Raster → Miscellaneous → Build Overviews, atau <code>gdaladdo</code>) agar pembukaan pertama lebih cepat. Hasil pembacaan disimpan di cache sehingga membuka ulang proyek cepat.</p>`;
-    const dtm = S.project.dtms.find(d => d.visible);
+    const dtm = S.project.dtms.find(d => d.visible && !d.solid);
     const v = await form(`Citra "${f.name}"`, [
       { key: 'p', type: 'html', html: `<p>Ukuran ${img.w.toLocaleString(numLoc())} × ${img.h.toLocaleString(numLoc())} piksel${f.size ? ' · ' + fmtBytes(f.size) : ''}. Georeferensi: <b>${img.georef === 'geotiff' ? 'GeoTIFF' : img.georef === 'worldfile' ? 'world file' : 'TIDAK ADA — ditempatkan menutupi area data'}</b>.</p>${ovInfo}${note}` },
       { key: 'mode', label: 'Tampilkan sebagai', type: 'select', value: dtm ? 'drape' : 'plane', options: [{ value: 'drape', label: 'Drape di atas DTM' }, { value: 'plane', label: 'Bidang datar' }] },

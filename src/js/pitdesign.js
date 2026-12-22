@@ -55,7 +55,7 @@ export function solveTargetVolume(o) {
   const q = { ...o, h: +o.h || 10, a: +o.a || 60, w: +o.w || 0 };
   // pit: crest default = tanah terendah di batas bila jenjang dilanjutkan ke atas (daylight), selain itu tertinggi
   q.baseZ = o.baseZ != null && o.baseZ !== '' && isFinite(o.baseZ) ? +o.baseZ : (o.type === 'pit' ? (o.extendUp ? zb : zt) : zb);
-  q.topZ = Math.max(...o.topo.pts.map(p => p[2]));
+  q.topZ = o.topo.pts.reduce((m, p) => Math.max(m, p[2]), -Infinity);
   const target = +o.target; if (!(target > 0)) throw new Error('Isi volume target (> 0)');
   // rentang pencarian: pit 0 … kedalaman maks (offset ke dalam habis), timbunan 0 … tinggi maks
   const far = q.type === 'pit' ? q.baseZ - 100 * q.h : q.baseZ + 100 * q.h;

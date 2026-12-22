@@ -39,14 +39,17 @@ export function geomVars(it, i = 0) {
   const P = it.pts; const n = P.length;
   const poly = it.type === 'line' && it.closed && n > 2;
   let cx = 0, cy = 0, cz = 0; for (const p of P) { cx += p[0]; cy += p[1]; cz += +p[2] || 0; } if (n) { cx /= n; cy /= n; cz /= n; }
-  const zs = P.map(p => +p[2] || 0);
+  let zmin = Infinity, zmax = -Infinity; for (const p of P) { const z = +p[2] || 0; if (z < zmin) zmin = z; if (z > zmax) zmax = z; }
   return {
     $id: i + 1, $sn: it.sn, $n: n, $type: it.type === 'points' ? 'titik' : poly ? 'polygon' : 'garis',
     $area: poly ? Math.abs(polyArea(P)) : 0, $length: it.type === 'line' ? polyLength(P, it.closed, false) : 0, $length3d: it.type === 'line' ? polyLength(P, it.closed, true) : 0,
     $perimeter: poly ? polyLength(P, true, false) : 0, $x: n === 1 ? P[0][0] : cx, $y: n === 1 ? P[0][1] : cy, $z: n === 1 ? (+P[0][2] || 0) : cz,
-    $zmin: n ? Math.min(...zs) : 0, $zmax: n ? Math.max(...zs) : 0, $desc: P.find(p => p[3])?.[3] || ''
+    $zmin: n ? zmin : 0, $zmax: n ? zmax : 0, $desc: P.find(p => p[3])?.[3] || ''
   };
 }
+// besaran geometri per objek selama satu tampilan tabel (mode Titik: ribuan baris berasal dari objek yang sama)
+const GV = new Map();
+const gvOf = (it, i) => { let g = GV.get(it); if (!g) GV.set(it, g = geomVars(it, i)); return g; };
 const GVARS = ['$id', '$sn', '$n', '$type', '$area', '$length', '$length3d', '$perimeter', '$x', '$y', '$z', '$zmin', '$zmax', '$desc'];
 const XFN = {
   concat: (...a) => a.map(x => (x ?? '')).join(''), len: (t) => String(t ?? '').length, left: (t, n) => String(t ?? '').slice(0, n), right: (t, n) => String(t ?? '').slice(-n),
@@ -75,12 +78,12 @@ function cellVal(r, k) {
   if (k === '$vy') return r.it.pts[r.v][1];
   if (k === '$vz') { const z = r.it.pts[r.v][2]; return z === null || z === undefined || z === '' ? null : +z; }
   if (k === '$vdesc') return r.it.pts[r.v][3] ?? '';
-  if (k.startsWith('$')) return geomVars(r.it, r.i)[k];
+  if (k.startsWith('$')) return gvOf(r.it, r.i)[k];
   return (r.it.attr || {})[k];
 }
 // baris → objek untuk compileQuery: nama kolom huruf besar (atribut + geometri: ID, SN, TYPE, X, Y, Z, DESC, VERTEX …)
 function searchRow(r, F) {
-  const o = {}; const g = geomVars(r.it, r.i);
+  const o = {}; const g = gvOf(r.it, r.i);
   o.ID = g.$id; o.SN = g.$sn; o.TYPE = g.$type; o.TIPE = g.$type;
   if (r.v === undefined) { o.N = g.$n; o.LENGTH = g.$length; o.PANJANG = g.$length; o.AREA = g.$area; o.LUAS = g.$area; o.X = g.$x; o.Y = g.$y; o.Z = g.$z; o.ZMIN = g.$zmin; o.ZMAX = g.$zmax; o.DESC = r.it.pts.map(p => p[3] || '').filter(Boolean).join(' '); }
   else { for (const [k, n] of Object.entries(VCOL)) o[n.toUpperCase()] = cellVal(r, k); }
@@ -126,6 +129,8 @@ export function render() {
     floatPanel(el, 'attr', { handle: '.athead', onResize: () => drawRows(), place: () => { const r = host.getBoundingClientRect(); return { x: r.left + 6, y: Math.max(r.top + 40, r.bottom - H - 6), w: r.width - 12, h: H }; } });
   }
   const F = fieldsOf(ly);
+  GV.clear();   // isi objek bisa berubah sejak tampilan terakhir
+  const old = el.querySelector('.atbody'), keep = old && T.view === ly.id + T.mode ? [old.scrollLeft, old.scrollTop] : null; T.view = ly.id + T.mode;
   T.rows = rowsOf(ly);
   const nSel = S.sel.filter(r => r.layerId === ly.id).length;
   const vtx = T.mode === 'vtx';
@@ -158,6 +163,7 @@ export function render() {
     ${!F.length && !vtx ? `<div class="atempty">Layer ini belum punya tabel atribut. Klik <b>＋ Kolom</b> untuk membuat kolom (mis. NAMA teks, VOLUME angka), lalu isi dengan mengedit sel atau <b>∑ Kalkulator</b>.</div>` : ''}`;
   const body = el.querySelector('.atbody');
   body.addEventListener('scroll', () => { el.querySelector('.atcols').style.transform = `translateX(${-body.scrollLeft}px)`; drawRows(); });
+  if (keep) { body.scrollTop = keep[1]; body.scrollLeft = keep[0]; }   // edit sel / urut tidak melompat kembali ke baris pertama
   drawRows();
 }
 function drawRows() {
@@ -167,7 +173,7 @@ function drawRows() {
   const a = Math.max(0, Math.floor(body.scrollTop / RH) - 5), b = Math.min(T.rows.length, a + Math.ceil(body.clientHeight / RH) + 10);
   let h = '';
   for (let k = a; k < b; k++) {
-    const r = T.rows[k]; const g = geomVars(r.it, r.i); const at = r.it.attr || {};
+    const r = T.rows[k]; const g = gvOf(r.it, r.i); const at = r.it.attr || {};
     h += `<div class="atr ${sel.has(r.it.id) ? 'sel' : ''} ${isMark(r) ? 'mark' : ''}" data-row="${k}" style="top:${k * RH}px">` + T.cols.map(c => {
       let v, cls = 'atd';
       if (c.k === '$zoom') return `<div class="atd geo atzoom" data-at="zrow" title="Zoom ke ${r.v !== undefined ? 'titik' : 'objek'} ini" style="width:${c.w}px">◎</div>`;

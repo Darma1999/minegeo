@@ -53,7 +53,7 @@ function render(s) {
     case 'ready': btns = s.canInstall ? btn('install', 'Pasang &amp; Mulai Ulang', 1) + btn('close', 'Nanti') + btn('cancel', 'Hapus Paket') : btn('cancel', 'Hapus Paket'); break;
     case 'failed':
       btns = s.errorPhase === 'download' ? btn('download', 'Coba Lagi', 1) + btn('cancel', 'Batal') : s.errorPhase === 'verify' ? btn('download', 'Unduh Ulang', 1) + btn('check', 'Periksa Pembaruan')
-        : s.errorPhase === 'install' && L ? (s.hasPackage ? btn('install', 'Coba Lagi', 1) : btn('download', 'Coba Lagi', 1)) + btn('manual', s.hasPackage ? 'Pasang Manual (installer biasa)' : 'Unduh Manual') + btn('log', 'Buka Log') : btn('check', 'Coba Lagi', 1); break;
+        : s.errorPhase === 'install' && L ? (s.hasPackage ? btn('install', 'Coba Lagi', 1) : btn('download', 'Coba Lagi', 1)) + (s.hasPackage ? btn('manual', 'Pasang Manual (installer biasa)') : '') + btn('log', 'Buka Log') : btn('check', 'Coba Lagi', 1); break;
     case 'checking': case 'verifying': case 'installing': case 'restarting': btns = ''; break;
     default: btns = btn('check', 'Periksa Pembaruan', 1);
   }
@@ -72,7 +72,7 @@ function render(s) {
       ${L ? `<tr><td>Paket</td><td>${esc(L.name)} • ${fmtBytes(L.size)} • Windows ${esc(s.arch)}</td></tr>` : ''}
     </table>
     ${s.state === 'failed' ? `<div class="updc-err">✖ Gagal ${esc(PHASE[s.errorPhase] || '')}: ${esc(s.error)}</div>` : ''}
-    ${s.state === 'failed' && s.errorPhase === 'install' ? `<div class="muted small updc-manual">Cara lain: <b>${s.hasPackage ? 'Pasang Manual' : 'Unduh Manual'}</b> ${s.hasPackage ? 'menjalankan installer yang sudah diunduh &amp; terverifikasi seperti biasa (wizard), MineGeo ditutup dulu' : `membuka halaman unduhan (${esc(s.releasesPage || '')})`}. Pasang di folder yang sama — proyek, pengaturan &amp; lisensi tetap aman.</div>` : ''}
+    ${s.state === 'failed' && s.errorPhase === 'install' && s.hasPackage ? `<div class="muted small updc-manual">Cara lain: <b>Pasang Manual</b> menjalankan installer yang sudah diunduh &amp; terverifikasi seperti biasa (wizard), MineGeo ditutup dulu. Pasang di folder yang sama — proyek, pengaturan &amp; lisensi tetap aman.</div>` : ''}
     ${showBar ? `<div class="updc-bar"><i style="width:${Math.max(0, Math.min(100, p.percent || 0)).toFixed(1)}%"></i></div>
       <div class="updc-prog"><b>${nf(p.percent || 0, 1)} %</b> • ${fmtBytes(p.transferred)} dari ${fmtBytes(p.total)}${s.state === 'downloading' ? ` • ${fmtSpeed(p.speed)} • sisa ${fmtEta(p.eta)}` : ''}</div>` : ''}
     ${s.state === 'downloading' ? '<div class="muted small">Unduhan tetap berjalan di latar belakang bila jendela ini ditutup — Anda bisa terus bekerja.</div>' : ''}
@@ -132,7 +132,7 @@ async function manualFlow() {
   }
   const r = await U.manual();
   if (!r || !r.ok) toast('Pasang manual gagal: ' + ((r && r.error) || 'kesalahan tidak dikenal'), 'error');
-  else if (r.mode === 'browser') toast('Halaman unduhan dibuka di browser — unduh MineGeo-Setup lalu jalankan.');
+  else if (r.mode === 'download') { toast('Paket belum ada — diunduh ulang di sini. Setelah selesai, pilih Pasang & Mulai Ulang.'); render(await U.get()); }
 }
 function closeDlg() { const m = dlgBody && dlgBody.closest('.modal-back'); if (m) m.querySelector('.x')?.click(); }
 

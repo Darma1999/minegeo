@@ -12,6 +12,7 @@ const photogram = require('./photogram/photogram');
 let win = null;
 let licWin = null;
 let forceClose = false;
+let closeAck = false, closeTimer = null;   // jendela utama sudah menerima permintaan tutup?
 
 function startupFile(argv) {
   const f = (argv || []).slice(1).find(a => /\.mgp$/i.test(a));
@@ -43,7 +44,22 @@ function createWindow() {
   win.on('close', (e) => {
     if (forceClose) return;
     e.preventDefault();
+    closeAck = false;
     win.webContents.send('app:close-request');
+    // jendela macet / gagal dimuat tidak akan menjawab: jangan sampai MineGeo hanya bisa ditutup lewat Task Manager
+    clearTimeout(closeTimer);
+    closeTimer = setTimeout(async () => {
+      if (closeAck || forceClose || !win || win.isDestroyed()) return;
+      const r = await dialog.showMessageBox(win, {
+        type: 'warning', title: 'MineGeo', noLink: true, defaultId: 0, cancelId: 0, buttons: [photogram.tx('Tunggu', 'Wait'), photogram.tx('Tutup paksa', 'Force close')],
+        message: photogram.tx('Jendela MineGeo tidak merespons.', 'The MineGeo window is not responding.'),
+        detail: photogram.tx('Tunggu bila sedang menghitung data besar. Tutup paksa: perubahan yang belum disimpan hilang.', 'Wait if a large calculation is running. Force close: unsaved changes are lost.')
+      });
+      if (r.response !== 1 || closeAck || !win || win.isDestroyed()) return;
+      if (await photogram.beforeQuit(win) === 'cancel') return;
+      photogram.closeWindow(); if (overlayWin && !overlayWin.isDestroyed()) overlayWin.destroy();
+      forceClose = true; win.destroy();
+    }, 8000);
   });
 
   // renderer jendela utama berhenti (crash / kehabisan memori): tawarkan muat ulang; proses lain (ODM, jendela foto) tidak terpengaruh
@@ -448,9 +464,39 @@ ipcMain.handle('file:reveal', async (_e, p) => {
   } catch (e) { return { ok: false, err: e.message }; }
 });
 ipcMain.handle('file:read', async (_e, p) => {
-  return { path: p, name: path.basename(p), text: fs.readFileSync(p, 'utf8') };
+  try { return { path: p, name: path.basename(p), text: fs.readFileSync(p, 'utf8') }; } catch (e) { throw fileErr(e, p); }
 });
 
+// tulis utuh lewat berkas sementara lalu ganti nama: disk penuh / listrik padam / crash di tengah penyimpanan tidak merusak file lama.
+// Folder yang tidak mengizinkan file baru / ganti nama (mis. file dibuka program lain) → tulis langsung seperti biasa.
+function writeSafe(target, data, enc) {
+  const tmp = path.join(path.dirname(target), `.${path.basename(target)}.mgtmp-${process.pid}`);
+  let had = false; try { had = fs.statSync(target).isFile(); } catch { }
+  if (!had) { fs.writeFileSync(target, data, enc); return; }
+  try {
+    const real = fs.realpathSync(target);
+    fs.writeFileSync(tmp, data, enc);
+    fs.renameSync(tmp, real);
+  } catch (e) {
+    try { fs.unlinkSync(tmp); } catch { }
+    if (e.code === 'ENOSPC') throw e;
+    fs.writeFileSync(target, data, enc);
+  }
+}
+// pesan galat berkas yang bisa dimengerti pengguna (tanpa kode sistem)
+function fileErr(e, p) {
+  const n = path.basename(String(p || ''));
+  const tx = photogram.tx;
+  const m = {
+    ENOSPC: tx(`Disk penuh — "${n}" tidak tersimpan (file lama tetap utuh)`, `Disk full — "${n}" was not saved (the previous file is intact)`),
+    EACCES: tx(`Tidak ada izin untuk file "${n}"`, `No permission for the file "${n}"`),
+    EPERM: tx(`"${n}" hanya-baca, dilindungi, atau sedang dibuka program lain`, `"${n}" is read-only, protected, or open in another program`),
+    EBUSY: tx(`"${n}" sedang dibuka program lain`, `"${n}" is open in another program`),
+    EROFS: tx(`Lokasi "${n}" hanya-baca`, `The location of "${n}" is read-only`),
+    ENOENT: tx(`Folder / file "${n}" tidak ditemukan`, `Folder / file "${n}" was not found`)
+  }[e && e.code];
+  return new Error(m || (e && e.message) || String(e));
+}
 ipcMain.handle('file:save', async (_e, opts = {}) => {
   let target = opts.path;
   if (!target) {
@@ -463,8 +509,10 @@ ipcMain.handle('file:save', async (_e, opts = {}) => {
     target = r.filePath;
   }
   if (opts.pickOnly) return target;
-  if (opts.base64) fs.writeFileSync(target, Buffer.from(opts.base64, 'base64'));
-  else fs.writeFileSync(target, opts.text ?? '', 'utf8');
+  try {
+    if (opts.base64) writeSafe(target, Buffer.from(opts.base64, 'base64'));
+    else writeSafe(target, opts.text ?? '', 'utf8');
+  } catch (e) { throw fileErr(e, target); }
   return target;
 });
 
@@ -474,7 +522,7 @@ ipcMain.handle('file:siblings', async (_e, base, files = []) => {
   const out = [];
   for (const f of files) {
     const p = stem + f.ext;
-    if (f.base64) fs.writeFileSync(p, Buffer.from(f.base64, 'base64')); else fs.writeFileSync(p, f.text ?? '', 'utf8');
+    try { if (f.base64) writeSafe(p, Buffer.from(f.base64, 'base64')); else writeSafe(p, f.text ?? '', 'utf8'); } catch (e) { throw fileErr(e, p); }
     out.push(p);
   }
   return out;
@@ -521,6 +569,7 @@ ipcMain.on('overlay:state', (_e, s) => { if (win) win.webContents.send('overlay:
 ipcMain.on('overlay:request-point', () => { if (win) { if (win.isMinimized()) win.restore(); win.focus(); win.webContents.send('overlay:request-point'); } });
 ipcMain.on('overlay:point', (_e, p) => { if (overlayWin && !overlayWin.isDestroyed()) { overlayWin.webContents.send('overlay:point', p); overlayWin.focus(); } });
 
+ipcMain.on('app:close-ack', () => { closeAck = true; });
 ipcMain.on('app:force-close', async () => {
   // pengolahan foto udara (ODM) masih berjalan? tanya: biarkan di latar belakang / hentikan / batal
   if (await photogram.beforeQuit(win) === 'cancel') return;

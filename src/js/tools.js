@@ -768,8 +768,8 @@ function brkEdge(s) {
 async function brkPoint(v, sx, sy) {
   if (v && v.item.type === 'line') {
     if (lockedHit(v)) return;
-    checkpoint(); const r = E.breakAtVertex(v.layer, v.item, v.idx);
-    if (!r) { toast('Tidak bisa break di ujung string terbuka — pakai opsi "Antar 2 vertex" untuk memisahkan titik ujung', 'warn'); return; }
+    if (!v.item.closed && (v.idx <= 0 || v.idx >= v.item.pts.length - 1)) { toast('Tidak bisa break di ujung string terbuka — pakai opsi "Antar 2 vertex" untuk memisahkan titik ujung', 'warn'); return; }
+    checkpoint(); const r = E.breakAtVertex(v.layer, v.item, v.idx); if (!r) return;
     setSel(r.map(item => ({ layer: v.layer, item }))); emit('changed'); toast('String dipecah di vertex', 'ok'); return;
   }
   const s = await pickSeg(sx, sy, 8);
@@ -855,7 +855,7 @@ function mvSet(P, q, snapped, z0) {
   const zr = mvOpt().z;
   P[0] = q[0]; P[1] = q[1];
   if (zr === 'keep') P[2] = z0 ?? P[2];
-  else if (zr === 'dtm') { const d = S.project.dtms.find(x => x.visible); const z = d ? tinIndexOf(d).zAt(q[0], q[1]) : null; P[2] = z ?? (z0 ?? P[2]); }
+  else if (zr === 'dtm') { let z = null; for (const d of S.project.dtms) { if (!d.visible || d.solid) continue; z = tinIndexOf(d).zAt(q[0], q[1]); if (z != null) break; } P[2] = z ?? (z0 ?? P[2]); }
   else if (snapped || q[2] !== undefined && zr === 'typed') P[2] = q[2];
 }
 export const getMvPick = () => mvPick;
@@ -1189,7 +1189,7 @@ async function clickSelect(x, y, add, sub = false) {
 function applyFound(found, add, sub = false) {
   found = expandSel(found);
   if (sub) { const ids = new Set(found.map(f => f.item.id)); const n0 = S.sel.length; S.sel = S.sel.filter(r => !ids.has(r.itemId)); emit('selection'); toast(`${n0 - S.sel.length} objek dibatalkan dari seleksi • ${S.sel.length} tetap terpilih`); V.render(); return; }
-  if (add) found.forEach(f => { if (!isSel(f.item.id)) toggleSel(f.layer, f.item); }); else setSel(found);
+  if (add) { const have = new Set(S.sel.map(r => r.itemId)); for (const f of found) if (!have.has(f.item.id)) S.sel.push({ layerId: f.layer.id, itemId: f.item.id }); } else setSel(found);
   emit('selection'); toast(`${S.sel.length} ${(S.selMode || 'segment') === 'string' ? 'segmen (per string)' : 'objek'} terpilih`); V.render();
 }
 // polygon layar: titik di dalam (ray casting)
@@ -1535,11 +1535,11 @@ export function identifyAt(sx, sy) {
   const hit = v || sg || findAnyItem(sx, sy, 8);
   if (hit) {
     const it = hit.item, ly = hit.layer, n = it.pts.length;
-    const zs = it.pts.map(q => +q[2] || 0);
+    let zmin = Infinity, zmax = -Infinity; for (const q of it.pts) { const z = +q[2] || 0; if (z < zmin) zmin = z; if (z > zmax) zmax = z; }   // tanpa Math.min(...): objek titik bisa ratusan ribu
     info.obj = {
       layer: ly.name, sn: it.sn, seg: ly.items.filter(i => i.sn === it.sn).indexOf(it) + 1, type: it.type === 'points' ? 'Titik' : it.closed ? 'Garis tertutup (polygon)' : 'Garis terbuka',
       n, len2d: it.type === 'line' ? polyLength(it.pts, it.closed, false) : null, len3d: it.type === 'line' ? polyLength(it.pts, it.closed, true) : null,
-      area: it.type === 'line' && it.closed && n > 2 ? polyArea(it.pts) : null, zmin: Math.min(...zs), zmax: Math.max(...zs)
+      area: it.type === 'line' && it.closed && n > 2 ? polyArea(it.pts) : null, zmin, zmax
     };
     if (v) info.vertex = { idx: v.idx + 1, p: v.p.slice(0, 3), desc: v.p[3] || '' };
     const segHit = sg && sg.item === it ? sg : null;
@@ -1724,8 +1724,8 @@ export function cursorWorld() {
 export function acceptsPoint() { return (S.tool === 'vmove' && !!mvPick) || DIG.has(S.tool) || S.tool === 'identify' || S.tool === 'ppoint' || S.tool === 'mid' || SH.isShapeTool(S.tool); }
 export function addPointWorld(p, hasZ = true) {
   const t = S.tool;
-  if (t === 'ppoint') { if (!hasZ) { const d = S.project.dtms.find(x => x.visible); if (d) { const z = tinIndexOf(d).zAt(p[0], p[1]); if (z != null) p = [p[0], p[1], z]; } } feedPPick(p.slice(0, 3)); return; }
-  if (!hasZ) { const d = S.project.dtms.find(x => x.visible); if (d) { const z = tinIndexOf(d).zAt(p[0], p[1]); if (z != null) p = [p[0], p[1], z]; } }
+  if (t === 'ppoint') { if (!hasZ) { const d = S.project.dtms.find(x => x.visible && !x.solid); if (d) { const z = tinIndexOf(d).zAt(p[0], p[1]); if (z != null) p = [p[0], p[1], z]; } } feedPPick(p.slice(0, 3)); return; }
+  if (!hasZ) { const d = S.project.dtms.find(x => x.visible && !x.solid); if (d) { const z = tinIndexOf(d).zAt(p[0], p[1]); if (z != null) p = [p[0], p[1], z]; } }
   if (t === 'identify') {
     const s = V.project(p); idInfo = identifyAt(s[0], s[1]);
     const vz = idInfo.vertex && Math.hypot(idInfo.vertex.p[0] - p[0], idInfo.vertex.p[1] - p[1]) < 1e-3 ? idInfo.vertex.p[2] : null;

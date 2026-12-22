@@ -266,7 +266,8 @@ body.dlg-open #shapePanel { opacity: .5; pointer-events: none; }
 .modal-body { padding: 14px 16px; overflow: auto; }
 .modal-foot { display: flex; justify-content: flex-end; gap: 8px; padding: 10px 16px; border-top: 1px solid var(--border); }
 .form { display: flex; flex-direction: column; gap: 10px; }
-.frow { display: flex; flex-direction: column; gap: 4px; }
+.frow { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+.frow > select, .frow > input:not([type=checkbox]), .frow > textarea { max-width: 100%; min-width: 0; }
 .frow > span { color: var(--muted); font-size: 12px; }
 .frow small { color: var(--muted); font-size: 11px; }
 .frow.check { flex-direction: row; align-items: center; gap: 8px; cursor: pointer; }

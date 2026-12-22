@@ -13,6 +13,32 @@ export function toast(msg, kind = 'info') {
   toastTimer = setTimeout(() => { t.className = ''; }, kind === 'error' ? 5000 : 2600);
 }
 
+// Jendela melayang (dialog & panel alat) selalu utuh di layar: digeser ke atas / kiri bila isinya tumbuh melewati tepi bawah /
+// kanan, supaya tombol di bagian bawah tidak pernah tak terjangkau. Ukuran yang sedang ditarik pengguna tidak diganggu.
+export function keepInView(el) {
+  const fix = () => {
+    if (!el.isConnected || el.classList.contains('dragging') || el.matches(':active')) return;
+    const r = el.getBoundingClientRect(); if (!r.width) return;
+    if (r.bottom > innerHeight - 4) el.style.top = Math.max(4, innerHeight - 4 - r.height) + 'px';
+    if (r.right > innerWidth - 4 && r.left > 4) el.style.left = Math.max(4, innerWidth - 4 - r.width) + 'px';
+  };
+  if (typeof ResizeObserver !== 'undefined') { let h0 = 0, w0 = 0; const ro = new ResizeObserver(() => { if (!el.isConnected) return; const h = el.offsetHeight, w = el.offsetWidth; if (h > h0 || w > w0) fix(); h0 = h; w0 = w; }); ro.observe(el); }
+  return fix;
+}
+
+// galat tak tertangani (mis. gagal menyimpan, file hilang) selalu diberitahukan — perintah tidak pernah gagal diam-diam
+export function installErrorToast() {
+  let last = '', at = 0;
+  const show = (e) => {
+    const m = String((e && e.message) || e || '').trim();
+    if (!m || e?.name === 'AbortError' || /ResizeObserver loop|^Script error/.test(m)) return;
+    if (m === last && Date.now() - at < 4000) return; last = m; at = Date.now();
+    toast(`Perintah gagal: ${m}`, 'error');
+  };
+  addEventListener('error', (e) => { if (e.error || e.message) show(e.error || e.message); });
+  addEventListener('unhandledrejection', (e) => show(e.reason));
+}
+
 // ---------- modal ----------
 // Dialog MELAYANG: tidak menutupi layar, bisa digeser lewat judulnya, posisi terakhir diingat.
 // Selama dialog terbuka, area gambar tetap bisa di-pan / zoom / orbit dan alat baca-saja (pilih, identifikasi,
@@ -63,8 +89,9 @@ function openModal(title, bodyEl, buttons, opts = {}) {
     if (!opts.block) {
       // posisi: terakhir dipakai, atau tengah agak ke atas
       const r = dlg.getBoundingClientRect();
-      const place = (x, y) => { x = Math.max(4, Math.min(innerWidth - Math.min(r.width, innerWidth) - 4, x)); y = Math.max(4, Math.min(innerHeight - 60, y)); dlg.style.left = x + 'px'; dlg.style.top = y + 'px'; };
+      const place = (x, y) => { x = Math.max(4, Math.min(innerWidth - Math.min(r.width, innerWidth) - 4, x)); y = Math.max(4, Math.min(innerHeight - Math.min(r.height, innerHeight) - 4, y)); dlg.style.left = x + 'px'; dlg.style.top = y + 'px'; };
       if (dlgPos && !opts.center) place(dlgPos[0], dlgPos[1]); else place((innerWidth - r.width) / 2, Math.max(60, (innerHeight - r.height) / 2 - 60));
+      keepInView(dlg);
       dlg.addEventListener('mousedown', () => { root.style.zIndex = String(++dlgZ); });
       $('.modal-head', root).addEventListener('mousedown', (e) => {
         if (e.target.closest('button')) return;
@@ -264,7 +291,8 @@ export function floatPanel(el, key, opt = {}) {
   el.style.position = 'fixed'; el.style.right = 'auto'; el.style.bottom = 'auto';
   if (st && isFinite(st.x)) { el.style.left = st.x + 'px'; el.style.top = st.y + 'px'; if (st.w) el.style.width = st.w + 'px'; if (st.h) el.style.height = st.h + 'px'; }
   else { const p = opt.place ? opt.place(el) : { x: 80, y: 120 }; el.style.left = p.x + 'px'; el.style.top = p.y + 'px'; if (p.w) el.style.width = p.w + 'px'; if (p.h) el.style.height = p.h + 'px'; }
-  requestAnimationFrame(clamp);
+  const fit = keepInView(el);
+  requestAnimationFrame(() => { clamp(); fit(); });
   el.addEventListener('mousedown', (e) => {
     el.style.zIndex = String(++FLOAT_Z.z);
     const h = e.target.closest(opt.handle || '.sphead');

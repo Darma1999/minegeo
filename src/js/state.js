@@ -90,6 +90,13 @@ export function findItem(itemId) {
   return null;
 }
 
+// pencari objek untuk banyak id sekaligus: seleksi besar (ribuan objek) memakai indeks, bukan menelusuri semua layer per objek
+function finder(n) {
+  if (n < 24) return findItem;
+  const m = new Map(); for (const layer of S.project.layers) for (const item of layer.items) m.set(item.id, { layer, item });
+  return (id) => m.get(id) || null;
+}
+
 // ---------- kunci layer ----------
 // Layer terkunci: tetap terlihat, bisa dipilih / disalin / di-snap, tetapi tidak bisa diubah.
 const lockSnaps = new Map();   // layerId → { sig, items } salinan saat dikunci
@@ -127,7 +134,8 @@ export function guardLocks() {
 // yang kemudian disembunyikan tidak ikut terhapus / terubah)
 export function selItems() {
   const out = [];
-  for (const r of S.sel) { const f = findItem(r.itemId); if (f && f.layer.visible && !f.item.hidden) out.push(f); }
+  const look = finder(S.sel.length);
+  for (const r of S.sel) { const f = look(r.itemId); if (f && f.layer.visible && !f.item.hidden) out.push(f); }
   return out;
 }
 export function selected() { const a = selItems(); return a.length ? a[a.length - 1] : null; }
@@ -137,7 +145,7 @@ export function toggleSel(layer, item) {
   const i = S.sel.findIndex(r => r.itemId === item.id);
   if (i >= 0) S.sel.splice(i, 1); else S.sel.push({ layerId: layer.id, itemId: item.id });
 }
-export function cleanSel() { S.sel = S.sel.filter(r => findItem(r.itemId)); }
+export function cleanSel() { const look = finder(S.sel.length); S.sel = S.sel.filter(r => look(r.itemId)); }
 
 // ---------- undo/redo ----------
 const undoStack = [], redoStack = [];

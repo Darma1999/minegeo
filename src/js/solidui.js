@@ -37,7 +37,7 @@ export async function createSolid() {
   const o0 = { method: sel.length >= 2 ? 'loft' : 'extrude', top: 'poly', topZ: '', topD: 0, topDtm: '', bot: 'elev', botZ: '', botD: -5, botDtm: '', step: 0, density: 2.5, ...loadOpts() };
   if (sel.length >= 2 && !loadOpts().method) o0.method = 'loft';
   const zs = sel.flatMap(x => x.item.pts.map(p => +p[2] || 0));
-  const zmin = zs.length ? Math.min(...zs) : 0;
+  const zmin = zs.length ? zs.reduce((a, b) => Math.min(a, b)) : 0, zmax = zs.length ? zs.reduce((a, b) => Math.max(a, b)) : 0;
   const dOpts = dts.map(d => ({ value: String(d.id), label: d.name }));
   const v = await form('Buat solid 3D', [
     { key: 'h', type: 'html', html: `<p class="muted">Solid = benda 3D tertutup (mis. badan bijih, blok tambang, timbunan, lapisan). ${sel.length ? `<b>${sel.length} polygon tertutup terpilih.</b>` : '<b>Pilih dulu polygon tertutup</b> di peta (garis tertutup).'} Hasilnya tampil di panel <b>Permukaan (DTM)</b> dan bisa dianalisa lewat <b>Analisa solid</b>.</p>` },
@@ -46,7 +46,7 @@ export async function createSolid() {
       { value: 'loft', label: 'Loft — hubungkan beberapa polygon di elevasi berbeda menjadi satu solid' }] },
     { key: 'h2', type: 'html', html: '<p class="muted small">Loft: polygon diurutkan menurut elevasi rata-rata (mis. outline bijih per level / per penampang), lalu disambung dinding segitiga dan ditutup di ujung bawah & atas.</p>', show: (x) => x.method === 'loft' },
     { key: 'top', label: 'Permukaan ATAS', type: 'select', value: o0.top, options: SURF, show: (x) => x.method === 'extrude' },
-    { key: 'topZ', label: 'Elevasi atas (m)', type: 'number', value: o0.topZ === '' ? (zs.length ? Math.max(...zs) : 0) : o0.topZ, show: (x) => x.method === 'extrude' && x.top === 'elev' },
+    { key: 'topZ', label: 'Elevasi atas (m)', type: 'number', value: o0.topZ === '' ? zmax : o0.topZ, show: (x) => x.method === 'extrude' && x.top === 'elev' },
     { key: 'topD', label: 'Selisih atas dari Z polygon (m)', type: 'number', value: o0.topD, show: (x) => x.method === 'extrude' && x.top === 'offset' },
     { key: 'topDtm', label: 'DTM atas', type: 'select', value: o0.topDtm || dOpts[0]?.value || '', options: dOpts.length ? dOpts : [{ value: '', label: '(belum ada DTM)' }], show: (x) => x.method === 'extrude' && x.top === 'dtm' },
     { key: 'bot', label: 'Permukaan BAWAH', type: 'select', value: o0.bot, options: SURF, show: (x) => x.method === 'extrude' },

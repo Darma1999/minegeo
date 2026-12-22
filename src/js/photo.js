@@ -4,7 +4,7 @@
 import OC from '../../photogram/odmcore.js';
 import { readExif } from './camera.js';
 import { latLonToUTM } from './io.js';
-import { toast, message, esc } from './ui.js';
+import { installErrorToast, toast, message, esc } from './ui.js';
 import { startAutoTranslate, setLang, getLang, trDom, numLoc, t as tr, trS } from './i18n.js';
 import { demToTinFile } from './demread.js';
 import { createWorkspace } from './pgws.js';
@@ -458,6 +458,7 @@ async function boot() {
   renderList(); renderDetail();
   window.__pg = { act, state: () => D, view: () => view, sel: (id) => { sel = id; view = 'proj'; renderProj(true); }, get ws() { return WS; } };   // untuk uji otomatis
 }
+installErrorToast();
 startAutoTranslate(document.body);
 window.addEventListener('storage', (e) => { if (e.key === 'mg-lang') { setLang(e.newValue || 'id'); trDom(document.body); if (pg) pg.setLang(e.newValue || 'id'); lastKey = ''; renderList(); renderDetail(); } });
 boot();

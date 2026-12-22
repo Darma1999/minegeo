@@ -247,7 +247,7 @@ export function cadToLayers(db, name, opts = {}) {
   };
   const layers = [], dtms = [];
   if (o.split) for (const ln of order) { const L = byLayer.get(ln); if (L.items.length) layers.push({ name: `${name} : ${ln}`, items: pack(L.items), cadLayer: ln }); }
-  else { const all = []; for (const ln of order) all.push(...byLayer.get(ln).items); if (all.length) layers.push({ name, items: pack(all) }); }
+  else { const all = []; for (const ln of order) for (const it of byLayer.get(ln).items) all.push(it); if (all.length) layers.push({ name, items: pack(all) }); }
   for (const ln of order) {
     const F = byLayer.get(ln).faces; if (!F.length) continue;
     // titik bersama digabung (toleransi 1 mm) → TIN

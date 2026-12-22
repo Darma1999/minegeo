@@ -25,10 +25,27 @@ export function layerSig(ly) {
   mix(pn); mix(pa / 1000); mix(pb / 1000);
   return (h1 >>> 0).toString(36) + (h2 >>> 0).toString(36);
 }
-export function markClean(ly) { ly.savedSig = layerSig(ly); }
+// sidik jari tabel atribut (terpisah dari geometri: proyek lama tanpa savedAttr dianggap bersih). Per titik & tidak bergantung urutan,
+// jadi memisah titik saat dipilih (atribut ikut disalin) tidak dihitung sebagai perubahan.
+const strH = (s, h = 0x811c9dc5 | 0) => { for (let i = 0; i < s.length; i++) h = Math.imul(h ^ s.charCodeAt(i), 16777619); return h; };
+export function attrSig(ly) {
+  let a = 0, b = 0;
+  for (const it of ly.items) {
+    if (!it.attr) continue;
+    let h = Math.imul(it.sn | 0, 2654435761), any = false;
+    for (const k in it.attr) { const v = it.attr[k]; if (v === null || v === undefined || v === '') continue; any = true; h = (h + strH(String(v), strH(k + '='))) | 0; }
+    if (!any) continue;
+    h = Math.imul(h ^ (h >>> 15), 2246822519); h ^= h >>> 13;
+    const n = it.type === 'points' ? it.pts.length : 1;
+    a = (a + (h >>> 0) * n) % 4294967296; b = (b + (Math.imul(h, 3266489917) >>> 0) * n) % 4294967296;
+  }
+  const f = Array.isArray(ly.fields) ? strH(ly.fields.map(x => `${x.name}:${x.type}:${x.len || 0}:${x.dec || 0}`).join('|')) >>> 0 : 0;
+  return a.toString(36) + '.' + b.toString(36) + '.' + f.toString(36);
+}
+export function markClean(ly) { ly.savedSig = layerSig(ly); ly.savedAttr = attrSig(ly); }
 export function isDirty(ly) {
   if (ly.savedSig === undefined || ly.savedSig === null) return ly.items.length > 0;
-  return ly.savedSig !== layerSig(ly);
+  return ly.savedSig !== layerSig(ly) || (ly.savedAttr !== undefined && ly.savedAttr !== attrSig(ly));
 }
 export function dirtyLayers() { return S.project.layers.filter(isDirty); }
 export { LAYER_FORMATS as FORMATS } from './convert.js';

@@ -4,7 +4,7 @@ import { GView } from './view.js';
 import * as T from './tools.js';
 import * as A from './actions.js';
 import { computeSection, drawSection, SV as SECV, infoText as secInfoText, resetView as secReset, setScaleH as secSetScaleH, zoomAt as secZoomAt, snapAt as secSnapAt, viewOf as secViewOf, secMode } from './section.js';
-import { $, $$, esc, fmt, toast, buildMenus, isModalOpen, form, commandPalette, contextMenu, message } from './ui.js';
+import { installErrorToast, $, $$, esc, fmt, toast, buildMenus, isModalOpen, form, commandPalette, contextMenu, message } from './ui.js';
 import * as TH from './theme.js';
 import * as OVP from './ovpanel.js';
 import * as DSG from './design.js';
@@ -1190,7 +1190,7 @@ function renderImages() {
       <div class="dline"><button class="chip mode" title="Bidang datar / drape di atas DTM — klik untuk ganti">${img.mode === 'drape' ? 'Drape DTM' : 'Datar'}</button><small>Opasitas</small><input type="range" class="op" min="0.05" max="1" step="0.05" value="${img.opacity ?? 1}"><small class="opv">${Math.round((img.opacity ?? 1) * 100)}%</small></div>`;
     $('.vis', row).onclick = () => { img.visible = img.visible === false; S.dirty = true; emit('images'); };
     $('.mode', row).onclick = async () => {
-      if (img.mode === 'drape') { img.mode = 'plane'; emit('images'); return; }
+      if (img.mode === 'drape') { img.mode = 'plane'; S.dirty = true; emit('images'); return; }
       const ds = S.project.dtms; if (!ds.length) { toast('Belum ada DTM untuk drape', 'warn'); return; }
       let id = ds.length === 1 ? ds[0].id : null;
       if (id == null) { const v = await form('Drape citra ke DTM', [{ key: 'd', label: 'DTM', type: 'select', options: ds.map(d => ({ value: String(d.id), label: d.name })) }]); if (!v) return; id = +v.d; }
@@ -1778,7 +1778,7 @@ function parsePoint0(t) {
     const rel = !!m[1];
     if (rel) { if (!last) return { err: 'Belum ada titik sebelumnya untuk koordinat relatif (@)' }; return { p: [last[0] + +m[2], last[1] + +m[3], (+last[2] || 0) + (m[4] !== undefined ? +m[4] : 0)] }; }
     let z = m[4] !== undefined ? +m[4] : null;
-    if (z == null && S.settings.zMode === 'dtm') { const d = S.project.dtms.find(x => x.visible); if (d) { const zz = tinIndexOf(d).zAt(+m[2], +m[3]); if (zz != null) z = zz; } }
+    if (z == null && S.settings.zMode === 'dtm') { const d = S.project.dtms.find(x => x.visible && !x.solid); if (d) { const zz = tinIndexOf(d).zAt(+m[2], +m[3]); if (zz != null) z = zz; } }
     return { p: [+m[2], +m[3], z == null ? zDef() : z], hasZ: m[4] !== undefined || (z != null) || !!last };
   }
   if ((m = /^@\s*([\d.]+)\s*([<>])\s*(-?[\d.]+)(?:\s*,\s*(-?[\d.]+))?$/.exec(t))) {
@@ -2278,4 +2278,5 @@ function init() {
   LE.setViewAngleFn(() => ({ az: V.az, el: V.el, ex: V.ex }));
   window.__mg = { S, V, run, emit, A, T, EXU, IMG, LE, LT, AT, OVP, DSG, RUI, UIC, toolbarMenu, layout: () => LY, togglePanel, reorder: reorderList, effStyle, SEC: { SV: SECV, vw: () => secVW, data: () => sectionData, render: () => renderSection() } };
 }
+installErrorToast();
 window.addEventListener('DOMContentLoaded', init);

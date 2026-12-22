@@ -365,7 +365,7 @@ export function drawMapInner(g, m, L, opt = {}) {
       const col = st?.color || ly.color || '#111827';
       const P = it.pts.map(toP);
       if (it.type === 'points' || it.pts.length === 1) {
-        const key = 'p|' + col; if (!groups.has(key)) groups.set(key, { kind: 'p', col, pts: [] }); groups.get(key).pts.push(...P);
+        const key = 'p|' + col; if (!groups.has(key)) groups.set(key, { kind: 'p', col, pts: [] }); { const g = groups.get(key).pts; for (const p of P) g.push(p); }
       } else if (st?.line !== 'none') {
         const w = 0.18 * (st?.width || 1) * ls; const dash = DASHMAP[st?.line] || '';
         const key = `l|${col}|${w}|${dash}`; if (!groups.has(key)) groups.set(key, { kind: 'l', col, w, dash, list: [] }); groups.get(key).list.push([P, it.closed]);
