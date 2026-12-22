@@ -213,7 +213,7 @@ function stackActions(stack) {
   for (const [it, a] of byItem) if (a.length >= 2 && it.pts.length > 2) {
     acts.push({ label: `Tutup polygon str ${it.sn}`, title: 'Ujung awal & akhir string ini berada di titik yang sama: jadikan polygon tertutup (titik ganda dibuang)', fn: () => { checkpoint(); it.pts.pop(); it.closed = it.pts.length >= 3; emit('changed'); toast(`String ${it.sn} ditutup menjadi polygon (${it.pts.length} titik)`, 'ok'); } });
   }
-  const others = ends.filter(x => !(byItem.get(x.s.item)?.length >= 2));
+  const others = ends.filter(x => !(byItem.get(x.s.item)?.length >= 2) && !x.s.layer.locked);
   if (others.length >= 2 && others[0].s.item !== others[1].s.item) {
     const [A, B] = others;
     const ref = (x) => x.s.item.type === 'points' ? { layer: x.s.layer, item: x.s.item, idx: x.s.idx } : { layer: x.s.layer, item: x.s.item, end: x.d.end };

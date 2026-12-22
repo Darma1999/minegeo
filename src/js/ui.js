@@ -128,6 +128,7 @@ export function form(title, fields, opts = {}) {
       inp = document.createElement('select');
       (f.options || []).forEach(o => { const op = document.createElement('option'); op.value = o.value; op.textContent = o.label; inp.appendChild(op); });
       if (f.value !== undefined) inp.value = f.value;
+      if (inp.selectedIndex < 0 && inp.options.length) inp.selectedIndex = 0;   // nilai awal tidak ada di pilihan (mis. layer aktif terkunci)
     } else if (f.type === 'checklist') {
       inp = document.createElement('div'); inp.className = 'checklist';
       (f.options || []).forEach(o => {

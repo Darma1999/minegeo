@@ -636,7 +636,7 @@ export async function convertFiles(given = null, preset = null) {
   if (!api?.pickPaths) { toast('Konversi file hanya di aplikasi desktop', 'warn'); return false; }
   const files = given || await api.pickPaths({ title: 'Pilih file yang akan dikonversi', filters: [{ name: 'Semua format MineGeo', extensions: CONVERT_INPUTS }, { name: 'Surpac (.str, .dtm)', extensions: ['str', 'dtm'] }, { name: 'CAD (.dxf, .dwg)', extensions: ['dxf', 'dwg'] }, { name: 'GIS (.shp, .kml, .geojson, .gpx)', extensions: ['shp', 'kml', 'geojson', 'json', 'gpx'] }, { name: 'Titik (.csv, .txt, .xyz)', extensions: ['csv', 'txt', 'xyz', 'pts'] }, { name: 'LandXML', extensions: ['xml'] }] });
   if (!files || !files.length) return false;
-  const opts = [...Object.entries(CV.LAYER_FORMATS).map(([k, f]) => ({ value: 'L:' + k, label: 'String / layer → ' + f.label })), ...Object.entries(CV.DTM_FORMATS).map(([k, f]) => ({ value: 'D:' + k, label: 'DTM (permukaan) → ' + f.label }))];
+  const opts = [...Object.entries(CV.LAYER_FORMATS).map(([k, f]) => ({ value: 'L:' + k, label: trS('String / layer →') + ' ' + trS(f.label) })), ...Object.entries(CV.DTM_FORMATS).map(([k, f]) => ({ value: 'D:' + k, label: trS('DTM (permukaan) →') + ' ' + trS(f.label) }))];
   let last = 'L:dxf'; try { last = localStorage.getItem('mg-conv-fmt') || last; } catch { }
   const v = preset || await form(`Konversi ${files.length} file`, [
     { key: 'p', type: 'html', html: `<div class="preview" style="max-height:120px"><table>${files.map(f => `<tr><td>${esc(f.name)}</td></tr>`).join('')}</table></div><p class="muted">Masukan: STR, DTM Surpac, DXF, DWG, Shapefile, CSV/TXT/XYZ, GPX, KML, GeoJSON, LandXML. File dibaca dengan opsi bawaan (opsi impor CAD terakhir dipakai). Bila tujuan DTM tetapi masukan berupa titik / garis, MineGeo membentuk TIN (garis = breakline).</p>` },
@@ -804,6 +804,7 @@ export async function convertToPoints(preset = null) {
   if (!v) return false;
   const a = v.out === 'inplace' ? dropLocked(a0) : a0;
   if (!a.length) return false;
+  if (v.out === 'layer' && (!getLayer(+v.l) || isLocked(getLayer(+v.l)))) { toast('Layer tujuan tidak valid / terkunci', 'warn'); return false; }
   const toPts = (it) => it.pts.map(p => [p[0], p[1], +p[2] || 0, p[3] || '']);
   checkpoint();
   let made = [], to = null;
@@ -862,10 +863,12 @@ export async function setSelZ(preset = null) {
 export async function moveSelToLayer(copyOnly = false) {
   const a = selOrWarn(); if (!a.length) return;
   const v = await form(copyOnly ? 'Salin ke layer' : 'Pindah ke layer', [
-    { key: 'l', label: 'Layer tujuan', type: 'select', value: String(a[0].layer.id), options: [...S.project.layers.map(l => ({ value: String(l.id), label: l.name })), { value: 'new', label: '+ Layer baru…' }] },
+    { key: 'l', label: 'Layer tujuan', type: 'select', value: String(a[0].layer.id), options: [...S.project.layers.filter(l => !isLocked(l)).map(l => ({ value: String(l.id), label: l.name })), { value: 'new', label: '+ Layer baru…' }] },
     { key: 'nm', label: 'Nama layer baru', value: 'Layer ' + (S.project.layers.length + 1), show: v => v.l === 'new' }
   ]);
   if (!v) return;
+  // layer terkunci menolak objek baru: objek yang sudah keluar dari layer asal akan hilang
+  if (v.l !== 'new' && (!getLayer(+v.l) || isLocked(getLayer(+v.l)))) { toast('Layer tujuan tidak valid / terkunci', 'warn'); return; }
   checkpoint();
   const to = v.l === 'new' ? addLayer(v.nm || 'Layer baru') : getLayer(+v.l);
   if (copyOnly) { const made = E.pasteItems(to, E.copyItems(a)); setSel(made.map(item => ({ layer: to, item }))); }
@@ -1267,6 +1270,7 @@ export async function pasteClip(withOptions = false) {
       { key: 'sn', label: 'Nomor string baru (kosong = tetap)', value: '' }
     ], { okText: 'Tempel' });
     if (!v) return;
+    if (v.l !== 'new' && (!getLayer(+v.l) || isLocked(getLayer(+v.l)))) { toast('Layer tujuan tidak valid / terkunci', 'warn'); return; }
     dx = v.dx || 0; dy = v.dy || 0; dz = v.dz || 0; sn = v.sn ? (parseInt(v.sn, 10) || null) : null;
     checkpoint();
     ly = v.l === 'new' ? addLayer(v.nm || 'Salinan') : getLayer(+v.l);
@@ -3634,7 +3638,7 @@ export async function stringVisibility() {
 // GABUNG OBJEK TERPILIH (J dengan 2+ objek terpilih) — ujung terdekat disambung berurutan
 // =====================================================================
 export function joinSelected() {
-  const all = selItems().filter(x => x.item.type === 'line' ? !x.item.closed && x.item.pts.length > 1 : x.item.pts.length === 1);
+  const all = dropLocked(selItems()).filter(x => x.item.type === 'line' ? !x.item.closed && x.item.pts.length > 1 : x.item.pts.length === 1);
   if (all.length < 2) { toast('Pilih minimal 2 garis terbuka / titik mandiri untuk digabung', 'warn'); return false; }
   checkpoint();
   const ends = (it) => [it.pts[0], it.pts[it.pts.length - 1]];
