@@ -2127,6 +2127,11 @@ sec('57. Pengolah foto udara (ODM): argumen preset, skrip job, log & progres, st
   checkTrue('Galat di tahap ortofoto / DSM / OpenSfM tetap gagal', !OC.lateStageFailure(lf('[INFO]    Running odm_dem stage\n[INFO]    Finished odm_dem stage\n[INFO]    Running odm_orthophoto stage\nTraceback (most recent call last):\n')) && !OC.lateStageFailure(lf('[INFO]    Running opensfm stage\n[ERROR]   x\n')) && !OC.lateStageFailure(lf('[INFO]    Running odm_report stage\n')) && RS({ exitCode: 1, late: false }) === 'gagal');
   checkTrue('Kode keluar dibaca dari "0\\r\\n" / "-1073741819 "', OC.parseExitCode('0\r\n') === 0 && OC.parseExitCode('-1073741819 ') === -1073741819 && OC.parseExitCode('') === null);
   checkTrue('Diagnosa: disk penuh & foto kurang', OC.diagnose(['OSError: [Errno 28] No space left on device']).length === 1 && /Ruang disk/.test(OC.diagnose(['[Errno 28]'])[0]) && /Foto tidak cukup/.test(OC.diagnose(['Not enough supported images in images'])[0]));
+  { // log ODM 3.6.2 asli yang kehabisan RAM: opsi "gcp: None" / "no_gpu: False" bukan galat; galat proses sebelumnya tidak terbawa
+    const oom = ['[MineGeo] mulai A', '[INFO]    gcp: None', '[INFO]    no_gpu: False', '2026-12-22 04:29:57,823 DEBUG: gcp', 'opendm.system.SubprocessException: Child returned 137', '[ERROR]   Whoops! You ran out of memory!'];
+    const d1 = OC.diagnose(oom), d2 = OC.diagnose([...oom, '[MineGeo] mulai B', '[INFO]    gcp: None', 'OSError: [Errno 28]']);
+    checkTrue('Diagnosa log asli: hanya saran yang sesuai galat, hanya proses terakhir', d1.length === 1 && /Memori/.test(d1[0]) && d2.length === 1 && /Ruang disk/.test(d2[0]) && /GCP/.test(OC.diagnose(['[ERROR]   invalid GCP file'])[0]));
+  }
   const outs = OC.findOutputs((rel) => rel.endsWith('.tif') ? { size: 10 } : rel.endsWith('.pdf'));
   checkTrue('Hasil: ortofoto, DSM, DTM, laporan ditemukan; LAZ tidak', outs.map(o => o.kind).join() === 'ortho,dsm,dtm,report' && outs[0].size === 10);
 

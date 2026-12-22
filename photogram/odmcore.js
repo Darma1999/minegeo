@@ -207,7 +207,11 @@ const HINTS = [
   [/CUDA|cudaError|GPU/i, 'Masalah GPU — ODM otomatis memakai CPU bila GPU tidak tersedia; bila galat berulang, perbarui driver kartu grafis.']
 ];
 function diagnose(lines) {
-  const txt = (lines || []).join('\n');
+  // hanya proses TERAKHIR (log dilanjutkan di berkas yang sama), dan tanpa baris informasi: ODM selalu mencetak
+  // semua opsinya ("[INFO] gcp: None", "[INFO] no_gpu: False") — itu bukan galat
+  const all = (lines || []).map(l => String(l).replace(ANSI, ''));
+  let from = 0; all.forEach((l, i) => { if (/\[MineGeo\] mulai/.test(l)) from = i; });
+  const txt = all.slice(from).filter(l => !/^\s*\[INFO\]|\s(INFO|DEBUG): /.test(l)).join('\n');
   const out = [];
   for (const [re, msg] of HINTS) if (re.test(txt) && !out.includes(msg)) out.push(msg);
   return out;

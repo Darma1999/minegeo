@@ -43,6 +43,7 @@ html, body { margin: 0; height: 100%; overflow: hidden; }
 body { background: var(--bg); color: var(--text); font: 13px/1.4 "Segoe UI", system-ui, -apple-system, Roboto, sans-serif; user-select: none; }
 button { font: inherit; color: inherit; }
 input, select, textarea { font: inherit; color: var(--text); background: var(--panel-2); border: 1px solid var(--border); border-radius: 7px; padding: 6px 8px; outline: none; }
+a { color: var(--accent); }   /* tautan bawaan browser (biru tua) tidak terbaca di tema gelap */
 input:focus, select:focus, textarea:focus { border-color: var(--accent); box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 25%, transparent); }
 input:disabled { opacity: .45; }
 svg { width: 18px; height: 18px; display: block; }
