@@ -419,7 +419,9 @@ def analyze(xyz, rgb, o, np, step=None):
             green = np.bincount(u, weights=gv[q], minlength=nseg) / np.maximum(1, npt)
         else:
             green = None
-        kc = classify_segments(flat, green, hmx, ar, npt, p, spacing, np)
+        # gugus utuh (tidak dipetak) seukuran kendaraan; tanpa warna tidak dinilai (semak kering tidak terbedakan)
+        veh = None if rgb is None else vehicle_like(Q, hs[q], u, gv[q] / cnt[q], hmx, flat, np) & (np.bincount(u, weights=a[seg] > 200.0, minlength=nseg) == 0)
+        kc = classify_segments(flat, green, hmx, ar, npt, p, spacing, np, veh)
         cls[q] = kc[u]
     # serpihan kecil yang menempel di dekat tanah = permukaan kasar, bukan objek
     say(80, 'objek')
@@ -548,7 +550,24 @@ def local_shape(tree, Q, k, rmax, np):
     return cur, nz, cnt
 
 
-def classify_segments(flat, green, hmax, area, npts, p, spacing, np):
+def vehicle_like(Q, h, u, green, hmax, flat, np):
+    # mobil / alat kecil di awan titik foto: bodinya melengkung (sedikit bidang datar) dan tepinya tercampur warna rumput.
+    # Cirinya: menyentuh tanah, tapak lonjong seukuran kendaraan, bagian atasnya tidak hijau
+    n = hmax.size
+    m = np.maximum(1, np.bincount(u, minlength=n))
+    lo = np.full(n, np.inf)
+    np.minimum.at(lo, u, h)
+    top = h > (lo + 0.4 * (hmax - lo))[u]
+    gt = np.bincount(u, weights=green * top, minlength=n) / np.maximum(1, np.bincount(u, weights=top, minlength=n))
+    c = np.stack([np.bincount(u, weights=Q[:, i], minlength=n) / m for i in (0, 1)], axis=1)
+    X = Q[:, :2] - c[u]
+    a, b, d = [np.bincount(u, weights=v, minlength=n) / m for v in (X[:, 0] ** 2, X[:, 1] ** 2, X[:, 0] * X[:, 1])]
+    t, r = (a + b) / 2, np.sqrt(((a - b) / 2) ** 2 + d * d)
+    L, W = np.sqrt(12 * (t + r)), np.sqrt(12 * np.maximum(0, t - r))      # sisi persegi panjang dengan momen yang sama
+    return (gt < 0.10) & (flat >= 0.10) & (lo < 0.6) & (hmax >= 0.7) & (hmax < 6.0) & (L >= 2.5) & (L < 16.0) & (W >= 1.2) & (W < 6.0) & (L >= 1.3 * W)
+
+
+def classify_segments(flat, green, hmax, area, npts, p, spacing, np, veh=None):
     # vegetasi: hijau / bentuk tak beraturan; alat & bangunan: banyak bidang datar / tegak dan cukup besar; selain itu belum pasti
     n = flat.size
     k = np.full(n, UNSURE, dtype=np.uint8)
@@ -559,6 +578,8 @@ def classify_segments(flat, green, hmax, area, npts, p, spacing, np):
         k[(green < 0.10) & (flat >= 0.35) & sized] = BUILT
         k[(green >= 0.10) & (green < 0.35) & (flat >= 0.50) & sized] = BUILT
         k[(green >= 0.35) & (flat >= 0.70) & sized] = BUILT
+        if veh is not None:
+            k[veh & (green < 0.35) & (npts >= 40)] = BUILT
     else:
         k[flat < 0.30] = VEG
         k[(flat >= 0.45) & sized] = BUILT

@@ -2805,6 +2805,18 @@ sec('64. Filter awan titik ala RiSCAN: analisa otomatis (tanah / alat / vegetasi
     }
     const tn = runPy({ mode: 'open', src: f('luar.las'), laz: f('tipis.laz'), step: 0.5, origin, out: f('v.bin'), max: 1e7 });
     checkTrue('Buka dengan penipisan 0,5 m: jumlah titik berkurang, satu titik per voxel', tn.ok && tn.total < N * 0.25 && tn.total > 5e4 && tn.srcTotal === N, `${tn.total} dari ${N}`);
+    // mobil berbodi melengkung (awan titik foto) di atas rumput vs semak kering bundar seukuran sama
+    const vh = spawnSync('python3', ['-B', '-c', `import sys, json; sys.path.insert(0, ${JSON.stringify(path.join(here, '..', 'photogram'))}); import numpy as np, minegeo_pcf as F
+r = np.random.default_rng(5); n = 90000; g = np.c_[r.uniform(0, 60, (n, 2)), r.normal(0, .02, n)]; P, C, L = [g], [np.full((n, 3), (90, 130, 60))], [np.zeros(n)]
+def dome(x, y, a, b, h, ang, e, col, l):
+    m = int(4 * a * b * 120); u = r.uniform(-1, 1, (m, 2)); s = np.abs(u[:, 0]) ** e + np.abs(u[:, 1]) ** e; u, s = u[s < 1], s[s < 1]; z = h * (1 - s) ** .35; X = u * (a, b); c, d = np.cos(ang), np.sin(ang)
+    P.append(np.c_[x + c * X[:, 0] - d * X[:, 1], y + d * X[:, 0] + c * X[:, 1], z + r.normal(0, .04, z.size)]); C.append(np.full((z.size, 3), col)); L.append(np.full(z.size, l))
+for i, t in enumerate((0, .5, 1.1, 2.0)): dome(10 + 12 * i, 15, 2.3, .95, 1.5, t, 4, (150, 155, 165), 1)
+for i in range(4): dome(10 + 12 * i, 42, 1.6, 1.6, 1.5, 0, 2, (140, 115, 80), 2)
+P, C, L = np.concatenate(P), np.concatenate(C).astype('u1'), np.concatenate(L); z = P[:, 2] > .8; k = F.analyze(P, C, {'preset': 'tambang'}, np)['cls']
+print(json.dumps([float((k[(L == 1) & z] == 6).mean()), float((k[(L == 2) & z] == 6).mean()), float((k[L == 0] == 2).mean())]))`], { encoding: 'utf8' });
+    let va = null; try { va = JSON.parse(vh.stdout); } catch { }
+    checkTrue('Mobil di atas rumput → alat; semak kering bundar seukuran sama tidak ikut menjadi alat; tanah tetap tanah', va && va[0] > 0.95 && va[1] < 0.05 && va[2] > 0.98, va ? `mobil ${(100 * va[0]).toFixed(1)} %, semak ${(100 * va[1]).toFixed(1)} %, tanah ${(100 * va[2]).toFixed(1)} %` : vh.stderr.slice(-300));
     const bad = runPy({ mode: 'edit', laz, backup: f('proj.asli.laz'), ops: [{ t: 'del', sh: [{ k: 'z', a: -1e6 }] }], origin });
     checkTrue('Menghapus seluruh titik ditolak, LAZ tidak berubah', !bad.ok && /semua titik/.test((bad.errors || []).join()) && fs.readFileSync(laz).equals(fs.readFileSync(f('proj.asli.laz'))));
     fs.rmSync(tmp, { recursive: true, force: true });
