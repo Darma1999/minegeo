@@ -1419,4 +1419,23 @@ td.st-al { color: #60a5fa; } td.st-na { color: #fb7185; }
 .ws-pcs.warn { color: #fbbf24; }
 .ws-pcs.ok { color: #86efac; }
 .ws-pcs.busy { color: #93c5fd; }
+/* proyek awan titik dari luar: bagian foto / referensi tidak relevan */
+.ws-cloud #wsCTabs [data-t="photo"], .ws-cloud #wsBTabs [data-t="photos"], .ws-cloud #wsBTabs [data-t="ref"] { display: none; }
+.ws-pct { display: flex; gap: 2px; margin: 2px 0 6px; border-bottom: 1px solid #334155; }
+.ws-pct button { flex: 1; background: none; border: 0; border-bottom: 2px solid transparent; color: #94a3b8; font: inherit; padding: 4px 6px; cursor: pointer; }
+.ws-pct button:hover { color: #e2e8f0; }
+.ws-pct button.on { color: #fbbf24; border-bottom-color: #fbbf24; font-weight: 600; }
+.ws-pcl { display: flex; align-items: center; gap: 6px; flex: 1; min-width: 0; color: #cbd5e1; }
+.ws-pcl select { flex: 1; min-width: 0; }
+.ws-pcg { display: grid; grid-template-columns: 1fr 1fr; gap: 5px 8px; margin: 4px 0; }
+.ws-pcg label { display: flex; flex-direction: column; gap: 2px; color: #94a3b8; font-size: 11px; justify-content: flex-end; min-width: 0; }
+.ws-pcg input, .ws-pcg select { width: 100%; box-sizing: border-box; min-width: 0; }
+.ws-pcc { border: 1px solid #1e293b; border-radius: 6px; padding: 4px 6px; margin: 6px 0; background: rgba(2,6,23,.35); }
+.ws-pcci { display: flex; align-items: center; gap: 6px; padding: 1px 0; }
+.ws-pcci input { margin: 0; }
+.ws-pcci button { flex: 1; min-width: 0; text-align: left; background: none; border: 0; color: #e2e8f0; font: inherit; padding: 2px 4px; border-radius: 4px; cursor: pointer; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ws-pcci button:hover { background: #1e293b; }
+.ws-pcci span { color: #94a3b8; font-variant-numeric: tabular-nums; }
+.ws-sw { width: 11px; height: 11px; border-radius: 3px; flex: none; border: 1px solid rgba(255,255,255,.25); }
+.ws-sw.big { width: 22px; height: 22px; border-radius: 5px; }
 .ws-pchint { margin-top: 5px; font-size: 10.5px; color: #64748b; line-height: 1.35; }

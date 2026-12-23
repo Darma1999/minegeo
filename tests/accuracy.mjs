@@ -2710,6 +2710,107 @@ sec('63. Audit: status belum disimpan, seleksi & objek berukuran besar');
   S.project.layers = keep; S.sel = keepSel;
 }
 
+sec('64. Filter awan titik ala RiSCAN: analisa otomatis (tanah / alat / vegetasi / noise), pilih objek, filter manual, awan titik dari luar, DSM/DTM');
+{
+  const OC = createRequire(import.meta.url)('../photogram/odmcore.js');
+  const { spawnSync } = await import('child_process');
+  // ---- bentuk seleksi umum & operasi berurutan (JS murni) ----
+  const D0 = { n: 6, points: Float32Array.from([0, 0, 0, 1, 0, 1, 2, 0, 2, 3, 0, 3, 4, 0, 4, 5, 0, 5]), z: Float32Array.from([10, 11, 12, 13, 14, 15]), cls: Uint8Array.from([2, 2, 5, 6, 7, 18]), obj: Uint32Array.from([0, 0, 3, 4, 0, 0]), hag: Int16Array.from([0, 10, 150, 300, -200, 9000]), int: Uint16Array.from([1, 2, 3, 4, 5, 6]), colors: Uint8Array.from([100, 100, 100, 120, 100, 80, 60, 120, 40, 230, 190, 30, 0, 0, 0, 255, 255, 255]) };
+  const pk = (sh) => [...OC.pcSelect(D0, sh)].join('');
+  checkTrue('Pilih per kelas, objek, ketinggian, tinggi di atas tanah, intensitas', pk([{ k: 'cls', c: [5, 6] }]) === '001100' && pk([{ k: 'obj', o: [4] }]) === '000100' && pk([{ k: 'z', a: 11, b: 13 }]) === '011100' && pk([{ k: 'hag', a: 1.5 }]) === '001101' && pk([{ k: 'int', b: 2 }]) === '110000');
+  checkTrue('Pilih per warna (jarak RGB), kehijauan (alat kuning tidak ikut), bidang (jarak bertanda)', pk([{ k: 'rgb', c: [100, 100, 100], tol: 30 }]) === '110000' && pk([{ k: 'green', a: 0.06 }]) === '001000' && pk([{ k: 'plane', p: [0, 0, 2], n: [0, 0, 1], a: -1, b: 0.5 }]) === '011000');
+  checkTrue('Gabungan pilihan: tambah, kurangi, saring (irisan)', pk([{ k: 'z', a: 11 }, { k: 'cls', c: [18], mode: 'sub' }, { k: 'hag', a: 1, mode: 'and' }]) === '001100');
+  const seq = OC.pcEval(D0, [{ t: 'cls', to: 2, sh: [{ k: 'obj', o: [3] }] }, { t: 'del', sh: [{ k: 'cls', c: [2] }] }]);
+  checkTrue('Operasi berurutan: kelas yang diubah dipakai operasi berikutnya', [...seq.del].join('') === '111000' && seq.cls[2] === 2 && D0.cls[2] === 5);
+  const half = OC.pcEval(D0, [{ t: 'cls', to: 2, sh: [{ k: 'obj', o: [3] }] }]), cont = OC.pcEval(D0, [{ t: 'del', sh: [{ k: 'cls', c: [2] }] }], half);
+  checkTrue('Hasil operasi dilanjutkan dari hasil sebelumnya = dihitung dari awal', [...cont.del].join('') === [...seq.del].join(''));
+  const th = OC.pcEval({ n: 4, points: Float32Array.from([0.1, 0.1, 1, 0.5, 0.5, 0.5, 0.9, 0.9, 0.2, 1.5, 0.5, 0.5]) }, [{ t: 'thin', how: 'vox', s: 1, sh: [] }]), tm = OC.pcEval({ n: 4, points: Float32Array.from([0.1, 0.1, 1, 0.5, 0.5, 0.5, 0.9, 0.9, 0.2, 1.5, 0.5, 0.5]) }, [{ t: 'thin', how: 'min', s: 1, sh: [] }]);
+  checkTrue('Penipisan: oktree menyimpan titik terdekat pusat voxel; terendah per sel menyimpan Z minimum', [...th.del].join('') === '0010' && [...tm.del].join('') === '1100', `${[...th.del]} | ${[...tm.del]}`);
+  const oc1 = { t: 'thin', how: 'min', s: 0.5, sh: [{ k: 'cls', c: [2], mode: 'add' }] };
+  checkTrue('Operasi baru dibersihkan dua kali tidak berubah; operasi rusak dibuang', JSON.stringify(OC.pcOpClean(OC.pcOpClean(oc1))) === JSON.stringify(OC.pcOpClean(oc1)) && !OC.pcOpOk(OC.pcOpClean({ t: 'del', sh: [{ k: 'cls', c: [] }, { k: 'plane', p: [1], n: [0, 0, 1], a: 0 }, { k: 'ngawur', a: 1 }] })) && OC.pcOpOk(OC.pcOpClean({ t: 'thin', s: 1 })));
+  const pl = OC.planeOf3([0, 0, 0], [10, 0, 10], [0, 10, 0]);
+  checkTrue('Bidang dari 3 titik: normal satuan ke atas; segaris ditolak', Math.abs(pl.n[0] + Math.SQRT1_2) < 1e-12 && Math.abs(pl.n[2] - Math.SQRT1_2) < 1e-12 && OC.planeOf3([0, 0, 0], [1, 1, 1], [2, 2, 2]) === null);
+  // ---- header LAS: sistem koordinat ----
+  const wUTM = 'PROJCS["unknown",GEOGCS["unknown",DATUM["WGS_1984",SPHEROID["WGS 84",6378137,298.257223563]],PRIMEM["Greenwich",0],UNIT["degree",0.0174532925199433]],PROJECTION["Transverse_Mercator"],PARAMETER["latitude_of_origin",0],PARAMETER["central_meridian",117],PARAMETER["scale_factor",0.9996],PARAMETER["false_easting",500000],PARAMETER["false_northing",10000000],UNIT["metre",1]]';
+  checkTrue('WKT LAS → EPSG: UTM tanpa kode (gaya ODM), kode otoritas, gabungan dengan tinggi, geografis = tidak ada', OC.wktEpsg(wUTM) === 32750 && OC.wktEpsg(wUTM.replace(/\]$/, ',AUTHORITY["EPSG","23835"]]')) === 23835 && OC.wktEpsg('COMPD_CS["x",' + wUTM.replace('10000000', '0') + ',VERT_CS["EGM2008",AUTHORITY["EPSG","3855"]]]') === 32650 && OC.wktEpsg('GEOGCS["WGS 84",AUTHORITY["EPSG","4326"]]') === null);
+
+  const py = spawnSync('python3', ['-c', 'import numpy, scipy'], { encoding: 'utf8' });
+  if (py.status !== 0) console.log('INFO sec 64: python3 + numpy + scipy tidak ada — uji analisa awan titik dilewati');
+  else {
+    const os = await import('os'), here = path.dirname(fileURLToPath(import.meta.url));
+    const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'mg-pcf-')), f = (n) => path.join(tmp, n);
+    const runPy = (cfg) => { const cf = f('cfg.json'); cfg.result = f('res.json'); cfg.tmpdir = tmp; fs.rmSync(cfg.result, { force: true }); fs.writeFileSync(cf, JSON.stringify(cfg)); const r = spawnSync('python3', ['-I', '-B', path.join(here, '..', 'photogram', 'minegeo_pc.py'), cf], { encoding: 'utf8', maxBuffer: 1 << 26 }); try { return JSON.parse(fs.readFileSync(cfg.result, 'utf8')); } catch { return { ok: false, errors: [String(r.stderr).slice(-400)] }; } };
+    const g = spawnSync('python3', ['-B', path.join(here, 'pc_scene.py'), f('luar.las'), f('label.bin'), '30'], { encoding: 'utf8' });
+    const N = +g.stdout, L = fs.readFileSync(f('label.bin'));
+    const I = OC.lasInfo(fs.readFileSync(f('luar.las')).subarray(0, 1 << 20)), origin = [542000, 244000, 0];
+    checkTrue('Header LAS dari luar: jumlah titik, batas, warna, EPSG dari GeoKey', I.n === N && N > 5e5 && I.epsg === 32650 && I.rgb && !I.compressed && Math.abs(I.box[0] - (542000 - 80)) < 5, JSON.stringify({ n: I.n, e: I.epsg, b: I.box.map(v => +v.toFixed(1)) }));
+    const laz = f('proj.laz'), op = runPy({ mode: 'open', src: f('luar.las'), laz, step: 0, origin, out: f('v.bin'), max: 1e7 });
+    checkTrue('Buka awan titik dari luar: semua titik tersalin, berkas asli tidak berubah', op.ok && op.total === N && op.n === N && op.has.rgb && op.has.int, JSON.stringify(op).slice(0, 200));
+    const an = runPy({ mode: 'classify', src: laz, origin, out: f('v.bin'), max: 1e7, anal: tmp, params: { preset: 'tambang' } });
+    if (!an.ok) checkTrue('Analisa otomatis berjalan', false, JSON.stringify(an).slice(0, 300));
+    else {
+      const D = OC.pcViewParse(new Uint8Array(fs.readFileSync(f('v.bin'))), an);
+      const want = { 0: [2], 1: [6], 2: [5], 3: [18], 4: [7] }, tot = {}, hit = {}, as2 = {};
+      for (let i = 0; i < N; i++) { const l = L[i]; tot[l] = (tot[l] || 0) + 1; if (want[l].includes(D.cls[i])) hit[l] = (hit[l] || 0) + 1; if (D.cls[i] === 2) as2[l] = (as2[l] || 0) + 1; }
+      const pc = (l) => 100 * (hit[l] || 0) / tot[l];
+      checkTrue(`Analisa otomatis, 30 titik/m²: tanah benar (pit, bench, stockpile, tanggul) ≥ 99 %`, pc(0) >= 99, `${pc(0).toFixed(2)} %`);
+      checkTrue('… vegetasi benar ≥ 95 %, alat & bangunan ≥ 95 % (kaki alat tidak tertinggal di tanah)', pc(2) >= 95 && pc(1) >= 95, `vegetasi ${pc(2).toFixed(1)} % · alat ${pc(1).toFixed(1)} %`);
+      checkTrue('… titik melayang / jauh ≥ 99 %, di bawah permukaan ≥ 90 %', pc(3) >= 99 && pc(4) >= 90, `melayang ${pc(3).toFixed(1)} % · bawah ${pc(4).toFixed(1)} %`);
+      checkTrue('… yang bukan tanah tetapi masuk kelas tanah ≤ 1 % dari titik tanah', [1, 2, 3, 4].reduce((a, l) => a + (as2[l] || 0), 0) <= 0.01 * tot[0], JSON.stringify(as2));
+      // klik satu objek: objek = titik satu alat saja (tidak menyatu dengan tanah)
+      const cnt = new Map(); for (let i = 0; i < N; i++) if (D.obj[i] && L[i] === 1) cnt.set(D.obj[i], (cnt.get(D.obj[i]) || 0) + 1);
+      const big = [...cnt].sort((a, b) => b[1] - a[1])[0][0]; let inO = 0, gr = 0; for (let i = 0; i < N; i++) if (D.obj[i] === big) { inO++; if (L[i] === 0) gr++; }
+      checkTrue('Klik objek: semua titik objek itu tersambung, tanah ikut ≤ 3 %', inO > 300 && gr / inO <= 0.03, `${inO} titik, ${gr} tanah`);
+      // operasi yang sama di JS (titik tampilan = semua titik) dan Python (LAZ): titik & kelas sama persis
+      const m = [0.02, 0, 0, 0, 0, 0.02, 0, 0, 0, 0, -0.01, 0, 0, 0, 0, 1], rect = (a, b, c, d, mode = 'add') => ({ m, poly: [[a, b], [c, b], [c, d], [a, d]], mode });
+      const ops = [
+        { t: 'cls', to: 6, sh: [{ k: 'obj', o: [big] }, rect(-0.5, -0.5, 0.1, 0.1), { k: 'cls', c: [5], mode: 'and' }] },
+        { t: 'del', sh: [{ k: 'cls', c: [7, 18, 1] }] }, { t: 'del', sh: [{ k: 'green', a: 0.08 }, { k: 'hag', a: 0.505, mode: 'and' }] },
+        { t: 'del', sh: [{ k: 'rgb', c: [230, 180, 40], tol: 30 }, { k: 'int', a: 2499.5, mode: 'and' }] },
+        { t: 'del', sh: [{ k: 'plane', ...OC.planeOf3([0, 0, 95], [10, 0, 96], [0, 10, 95.5]), a: -0.33 }, { k: 'z', a: 112.34567, mode: 'and' }] },
+        { t: 'thin', how: 'min', s: 0.7, sh: [rect(0.2, 0.2, 0.9, 0.9)] }
+      ].map(OC.pcOpClean);
+      const r = OC.pcEval(D, ops), ed = runPy({ mode: 'edit', laz, backup: f('proj.asli.laz'), ops, anal: tmp, origin });
+      let nd = 0; for (let i = 0; i < N; i++) nd += r.del[i];
+      const v2 = runPy({ mode: 'view', src: laz, origin, out: f('v2.bin'), max: 1e7 }), D2 = v2.ok ? OC.pcViewParse(new Uint8Array(fs.readFileSync(f('v2.bin'))), v2) : null;
+      let dif = 0, j = 0; if (D2) for (let i = 0; i < N; i++) { if (r.del[i]) continue; if (D2.cls[j] !== r.cls[i] || D2.points[3 * j] !== D.points[3 * i] || D2.points[3 * j + 2] !== D.points[3 * i + 2]) dif++; j++; }
+      checkTrue(`6 jenis operasi: LAZ hasil Python = tampilan JS (${nd} dari ${N} dihapus, kelas ikut tertulis)`, ed.ok && D2 && ed.deleted === nd && dif === 0, `python ${ed.deleted}, js ${nd}, beda ${dif} ${ed.errors || ''}`);
+      const c0 = OC.pcCounts(D, an.classes, r), rc = ed.classes || {};
+      checkTrue('Jumlah titik per kelas di panel = isi LAZ', c0.exact && Object.keys(c0.cls).every(k => Math.abs(c0.cls[k] - (rc[k] || 0)) <= 6), JSON.stringify([c0.cls, rc]));
+      // titik tampilan dijarangkan: noise tetap utuh, perkiraan jumlah per kelas tetap benar
+      const v3 = runPy({ mode: 'view', src: f('proj.asli.laz'), origin, out: f('v3.bin'), max: 60000, anal: tmp }), D3 = OC.pcViewParse(new Uint8Array(fs.readFileSync(f('v3.bin'))), v3), c3 = OC.pcCounts(D3, v3.classes, null);
+      let n18 = 0; for (const c of D3.cls) if (c === 18) n18++;
+      checkTrue('Titik tampilan dijarangkan: kelas kecil (melayang) tetap utuh, jumlah per kelas tetap jumlah LAZ', v3.ok && v3.n <= 61000 && n18 === an.classes[18] && Object.keys(an.classes).every(k => c3.cls[k] === an.classes[k]), `${v3.n} titik`);
+      // ---- DSM / DTM dari kelas ----
+      runPy({ mode: 'edit', laz, backup: f('proj.asli.laz'), ops: [], anal: tmp, origin });
+      const dm = runPy({ mode: 'dem', src: laz, res: 0.5, dsm: f('dem/dsm.tif'), dtm: f('dem/dtm.tif'), epsg: 32650 });
+      const rd = async (p) => { const { fromArrayBuffer } = await import('geotiff'); const b = fs.readFileSync(p), t = await fromArrayBuffer(b.buffer.slice(b.byteOffset, b.byteOffset + b.byteLength)), im = await t.getImage(), [v] = await im.readRasters(); return { v, w: im.getWidth(), h: im.getHeight(), o: im.getOrigin(), k: im.getGeoKeys(), nd: im.getGDALNoData() }; };
+      if (!dm.ok) checkTrue('DSM/DTM dibuat', false, JSON.stringify(dm).slice(0, 300));
+      else {
+        const T = await rd(f('dem/dtm.tif')), S = await rd(f('dem/dsm.tif'));
+        const xy = []; for (let q = 0; q < T.v.length; q++) if (T.v[q] !== T.nd) xy.push(q);
+        fs.writeFileSync(f('xy.bin'), Buffer.from(Float64Array.from(xy.flatMap(q => [T.o[0] + (q % T.w + 0.5) * 0.5 - 542000, T.o[1] - (Math.floor(q / T.w) + 0.5) * 0.5 - 244000])).buffer));
+        const tz = spawnSync('python3', ['-B', '-c', `import sys; sys.path.insert(0, ${JSON.stringify(here)}); import numpy as np, pc_scene as s; q = np.fromfile(${JSON.stringify(f('xy.bin'))}).reshape(-1, 2); (s.ground(q[:, 0], q[:, 1], np) + 100).tofile(${JSON.stringify(f('tz.bin'))})`], { encoding: 'utf8' });
+        const zb = fs.readFileSync(f('tz.bin')), z = new Float64Array(zb.buffer.slice(zb.byteOffset, zb.byteOffset + zb.byteLength)), e = xy.map((q, i) => T.v[q] - z[i]), ab = e.map(Math.abs).sort((a, b) => a - b);
+        const mean = e.reduce((a, b) => a + b, 0) / e.length;
+        checkTrue('GeoTIFF DTM: EPSG, nodata, ukuran piksel & area terisi', T.k.ProjectedCSTypeGeoKey === 32650 && T.nd === -9999 && dm.w === T.w && xy.length > 0.9 * T.v.length, `${T.w}×${T.h}, terisi ${(100 * xy.length / T.v.length).toFixed(1)} %`);
+        check('DTM dari kelas tanah vs permukaan sebenarnya: rata-rata beda (termasuk bekas alat & pohon)', 0, mean, 0.03, 'm');
+        check('… median |beda|', 0, ab[Math.floor(ab.length / 2)], 0.05, 'm');
+        check('… 95 % piksel', 0, ab[Math.floor(ab.length * 0.95)], 0.15, 'm');
+        let hi = -Infinity, lo = Infinity, mx = -Infinity; for (let q = 0; q < S.v.length; q++) if (S.v[q] !== S.nd && T.v[q] !== T.nd) { const d = S.v[q] - T.v[q]; mx = Math.max(mx, d); hi = Math.max(hi, S.v[q]); lo = Math.min(lo, d); }
+        checkTrue('DSM memuat alat & pohon tetapi tidak titik melayang / jauh', mx > 4 && mx < 25, `tertinggi di atas DTM ${mx.toFixed(1)} m`);
+      }
+      const rs = runPy({ mode: 'edit', laz, backup: f('proj.asli.laz'), ops: [], origin });
+      checkTrue('Kembalikan asli: berkas identik dengan awan titik yang dibuka', rs.ok && rs.restored && fs.readFileSync(laz).equals(fs.readFileSync(f('proj.asli.laz'))));
+    }
+    const tn = runPy({ mode: 'open', src: f('luar.las'), laz: f('tipis.laz'), step: 0.5, origin, out: f('v.bin'), max: 1e7 });
+    checkTrue('Buka dengan penipisan 0,5 m: jumlah titik berkurang, satu titik per voxel', tn.ok && tn.total < N * 0.25 && tn.total > 5e4 && tn.srcTotal === N, `${tn.total} dari ${N}`);
+    const bad = runPy({ mode: 'edit', laz, backup: f('proj.asli.laz'), ops: [{ t: 'del', sh: [{ k: 'z', a: -1e6 }] }], origin });
+    checkTrue('Menghapus seluruh titik ditolak, LAZ tidak berubah', !bad.ok && /semua titik/.test((bad.errors || []).join()) && fs.readFileSync(laz).equals(fs.readFileSync(f('proj.asli.laz'))));
+    fs.rmSync(tmp, { recursive: true, force: true });
+  }
+}
+
 const pass = R.filter(r => r.ok).length;
 const fmtN = (v) => typeof v === 'number' ? (Math.abs(v) >= 1e6 ? v.toFixed(3) : +v.toPrecision(12)).toString() : String(v);
 let md = `# Laporan uji akurasi MineGeo\n\nTanggal: ${new Date().toISOString().slice(0, 10)} • ${pass}/${R.length} uji lulus\n\n`;

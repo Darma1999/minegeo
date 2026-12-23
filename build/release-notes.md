@@ -1,3 +1,13 @@
+## MineGeo 6.13.0
+
+- **Filter awan titik otomatis (seperti RiSCAN PRO), di jendela Pengolah Foto Udara (ODM).** *✂ Sunting awan titik* → tab **Otomatis** → **Analisa otomatis**: setiap titik diberi kelas — **Tanah** (termasuk bench, stockpile, tanggul), **Alat & bangunan**, **Vegetasi**, **Di bawah permukaan**, **Jauh / melayang**, atau **Belum pasti**. Preset *Tambang / bench terjal*, *Landai*, *Vegetasi rapat*; batasnya bisa diatur. Tidak ada titik yang dihapus sebelum Anda memilihnya.
+- **Buka awan titik dari luar:** tombol **Buka awan titik…** untuk LAS / LAZ dari pemindai laser, drone lain, atau perangkat lunak lain. Berkas asli tidak diubah. Hasilnya bisa dibuat **DSM / DTM**, diekspor (LAZ, LAS, STR, GeoTIFF, …), dan dimasukkan ke MineGeo.
+- **Klik satu objek** (tab **Pilih** → *Objek*): seluruh titik alat / pohon itu terpilih. Persegi dan laso tetap ada.
+- **Filter manual:** warna, kehijauan, ketinggian, tinggi di atas tanah, bidang dari 3 titik, intensitas / reflectance, dan penipisan (oktree, terendah / tertinggi per sel).
+- **Daftar kelas:** tampilkan / sembunyikan, jumlah titik, pilih satu kelas dengan sekali klik, ubah kelas, dan pewarnaan titik (asli, kelas, ketinggian, tinggi di atas tanah, intensitas).
+- Awan titik asli selalu dicadangkan; **Kembalikan asli** kapan saja.
+- Catatan: komponen ODM harus terpasang. Data sangat jarang (di bawah ±6 titik/m²) membuat alat sering masuk *Belum pasti*. Data RIEGL diekspor dulu ke LAS / LAZ.
+
 ## MineGeo 6.12.1
 
 Versi perbaikan (hasil pemeriksaan menyeluruh). Tidak ada fitur yang diubah atau dihapus.

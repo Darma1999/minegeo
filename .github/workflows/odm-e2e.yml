@@ -31,6 +31,8 @@ on:
       - 'main.js'
       - 'preload.js'
       - 'tests/e2e/odm-isolation.mjs'
+      - 'tests/e2e/awan-titik.mjs'
+      - 'tests/pc_scene.py'
       - 'tests/e2e/fake-odm/**'
       - 'tests/e2e/make-photos.py'
 
@@ -52,12 +54,15 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
-      - run: pip install pillow numpy
+      - run: pip install pillow numpy scipy
       - run: npm ci
       - run: npm i --no-save playwright@1.63.0
       - run: npm run bundle
       - name: Uji isolasi dengan ODM tiruan
         run: node tests/e2e/odm-isolation.mjs --out e2e-odm
+      - name: Uji filter awan titik (buka LAS dari luar, analisa otomatis, pilih objek, filter, DSM/DTM)
+        if: ${{ !cancelled() }}
+        run: node tests/e2e/awan-titik.mjs --out e2e-odm
       - name: Log
         if: always()
         shell: pwsh

@@ -3,6 +3,10 @@
 #   edit   : hapus titik (seleksi persegi / laso di layar, seperti Metashape) dari LAZ ODM; asli disimpan sebagai cadangan
 #   points : titik ditipiskan per sel grid (terendah / tertinggi / rata-rata / terdekat pusat) → biner untuk jendela utama
 #   str    : sama, ditulis sebagai string titik Surpac (.str)
+#   open   : LAS / LAZ dari luar ODM disalin menjadi awan titik proyek (opsional ditipiskan)
+#   view   : titik tampilan (posisi model, Z, warna, intensitas, kelas, objek) untuk jendela foto
+#   classify : analisa otomatis (minegeo_pcf.py) → kelas, objek, tinggi di atas tanah per titik + titik tampilan
+#   dem    : DSM / DTM GeoTIFF dari awan titik (proyek awan titik luar; proyek foto memakai ODM)
 # Dipanggil: python minegeo_pc.py <config.json>. Hasil ringkas ditulis ke config["result"] (JSON).
 # Rumus seleksi = photogram/odmcore.js pcShapeIn / pcSelMask / pcDelMask; koordinat ENU = src/js/io.js utmToLatLon +
 # odmcore.llaToEnu (tinggi 0) + Z, sama dengan tampilan Model 3D.
@@ -15,6 +19,8 @@ import sys
 import time
 import traceback
 
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))     # minegeo_pcf.py di folder yang sama
 
 def log(m):
     print('[MineGeo awan titik] ' + m, flush=True)
@@ -65,7 +71,7 @@ def las_read(path, np):
     return h, raw, xyz, np.asarray(cls, dtype=np.uint8), rgb, np.asarray(ret, dtype=np.uint8)
 
 
-def las_write_subset(src, dst, keep, np):
+def las_write_subset(src, dst, keep, np, newcls=None):
     # salin header + VLR apa adanya, rekaman titik yang dipertahankan, EVLR (LAS 1.4); jumlah & batas diperbarui
     h, raw, xyz, cls, rgb, ret = las_read(src, np)
     with open(src, 'rb') as f:
@@ -94,17 +100,28 @@ def las_write_subset(src, dst, keep, np):
         f.write(head)
         CH = 1 << 20
         for a in range(0, n, CH):
-            f.write(np.ascontiguousarray(raw[idx[a:a + CH]]).tobytes())
+            b = np.ascontiguousarray(raw[idx[a:a + CH]])
+            if newcls is not None:
+                c = newcls[idx[a:a + CH]]
+                if h['fmt'] < 6:
+                    b[:, 15] = (b[:, 15] & 0xe0) | (c & 31)     # bit tinggi = penanda sintetis / kunci / withheld
+                else:
+                    b[:, 16] = c
+            f.write(b.tobytes())
         f.write(tail)
     return n
 
 
+def las_intensity(raw, np):
+    return raw[:, 12:14].copy().view('<u2').ravel()
+
+
 # ---------------- pdal (LAZ ⇄ LAS) ----------------
-def pdal_translate(src, dst):
+def pdal_translate(src, dst, extra=None):
     exe = shutil.which('pdal')
     if not exe:
         raise RuntimeError('pdal tidak ditemukan (komponen ODM)')
-    args = [exe, 'translate', '-i', src, '-o', dst, '--writers.las.forward=all']
+    args = [exe, 'translate', '-i', src, '-o', dst] + (extra or []) + ['--writers.las.forward=all']
     if dst.lower().endswith('.laz'):
         args.append('--writers.las.compression=true')
     r = subprocess.run(args, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
@@ -219,6 +236,103 @@ def del_mask(P, ops, np):
     return d
 
 
+# ---------------- operasi umum (sama dengan odmcore.pcCritIn / pcSelect / pcEval) ----------------
+# A: { P: n×3 koordinat model, z: Z asli, cls, obj?, hag? (cm), rgb?, inten? } — bentuk tanpa datanya = tidak memilih apa pun
+def crit_in(A, sh, np):
+    k, n = sh.get('k'), A['P'].shape[0]
+    if not k:
+        return shape_in(A['P'], sh, np)
+    no = np.zeros(n, dtype=bool)
+
+    def rng(v):
+        a, b = sh.get('a'), sh.get('b')
+        m = np.ones(n, dtype=bool)
+        if a is not None:
+            m &= v >= a
+        if b is not None:
+            m &= v <= b
+        return m
+    if k == 'cls':
+        return no if A.get('cls') is None else np.isin(A['cls'], [int(c) for c in sh.get('c') or []])
+    if k == 'obj':
+        return no if A.get('obj') is None else np.isin(A['obj'], [int(c) for c in sh.get('o') or []])
+    if k == 'z':
+        return rng(A['z'])
+    if k == 'hag':
+        return no if A.get('hag') is None else rng(A['hag'] / 100.0)
+    if k == 'int':
+        return no if A.get('inten') is None else rng(A['inten'])
+    if k in ('rgb', 'green'):
+        if A.get('rgb') is None:
+            return no
+        c = A['rgb'].astype(np.int32)
+        if k == 'rgb':
+            q = sh.get('c') or [0, 0, 0]
+            return (c[:, 0] - q[0]) ** 2 + (c[:, 1] - q[1]) ** 2 + (c[:, 2] - q[2]) ** 2 <= float(sh.get('tol') or 0) ** 2
+        s = np.maximum(1, c.sum(axis=1))
+        return ((2 * c[:, 1] - c[:, 0] - c[:, 2]) / s >= float(sh.get('a') or 0)) & (c[:, 1] >= 0.97 * c[:, 0])
+    if k == 'plane':
+        p, q = sh['p'], sh['n']
+        return rng((A['P'][:, 0] - p[0]) * q[0] + (A['P'][:, 1] - p[1]) * q[1] + (A['P'][:, 2] - p[2]) * q[2])
+    return no
+
+
+def sel_any(A, shapes, np):
+    sel = np.zeros(A['P'].shape[0], dtype=bool)
+    for sh in shapes or []:
+        t = crit_in(A, sh, np)
+        m = sh.get('mode')
+        if m == 'sub':
+            sel &= ~t
+        elif m == 'and':
+            sel &= t
+        else:
+            sel |= t
+    return sel
+
+
+def thin_mask(P, idx, how, size, np):
+    # titik yang DIBUANG dari idx: satu titik per sel (voxel: terdekat pusat; min / max: terendah / tertinggi per kolom)
+    Q = P[idx]
+    c = np.floor(Q / size).astype(np.int64)
+    c = c - c.min(axis=0)
+    if how == 'vox':
+        sk = ((Q / size - np.floor(Q / size) - 0.5) ** 2).sum(axis=1)
+        key = (c[:, 0] * (int(c[:, 1].max()) + 1) + c[:, 1]) * (int(c[:, 2].max()) + 1) + c[:, 2]
+    else:
+        sk = Q[:, 2] if how == 'min' else -Q[:, 2]
+        key = c[:, 0] * (int(c[:, 1].max()) + 1) + c[:, 1]
+    o = np.lexsort((idx, sk, key))
+    ko = key[o]
+    return idx[o[~np.r_[True, ko[1:] != ko[:-1]]]]
+
+
+def eval_ops(A, ops, np):
+    # berurutan (kelas bisa berubah di tengah jalan) → (dihapus, kelas akhir)
+    n = A['P'].shape[0]
+    d = np.zeros(n, dtype=bool)
+    B = dict(A)
+    if B.get('cls') is not None:
+        B['cls'] = B['cls'].copy()
+    for op in ops or []:
+        t = op.get('t')
+        if t == 'thin':
+            m = ~d
+            if op.get('sh'):
+                m &= sel_any(B, op['sh'], np)
+            idx = np.nonzero(m)[0]
+            if idx.size and float(op.get('s') or 0) > 0:
+                d[thin_mask(B['P'], idx, op.get('how') or 'vox', float(op['s']), np)] = True
+            continue
+        s = sel_any(B, op.get('sh'), np)
+        if t == 'cls':
+            if B.get('cls') is not None:
+                B['cls'][s & ~d] = int(op['to'])
+        else:
+            d |= ~s if t == 'crop' else s
+    return d, B.get('cls')
+
+
 # ---------------- penipisan titik ----------------
 def thin(xyz, cls, rgb, step, agg, which, np):
     k = np.ones(xyz.shape[0], dtype=bool)
@@ -295,6 +409,29 @@ def write_str(dst, xyz, cls, title, by_class):
 
 
 # ---------------- perintah ----------------
+def model_xyz(xyz, cfg, np):
+    # koordinat model 3D: awan titik luar = selisih terhadap titik asal; proyek ODM = ENU
+    if cfg.get('origin'):
+        return xyz - np.asarray(cfg['origin'], dtype=np.float64)
+    return utm_to_enu(xyz, int(cfg['zone']), bool(cfg.get('south')), cfg['ref'], np)
+
+
+ANAL = (('cls', 'pc-kelas.bin', 'u1'), ('obj', 'pc-objek.bin', '<u4'), ('hag', 'pc-tinggi.bin', '<i2'))
+
+
+def anal_load(cfg, n, np):
+    out = {}
+    if not cfg.get('anal'):
+        return out
+    for k, f, t in ANAL:
+        p = os.path.join(cfg['anal'], f)
+        v = np.fromfile(p, dtype=t)
+        if v.size != n:
+            raise RuntimeError('hasil analisa tidak cocok dengan awan titik — jalankan Analisa otomatis lagi')
+        out[k] = v
+    return out
+
+
 def do_edit(cfg, np, tmpdir):
     laz, bak = cfg['laz'], cfg['backup']
     if not os.path.isfile(bak):
@@ -303,7 +440,7 @@ def do_edit(cfg, np, tmpdir):
         os.replace(t, bak)
         log('cadangan awan titik asli: ' + os.path.basename(bak))
     ops = cfg.get('ops') or []
-    if not ops:
+    if not ops and not cfg.get('anal'):
         t = laz + '.mgtmp'
         shutil.copyfile(bak, t)
         os.replace(t, laz)
@@ -313,13 +450,19 @@ def do_edit(cfg, np, tmpdir):
     out_las = os.path.join(tmpdir, 'mg-edit-%d.las' % os.getpid())
     try:
         h, raw, xyz, cls, rgb, ret = las_read(las, np)
+        # dibulatkan ke float32 seperti titik tampilan → keputusan di garis batas / nilai kembar sama persis dengan layar
+        f4 = lambda v: v.astype(np.float32).astype(np.float64)
+        A = {'P': f4(model_xyz(xyz, cfg, np)), 'z': f4(xyz[:, 2]), 'cls': cls, 'rgb': rgb, 'inten': las_intensity(raw, np)}
         del raw
-        enu = utm_to_enu(xyz, int(cfg['zone']), bool(cfg.get('south')), cfg['ref'], np)
-        dm = del_mask(enu, ops, np)
+        A.update(anal_load(cfg, h['n'], np))
+        dm, nc = eval_ops(A, ops, np)
         total, ndel = int(xyz.shape[0]), int(dm.sum())
         if ndel >= total:
             raise RuntimeError('semua titik terhapus — seleksi tidak diterapkan')
-        las_write_subset(las, out_las, ~dm, np)
+        chg = nc is not None and bool((nc != cls).any())
+        cnt = np.bincount(nc[~dm], minlength=256) if nc is not None else []
+        A = None
+        las_write_subset(las, out_las, ~dm, np, nc if chg else None)
         t = laz + '.mgtmp' + os.path.splitext(laz)[1]
         if h['compressed'] or las_header(bak)['compressed']:
             pdal_translate(out_las, t)
@@ -330,13 +473,173 @@ def do_edit(cfg, np, tmpdir):
         if las_header(t)['n'] != total - ndel:
             raise RuntimeError('jumlah titik hasil tidak sesuai (%d ≠ %d)' % (las_header(t)['n'], total - ndel))
         os.replace(t, laz)
-        return {'total': total, 'deleted': ndel, 'kept': total - ndel}
+        return {'total': total, 'deleted': ndel, 'kept': total - ndel, 'classes': {str(i): int(v) for i, v in enumerate(cnt) if v}}
     finally:
         for f in ([las] if tmp else []) + [out_las]:
             try:
                 os.remove(f)
             except Exception:
                 pass
+
+
+def progress(cfg, pct, msg):
+    if not cfg.get('prog'):
+        return
+    try:
+        with open(cfg['prog'] + '.tmp', 'w', encoding='utf-8') as f:
+            json.dump({'pct': pct, 'msg': msg}, f)
+        os.replace(cfg['prog'] + '.tmp', cfg['prog'])
+    except Exception:
+        pass
+
+
+def view_index(cls, mx, np):
+    # contoh titik tampilan: kelas kecil (noise, alat) utuh, kelas besar dijarangkan merata
+    n = cls.size
+    if n <= mx:
+        return np.arange(n)
+    cnt = np.bincount(cls, minlength=256)
+    keep, left, big = [], mx, []
+    small = max(1000, mx // 10)
+    for c in np.nonzero(cnt)[0]:
+        if cnt[c] <= small and left - cnt[c] > mx // 3:
+            keep.append(np.nonzero(cls == c)[0])
+            left -= int(cnt[c])
+        else:
+            big.append(int(c))
+    tot = sum(int(cnt[c]) for c in big)
+    for c in big:
+        i = np.nonzero(cls == c)[0]
+        k = max(1, min(i.size, int(left * (cnt[c] / tot))))
+        keep.append(i[(np.arange(k) * (i.size / k)).astype(np.int64)])
+    return np.sort(np.concatenate(keep))
+
+
+def write_view(cfg, xyz, cls, rgb, inten, extra, np):
+    i = view_index(cls, int(cfg.get('max') or 1500000), np)
+    P = model_xyz(xyz[i], cfg, np)
+    has = {'obj': extra.get('obj') is not None, 'hag': extra.get('hag') is not None, 'int': inten is not None and int(inten.max(initial=0)) > 0, 'rgb': rgb is not None}
+    t = cfg['out'] + '.mgtmp'
+    with open(t, 'wb') as f:
+        f.write(np.ascontiguousarray(P, dtype='<f4').tobytes())
+        f.write(np.ascontiguousarray(xyz[i, 2], dtype='<f4').tobytes())
+        if has['obj']:
+            f.write(np.ascontiguousarray(extra['obj'][i], dtype='<u4').tobytes())
+        if has['hag']:
+            f.write(np.ascontiguousarray(extra['hag'][i], dtype='<i2').tobytes())
+        if has['int']:
+            f.write(np.ascontiguousarray(inten[i], dtype='<u2').tobytes())
+        f.write(np.ascontiguousarray(cls[i], dtype=np.uint8).tobytes())
+        if has['rgb']:
+            f.write(np.ascontiguousarray(rgb[i], dtype=np.uint8).tobytes())
+    os.replace(t, cfg['out'])
+    cnt = np.bincount(cls, minlength=256)
+    lo, hi = xyz.min(axis=0), xyz.max(axis=0)
+    r = {'n': int(i.size), 'total': int(xyz.shape[0]), 'has': has, 'classes': {str(k): int(v) for k, v in enumerate(cnt) if v},
+         'box': [float(v) for v in (lo[0], lo[1], lo[2], hi[0], hi[1], hi[2])]}
+    if has['int']:
+        r['intRange'] = [float(v) for v in np.percentile(inten[i], [0, 2, 98, 100])]
+    return r
+
+
+def do_view(cfg, np, tmpdir):
+    # mode view / classify: dibaca dari awan titik ASLI (cadangan bila ada) supaya urutan titik = urutan operasi sunting
+    progress(cfg, 2, 'baca')
+    las, tmp = as_las(cfg['src'], tmpdir, 'tampil')
+    try:
+        h, raw, xyz, cls, rgb, ret = las_read(las, np)
+        inten = las_intensity(raw, np)
+        del raw
+        if cfg.get('origin') == 'auto':
+            # titik asal = median contoh titik (bukan tengah batas header: satu titik nyasar jauh merusak ketelitian float32)
+            q = np.median(xyz[:: max(1, xyz.shape[0] // 200000), :2], axis=0)
+            cfg['origin'] = [float(round(q[0])), float(round(q[1])), 0.0]
+        if rgb is not None and not rgb.any():
+            rgb = None                                   # kolom warna kosong (pemindai tanpa kamera)
+        extra, info = {}, None
+        if cfg['mode'] == 'classify':
+            import minegeo_pcf as F
+            r = F.analyze(xyz, rgb, cfg.get('params') or {}, np, lambda p, m: progress(cfg, 5 + int(p * 0.85), m))
+            info = r.pop('info')
+            for k, f, t in ANAL:
+                p = os.path.join(cfg['anal'], f)
+                r[k].astype(t).tofile(p + '.mgtmp')
+                os.replace(p + '.mgtmp', p)
+            extra = r
+            cls = r['cls']
+        elif cfg.get('anal'):
+            extra = anal_load(cfg, h['n'], np)
+            cls = extra['cls']
+        progress(cfg, 94, 'tampil')
+        out = write_view(cfg, xyz, cls, rgb, inten, extra, np)
+        out['origin'] = cfg.get('origin')
+        if info:
+            out['info'] = info
+        return out
+    finally:
+        if tmp:
+            try:
+                os.remove(las)
+            except Exception:
+                pass
+
+
+def do_open(cfg, np, tmpdir):
+    src, laz = cfg['src'], cfg['laz']
+    h = las_header(src)
+    if not h['n']:
+        raise RuntimeError('berkas tidak berisi titik')
+    if h['fmt'] > 10:
+        raise RuntimeError('format titik LAS %d tidak dikenal' % h['fmt'])
+    os.makedirs(os.path.dirname(laz), exist_ok=True)
+    progress(cfg, 5, 'salin')
+    t = laz + '.mgtmp.laz'
+    step = float(cfg.get('step') or 0)
+    have = shutil.which('pdal')
+    if step > 0 and have:
+        pdal_translate(src, t, ['-f', 'filters.voxeldownsize', '--filters.voxeldownsize.cell=%g' % step, '--filters.voxeldownsize.mode=first'])
+    elif step > 0:
+        _, raw, xyz, *_r = las_read(src, np)
+        del raw
+        k = np.ones(xyz.shape[0], dtype=bool)
+        k[thin_mask(xyz, np.arange(xyz.shape[0]), 'vox', step, np)] = False
+        las_write_subset(src, t, k, np)
+    elif h['compressed'] or not have:
+        shutil.copyfile(src, t)
+    else:
+        pdal_translate(src, t)
+    n = las_header(t)['n']
+    if not n or (not step and n != h['n']):
+        raise RuntimeError('salinan awan titik tidak lengkap (%d dari %d titik)' % (n, h['n']))
+    os.replace(t, laz)
+    r = do_view({**cfg, 'mode': 'view', 'src': laz, 'anal': None, 'origin': 'auto'}, np, tmpdir)
+    r['srcTotal'] = h['n']
+    r['fmt'] = h['fmt']
+    return r
+
+
+def do_dem(cfg, np, tmpdir):
+    import minegeo_pcf as F
+    progress(cfg, 5, 'baca')
+    xyz, cls, rgb = read_any(cfg['src'], tmpdir, np)
+    ok = (cls != 7) & (cls != 18)
+    res = float(cfg.get('res') or 0)
+    if not res > 0:
+        s = xyz[ok][:: max(1, int(ok.sum()) // 1000000)]
+        col = np.unique(np.floor(s[:, :2] / 2.0).astype(np.int64), axis=0).shape[0]
+        res = max(0.05, round(1.5 * (col * 4.0 / max(1, int(ok.sum()))) ** 0.5 / 0.05) * 0.05)
+    progress(cfg, 30, 'dem')
+    D = F.build_dem(xyz, cls, res, np, bool(cfg.get('dsm')), bool(cfg.get('dtm')))
+    out = {'res': round(res, 4), 'w': D['nx'], 'h': D['ny'], 'ground': int((cls == 2).sum())}
+    for k in ('dsm', 'dtm'):
+        if cfg.get(k):
+            progress(cfg, 80, 'tulis')
+            os.makedirs(os.path.dirname(cfg[k]), exist_ok=True)
+            F.write_tiff(cfg[k] + '.mgtmp', D[k], D['x0'], D['y1'], res, int(cfg.get('epsg') or 0), np)
+            os.replace(cfg[k] + '.mgtmp', cfg[k])
+            v = D[k][np.isfinite(D[k])]
+            out[k] = [float(v.min()), float(v.max())] if v.size else None
+    return out
 
 
 def do_points(cfg, np, tmpdir):
@@ -356,7 +659,7 @@ def do_points(cfg, np, tmpdir):
         if col is not None:
             f.write(np.ascontiguousarray(col, dtype=np.uint8).tobytes())
     os.replace(cfg['out'] + '.mgtmp', cfg['out'])
-    cnt = np.bincount(c, minlength=32)
+    cnt = np.bincount(c, minlength=256)
     return {'total': total, 'n': n, 'rgb': col is not None, 'classes': {str(i): int(v) for i, v in enumerate(cnt) if v}}
 
 
@@ -377,7 +680,8 @@ def main():
     tmpdir = cfg.get('tmpdir') or os.path.dirname(os.path.abspath(sys.argv[1]))
     t0 = time.time()
     try:
-        r = do_edit(cfg, np, tmpdir) if cfg['mode'] == 'edit' else do_points(cfg, np, tmpdir)
+        f = {'edit': do_edit, 'open': do_open, 'view': do_view, 'classify': do_view, 'dem': do_dem}.get(cfg['mode'], do_points)
+        r = f(cfg, np, tmpdir)
         res.update(r)
         res['ok'] = True
         log('%s selesai (%.1f dtk): %s' % (cfg['mode'], time.time() - t0, json.dumps(r)))

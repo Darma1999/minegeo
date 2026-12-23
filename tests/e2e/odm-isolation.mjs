@@ -765,6 +765,23 @@ try {
       ok('ODM asli: ekspor awan titik → Surpac STR (grid 2 m)', re && re.ok && lines > 100, `${lines} baris · ${re && (re.errors || []).join('; ')}`);
       await pgCall(`window.mg.pg.pcApply(${JSON.stringify(p1)}, { ops: [] })`);
       ok('ODM asli: kembalikan awan titik asli', lasN(lazF) === n0, `LAZ ${lasN(lazF)} · asli ${n0}`);
+      // filter ala RiSCAN dengan Python / scipy / PDAL bawaan ODM: analisa proyek foto, lalu LAZ yang sama dibuka sebagai awan titik dari luar
+      const cr = await pw.evaluate(() => { const d = window.__pg.ws.debug(); return d.pc && d.pc.st; });
+      await pw.evaluate(() => { window.__pg.ws.pcSetOn(true); window.__pg.ws.pcSet({ tab: 'auto', auto: { preset: 'landai' } }); });
+      const t2 = Date.now(), an = await pw.evaluate(() => window.__pg.ws.pcAnalyze());
+      const cA = await pw.evaluate(() => window.__pg.ws.pcCounts());
+      ok('ODM asli: Analisa otomatis pada foto sungguhan — semua titik mendapat kelas, tanah ditemukan', an && an.ok && an.total === n0 && cA && cA.cls[2] > 0.05 * n0 && Object.values(cA.cls).reduce((x, y) => x + y, 0) > 0.99 * n0, `${JSON.stringify(cA && cA.cls)} · ${((Date.now() - t2) / 1000).toFixed(0)} dtk · ${JSON.stringify(an && an.info && an.info.objects)} ${cr && cr.run && cr.run.msg || ''}`);
+      await pw.screenshot({ path: path.join(OUT, 'odm-asli-analisa.png') });
+      const src2 = path.join(T, 'awan dari luar.laz'); fs.copyFileSync(lazF, src2);
+      const cc = await pgCall(`window.mg.pg.cloudCreate(${JSON.stringify({ name: 'Awan_Luar', root: RESULTS_ROOT, file: src2, crs: '', step: 0.2 })})`);
+      if (!cc.ok) throw new Error('buka awan titik: ' + cc.error);
+      const pc2 = await until(async () => { const q = await proj(pw, cc.id); return q && (q.status === 'selesai' || (q.pcRun && q.pcRun.state === 'gagal')) ? q : null; }, 600000, 'awan titik luar dibuka', 1500);
+      const ra = await pgCall(`window.mg.pg.pcClassify(${JSON.stringify(cc.id)}, { params: { preset: 'landai' } })`);
+      const rp = await pgCall(`window.mg.pg.pcApply(${JSON.stringify(cc.id)}, { ops: [{ t: 'del', sh: [{ k: 'cls', c: [7, 18], mode: 'add' }] }] })`);
+      const rd = await pgCall(`window.mg.pg.pcDem(${JSON.stringify(cc.id)}, { res: 0.5 })`);
+      const l2 = path.join(pc2.dir, 'odm_georeferencing', 'odm_georeferenced_model.laz'), q2 = await proj(pw, cc.id);
+      ok('ODM asli: LAZ dari luar → penipisan 0,2 m (PDAL), analisa, terapkan, DSM & DTM', pc2.status === 'selesai' && ra.ok && rp.ok && rd.ok && ra.total < n0 && lasN(l2) === ra.total - ((ra.info.classes[7] || 0) + (ra.info.classes[18] || 0)) && ['dsm', 'dtm', 'laz'].every(k => q2.outputs.some(o => o.kind === k)), `${n0} → ${ra.total} titik · ${JSON.stringify(ra.info && ra.info.classes)} · DEM ${rd.w}×${rd.h} ${rd.error || ra.error || rp.error || (pc2.pcRun && pc2.pcRun.msg) || ''}`);
+      await pw.evaluate(() => window.__pg.ws.pcSetOn(false));
     } catch (e) { ok('ODM asli: uji sunting awan titik berjalan', false, e && e.stack || e); }
   }
 

@@ -9,6 +9,7 @@ import { startAutoTranslate, setLang, getLang, trDom, numLoc, t as tr, trS } fro
 import { demToTinFile } from './demread.js';
 import { createWorkspace } from './pgws.js';
 import { openExportDialog } from './pgexport.js';
+import CR from '../../photogram/crs.js';
 
 const api = window.mg;
 const pg = api && api.pg;
@@ -27,10 +28,10 @@ function renderList() {
   const el = $('#list');
   if (!D.projects.length) { el.innerHTML = `<div class="pg-none muted">Belum ada proyek.<br>Klik <b>+ Proyek baru</b>.</div>`; return; }
   el.innerHTML = D.projects.map(p => {
-    const pct = p.status === 'berjalan' ? p.progress.pct : p.status === 'menyiapkan' && p.prep ? Math.round(p.prep.done / Math.max(1, p.prep.total) * 100) : p.status === 'selesai' ? 100 : null;
+    const pct = p.status === 'berjalan' ? p.progress.pct : p.status === 'menyiapkan' && p.prep ? Math.round(p.prep.done / Math.max(1, p.prep.total) * 100) : p.kind === 'awan' && p.status === 'menyiapkan' ? (p.pcRun && p.pcRun.pct) || 0 : p.kind !== 'awan' && p.status === 'selesai' ? 100 : null;
     return `<div class="pg-item${p.id === sel && view === 'proj' ? ' on' : ''}" data-a="sel" data-id="${esc(p.id)}">
       <div class="pg-iname" data-noi18n>${esc(p.name)}</div>
-      <div class="pg-irow"><span class="pg-badge ${BADGE[p.status] || ''}">${esc(p.statusLabel || p.status)}</span><span class="muted small">${p.photos ? tr('{n} foto', { n: nf(p.photos) }) : ''}</span></div>
+      <div class="pg-irow"><span class="pg-badge ${BADGE[p.status] || ''}">${esc(p.statusLabel || p.status)}</span><span class="muted small">${p.kind === 'awan' ? esc(tr('awan titik')) : p.photos ? tr('{n} foto', { n: nf(p.photos) }) : ''}</span></div>
       ${pct !== null ? `<div class="pg-bar sm"><i style="width:${pct}%"></i></div>` : ''}
     </div>`;
   }).join('');
@@ -210,6 +211,39 @@ async function createProject() {
   await refreshAll();
 }
 
+// ---------------- buka awan titik LAS / LAZ dari luar ----------------
+async function openCloud() {
+  if (!D.odm || !D.odm.installed) { toast(tr('Pasang komponen ODM dulu — awan titik dibaca dengan Python + PDAL milik ODM'), 'warn'); view = 'odm'; sel = null; renderList(); renderDetail(); return; }
+  const file = await pg.pickFile(tr('Pilih berkas awan titik'), [{ name: 'LAS / LAZ', extensions: ['las', 'laz'] }]); if (!file) return;
+  let I; try { const h = await pg.head(file, 1 << 20); if (!h || !h.length) throw new Error((h && h.error) || tr('Berkas tidak dapat dibaca')); I = OC.lasInfo(h); } catch (e) { toast(trS(String(e.message || e)), 'error'); return; }
+  const st = (() => { try { return JSON.parse(localStorage.getItem('mg-pg-cloud') || '{}') || {}; } catch { return {}; } })();
+  let root = st.root || D.lastRoot || '';
+  const det = I.epsg ? 'EPSG:' + I.epsg : '', known = det && CR.CATALOG.some(c => c.code === det), cur0 = det || st.crs || '';
+  const opt = (v, l) => `<option value="${esc(v)}" ${v === cur0 ? 'selected' : ''}>${esc(l)}</option>`;
+  const groups = [...new Set(CR.CATALOG.filter(c => !c.geographic && c.group !== 'Geografis').map(c => c.group))];
+  const heavy = I.n * 130 > D.ramGB * 1e9 * 0.9;
+  const body = document.createElement('div'); body.className = 'pr-dlg';
+  body.innerHTML = `<p class="small" style="margin:0"><b data-noi18n>${esc(file.split(/[\\/]/).pop())}</b><br><span class="muted">${esc(tr('{n} titik · {w} × {h} m · Z {a} – {b} · format {f}', { n: nf(I.n), w: nf(I.box[3] - I.box[0]), h: nf(I.box[4] - I.box[1]), a: nf(I.box[2], 1), b: nf(I.box[5], 1), f: I.format }))}${I.rgb ? ' · ' + esc(tr('berwarna')) : ' · ' + esc(tr('tanpa warna'))}</span></p>
+    <label class="pr-row"><span>${esc(tr('Nama proyek'))}</span><div><input data-k="name" value="${esc(OC.safeName(file.split(/[\\/]/).pop().replace(/\.[^.]+$/, '')))}" data-noi18n></div></label>
+    <label class="pr-row"><span>${esc(tr('Folder hasil'))}</span><div style="display:flex;gap:6px"><input data-k="root" value="${esc(root)}" readonly data-noi18n><button type="button" class="btn sm" data-k="pick">${esc(tr('Pilih…'))}</button></div></label>
+    <label class="pr-row"><span>${esc(tr('Sistem koordinat'))}</span><div><select data-k="crs" class="pr-crs">${opt('', tr('Lokal / tidak diketahui'))}${det && !known ? opt(det, det) : ''}${groups.map(g => `<optgroup label="${esc(g)}">${CR.CATALOG.filter(c => c.group === g).map(c => opt(c.code, trS(c.name))).join('')}</optgroup>`).join('')}</select><div class="muted small">${esc(det ? tr('Terbaca dari berkas: {c}', { c: det }) : tr('Berkas tidak menyebut sistem koordinat — pilih sesuai data Anda.'))}</div></div></label>
+    <label class="pr-row"><span>${esc(tr('Penipisan'))}</span><div><select data-k="step">${[[0, 'Semua titik (tanpa penipisan)'], [0.05, '0,05 m'], [0.1, '0,1 m'], [0.2, '0,2 m'], [0.5, '0,5 m']].map(([v, l]) => `<option value="${v}" ${v === (heavy ? 0.1 : 0) ? 'selected' : ''}>${esc(tr(l))}</option>`).join('')}</select></div></label>
+    ${heavy ? `<div class="pg-warn"><div>⚠ ${esc(tr('Berkas besar untuk RAM {r} GB — disarankan ditipiskan.', { r: nf(D.ramGB) }))}</div></div>` : ''}
+    <p class="muted small">${esc(tr('Berkas asli tidak diubah; MineGeo bekerja pada salinannya di folder hasil.'))}</p>`;
+  const q = (k) => body.querySelector(`[data-k="${k}"]`);
+  q('pick').onclick = async (e) => { e.preventDefault(); const d = await pg.pickDir(tr('Pilih folder induk untuk hasil pengolahan'), root || undefined); if (d) { root = d; q('root').value = d; } };
+  for (;;) {
+    const ok = await message(tr('Buka awan titik'), '', { body, buttons: [{ label: 'Batal', value: null }, { label: 'Buka', primary: true, value: 1 }] });
+    if (!ok) return;
+    if (!root) { toast(tr('Pilih folder hasil'), 'warn'); continue; }
+    const v = { name: q('name').value.trim() || 'awan-titik', root, file, crs: q('crs').value, step: +q('step').value };
+    const r = await pg.cloudCreate(v);
+    if (!r || !r.ok) { toast(trS((r && r.error) || 'gagal'), 'error'); continue; }
+    try { localStorage.setItem('mg-pg-cloud', JSON.stringify({ root, crs: v.crs })); } catch { }
+    sel = r.id; view = 'proj'; lastKey = ''; await refreshAll(); renderDetail(); return;
+  }
+}
+
 // ---------------- detail proyek ----------------
 function stageList(p) {
   const pr = p.progress || {};
@@ -249,13 +283,26 @@ function outputsView(p) {
   return `<div class="pg-card"><h3 class="pg-outh"><span>Hasil</span><button class="btn sm" data-a="export" title="Salin / ubah format hasil ke folder pilihan (GeoTIFF, JPEG, KMZ, ASCII Grid, XYZ, CSV, LAS, PDF, OBJ)">Ekspor hasil…</button></h3>
     <table class="pg-out">${o.map(row).join('')}</table>
     ${hasDem ? `<div class="pg-form"><label>Jarak grid DTM</label><select id="spc"><option value="0">Otomatis (≤ 1 juta titik)</option><option value="0.5">0,5 m</option><option value="1">1 m</option><option value="2">2 m</option><option value="5">5 m</option><option value="10">10 m</option></select></div>` : ''}
-    ${crs ? `<p class="muted small">Sistem koordinat hasil: <span data-noi18n>${esc(trS(crs.text || ''))}${crs.epsg ? ' (EPSG:' + crs.epsg + ')' : ''}</span></p>` : ''}
+    ${crs ? `<p class="muted small">Sistem koordinat hasil: <span data-noi18n>${esc(trS(crs.text || ''))}${crs.epsg && !String(crs.text || '').includes('EPSG:') ? ' (EPSG:' + crs.epsg + ')' : ''}</span></p>` : ''}
     ${refLine}${postLine}
     ${busyMsg ? `<p class="pg-busy">${esc(busyMsg)}</p>` : ''}
   </div>`;
 }
 // status, progres & tombol aksi proyek (panel kiri ruang kerja)
+function cloudStatusHTML(p) {
+  const c = p.cloud || {}, i = c.info || {}, run = p.pcRun, crs = c.crs ? trS(c.crs.name) : tr('Koordinat lokal');
+  let info = '', actions = '';
+  if (p.status === 'menyiapkan') info = `<p>${esc(tr('Membuka awan titik…'))} <b>${nf((run && run.pct) || 0)} %</b></p><div class="pg-bar"><i style="width:${(run && run.pct) || 0}%"></i></div>`;
+  else if (p.status === 'belumsiap') { info = run && run.state === 'gagal' ? `<p class="pg-err">${esc(trS(run.msg))}</p>` : `<p>${esc(tr('Pembukaan awan titik belum selesai.'))}</p>`; actions = `<button class="btn primary" data-a="prepare">${esc(tr('Lanjutkan'))}</button>`; }
+  else { info = `<p class="pg-ok">✓ ${esc(tr('Awan titik siap disunting.'))}</p>`; actions = `<button class="btn primary" data-a="cloud-edit">✂ ${esc(tr('Analisa & sunting…'))}</button>`; }
+  return `<p class="muted small"><span data-noi18n>${esc(p.dir)}</span> · <a href="#" data-a="reveal" data-path="${esc(p.dir)}">buka folder</a></p>
+    <p class="small">${esc(tr('{n} titik ({b}) · LAS {v}', { n: nf(i.n || 0), b: fmtB(p.bytes), v: i.version || '-' }))}${c.step ? ' · ' + esc(tr('ditipiskan {s} m', { s: nf(c.step, 2) })) : ''}<br>${esc(crs)}</p>
+    <p class="muted small">${esc(tr('Sumber'))}: <span data-noi18n>${esc(c.src || '')}</span></p>
+    ${info}
+    <div class="btnrow wrap">${actions}<span class="ds-flex"></span>${p.status !== 'menyiapkan' ? '<button class="btn danger" data-a="remove">Hapus…</button>' : ''}</div>`;
+}
 function statusHTML(p) {
+  if (p.kind === 'awan') return cloudStatusHTML(p);
   const pr = p.progress || {};
   const run = p.status === 'berjalan', prep = p.status === 'menyiapkan';
   const elapsed = run && p.startedAt ? Date.now() - Date.parse(p.startedAt) : null;
@@ -309,7 +356,8 @@ function renderDetail() {
   else el.innerHTML = `<div class="pg-card pg-welcome"><h2>Pengolah Foto Udara</h2>
     <p>Ubah foto drone (JPG dengan GPS) menjadi <b>ortofoto</b>, <b>DSM</b> dan <b>DTM</b> memakai OpenDroneMap, lalu masukkan hasilnya ke jendela utama MineGeo sebagai citra dan DTM.</p>
     <ol><li>Pasang komponen ODM (sekali saja).</li><li>Buat proyek baru: pilih folder foto & folder hasil.</li><li>Periksa posisi & kualitas foto, tandai GCP (opsional) di ruang kerja proyek.</li><li>Pantau hasil yang muncul selama proses: posisi kamera, titik ikat, awan titik, ortofoto, DSM/DTM.</li><li>Klik <b>Masukkan ke MineGeo</b>.</li></ol>
-    <div class="btnrow"><button class="btn primary" data-a="new">+ Proyek baru</button><button class="btn" data-a="odm">Komponen ODM</button></div></div>`;
+    <div class="btnrow"><button class="btn primary" data-a="new">+ Proyek baru</button><button class="btn" data-a="cloud">Buka awan titik…</button><button class="btn" data-a="odm">Komponen ODM</button></div>
+    <p class="muted small">Sudah punya awan titik LAS / LAZ dari pemindai laser atau perangkat lunak lain? Klik <b>Buka awan titik…</b> untuk memisahkan tanah, alat, vegetasi dan noise secara otomatis, lalu membuat DSM/DTM.</p></div>`;
 }
 
 // ---------------- impor ke jendela utama ----------------
@@ -371,6 +419,8 @@ async function act(a, el) {
     case 'sel': sel = el.dataset.id; view = 'proj'; lastKey = ''; renderList(); renderProj(true); return;
     case 'new': NP = newState(); view = 'new'; sel = null; renderList(); if (NP.root) { const d = await pg.disk(NP.root); NP.free = d && d.free != null ? d.free : null; } renderNew(); return;
     case 'odm': view = 'odm'; sel = null; renderList(); renderDetail(); return;
+    case 'cloud': return openCloud();
+    case 'cloud-edit': if (WS && WS.editCloud) WS.editCloud(); return;
     case 'add-existing': { const r = await R(pg.addExisting()); if (r && r.id) { sel = r.id; view = 'proj'; renderDetail(); } return; }
     case 'np-photos': return pickPhotos();
     case 'np-root': return pickRoot();

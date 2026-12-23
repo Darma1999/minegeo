@@ -232,6 +232,66 @@ async function createProject(o) {
   prepare(id, { autostart: o.autostart !== false });
   return { ok: true, id };
 }
+// ---------- proyek awan titik dari luar (LAS / LAZ pemindai, drone lain, perangkat lunak lain) ----------
+// Struktur folder sama dengan proyek ODM (LAZ di odm_georeferencing, DEM di odm_dem) supaya sunting, impor & ekspor memakai jalur yang sama.
+// job.kind = 'awan'; job.cloud = { src, step, crs: { code, name } | null, origin: [x, y, 0], ready, info }
+const isCloud = (job) => !!(job && job.kind === 'awan');
+// o: { name, root, file, crs: 'EPSG:…' | '' (lokal), step (m, 0 = semua titik) }
+async function createCloud(o) {
+  if (!S.odm) throw new Error(tx('Komponen ODM belum terpasang — awan titik dibaca dengan Python + PDAL milik ODM', 'The ODM component is not installed — point clouds are read with the Python + PDAL of ODM'));
+  const name = OC.safeName(o.name);
+  if (!o.root) throw new Error('Folder proyek belum dipilih');
+  const st = o.file && await exists(o.file); if (!st || !st.isFile()) throw new Error(tx('Berkas awan titik tidak ditemukan', 'Point cloud file not found'));
+  const info = OC.lasInfo(await readHead(o.file, 1 << 20));
+  if (!info.n) throw new Error(tx('Berkas tidak berisi titik', 'The file contains no points'));
+  const [x0, y0, , x1, y1] = info.box;
+  if (Math.abs(x0) <= 180 && Math.abs(x1) <= 180 && Math.abs(y0) <= 90 && Math.abs(y1) <= 90 && x1 - x0 < 1 && y1 - y0 < 1) throw new Error(tx('Koordinat berkas dalam derajat (lintang / bujur) — ekspor dulu ke koordinat meter (UTM / TM-3 / lokal)', 'The file uses degrees (latitude / longitude) — export it to metres first (UTM / TM-3 / local)'));
+  let crs = null;
+  if (o.crs) { let c; try { c = CR.resolve(o.crs); } catch (e) { const m = /^EPSG:(\d+)$/i.exec(o.crs); if (!m) throw e; c = { code: 'EPSG:' + m[1], name: 'EPSG:' + m[1] }; } if (c.geographic) throw new Error(tx('Pilih sistem koordinat proyeksi (meter)', 'Choose a projected coordinate system (metres)')); crs = { code: c.code, name: c.name }; }
+  const dir = path.join(o.root, name);
+  if (projects.some(p => path.resolve(p.dir).toLowerCase() === path.resolve(dir).toLowerCase())) throw new Error('Proyek dengan folder ini sudah ada di daftar');
+  const d0 = await exists(dir);
+  if (d0 && (await fsp.readdir(dir)).length) throw new Error(`Folder ${dir} sudah berisi data — pilih nama proyek lain`);
+  const free = diskFree(o.root); if (free !== null && free < st.size * 1.3 + 300e6) throw new Error(tx('Ruang disk folder hasil tidak cukup', 'Not enough disk space in the result folder'));
+  await fsp.mkdir(path.join(dir, JOBDIR), { recursive: true });
+  const id = Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
+  const origin = [Math.round((x0 + x1) / 2), Math.round((y0 + y1) / 2), 0];
+  const job = { id, kind: 'awan', name, root: o.root, dir, created: new Date().toISOString(), photosDir: '', photos: [], bytes: st.size, gcp: null, opts: {}, args: [], prepared: false, runs: [], cloud: { src: o.file, step: Math.max(0, +o.step || 0), crs, origin, ready: false, info: { ...info, wkt: undefined } } };
+  UC.writeJsonAtomic(jobPath(job, OC.JOB_FILES.job), job);
+  projects.unshift({ id, name, root: o.root, dir, created: job.created }); saveProjects();
+  S.lastRoot = o.root; saveState();
+  log(`proyek awan titik ${name} (${info.n} titik) dari ${o.file}`);
+  cloudPrepare(id).catch(() => { });
+  return { ok: true, id };
+}
+// salin / ubah berkas menjadi LAZ proyek + titik tampilan (bisa diulang bila terputus)
+async function cloudPrepare(id) {
+  const p = proj(id), job = await readJob(p); if (!isCloud(job)) throw new Error('Bukan proyek awan titik');
+  const c = job.cloud, laz = path.join(p.dir, ...PC_LAZ.split('/'));
+  if (!(await exists(c.src))) { const m = tx('Berkas sumber tidak ditemukan: ', 'Source file not found: ') + c.src; pcRun.set(id, { state: 'gagal', msg: m, at: new Date().toISOString(), kind: 'open' }); push(); throw new Error(m); }
+  return pcTask(id, 'open', async (st) => {
+    const r = await runPcPython(p, { mode: 'open', src: c.src, laz, step: c.step, out: jobPath(p, PC_VIEW), max: PC_SHOW }, 'buka', st);
+    const org = r.origin || c.origin;
+    await fsp.writeFile(path.join(p.dir, 'odm_georeferencing', 'coords.txt'), `${c.crs ? c.crs.code : 'Lokal'}\n${org[0]} ${org[1]}\n`, 'utf8');
+    await patchJob(p, job, x => { x.cloud = { ...x.cloud, origin: org, ready: true }; x.prepared = true; x.pc = { view: viewInfo(r, x, null) }; });
+    log(`awan titik ${p.name}: ${r.total} titik dibuka (${r.sec} dtk)`);
+    return { ok: true, n: r.total };
+  });
+}
+async function refreshCloud(p, r, job) {
+  const run = pcRun.get(p.id), c = job.cloud || {}, opening = !!(run && run.state === 'berjalan' && run.kind === 'open');
+  const status = c.ready ? 'selesai' : opening ? 'menyiapkan' : 'belumsiap';
+  r.last = status;
+  const outputs = c.ready ? await listOutputs(p) : [];
+  if (outputs.crs) outputs.crs.text = c.crs ? c.crs.name : 'Koordinat lokal';
+  return {
+    id: p.id, name: p.name, dir: p.dir, root: p.root, created: p.created, kind: 'awan', cloud: { src: c.src, step: c.step, crs: c.crs, origin: c.origin, info: c.info, ready: !!c.ready }, status,
+    statusLabel: c.ready ? 'Awan titik siap' : opening ? 'Membuka awan titik' : 'Belum selesai dibuka', photos: 0, photosAll: 0, dirty: false, bytes: job.bytes, opts: {}, gcp: false, prep: null, startError: '', runs: 0, ref: null, post: null,
+    pcRun: run || null, pc: job.pc || null, outHeight: '', progress: { done: [], stage: '', pct: c.ready ? 100 : (run && run.pct) || 0 }, warn: '', hints: [], tail: await tailText(p), outputs
+  };
+}
+async function tailText(p) { const f = jobPath(p, OC.JOB_FILES.log), st = await exists(f); if (!st) return []; const fh = await fsp.open(f, 'r'); try { const n = Math.min(16384, st.size), b = Buffer.alloc(n); await fh.read(b, 0, n, st.size - n); return b.toString('utf8').split(/\r?\n/).filter(Boolean).slice(-80); } finally { await fh.close(); } }
+
 async function readJob(p) { return UC.readJson(jobPath(p, OC.JOB_FILES.job)); }
 // ubah sebagian job.json dari isi TERBARU di disk: langkah yang lama (salin foto, proyeksi ulang, sunting awan titik) tidak
 // boleh menimpa perubahan lain yang disimpan selama langkah itu berjalan (GCP, referensi, foto nonaktif)
@@ -302,6 +362,7 @@ async function startJob(id, o = {}) {
   const v = await validateOdmDir(S.odm.dir); if (!v.ok) throw new Error(v.error);
   for (const q of projects) if (q.id !== id && rt.get(q.id) && rt.get(q.id).last === 'berjalan') throw new Error(`Proyek "${q.name}" masih diproses — satu pengolahan pada satu waktu agar komputer tetap responsif`);
   const job = await readJob(p); if (!job) throw new Error('job.json proyek tidak ditemukan');
+  if (isCloud(job)) throw new Error('Proyek awan titik tidak diproses dengan ODM');
   if (!job.prepared) throw new Error('Foto belum siap');
   const cur = await refresh(p); if (cur.status === 'berjalan') return cur;
   // langkah MineGeo yang masih memakai berkas hasil (sunting awan titik, proyeksi ulang, ekspor) diselesaikan dulu
@@ -391,7 +452,8 @@ async function addExisting(dir) {
   // folder proyek dipindah / diganti nama: lokasi di argumen ODM & berkas GCP ikut lokasi sekarang (bukan lokasi lama)
   const moved = j.dir && path.resolve(j.dir) !== path.resolve(dir);
   j.dir = dir; j.root = path.dirname(dir);
-  if (moved) {
+  if (moved && isCloud(j)) j.name = path.basename(dir);
+  else if (moved) {
     j.name = path.basename(dir);
     if (OC.safeName(j.name) !== j.name) throw new Error(tx(`Nama folder "${j.name}" tidak bisa dipakai ODM — ganti menjadi "${OC.safeName(j.name)}" lalu tambahkan lagi`, `ODM cannot use the folder name "${j.name}" — rename it to "${OC.safeName(j.name)}" and add it again`));
     const inDir = async (n) => { const f = path.join(dir, n); return (await exists(f)) ? f : null; };
@@ -429,6 +491,7 @@ async function refresh(p) {
   const r = R(p.id);
   const job = await readJob(p);
   if (!job) { r.last = 'hilang'; return { id: p.id, name: p.name, dir: p.dir, status: 'hilang', statusLabel: 'Folder proyek tidak ditemukan' }; }
+  if (isCloud(job)) return refreshCloud(p, r, job);
   const exitT = await readText(jobPath(p, OC.JOB_FILES.exit));
   const cancelled = !!(await exists(jobPath(p, OC.JOB_FILES.cancel)));
   const info = UC.readJson(jobPath(p, OC.JOB_FILES.pid));
@@ -510,6 +573,7 @@ const busyNow = (id) => { const r = rt.get(id); return !!(r && (r.last === 'berj
 const ART = { recon: 'opensfm/reconstruction.json', topo: 'opensfm/reconstruction.topocentric.json', ref: 'opensfm/reference_lla.json', dense: 'odm_filterpoints/point_cloud.ply', ortho: 'odm_orthophoto/odm_orthophoto.tif', dsm: 'odm_dem/dsm.tif', dtm: 'odm_dem/dtm.tif', laz: 'odm_georeferencing/odm_georeferenced_model.laz', report: 'odm_report/report.pdf', coords: 'odm_georeferencing/coords.txt' };
 async function artifacts(p) {
   const out = {};
+  const job = await readJob(p);
   for (const [k, rel] of Object.entries(ART)) { const f = path.join(p.dir, ...rel.split('/')); const st = await exists(f); if (st) out[k] = { path: f, size: st.size, mtime: st.mtimeMs }; }
   // foto yang fiturnya sudah diekstrak / sudah dicocokkan (tahap OpenSfM berjalan) — nama berkas = nama foto + akhiran
   const names = async (d, re) => { try { return (await fsp.readdir(path.join(p.dir, 'opensfm', d))).map(n => n.replace(re, '')).filter(Boolean); } catch { return []; } };
@@ -521,6 +585,10 @@ async function artifacts(p) {
     const o = (l[1] || '').trim().split(/\s+/).map(Number);
     if (o.length >= 2 && o.slice(0, 2).every(isFinite)) out.offset = [o[0], o[1]];
   }
+  // titik tampilan dari LAZ (kelas, objek, intensitas) — bila cocok dengan awan titik sekarang dipakai menggantikan PLY ODM
+  const v = await pcValidView(p, job);
+  if (v) { const st = await exists(jobPath(p, PC_VIEW)); if (st) out.dense = { path: jobPath(p, PC_VIEW), size: st.size, mtime: st.mtimeMs, bin: v, anal: v.anal ? job.pc.anal : null }; }
+  if (isCloud(job)) out.cloud = { origin: job.cloud.origin, crs: job.cloud.crs };
   return out;
 }
 async function wsRead(p, job) {
@@ -556,7 +624,7 @@ async function wsSave(id, patch = {}) {
   if (patch.gcp) ws.gcp = { crs: String(patch.gcp.crs || ''), points: Array.isArray(patch.gcp.points) ? patch.gcp.points : [], marks: patch.gcp.marks || {} };
   if (patch.ref) ws.ref = CR.normRef(patch.ref);
   // suntingan awan titik yang belum / sudah diterapkan (operasi hapus / potong; disimpan agar tidak hilang saat jendela ditutup)
-  if (patch.pcEdit) ws.pcEdit = { ops: (Array.isArray(patch.pcEdit.ops) ? patch.pcEdit.ops : []).map(OC.pcOpClean).filter(x => x.sh.length) };
+  if (patch.pcEdit) ws.pcEdit = { ops: (Array.isArray(patch.pcEdit.ops) ? patch.pcEdit.ops : []).map(OC.pcOpClean).filter(OC.pcOpOk) };
   let changed = false, res = null;
   if (patch.gcp || patch.ref) {
     const a = await applyReference(p, job, ws);
@@ -842,7 +910,64 @@ async function lasCount(f) {
     return n64 || b.readUInt32LE(107);
   } catch { return null; } finally { if (fh) await fh.close().catch(() => { }); }
 }
-const pcRun = new Map();   // id → { state, msg, at, kind }
+const pcRun = new Map();   // id → { state, msg, at, kind, pct }
+// titik tampilan & hasil analisa otomatis per proyek (minegeo-job/): dihitung dari awan titik ASLI
+const PC_VIEW = 'pc-tampil.bin', PC_ANAL = ['pc-kelas.bin', 'pc-objek.bin', 'pc-tinggi.bin'], PC_SHOW = 1.5e6;
+const fullRuns = (job) => (job.runs || []).filter((r, i) => i === 0 || r.fresh).length;
+const viewInfo = (r, job, anal) => ({ n: r.n, total: r.total, has: r.has, classes: r.classes, box: r.box, intRange: r.intRange || null, runs: fullRuns(job), anal: anal || '', at: new Date().toISOString() });
+// awan titik asli = cadangan (bila LAZ sekarang memang hasil suntingan kita) atau LAZ itu sendiri
+async function pcOrig(p, job) {
+  const laz = path.join(p.dir, ...PC_LAZ.split('/')), bak = path.join(p.dir, ...PC_BAK.split('/'));
+  const n = (await exists(laz)) ? await lasCount(laz) : null, nb = (await exists(bak)) ? await lasCount(bak) : null, a = job && job.pc && job.pc.applied;
+  return nb != null && !(a && n !== a.kept) ? { file: bak, n: nb } : { file: laz, n };
+}
+async function pcValidView(p, job) {
+  const v = job && job.pc && job.pc.view; if (!v) return null;
+  const o = await pcOrig(p, job); if (o.n == null || o.n !== v.total || v.runs !== fullRuns(job)) return null;
+  return v;
+}
+// satu pekerjaan awan titik per proyek; status & persen terlihat di jendela foto
+async function pcTask(id, kind, fn) {
+  if (kind !== 'open' && busyNow(id)) throw new Error(tx('Tunggu pengolahan ODM selesai', 'Wait until ODM processing has finished'));
+  const cur = pcRun.get(id); if (cur && cur.state === 'berjalan') throw new Error(tx('Awan titik sedang diproses', 'The point cloud is being processed'));
+  const st = { state: 'berjalan', msg: '', at: new Date().toISOString(), kind, pct: 0 }; pcRun.set(id, st); push();
+  try { const r = await fn(st); st.state = 'selesai'; return r; }
+  catch (e) { st.state = 'gagal'; st.msg = errMsg(e); log(`awan titik ${kind}: gagal — ${st.msg}`); throw e; }
+  finally { push(); }
+}
+const frameOf = (job, o) => {
+  if (isCloud(job)) return { origin: job.cloud.origin };
+  if (!(o.zone >= 1 && o.zone <= 60 && o.ref && isFinite(o.ref.lat) && isFinite(o.ref.lon))) throw new Error(tx('Titik acuan / zona UTM model belum diketahui', 'The model reference point / UTM zone is unknown'));
+  return { zone: +o.zone, south: !!o.south, ref: o.ref };
+};
+// titik tampilan dari LAZ (tanpa analisa bila belum ada) / analisa otomatis: o: { zone, south, ref, params }
+async function pcView(id, o = {}, classify = false) {
+  const p = proj(id), job = await readJob(p); if (!job) throw new Error('job.json proyek tidak ditemukan');
+  const orig = await pcOrig(p, job); if (orig.n == null) throw new Error(tx('Awan titik LAZ belum ada', 'The LAZ point cloud does not exist yet'));
+  // numpy memuat seluruh titik (±130 bita per titik saat analisa)
+  if (classify && orig.n * 130 > os.totalmem() * 0.9) throw new Error(tx(`Awan titik terlalu besar untuk RAM komputer ini (${(orig.n / 1e6).toFixed(0)} juta titik) — buka berkasnya lagi dengan penipisan, mis. 0,1 m`, `The point cloud is too large for this computer's RAM (${(orig.n / 1e6).toFixed(0)} million points) — open the file again with thinning, e.g. 0.1 m`));
+  const frame = frameOf(job, o), jd = path.join(p.dir, JOBDIR);
+  return pcTask(id, classify ? 'classify' : 'view', async (st) => {
+    const old = await pcValidView(p, job), keep = !classify && old && old.anal ? jd : null;
+    const r = await runPcPython(p, { mode: classify ? 'classify' : 'view', src: orig.file, out: jobPath(p, PC_VIEW), max: PC_SHOW, anal: classify ? jd : keep, params: o.params || {}, ...frame }, classify ? 'analisa' : 'tampil', st);
+    const aid = classify ? Date.now().toString(36) : keep ? old.anal : '';
+    await patchJob(p, job, x => { x.pc = { ...(x.pc || {}), view: viewInfo(r, x, aid), ...(classify ? { anal: { id: aid, at: new Date().toISOString(), ...r.info } } : keep ? {} : { anal: null }) }; });
+    if (classify) log(`analisa awan titik ${p.name}: ${r.total} titik, kelas ${JSON.stringify(r.info.classes)} (${r.sec} dtk)`);
+    return { ok: true, n: r.n, total: r.total, info: r.info || null, sec: r.sec };
+  });
+}
+// DSM / DTM proyek awan titik luar: o: { res (m, 0 = otomatis), dsm, dtm }
+async function pcDem(id, o = {}) {
+  const p = proj(id), job = await readJob(p); if (!isCloud(job)) throw new Error('Bukan proyek awan titik');
+  const laz = path.join(p.dir, ...PC_LAZ.split('/')), m = job.cloud.crs && /^EPSG:(\d+)$/.exec(job.cloud.crs.code || '');
+  return pcTask(id, 'dem', async (st) => {
+    const f = (k) => path.join(p.dir, 'odm_dem', k + '.tif');
+    const r = await runPcPython(p, { mode: 'dem', src: laz, res: +o.res || 0, dsm: o.dsm === false ? '' : f('dsm'), dtm: o.dtm === false ? '' : f('dtm'), epsg: m ? +m[1] : 0 }, 'dem', st);
+    await patchJob(p, job, x => { x.pc = { ...(x.pc || {}), dem: { at: new Date().toISOString(), res: r.res, sig: x.pc && x.pc.applied ? x.pc.applied.sig : '' } }; });
+    log(`DSM/DTM ${p.name}: ${r.w}×${r.h} piksel, ${r.res} m (${r.sec} dtk)`);
+    return { ok: true, ...r };
+  });
+}
 async function pcState(id) {
   const p = proj(id), job = await readJob(p); if (!job) throw new Error('job.json proyek tidak ditemukan');
   const laz = path.join(p.dir, ...PC_LAZ.split('/')), bak = path.join(p.dir, ...PC_BAK.split('/'));
@@ -850,17 +975,19 @@ async function pcState(id) {
   const a = job.pc && job.pc.applied || null;
   // diterapkan bila LAZ sekarang = hasil suntingan terakhir (jumlah titik); proses ulang penuh ODM menulis LAZ baru
   const applied = a && n != null && n === a.kept ? a : null;
-  return { laz: n != null, n, backup: nb, applied, stale: !!(a && !applied), run: pcRun.get(id) || null, demAfter: !!(applied && job.pc.demRun != null && job.pc.demRun >= (job.pc.appliedRun ?? -1)) };
+  const v = await pcValidView(p, job), dem = job.pc && job.pc.dem;
+  return { cloud: isCloud(job), view: v, anal: v && v.anal ? job.pc.anal : null, dem: dem || null, demSame: !!(dem && dem.sig === (applied ? applied.sig : '')), laz: n != null, n, backup: nb, applied, stale: !!(a && !applied), run: pcRun.get(id) || null, demAfter: !!(applied && job.pc.demRun != null && job.pc.demRun >= (job.pc.appliedRun ?? -1)) };
 }
-async function runPcPython(p, cfg, tag) {
+async function runPcPython(p, cfg, tag, run) {
   if (!S.odm) throw new Error(tx('Perlu komponen ODM (Python + PDAL)', 'Needs the ODM component (Python + PDAL)'));
   const jd = path.join(p.dir, JOBDIR);
   const cfgF = path.join(jd, `minegeo-pc-${tag}.json`), res = path.join(jd, `minegeo-pc-${tag}-hasil.json`), scr = path.join(jd, 'minegeo_pc.py');
   await fsp.rm(res, { force: true });
-  cfg.result = res; cfg.tmpdir = jd;
+  cfg.result = res; cfg.tmpdir = jd; if (run) { cfg.prog = path.join(jd, `minegeo-pc-${tag}-proses.json`); await fsp.rm(cfg.prog, { force: true }); }
   await fsp.writeFile(cfgF, JSON.stringify(cfg), 'utf8');
-  await fsp.writeFile(scr, await fsp.readFile(path.join(__dirname, 'minegeo_pc.py')));
-  const code = await runOdmPython(jd, scr, cfgF, `awan-titik-${tag}.cmd`);
+  for (const f of ['minegeo_pc.py', 'minegeo_pcf.py']) await fsp.writeFile(path.join(jd, f), await fsp.readFile(path.join(__dirname, f)));
+  const t = run ? setInterval(() => { const q = UC.readJson(cfg.prog); if (q && (q.pct !== run.pct || q.msg !== run.step)) { run.pct = q.pct; run.step = q.msg; push(); } }, 700) : null;
+  let code; try { code = await runOdmPython(jd, scr, cfgF, `awan-titik-${tag}.cmd`); } finally { clearInterval(t); if (cfg.prog) await fsp.rm(cfg.prog, { force: true }).catch(() => { }); }
   const r = UC.readJson(res);
   if (!r) throw new Error(tx(`Skrip awan titik gagal (kode ${code}) — lihat Konsol`, `Point cloud script failed (code ${code}) — see the Console`));
   if (!r.ok) throw new Error((r.errors || []).join('; ') || `kode ${code}`);
@@ -873,20 +1000,26 @@ async function pcApply(id, o = {}) {
   const cur = pcRun.get(id); if (cur && cur.state === 'berjalan') throw new Error(tx('Awan titik sedang diproses', 'The point cloud is being processed'));
   const laz = path.join(p.dir, ...PC_LAZ.split('/')), bak = path.join(p.dir, ...PC_BAK.split('/'));
   if (!(await exists(laz))) throw new Error(tx('Awan titik LAZ ODM belum ada', 'The ODM LAZ point cloud does not exist yet'));
-  const ops = (o.ops || []).map(OC.pcOpClean).filter(x => x.sh.length);
-  if (ops.length && !(o.zone >= 1 && o.zone <= 60 && o.ref && isFinite(o.ref.lat) && isFinite(o.ref.lon))) throw new Error(tx('Titik acuan / zona UTM model belum diketahui', 'The model reference point / UTM zone is unknown'));
+  const ops = (o.ops || []).map(OC.pcOpClean).filter(OC.pcOpOk);
+  // hasil analisa ikut ditulis (kelas LAS) kecuali diminta mengembalikan awan titik asli
+  const view = await pcValidView(p, job), anal = !o.restore && view && view.anal ? view.anal : '';
+  if (ops.some(q => q.sh.some(h => h.k === 'obj' || h.k === 'hag')) && !anal) throw new Error(tx('Hasil analisa tidak berlaku lagi untuk awan titik ini — jalankan Analisa otomatis lagi', 'The analysis no longer matches this point cloud — run the automatic analysis again'));
+  const work = ops.length > 0 || !!anal, frame = work ? frameOf(job, o) : {};
   // LAZ sekarang bukan hasil suntingan kita (ODM memproses ulang penuh) → cadangan lama tidak berlaku
   const st0 = await pcState(id);
   if (st0.backup != null && job.pc && job.pc.applied && st0.n !== job.pc.applied.kept) { await fsp.rm(bak, { force: true }); log(`awan titik ${p.name}: LAZ baru dari ODM — cadangan lama diganti`); }
-  const st = { state: 'berjalan', msg: '', at: new Date().toISOString(), kind: ops.length ? 'edit' : 'restore' }; pcRun.set(id, st); push();
-  log(`awan titik ${p.name}: ${ops.length ? ops.length + ' operasi hapus / potong' : 'kembalikan asli'}`);
+  const st = { state: 'berjalan', msg: '', at: new Date().toISOString(), kind: work ? 'edit' : 'restore' }; pcRun.set(id, st); push();
+  log(`awan titik ${p.name}: ${work ? ops.length + ' operasi' + (anal ? ' + kelas hasil analisa' : '') : 'kembalikan asli'}`);
   try {
-    const r = await runPcPython(p, { mode: 'edit', laz, backup: bak, ops, zone: +o.zone, south: !!o.south, ref: o.ref }, 'sunting');
-    const pc = { ...(job.pc || {}), applied: ops.length ? { kept: r.kept, total: r.total, deleted: r.deleted, ops: ops.length, sig: OC.pcOpsSig(ops), at: new Date().toISOString() } : null, appliedRun: job.runs.length, demRun: null };
+    const r = await runPcPython(p, { mode: 'edit', laz, backup: bak, ops, anal: anal ? path.join(p.dir, JOBDIR) : null, ...frame }, 'sunting');
+    const pc = { ...(job.pc || {}), applied: work ? { kept: r.kept, total: r.total, deleted: r.deleted, ops: ops.length, sig: OC.pcOpsSig(ops) + (anal ? '#' + anal : ''), classes: r.classes || null, at: new Date().toISOString() } : null, appliedRun: job.runs.length, demRun: null };
+    // kembali ke asli: hasil analisa & titik tampilannya ikut dibuang (proyek ODM menampilkan PLY ODM lagi)
+    if (!work && pc.anal) { pc.anal = null; pc.view = null; for (const f of [PC_VIEW, ...PC_ANAL]) await fsp.rm(jobPath(p, f), { force: true }).catch(() => { }); }
     await patchJob(p, job, x => { x.pc = pc; });
-    if (!ops.length) await fsp.rm(bak, { force: true }).catch(() => { });
+    if (!work) await fsp.rm(bak, { force: true }).catch(() => { });
     st.state = 'selesai'; st.res = r;
     log(`awan titik ${p.name}: ${r.deleted || 0} dari ${r.total} titik dihapus (${r.sec} dtk)`);
+    if (!work && isCloud(job)) { st.state = 'selesai'; await pcView(id, {}).catch(e => log('titik tampilan: ' + errMsg(e))); }
     // awan titik di CRS hasil (minegeo-crs) ikut diperbarui
     if (job.post && (job.ref && job.ref.reproject)) runPost(id).catch(e => log('proyeksi ulang sesudah sunting: ' + errMsg(e)));
     return { ok: true, ...r };
@@ -1163,7 +1296,7 @@ function init(o = {}) {
   setTimeout(async () => {
     try {
       const l = await list();
-      for (const p of l) if (p.status === 'belumsiap') { log(`lanjutkan persiapan foto ${p.name}`); prepare(p.id, { autostart: false }); }
+      for (const p of l) if (p.status === 'belumsiap' && p.kind === 'awan') { log(`lanjutkan membuka awan titik ${p.name}`); cloudPrepare(p.id).catch(() => { }); } else if (p.status === 'belumsiap') { log(`lanjutkan persiapan foto ${p.name}`); prepare(p.id, { autostart: false }); }
       if (l.some(p => p.status === 'berjalan')) { log('job ODM yang masih berjalan disambung kembali: ' + l.filter(p => p.status === 'berjalan').map(p => p.name).join(', ')); ensurePoll(); }
     } catch (e) { log('init: ' + errMsg(e)); }
   }, 3000);
@@ -1192,7 +1325,11 @@ function init(o = {}) {
   H('pg:create', (_e, o) => createProject(o));
   H('pg:start', (_e, id, o) => startJob(id, o || {}));
   H('pg:cancel', (_e, id) => cancelJob(id));
-  H('pg:prepare', (_e, id) => { prepare(id, { autostart: false }); return { ok: true }; });
+  H('pg:cloud-create', (_e, o) => createCloud(o || {}));
+  H('pg:pc-view', (_e, id, o) => pcView(id, o || {}));
+  H('pg:pc-classify', (_e, id, o) => pcView(id, o || {}, true));
+  H('pg:pc-dem', (_e, id, o) => pcDem(id, o || {}));
+  H('pg:prepare', async (_e, id) => { if (isCloud(await readJob(proj(id)))) { cloudPrepare(id).catch(() => { }); return { ok: true }; } prepare(id, { autostart: false }); return { ok: true }; });
   H('pg:remove', (_e, id, del) => removeProject(id, !!del));
   H('pg:add-existing', async (e, dir) => { if (!dir) { const r = await dialog.showOpenDialog(BrowserWindow.fromWebContents(e.sender), { title: 'Pilih folder proyek (berisi minegeo-job)', properties: ['openDirectory'] }); if (r.canceled || !r.filePaths[0]) return { ok: false, canceled: true }; dir = r.filePaths[0]; } return addExisting(dir); });
   H('pg:log', async (_e, id) => { const p = projects.find(x => x.id === id); if (!p) return ''; const f = jobPath(p, OC.JOB_FILES.log); return (await exists(f)) ? f : ''; });

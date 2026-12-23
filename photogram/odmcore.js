@@ -659,6 +659,159 @@ function pcDelMask(P, ops) {
   }
   return del;
 }
+// ---------- operasi umum: bentuk layar, objek, kelas, warna, ketinggian, intensitas, bidang (rumus SAMA di minegeo_pc.py) ----------
+// D: { points (koordinat model), z (Z asli), cls, obj, hag (cm), int, colors } — bentuk tanpa datanya tidak memilih apa pun
+// bentuk: { m, poly } (layar) | { k: 'cls', c } | { k: 'obj', o } | { k: 'z' | 'hag' | 'int', a, b } | { k: 'rgb', c, tol } |
+//         { k: 'green', a } | { k: 'plane', p, n, a, b }; mode: add | sub | and (saring)
+function pcCritIn(D, sh, out) {
+  const P = D.points, n = Math.floor(P.length / 3);
+  if (!sh.k) return pcShapeIn(P, sh, out);
+  out = out || new Uint8Array(n);
+  const a = sh.a == null ? -Infinity : +sh.a, b = sh.b == null ? Infinity : +sh.b;
+  const rng = (V, f = 1) => { if (!V) { out.fill(0); return out; } for (let i = 0; i < n; i++) { const v = V[i] / f; out[i] = v >= a && v <= b ? 1 : 0; } return out; };
+  const inSet = (V, l) => { if (!V) { out.fill(0); return out; } const s = new Set((l || []).map(Number)); if (s.size === 1) { const [q] = s; for (let i = 0; i < n; i++) out[i] = V[i] === q ? 1 : 0; } else for (let i = 0; i < n; i++) out[i] = s.has(V[i]) ? 1 : 0; return out; };
+  if (sh.k === 'cls') return inSet(D.cls, sh.c);
+  if (sh.k === 'obj') return inSet(D.obj, sh.o);
+  if (sh.k === 'z') return rng(D.z);
+  if (sh.k === 'hag') return rng(D.hag, 100);
+  if (sh.k === 'int') return rng(D.int);
+  const C = D.colors;
+  if (sh.k === 'rgb' && C) { const [r, g, bl] = sh.c || [0, 0, 0], t = (+sh.tol || 0) ** 2; for (let i = 0; i < n; i++) out[i] = (C[3 * i] - r) ** 2 + (C[3 * i + 1] - g) ** 2 + (C[3 * i + 2] - bl) ** 2 <= t ? 1 : 0; return out; }
+  if (sh.k === 'green' && C) { const t = +sh.a || 0; for (let i = 0; i < n; i++) { const r = C[3 * i], g = C[3 * i + 1], bl = C[3 * i + 2]; out[i] = (2 * g - r - bl) / Math.max(1, r + g + bl) >= t && g >= 0.97 * r ? 1 : 0; } return out; }
+  if (sh.k === 'plane') { const [x, y, z] = sh.p, [u, v, w] = sh.n; for (let i = 0; i < n; i++) { const d = (P[3 * i] - x) * u + (P[3 * i + 1] - y) * v + (P[3 * i + 2] - z) * w; out[i] = d >= a && d <= b ? 1 : 0; } return out; }
+  out.fill(0); return out;
+}
+function pcSelect(D, shapes) {
+  const n = Math.floor(D.points.length / 3), sel = new Uint8Array(n), t = new Uint8Array(n);
+  for (const sh of shapes || []) {
+    pcCritIn(D, sh, t);
+    if (sh.mode === 'sub') { for (let i = 0; i < n; i++) if (t[i]) sel[i] = 0; }
+    else if (sh.mode === 'and') { for (let i = 0; i < n; i++) if (!t[i]) sel[i] = 0; }
+    else for (let i = 0; i < n; i++) if (t[i]) sel[i] = 1;
+  }
+  return sel;
+}
+// penipisan: satu titik per sel (vox: terdekat pusat voxel; min / max: terendah / tertinggi per kolom) — menandai yang dibuang
+function pcThin(P, cand, how, size, del) {
+  const n = Math.floor(P.length / 3), M = new Map();
+  const off = 2 ** 20;
+  for (let i = 0; i < n; i++) {
+    if (del[i] || (cand && !cand[i])) continue;
+    const x = P[3 * i] / size, y = P[3 * i + 1] / size, z = P[3 * i + 2] / size, cx = Math.floor(x), cy = Math.floor(y), cz = Math.floor(z);
+    // kunci: kolom 2 × 21 bit; tingkat Z sebagai Map bersarang agar tetap bilangan bulat tepat
+    const k = (cx + off) * 2 ** 21 + (cy + off), kz = how === 'vox' ? cz : 0;
+    const s = how === 'vox' ? (x - cx - 0.5) ** 2 + (y - cy - 0.5) ** 2 + (z - cz - 0.5) ** 2 : how === 'min' ? P[3 * i + 2] : -P[3 * i + 2];
+    let m = M.get(k); if (!m) M.set(k, m = new Map());
+    const e = m.get(kz);
+    if (!e) m.set(kz, [i, s]); else if (s < e[1]) { del[e[0]] = 1; e[0] = i; e[1] = s; } else del[i] = 1;
+  }
+}
+// operasi berurutan → { del, cls }; prev: hasil sebelumnya (dilanjutkan tanpa menghitung ulang dari awal)
+function pcEval(D, ops, prev) {
+  const n = Math.floor(D.points.length / 3);
+  const del = prev ? prev.del : new Uint8Array(n), cls = prev ? prev.cls : D.cls ? Uint8Array.from(D.cls) : null;
+  const B = { ...D, cls };
+  for (const op of ops || []) {
+    if (op.t === 'thin') { if (+op.s > 0) pcThin(D.points, op.sh && op.sh.length ? pcSelect(B, op.sh) : null, op.how || 'vox', +op.s, del); continue; }
+    const s = pcSelect(B, op.sh);
+    if (op.t === 'cls') { if (cls) for (let i = 0; i < n; i++) if (s[i] && !del[i]) cls[i] = op.to; }
+    else if (op.t === 'crop') { for (let i = 0; i < n; i++) if (!s[i]) del[i] = 1; }
+    else for (let i = 0; i < n; i++) if (s[i]) del[i] = 1;
+  }
+  return { del, cls };
+}
+// bentuk / operasi yang bergantung pada hasil analisa (tidak berlaku lagi bila analisa diulang)
+const pcOpNeedsAnal = (op) => op.t === 'cls' || (op.sh || []).some(s => s.k === 'cls' || s.k === 'obj' || s.k === 'hag');
+// bidang dari 3 titik: normal satuan menghadap ke atas; null bila segaris
+function planeOf3(a, b, c) {
+  const u = [b[0] - a[0], b[1] - a[1], b[2] - a[2]], v = [c[0] - a[0], c[1] - a[1], c[2] - a[2]];
+  let n = [u[1] * v[2] - u[2] * v[1], u[2] * v[0] - u[0] * v[2], u[0] * v[1] - u[1] * v[0]];
+  const L = Math.hypot(...n); if (!(L > 1e-6 * Math.max(1e-9, Math.hypot(...u) * Math.hypot(...v)))) return null;
+  const s = (n[2] < 0 || (n[2] === 0 && n[0] < 0) ? -1 : 1) / L; n = n.map(q => q * s);
+  return { p: a.slice(0, 3), n };
+}
+// kelas titik (kode LAS baku) yang dibuat Analisa otomatis: warna & urutan tampil
+const PC_CLASSES = [
+  { c: 2, name: 'Tanah', col: [176, 137, 104] },
+  { c: 6, name: 'Alat & bangunan', col: [250, 204, 21] },
+  { c: 5, name: 'Vegetasi', col: [34, 197, 94] },
+  { c: 7, name: 'Di bawah permukaan', col: [217, 70, 239] },
+  { c: 18, name: 'Jauh / melayang', col: [56, 189, 248] },
+  { c: 1, name: 'Belum pasti', col: [148, 163, 184] }
+];
+const PC_LAS = { 0: 'Belum diklasifikasi', 3: 'Vegetasi rendah', 4: 'Vegetasi sedang', 8: 'Titik kunci', 9: 'Air', 10: 'Rel', 11: 'Jalan', 12: 'Tumpang tindih', 13: 'Kawat pelindung', 14: 'Kawat penghantar', 15: 'Menara', 17: 'Jembatan' };
+function pcClassInfo(c) {
+  const k = PC_CLASSES.find(q => q.c === +c); if (k) return k;
+  const h = (c * 47) % 360, f = (n) => { const q = (n + h / 30) % 12; return Math.round(255 * (0.55 - 0.35 * Math.max(-1, Math.min(q - 3, 9 - q, 1)))); };
+  return { c: +c, name: PC_LAS[c] || '', col: [f(0), f(8), f(4)] };
+}
+const PC_PRESETS = {
+  tambang: { label: 'Tambang / bench terjal', slope: 0.15, win: 18, thr: 0.45, dist: 0.45, below: 0.6, hmax: 60 },
+  landai: { label: 'Landai', slope: 0.10, win: 24, thr: 0.30, dist: 0.35, below: 0.5, hmax: 50 },
+  vegetasi: { label: 'Vegetasi rapat', slope: 0.20, win: 40, thr: 0.35, dist: 0.40, below: 0.6, hmax: 60 }
+};
+// titik tampilan dari minegeo_pc.py write_view → D (lihat pcCritIn)
+function pcViewParse(u8, info) {
+  const n = info.n, h = info.has || {}, buf = u8.byteOffset % 4 ? u8.slice().buffer : u8.buffer; let o = u8.byteOffset % 4 ? 0 : u8.byteOffset;
+  const need = n * (12 + 4 + (h.obj ? 4 : 0) + (h.hag ? 2 : 0) + (h.int ? 2 : 0) + 1 + (h.rgb ? 3 : 0));
+  if (u8.byteLength !== need) throw new Error('Berkas titik tampilan tidak lengkap');
+  const D = { n, total: info.total };
+  D.points = new Float32Array(buf, o, 3 * n); o += 12 * n;
+  D.z = new Float32Array(buf, o, n); o += 4 * n;
+  D.obj = h.obj ? new Uint32Array(buf, o, n) : null; if (h.obj) o += 4 * n;
+  D.hag = h.hag ? new Int16Array(buf, o, n) : null; if (h.hag) o += 2 * n;
+  D.int = h.int ? new Uint16Array(buf, o, n) : null; if (h.int) o += 2 * n;
+  D.cls = new Uint8Array(buf, o, n); o += n;
+  D.colors = h.rgb ? new Uint8Array(buf, o, 3 * n) : null;
+  return D;
+}
+// perkiraan jumlah titik LAZ per kelas sesudah operasi: tiap kelas asal punya bobot sendiri (titik tampilan = contoh)
+function pcCounts(D, base, r) {
+  const n = D.n, shown = new Float64Array(256), out = {}; let del = 0, exact = true;
+  for (let i = 0; i < n; i++) shown[D.cls[i]]++;
+  const w = new Float64Array(256);
+  for (let c = 0; c < 256; c++) if (shown[c]) { w[c] = (base && base[c] || shown[c]) / shown[c]; }
+  for (let i = 0; i < n; i++) { const b = D.cls[i], q = w[b]; if (r && r.del && r.del[i]) { del += q; if (q !== 1) exact = false; continue; } const c = r && r.cls ? r.cls[i] : b; out[c] = (out[c] || 0) + q; if (c !== b && q !== 1) exact = false; }
+  for (const c in out) out[c] = Math.round(out[c]);
+  return { cls: out, del: Math.round(del), exact };
+}
+
+// ---------- header LAS / LAZ dari luar: jumlah titik, batas, format, sistem koordinat ----------
+const LAS_RGB = new Set([2, 3, 5, 7, 8, 10]);
+function lasInfo(u8) {
+  const dv = new DataView(u8.buffer, u8.byteOffset, u8.byteLength), S = (a, l) => { let s = ''; for (let i = a; i < a + l && i < u8.length; i++) { if (!u8[i]) break; s += String.fromCharCode(u8[i]); } return s; };
+  if (u8.length < 227 || S(0, 4) !== 'LASF') throw new Error('Bukan berkas LAS / LAZ');
+  const minor = u8[25], hs = dv.getUint16(94, true), off = dv.getUint32(96, true), nv = dv.getUint32(100, true), f = u8[104];
+  let n = dv.getUint32(107, true);
+  if (minor >= 4 && hs >= 375 && u8.length >= 255) { const q = Number(dv.getBigUint64(247, true)); if (q) n = q; }
+  const d = (o) => dv.getFloat64(o, true);
+  const r = { version: '1.' + minor, format: f & 0x3f, compressed: !!(f & 0xc0), n, rgb: LAS_RGB.has(f & 0x3f), box: [d(187), d(203), d(219), d(179), d(195), d(211)], software: S(58, 32).trim(), epsg: null, wkt: '' };
+  // VLR: WKT (2112) atau GeoKey GeoTIFF (34735)
+  let o = hs;
+  for (let i = 0; i < nv && o + 54 <= u8.length && o < off; i++) {
+    const user = S(o + 2, 16), id = dv.getUint16(o + 18, true), len = dv.getUint16(o + 20, true), b = o + 54;
+    if (user === 'LASF_Projection' && b + len <= u8.length) {
+      if (id === 2112) r.wkt = S(b, len);
+      else if (id === 34735) { const k = dv.getUint16(b + 6, true); for (let j = 0; j < k && b + 8 + 8 * j + 8 <= u8.length; j++) { const q = b + 8 + 8 * j; if (dv.getUint16(q, true) === 3072 && !dv.getUint16(q + 2, true)) { const e = dv.getUint16(q + 6, true); if (e && e < 32767) r.epsg = e; } } }
+    }
+    o = b + len;
+  }
+  if (!r.epsg && r.wkt) r.epsg = wktEpsg(r.wkt);
+  return r;
+}
+// EPSG sistem proyeksi dari WKT: kode otoritas PROJCS / PROJCRS, atau parameter UTM WGS84 (ODM menulis nama "unknown")
+function wktEpsg(w) {
+  const h = /^\s*COMPD/i.test(w) ? w.slice(w.search(/PROJC(S|RS)\[/i)) : w;
+  if (!/^\s*PROJC(S|RS)\[/i.test(h)) return null;
+  let depth = 0, end = h.length; for (let i = h.indexOf('['); i < h.length; i++) { if (h[i] === '[') depth++; else if (h[i] === ']' && !--depth) { end = i + 1; break; } }
+  const b = h.slice(0, end), m = /(?:AUTHORITY\["EPSG","(\d+)"\]|ID\["EPSG",(\d+)\])\s*\]$/i.exec(b);
+  if (m) return +(m[1] || m[2]);
+  const par = (k) => { const q = new RegExp(`PARAMETER\\["${k}",\\s*(-?[\\d.]+)`, 'i').exec(b); return q ? +q[1] : NaN; };
+  const cm = par('central_meridian'), k0 = par('scale_factor'), fe = par('false_easting'), fn = par('false_northing');
+  if (/WGS.?(19)?84/i.test(b) && k0 === 0.9996 && fe === 500000 && (fn === 0 || fn === 1e7) && Math.abs((cm + 183) / 6 - Math.round((cm + 183) / 6)) < 1e-9) return (fn ? 32700 : 32600) + Math.round((cm + 183) / 6);
+  return null;
+}
+
 // poligon laso disederhanakan (Douglas–Peucker, toleransi dinaikkan sampai ≤ maxN titik)
 function simplifyPoly(poly, maxN = 200, tol = 0.002) {
   let q = (poly || []).filter((p, i, a) => i === 0 || p[0] !== a[i - 1][0] || p[1] !== a[i - 1][1]);
@@ -688,15 +841,32 @@ function simplifyPoly(poly, maxN = 200, tol = 0.002) {
   while (r.length > maxN) { tol *= 1.6; r = ring(tol); }
   return r;
 }
+const PC_KINDS = new Set(['cls', 'obj', 'z', 'hag', 'int', 'rgb', 'green', 'plane']);
+// operasi berisi: penipisan boleh tanpa seleksi (seluruh awan titik)
+const pcOpOk = (o) => o.sh.length > 0 || o.t === 'thin';
 // rekaman operasi aman disimpan (angka dibulatkan, poligon disederhanakan)
 function pcOpClean(op) {
   const R = (v, d) => Math.round(v * 10 ** d) / 10 ** d;
   // z: 1 = poligon sudah disederhanakan (membersihkan dua kali tidak mengubah bentuk → tanda tangan tetap sama)
-  return { t: op.t === 'crop' ? 'crop' : 'del', sh: (op.sh || []).filter(s => s && Array.isArray(s.m) && s.m.length === 16 && s.poly && s.poly.length >= 3).map(s => ({ m: s.m.map(v => +v), poly: (s.z ? s.poly : simplifyPoly(s.poly)).map(p => [R(+p[0], 6), R(+p[1], 6)]), mode: s.mode === 'sub' ? 'sub' : 'add', z: 1 })).filter(s => s.poly.length >= 3) };
+  const t = ['crop', 'cls', 'thin'].includes(op.t) ? op.t : 'del';
+  const num = (v) => v == null || v === '' || !isFinite(+v) ? undefined : R(+v, 6);
+  const crit = (s) => {
+    const o = { k: s.k, mode: ['sub', 'and'].includes(s.mode) ? s.mode : 'add' };
+    if (s.k === 'cls' || s.k === 'rgb') o.c = (s.c || []).map(Number).filter(isFinite);
+    if (s.k === 'obj') o.o = (s.o || []).map(Number).filter(isFinite);
+    if (s.k === 'rgb') o.tol = num(s.tol) || 0;
+    if (s.k === 'plane') { o.p = (s.p || []).map(v => R(+v, 6)); o.n = (s.n || []).map(v => R(+v, 9)); if (o.p.length !== 3 || o.n.length !== 3 || ![...o.p, ...o.n].every(isFinite)) return null; }
+    if (['z', 'hag', 'int', 'green', 'plane'].includes(s.k)) { const a = num(s.a), b = num(s.b); if (a !== undefined) o.a = a; if (b !== undefined) o.b = b; if (a === undefined && b === undefined) return null; }
+    if ((o.c && !o.c.length) || (o.o && !o.o.length) || (s.k === 'rgb' && o.c.length !== 3)) return null;
+    return PC_KINDS.has(s.k) ? o : null;
+  };
+  const ext = t === 'cls' ? { to: Math.max(0, Math.min(255, Math.round(+op.to) || 0)) } : t === 'thin' ? { how: ['min', 'max'].includes(op.how) ? op.how : 'vox', s: Math.max(0.001, num(op.s) || 0.1) } : {};
+  if ((op.sh || []).some(s => s && s.k)) return { t, ...ext, sh: op.sh.map(s => !s ? null : s.k ? crit(s) : pcOpClean({ t: 'del', sh: [s] }).sh.map(q => (s.mode === 'and' ? { ...q, mode: 'and' } : q))[0]).filter(Boolean) };
+  return { t, ...ext, sh: (op.sh || []).filter(s => s && Array.isArray(s.m) && s.m.length === 16 && s.poly && s.poly.length >= 3).map(s => ({ m: s.m.map(v => +v), poly: (s.z ? s.poly : simplifyPoly(s.poly)).map(p => [R(+p[0], 6), R(+p[1], 6)]), mode: s.mode === 'sub' ? 'sub' : 'add', z: 1 })).filter(s => s.poly.length >= 3) };
 }
 // tanda tangan daftar operasi (FNV-1a atas JSON bersih) — untuk tahu apakah suntingan di layar sudah diterapkan ke LAZ
 function pcOpsSig(ops) {
-  const s = JSON.stringify((ops || []).map(pcOpClean).filter(o => o.sh.length));
+  const s = JSON.stringify((ops || []).map(pcOpClean).filter(pcOpOk));
   let h = 0x811c9dc5; for (let i = 0; i < s.length; i++) { h ^= s.charCodeAt(i); h = Math.imul(h, 0x01000193) >>> 0; }
   return s === '[]' ? '' : h.toString(16).padStart(8, '0') + ':' + s.length;
 }
@@ -930,7 +1100,7 @@ module.exports = {
   ODM_PKG, STAGES, PRESETS, QUALITY, safeName, buildArgs, batArg, shArg, JOB_FILES, jobScriptWin, jobScriptSh,
   createLogParser, progressOf, resolveStatus, lateStageFailure, LATE_FAIL_NOTE, STATUS_LABEL, parseExitCode, diagnose, OUTPUTS, findOutputs,
   parseSrsHeader, utmFromEpsg, parseGcp, summarizePhotos, hullArea, estimateNeeds, demToTin, demStep,
-  llaToEcef, ecefToLla, llaToEnu, enuToLla, rotVec, shotCenter, parseReconstruction, projectPoint, distortN, undistortN, pixelRay, triangulateRays, markerSolve, exifCamera, parsePlyHeader, plyPoints, pcShapeIn, pcSelMask, pcDelMask, simplifyPoly, pcOpClean, pcOpsSig,
+  llaToEcef, ecefToLla, llaToEnu, enuToLla, rotVec, shotCenter, parseReconstruction, projectPoint, distortN, undistortN, pixelRay, triangulateRays, markerSolve, exifCamera, parsePlyHeader, plyPoints, pcShapeIn, pcSelMask, pcDelMask, simplifyPoly, pcOpClean, pcOpsSig, pcOpOk, pcCritIn, pcSelect, pcThin, pcEval, pcOpNeedsAnal, planeOf3, PC_CLASSES, pcClassInfo, PC_PRESETS, pcViewParse, pcCounts, lasInfo, wktEpsg,
   imageQuality, rateQuality, QUALITY_MIN, photoFlags, parseGcpCoords, gcpFromList, writeGcp, gcpCheck, gcpCandidates,
   EXPORT_FORMATS, EXPORT_BASE, exportFormats, exportName, exportPlan
 };

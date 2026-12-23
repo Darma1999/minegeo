@@ -35,7 +35,7 @@ export class ModelView {
     this.svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg'); this.svg.setAttribute('class', 'ws-selsvg'); el.appendChild(this.svg);
     cv.addEventListener('pointerdown', (e) => {
       down = { x: e.clientX, y: e.clientY };
-      if (this.selTool && e.button === 0) {
+      if (this._area() && e.button === 0) {
         e.preventDefault(); cv.setPointerCapture(e.pointerId);
         this.selDrag = { pts: [this._ndc(e)], px: [[e.clientX, e.clientY]], mode: e.shiftKey ? 'add' : (e.ctrlKey || e.altKey || e.metaKey) ? 'sub' : 'new' };
       }
@@ -57,7 +57,9 @@ export class ModelView {
     cv.addEventListener('pointerup', endSel); cv.addEventListener('pointercancel', endSel);
     // klik: kamera terdekat (≤ 14 px) → pilih foto; selain itu titik di permukaan DSM / DTM atau awan titik → identifikasi
     cv.addEventListener('pointerup', (e) => {
-      if (this.selTool && e.button === 0) { down = null; return; }
+      if (this._area() && e.button === 0) { down = null; return; }
+      // alat klik: pilih objek / ambil titik pada awan rapat (seret kiri tetap memutar)
+      if (this.selTool && e.button === 0) { if (down && Math.hypot(e.clientX - down.x, e.clientY - down.y) < 4 && this.o.onPickPt) this.o.onPickPt(this.pickPoint(e, ['dense']), e); down = null; return; }
       if (down && Math.hypot(e.clientX - down.x, e.clientY - down.y) < 4) {
         const n = this.pick(e);
         if (n) { if (this.o.onPick) this.o.onPick(n, e); }
@@ -123,12 +125,13 @@ export class ModelView {
     if (!this.userMoved) this.fit();
     this.render();
   }
-  // alat seleksi: null | 'rect' | 'lasso' — kiri = pilih; kanan = putar (Ctrl + kanan = geser), roda = zoom
+  _area() { return this.selTool === 'rect' || this.selTool === 'lasso'; }
+  // alat klik: 'obj' (pilih objek) | 'pick' (ambil titik); alat seleksi: null | 'rect' | 'lasso' — kiri = pilih; kanan = putar (Ctrl + kanan = geser), roda = zoom
   setSelectTool(t) {
     this.selTool = t || null; this.selDrag = null; this._drawSel();
     const M = THREE.MOUSE;
-    this.controls.mouseButtons = t ? { LEFT: null, MIDDLE: M.DOLLY, RIGHT: M.ROTATE } : { LEFT: M.ROTATE, MIDDLE: M.DOLLY, RIGHT: M.PAN };
-    this.renderer.domElement.style.cursor = t ? 'crosshair' : '';
+    this.controls.mouseButtons = this._area() ? { LEFT: null, MIDDLE: M.DOLLY, RIGHT: M.ROTATE } : { LEFT: M.ROTATE, MIDDLE: M.DOLLY, RIGHT: M.PAN };
+    this.renderer.domElement.style.cursor = this._area() ? 'crosshair' : t ? 'pointer' : '';
   }
   // matriks proyeksi × tampilan kamera (16 angka kolom-utama) — dunia ENU → ruang klip
   viewProj() {
@@ -220,14 +223,14 @@ export class ModelView {
     return [(v.x + 1) / 2 * r.width, (1 - v.y) / 2 * r.height];
   }
   // titik 3D di bawah kursor: permukaan (segitiga) atau titik awan terdekat dari kamera → { p: [x,y,z], kind }
-  pickPoint(e) {
+  pickPoint(e, kinds = ['surf', 'dense', 'sparse']) {
     const r = this.renderer.domElement.getBoundingClientRect();
     const ndc = new THREE.Vector2((e.clientX - r.left) / r.width * 2 - 1, -((e.clientY - r.top) / r.height) * 2 + 1);
     const rc = new THREE.Raycaster(); rc.setFromCamera(ndc, this.camera);
     const dist = this.camera.position.distanceTo(this.controls.target);
     rc.params.Points.threshold = 5 * dist * 2 * Math.tan(this.camera.fov * Math.PI / 360) / Math.max(1, r.height);
     const objs = [];
-    for (const k of ['surf', 'dense', 'sparse']) if (this.show[k] !== false && this.groups[k].visible) objs.push(...this.groups[k].children);
+    for (const k of kinds) if (this.show[k] !== false && this.groups[k].visible) objs.push(...this.groups[k].children);
     if (!objs.length) return null;
     const hits = rc.intersectObjects(objs, false);
     if (!hits.length) return null;
@@ -237,7 +240,7 @@ export class ModelView {
     const near = hits.filter(h => h.object.isPoints && h.distance < h0.distance + Math.max(0.5, rc.params.Points.threshold * 4));
     near.sort((a, b) => a.distanceToRay - b.distanceToRay);
     const h = near[0] || h0, pa = h.object.geometry.attributes.position;
-    return { p: [pa.getX(h.index), pa.getY(h.index), pa.getZ(h.index)], kind: h.object.userData.kind || 'dense' };
+    return { p: [pa.getX(h.index), pa.getY(h.index), pa.getZ(h.index)], kind: h.object.userData.kind || 'dense', index: h.index };
   }
   // permukaan DSM / DTM (grid ENU): { pos: Float32Array, idx: Uint32Array, uv?, col? (Uint8 rgb), tex? (ImageBitmap) } | null
   setSurface(m, kind = 'dsm') {
