@@ -1,6 +1,6 @@
 # Laporan uji akurasi MineGeo
 
-Tanggal: 2026-12-22 • 979/979 uji lulus
+Tanggal: 2026-12-23 • 1007/1007 uji lulus
 
 Setiap uji membandingkan hasil MineGeo dengan nilai teoretis yang diketahui pasti (rumus geometri, bidang analitik, nilai referensi UTM). Koordinat uji memakai angka UTM besar (E 538.000, N 9.935.000) untuk memastikan tidak ada kehilangan presisi.
 
@@ -48,7 +48,7 @@ Setiap uji membandingkan hasil MineGeo dengan nilai teoretis yang diketahui past
 | Penyederhanaan 5 cm: vertex berkurang, bentuk menyimpang < 5 cm | benar 208 → 64 | benar 208 → 64 | 0.0e+0 | 0 | ✅ lulus |
 | Batas polygon: kontur tertutup terpotong jadi 1 busur di dalam batas | benar 1 | benar 1 | 0.0e+0 | 0 | ✅ lulus |
 | Panjang busur setengah lingkaran r 20 m | 62.8318530718 m | 62.8224029779 m | 9.5e-3 | 0.5 | ✅ lulus |
-| Kontur 500 rb segitiga, 99 level < 4 dtk (0.30 dtk) | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| Kontur 500 rb segitiga, 99 level < 4 dtk (0.40 dtk) | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
 
 ## 4. Volume (metode eksak segitiga TIN)
 
@@ -1276,15 +1276,15 @@ a.jpg 123.210000000 -0.907500000 312.5000 nan nan nan 0.027 0.060
 | Laso tertutup (titik akhir = awal) disederhanakan menjadi persegi 4 sudut, luas tetap | benar [[0,0],[0.2,0],[0.2,0.2],[0,0.2]] | benar [[0,0],[0.2,0],[0.2,0.2],[0,0.2]] | 0.0e+0 | 0 | ✅ lulus |
 | Operasi sunting dibersihkan dua kali tidak berubah; tanda tangan sama, kosong = "" | benar f6ef09ba:1491 | benar f6ef09ba:1491 | 0.0e+0 | 0 | ✅ lulus |
 | Operasi rusak (matriks bukan 16 angka / poligon < 3 titik) dibuang | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
-| LAS 1.2 format 3: minegeo_pc.py menghapus titik yang sama persis dengan rumus JS (789 dari 6000 dihapus) | benar {"ok":true,"errors":[],"total":6000,"deleted":789,"kept":5211,"sec":0.01} | benar {"ok":true,"errors":[],"total":6000,"deleted":789,"kept":5211,"sec":0.01} | 0.0e+0 | 0 | ✅ lulus |
+| LAS 1.2 format 3: minegeo_pc.py menghapus titik yang sama persis dengan rumus JS (789 dari 6000 dihapus) | benar {"ok":true,"errors":[],"total":6000,"deleted":789,"kept":5211,"classes":{"1":2123,"2":3088},"sec":0.01} | benar {"ok":true,"errors":[],"total":6000,"deleted":789,"kept":5211,"classes":{"1":2123,"2":3088},"sec":0.01} | 0.0e+0 | 0 | ✅ lulus |
 | … LAS 1.2: jumlah & batas header diperbarui, VLR dan isi rekaman (kelas, warna) utuh, cadangan asli tersimpan | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
-| … LAS 1.2: terapkan ulang dari cadangan asli; tanpa operasi = awan titik asli kembali (berkas identik) | benar [{"ok":true,"errors":[],"total":6000,"deleted":0,"kept":6000,"sec":0},{"ok":true,"errors":[],"total":6000,"deleted":0,"kept":6000,"restored":true,"sec":0}] | benar [{"ok":true,"errors":[],"total":6000,"deleted":0,"kept":6000,"sec":0},{"ok":true,"errors":[],"total":6000,"deleted":0,"kept":6000,"restored":true,"sec":0}] | 0.0e+0 | 0 | ✅ lulus |
-| LAS 1.4 format 7: minegeo_pc.py menghapus titik yang sama persis dengan rumus JS (789 dari 6000 dihapus) | benar {"ok":true,"errors":[],"total":6000,"deleted":789,"kept":5211,"sec":0.01} | benar {"ok":true,"errors":[],"total":6000,"deleted":789,"kept":5211,"sec":0.01} | 0.0e+0 | 0 | ✅ lulus |
+| … LAS 1.2: terapkan ulang dari cadangan asli; tanpa operasi = awan titik asli kembali (berkas identik) | benar [{"ok":true,"errors":[],"total":6000,"deleted":0,"kept":6000,"classes":{"1":2442,"2":3558},"sec":0},{"ok":true,"errors":[],"total":6000,"deleted":0,"kept":6000,"restored":true,"sec":0}] | benar [{"ok":true,"errors":[],"total":6000,"deleted":0,"kept":6000,"classes":{"1":2442,"2":3558},"sec":0},{"ok":true,"errors":[],"total":6000,"deleted":0,"kept":6000,"restored":true,"sec":0}] | 0.0e+0 | 0 | ✅ lulus |
+| LAS 1.4 format 7: minegeo_pc.py menghapus titik yang sama persis dengan rumus JS (789 dari 6000 dihapus) | benar {"ok":true,"errors":[],"total":6000,"deleted":789,"kept":5211,"classes":{"1":2123,"2":3088},"sec":0.01} | benar {"ok":true,"errors":[],"total":6000,"deleted":789,"kept":5211,"classes":{"1":2123,"2":3088},"sec":0.01} | 0.0e+0 | 0 | ✅ lulus |
 | … LAS 1.4: jumlah & batas header diperbarui, VLR + EVLR dan isi rekaman (kelas, warna) utuh, cadangan asli tersimpan | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
-| … LAS 1.4: terapkan ulang dari cadangan asli; tanpa operasi = awan titik asli kembali (berkas identik) | benar [{"ok":true,"errors":[],"total":6000,"deleted":0,"kept":6000,"sec":0},{"ok":true,"errors":[],"total":6000,"deleted":0,"kept":6000,"restored":true,"sec":0}] | benar [{"ok":true,"errors":[],"total":6000,"deleted":0,"kept":6000,"sec":0},{"ok":true,"errors":[],"total":6000,"deleted":0,"kept":6000,"restored":true,"sec":0}] | 0.0e+0 | 0 | ✅ lulus |
+| … LAS 1.4: terapkan ulang dari cadangan asli; tanpa operasi = awan titik asli kembali (berkas identik) | benar [{"ok":true,"errors":[],"total":6000,"deleted":0,"kept":6000,"classes":{"1":2442,"2":3558},"sec":0},{"ok":true,"errors":[],"total":6000,"deleted":0,"kept":6000,"restored":true,"sec":0}] | benar [{"ok":true,"errors":[],"total":6000,"deleted":0,"kept":6000,"classes":{"1":2442,"2":3558},"sec":0},{"ok":true,"errors":[],"total":6000,"deleted":0,"kept":6000,"restored":true,"sec":0}] | 0.0e+0 | 0 | ✅ lulus |
 | Penipisan grid 10 m, min: 942 titik = pembanding JS | benar {"ok":true,"errors":[],"total":6000,"n":942,"rgb":true,"classes":{"1":370,"2":572},"sec":0} | benar {"ok":true,"errors":[],"total":6000,"n":942,"rgb":true,"classes":{"1":370,"2":572},"sec":0} | 0.0e+0 | 0 | ✅ lulus |
 | Penipisan grid 10 m, max: 942 titik = pembanding JS | benar {"ok":true,"errors":[],"total":6000,"n":942,"rgb":true,"classes":{"1":367,"2":575},"sec":0} | benar {"ok":true,"errors":[],"total":6000,"n":942,"rgb":true,"classes":{"1":367,"2":575},"sec":0} | 0.0e+0 | 0 | ✅ lulus |
-| Penipisan grid 7.5 m, mean: 1608 titik = pembanding JS | benar {"ok":true,"errors":[],"total":6000,"n":1608,"rgb":true,"classes":{"1":655,"2":953},"sec":0} | benar {"ok":true,"errors":[],"total":6000,"n":1608,"rgb":true,"classes":{"1":655,"2":953},"sec":0} | 0.0e+0 | 0 | ✅ lulus |
+| Penipisan grid 7.5 m, mean: 1608 titik = pembanding JS | benar {"ok":true,"errors":[],"total":6000,"n":1608,"rgb":true,"classes":{"1":655,"2":953},"sec":0.01} | benar {"ok":true,"errors":[],"total":6000,"n":1608,"rgb":true,"classes":{"1":655,"2":953},"sec":0.01} | 0.0e+0 | 0 | ✅ lulus |
 | Penipisan grid 10 m, center, tanah saja: 911 titik = pembanding JS | benar {"ok":true,"errors":[],"total":6000,"n":911,"rgb":true,"classes":{"2":911},"sec":0} | benar {"ok":true,"errors":[],"total":6000,"n":911,"rgb":true,"classes":{"2":911},"sec":0} | 0.0e+0 | 0 | ✅ lulus |
 | Ekspor STR Surpac: string titik (nomor string = kelas LAS, Y X Z), terbaca lagi oleh pembaca STR MineGeo | benar 942 / 942 | benar 942 / 942 | 0.0e+0 | 0 | ✅ lulus |
 | Batas jumlah titik untuk jendela utama: ditolak bila lebih (tanpa berkas) | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
@@ -1302,3 +1302,36 @@ a.jpg 123.210000000 -0.907500000 312.5000 nan nan nan 0.027 0.060
 | Seleksi 60.000 objek: semua objek ditemukan | 60000  | 60000  | 0.0e+0 | 0 | ✅ lulus |
 | Objek yang sudah tidak ada dibuang dari seleksi | 60000  | 60000  | 0.0e+0 | 0 | ✅ lulus |
 | Seleksi 60.000 objek tanpa penelusuran kuadratik (< 3 dtk) | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+
+## 64. Filter awan titik ala RiSCAN: analisa otomatis (tanah / alat / vegetasi / noise), pilih objek, filter manual, awan titik dari luar, DSM/DTM
+
+| Uji | Nilai seharusnya | Hasil MineGeo | Deviasi | Toleransi | Status |
+|---|---|---|---|---|---|
+| Pilih per kelas, objek, ketinggian, tinggi di atas tanah, intensitas | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| Pilih per warna (jarak RGB), kehijauan (alat kuning tidak ikut), bidang (jarak bertanda) | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| Gabungan pilihan: tambah, kurangi, saring (irisan) | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| Operasi berurutan: kelas yang diubah dipakai operasi berikutnya | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| Hasil operasi dilanjutkan dari hasil sebelumnya = dihitung dari awal | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| Penipisan: oktree menyimpan titik terdekat pusat voxel; terendah per sel menyimpan Z minimum | benar 0,0,1,0 | 1,1,0,0 | benar 0,0,1,0 | 1,1,0,0 | 0.0e+0 | 0 | ✅ lulus |
+| Operasi baru dibersihkan dua kali tidak berubah; operasi rusak dibuang | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| Bidang dari 3 titik: normal satuan ke atas; segaris ditolak | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| WKT LAS → EPSG: UTM tanpa kode (gaya ODM), kode otoritas, gabungan dengan tinggi, geografis = tidak ada | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| Header LAS dari luar: jumlah titik, batas, warna, EPSG dari GeoKey | benar {"n":751315,"e":32650,"b":[541920,243316.5,55.2,542892.6,244693.4,215.2]} | benar {"n":751315,"e":32650,"b":[541920,243316.5,55.2,542892.6,244693.4,215.2]} | 0.0e+0 | 0 | ✅ lulus |
+| Buka awan titik dari luar: semua titik tersalin, berkas asli tidak berubah | benar {"ok":true,"errors":[],"n":751315,"total":751315,"has":{"obj":false,"hag":false,"int":true,"rgb":true},"classes":{"0":751315},"box":[541919.987,243316.501,55.181,542892.584,244693.387,215.233],"intRan | benar {"ok":true,"errors":[],"n":751315,"total":751315,"has":{"obj":false,"hag":false,"int":true,"rgb":true},"classes":{"0":751315},"box":[541919.987,243316.501,55.181,542892.584,244693.387,215.233],"intRan | 0.0e+0 | 0 | ✅ lulus |
+| Analisa otomatis, 30 titik/m²: tanah benar (pit, bench, stockpile, tanggul) ≥ 99 % | benar 99.98 % | benar 99.98 % | 0.0e+0 | 0 | ✅ lulus |
+| … vegetasi benar ≥ 95 %, alat & bangunan ≥ 95 % (kaki alat tidak tertinggal di tanah) | benar vegetasi 99.2 % · alat 99.6 % | benar vegetasi 99.2 % · alat 99.6 % | 0.0e+0 | 0 | ✅ lulus |
+| … titik melayang / jauh ≥ 99 %, di bawah permukaan ≥ 90 % | benar melayang 100.0 % · bawah 100.0 % | benar melayang 100.0 % · bawah 100.0 % | 0.0e+0 | 0 | ✅ lulus |
+| … yang bukan tanah tetapi masuk kelas tanah ≤ 1 % dari titik tanah | benar {"0":665556,"1":85,"2":508} | benar {"0":665556,"1":85,"2":508} | 0.0e+0 | 0 | ✅ lulus |
+| Klik objek: semua titik objek itu tersambung, tanah ikut ≤ 3 % | benar 7102 titik, 0 tanah | benar 7102 titik, 0 tanah | 0.0e+0 | 0 | ✅ lulus |
+| 6 jenis operasi: LAZ hasil Python = tampilan JS (101486 dari 751315 dihapus, kelas ikut tertulis) | benar python 101486, js 101486, beda 0  | benar python 101486, js 101486, beda 0  | 0.0e+0 | 0 | ✅ lulus |
+| Jumlah titik per kelas di panel = isi LAZ | benar [{"2":631450,"5":2,"6":18377},{"2":631450,"5":2,"6":18377}] | benar [{"2":631450,"5":2,"6":18377},{"2":631450,"5":2,"6":18377}] | 0.0e+0 | 0 | ✅ lulus |
+| Titik tampilan dijarangkan: kelas kecil (melayang) tetap utuh, jumlah per kelas tetap jumlah LAZ | benar 59999 titik | benar 59999 titik | 0.0e+0 | 0 | ✅ lulus |
+| GeoTIFF DTM: EPSG, nodata, ukuran piksel & area terisi | benar 322×262, terisi 98.6 % | benar 322×262, terisi 98.6 % | 0.0e+0 | 0 | ✅ lulus |
+| DTM dari kelas tanah vs permukaan sebenarnya: rata-rata beda (termasuk bekas alat & pohon) | 0 m | 0.000503796867643 m | 5.0e-4 | 0.03 | ✅ lulus |
+| … median |beda| | 0 m | 0.00642008362502 m | 6.4e-3 | 0.05 | ✅ lulus |
+| … 95 % piksel | 0 m | 0.0784044053061 m | 7.8e-2 | 0.15 | ✅ lulus |
+| DSM memuat alat & pohon tetapi tidak titik melayang / jauh | benar tertinggi di atas DTM 8.8 m | benar tertinggi di atas DTM 8.8 m | 0.0e+0 | 0 | ✅ lulus |
+| Kembalikan asli: berkas identik dengan awan titik yang dibuka | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| Buka dengan penipisan 0,5 m: jumlah titik berkurang, satu titik per voxel | benar 120579 dari 751315 | benar 120579 dari 751315 | 0.0e+0 | 0 | ✅ lulus |
+| Mobil di atas rumput → alat; semak kering bundar seukuran sama tidak ikut menjadi alat; tanah tetap tanah | benar mobil 100.0 %, semak 0.0 %, tanah 100.0 % | benar mobil 100.0 %, semak 0.0 %, tanah 100.0 % | 0.0e+0 | 0 | ✅ lulus |
+| Menghapus seluruh titik ditolak, LAZ tidak berubah | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
