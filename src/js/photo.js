@@ -221,7 +221,7 @@ async function openCloud() {
   const det = I.epsg ? 'EPSG:' + I.epsg : '', known = det && CR.CATALOG.some(c => c.code === det), cur0 = det || st.crs || '';
   const opt = (v, l) => `<option value="${esc(v)}" ${v === cur0 ? 'selected' : ''}>${esc(l)}</option>`;
   const groups = [...new Set(CR.CATALOG.filter(c => !c.geographic && c.group !== 'Geografis').map(c => c.group))];
-  const heavy = I.n * 130 > D.ramGB * 1e9 * 0.9;
+  const heavy = I.n * 220 > D.ramGB * 1e9 * 0.9;
   const body = document.createElement('div'); body.className = 'pr-dlg';
   body.innerHTML = `<p class="small" style="margin:0"><b data-noi18n>${esc(file.split(/[\\/]/).pop())}</b><br><span class="muted">${esc(tr('{n} titik · {w} × {h} m · Z {a} – {b} · format {f}', { n: nf(I.n), w: nf(I.box[3] - I.box[0]), h: nf(I.box[4] - I.box[1]), a: nf(I.box[2], 1), b: nf(I.box[5], 1), f: I.format }))}${I.rgb ? ' · ' + esc(tr('berwarna')) : ' · ' + esc(tr('tanpa warna'))}</span></p>
     <label class="pr-row"><span>${esc(tr('Nama proyek'))}</span><div><input data-k="name" value="${esc(OC.safeName(file.split(/[\\/]/).pop().replace(/\.[^.]+$/, '')))}" data-noi18n></div></label>
