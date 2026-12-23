@@ -639,9 +639,14 @@ export function createWorkspace(host, ctx) {
     let r = null;
     try { r = await fn(); if (!r || r.ok === false) throw new Error((r && r.error) || 'gagal'); }
     catch (e) { r = null; toast(tr('Pengolahan awan titik gagal') + ': ' + trS(String(e.message || e)), 'error'); }
-    W.pc.busy = '';
-    if (!W.closed) { await pcLoadState(); await loadArtifacts(false); while (W.denseLoading) await new Promise(q => setTimeout(q, 60)); if (r && W.files.dense && !W.dense) await loadDense(); renderPcBar(); }
+    await pcReload(!!r);
     return r || false;
+  }
+  // muat ulang status + titik tampilan; panel tetap 'sibuk' sampai titiknya siap (tombol tidak boleh aktif saat W.dense masih kosong)
+  async function pcReload(need) {
+    try { if (!W.closed) { await pcLoadState(); await loadArtifacts(false); while (W.denseLoading) await new Promise(q => setTimeout(q, 60)); if (need && W.files.dense && !W.dense) await loadDense(); } }
+    catch (e) { console.warn('awan titik', e); }
+    W.pc.busy = ''; if (!W.closed) renderPcBar();
   }
   async function pcAnalyze() {
     const st = W.pc.st || {}; if (!st.laz) { toast(tr('Awan titik LAZ belum ada'), 'warn'); return false; }
@@ -735,7 +740,7 @@ export function createWorkspace(host, ctx) {
       else if (!r.deleted) toast(tr('Kelas titik ditulis ke awan titik LAZ. Bangun ulang DSM/DTM agar DTM memakai kelas tanah yang baru.'), 'ok');
       else toast(tr('{d} dari {n} titik dihapus dari awan titik LAZ. Bangun ulang DSM/DTM agar permukaan ikut bersih.', { d: nf(r.deleted), n: nf(r.total) }), 'ok');
     } catch (e) { toast(tr('Sunting awan titik gagal') + ': ' + (e.message || e), 'error'); }
-    W.pc.busy = ''; await pcLoadState(); loadArtifacts(false);
+    await pcReload(false);
   }
   async function pcRebuildDem() {
     const st = W.pc.st;
