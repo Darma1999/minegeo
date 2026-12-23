@@ -768,9 +768,11 @@ try {
       // filter ala RiSCAN dengan Python / scipy / PDAL bawaan ODM: analisa proyek foto, lalu LAZ yang sama dibuka sebagai awan titik dari luar
       const cr = await pw.evaluate(() => { const d = window.__pg.ws.debug(); return d.pc && d.pc.st; });
       await pw.evaluate(() => { window.__pg.ws.pcSetOn(true); window.__pg.ws.pcSet({ tab: 'auto', auto: { preset: 'landai' } }); });
+      // panel: titik yang masih ditandai hapus tidak masuk hitungan kelas (cA.del)
+      const sumV = (o) => Object.values(o || {}).reduce((x, y) => x + y, 0);
       const t2 = Date.now(), an = await pw.evaluate(() => window.__pg.ws.pcAnalyze());
       const cA = await pw.evaluate(() => window.__pg.ws.pcCounts());
-      ok('ODM asli: Analisa otomatis pada foto sungguhan — semua titik mendapat kelas, tanah ditemukan', an && an.ok && an.total === n0 && cA && cA.cls[2] > 0.05 * n0 && Object.values(cA.cls).reduce((x, y) => x + y, 0) > 0.99 * n0, `${JSON.stringify(cA && cA.cls)} · ${((Date.now() - t2) / 1000).toFixed(0)} dtk · ${JSON.stringify(an && an.info && an.info.objects)} ${cr && cr.run && cr.run.msg || ''}`);
+      ok('ODM asli: Analisa otomatis pada foto sungguhan — semua titik mendapat kelas, tanah ditemukan', an && an.ok && an.total === n0 && sumV(an.info.classes) === n0 && an.info.classes[2] > 0.05 * n0 && cA && Math.abs(sumV(cA.cls) + cA.del - n0) < 0.001 * n0, `${n0} titik · ${JSON.stringify(an && an.info && an.info.classes)} · panel ${JSON.stringify(cA)} · ${((Date.now() - t2) / 1000).toFixed(0)} dtk · ${JSON.stringify(an && an.info && an.info.objects)} ${cr && cr.run && cr.run.msg || ''}`);
       await pw.screenshot({ path: path.join(OUT, 'odm-asli-analisa.png') });
       const src2 = path.join(T, 'awan dari luar.laz'); fs.copyFileSync(lazF, src2);
       const cc = await pgCall(`window.mg.pg.cloudCreate(${JSON.stringify({ name: 'Awan_Luar', root: RESULTS_ROOT, file: src2, crs: '', step: 0.2 })})`);
