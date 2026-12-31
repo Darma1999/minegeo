@@ -11,13 +11,12 @@ const nf = (v, d = 0) => (+v).toLocaleString(numLoc(), { maximumFractionDigits: 
 const fmtB = (n) => n == null ? '' : n >= 1e9 ? nf(n / 1e9, 2) + ' GB' : n >= 1e6 ? nf(n / 1e6, 1) + ' MB' : nf(n / 1e3, 0) + ' KB';
 const load = () => { try { return JSON.parse(localStorage.getItem(LS)) || {}; } catch { return {}; } };
 
-// hasil yang ada per jenis: { kind, conv, orig }
+// hasil yang ada per jenis: { kind, conv, orig, cut (ada versi potong), cutOut }
 export function exportKinds(outputs) {
   const out = [];
   for (const k of Object.keys(OC.EXPORT_BASE)) {
-    const conv = outputs.find(x => x.kind === k && x.converted);
-    const orig = outputs.find(x => x.kind === k + '-odm') || outputs.find(x => x.kind === k && !x.converted);
-    if (conv || orig) out.push({ kind: k, conv, orig });
+    const L = outputs.filter(x => (x.base || x.kind.replace(/-odm$/, '')) === k && !x.cut), conv = L.find(x => x.converted), orig = L.find(x => !x.converted), cutOut = OC.pickOutput(outputs, k, { cut: true });
+    if (conv || orig) out.push({ kind: k, conv, orig, cut: !!cutOut, cutOut });
   }
   return out;
 }
@@ -40,8 +39,11 @@ export async function openExportDialog({ pg, p }) {
     const srcSel = k.conv && k.orig
       ? `<select data-k="src"><option value="conv" ${s.src === 'odm' ? '' : 'selected'}>${esc(convTxt)}</option>${opt('odm', 'Asli ODM (WGS84 UTM)', s.src === 'odm' ? 'odm' : '')}</select>`
       : `<span class="muted small">${esc(k.conv ? convTxt : tr('Asli ODM (WGS84 UTM)'))}</span>`;
-    const size = (k.conv || k.orig).size;
-    return `<tr data-kind="${k.kind}"><td><label class="pr-ck"><input type="checkbox" data-k="on" ${on ? 'checked' : ''}> ${esc(tr(KIND_LABEL[k.kind]))}</label><div class="muted small">${esc(fmtB(size))}</div></td>
+    // versi: utuh / potong / keduanya (bila sudah dipotong di tab Ortho); bawaan = versi potong
+    const ver = ['full', 'cut', 'both'].includes(s.ver) ? s.ver : 'cut';
+    const verSel = k.cut ? `<select data-k="ver">${opt('full', 'Utuh', ver)}${opt('cut', 'Terpotong', ver)}${opt('both', 'Keduanya (2 berkas)', ver)}</select>` : `<span class="muted small">${k.kind === 'report' ? '—' : esc(tr('Utuh'))}</span>`;
+    return `<tr data-kind="${k.kind}"><td><label class="pr-ck"><input type="checkbox" data-k="on" ${on ? 'checked' : ''}> ${esc(tr(KIND_LABEL[k.kind]))}</label><div class="muted small pe-size"></div></td>
+      <td>${verSel}</td>
       <td>${srcSel}</td>
       <td><select data-k="fmt">${fmts.map(f => opt(f.fmt, f.label, s.fmt && fmts.some(x => x.fmt === s.fmt) ? s.fmt : fmts[0].fmt)).join('')}</select></td>
       <td class="muted small pe-name" data-noi18n></td></tr>`;
@@ -49,7 +51,7 @@ export async function openExportDialog({ pg, p }) {
   body.innerHTML = `
     <div class="pr-row"><span>${esc(tr('Folder tujuan'))}</span><div class="pe-dir"><input data-k="dir" readonly value="${esc(dir)}" data-noi18n><button type="button" class="btn sm" data-a="dir">${esc(tr('Pilih folder…'))}</button></div></div>
     <label class="pr-row"><span>${esc(tr('Awalan nama berkas'))}</span><input data-k="prefix" value="${esc(st.prefixSame === false && st.prefix ? st.prefix : p.name)}" data-noi18n></label>
-    <table class="pg-out pe-tab"><thead><tr><th>${esc(tr('Hasil'))}</th><th>${esc(tr('Sumber'))}</th><th>${esc(tr('Format'))}</th><th>${esc(tr('Nama berkas'))}</th></tr></thead><tbody>${rows}</tbody></table>
+    <table class="pg-out pe-tab"><thead><tr><th>${esc(tr('Hasil'))}</th><th>${esc(tr('Versi'))}</th><th>${esc(tr('Sumber'))}</th><th>${esc(tr('Format'))}</th><th>${esc(tr('Nama berkas'))}</th></tr></thead><tbody>${rows}</tbody></table>
     <label class="pr-ck"><input type="checkbox" data-k="side" ${st.side ? 'checked' : ''}> ${esc(tr('World file (.tfw) + .prj untuk GeoTIFF (untuk perangkat lunak lama / CAD)'))}</label>
     <label class="pr-row"><span>${esc(tr('Jarak titik DEM (m)'))}</span><div><input data-k="step" value="${st.step ?? 0}" style="width:80px"> <span class="muted small">${esc(tr('untuk ASCII Grid / XYZ / CSV; 0 = setiap piksel'))}</span></div></label>
     <label class="pr-row" data-n="pcrow"><span>${esc(tr('Awan titik STR: jarak titik (m)'))}</span><div><input data-k="pcstep" value="${st.pcStep ?? 1}" style="width:80px"> <select data-k="pcagg">${[['min', 'Titik terendah per sel'], ['max', 'Titik tertinggi per sel'], ['mean', 'Rata-rata per sel'], ['center', 'Terdekat ke pusat sel']].map(([v, l]) => opt(v, l, st.pcAgg || 'min')).join('')}</select> <select data-k="pccls">${[['all', 'Semua kelas'], ['ground', 'Tanah saja (kelas 2)'], ['nonground', 'Selain tanah']].map(([v, l]) => opt(v, l, st.pcCls || 'all')).join('')}</select></div></label>
@@ -63,8 +65,9 @@ export async function openExportDialog({ pg, p }) {
       const kind = tr_.dataset.kind, on = tr_.querySelector('[data-k="on"]').checked;
       const src = tr_.querySelector('[data-k="src"]') ? tr_.querySelector('[data-k="src"]').value : '';
       const fmt = tr_.querySelector('[data-k="fmt"]').value;
-      selNow[kind] = { on, src, fmt };
-      if (on) items.push({ kind, src: src || 'conv', fmt });
+      const vs = tr_.querySelector('[data-k="ver"]'), ver = vs ? vs.value : (sel[kind] || {}).ver;      // pilihan versi diingat walau proyek ini belum dipotong
+      selNow[kind] = { on, src, fmt, ver };
+      if (on) for (const cut of !vs || ver === 'full' ? [false] : ver === 'cut' ? [true] : [false, true]) items.push({ kind, src: src || 'conv', fmt, cut });
     }
     return { dir, prefix: q('[data-k="prefix"]').value.trim() || p.name, items, side: q('[data-k="side"]').checked, demStep: Math.max(0, +String(q('[data-k="step"]').value).replace(',', '.') || 0), pcStep: Math.max(0, +String(q('[data-k="pcstep"]').value).replace(',', '.') || 0), pcAgg: q('[data-k="pcagg"]').value, pcCls: q('[data-k="pccls"]').value, info: q('[data-k="info"]').checked, sel: selNow };
   };
@@ -73,7 +76,10 @@ export async function openExportDialog({ pg, p }) {
     const pre = OC.exportName(o.prefix);
     for (const tr_ of body.querySelectorAll('tr[data-kind]')) {
       const s = o.sel[tr_.dataset.kind], f = OC.exportFormats(tr_.dataset.kind).find(x => x.fmt === s.fmt);
-      tr_.querySelector('.pe-name').textContent = s.on ? `${pre}_${OC.EXPORT_BASE[tr_.dataset.kind]}${f ? f.ext : ''}${f && f.op === 'dir' ? '/' : ''}` : '';
+      const its = o.items.filter(x => x.kind === tr_.dataset.kind), nm = (cut) => `${pre}_${OC.EXPORT_BASE[tr_.dataset.kind]}${cut ? OC.CUT_SUFFIX : ''}${f ? f.ext : ''}${f && f.op === 'dir' ? '/' : ''}`;
+      tr_.querySelector('.pe-name').innerHTML = its.map(x => `<div>${esc(nm(x.cut))}</div>`).join('');
+      const vs = tr_.querySelector('[data-k="ver"]'), sz = (cut) => (OC.pickOutput(p.outputs, tr_.dataset.kind, { cut, src: s.src }) || {}).size;
+      tr_.querySelector('.pe-size').textContent = (!vs || vs.value === 'full' ? [false] : vs.value === 'cut' ? [true] : [false, true]).map(c => fmtB(sz(c))).join(' + ');
       tr_.classList.toggle('pe-off', !s.on);
     }
     q('[data-n="pcrow"]').style.display = o.items.some(x => x.kind === 'laz' && x.fmt === 'str') ? '' : 'none';

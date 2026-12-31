@@ -1,11 +1,11 @@
 # -*- coding: utf-8 -*-
-# MineGeo — potong ortofoto ODM (persegi / poligon) dengan Python bawaan ODM (GDAL, numpy).
-# Piksel tidak disampel ulang: kisi, resolusi dan warna persis sama dengan aslinya; di luar batas menjadi transparan
-# dan bidang gambar dikecilkan ke kotak batas. Dikerjakan per baris petak supaya RAM tetap kecil untuk ortofoto besar.
-# Ortofoto utuh disimpan sekali sebagai cadangan; potongan selalu dibuat dari cadangan itu, jadi batas bisa diperluas lagi.
+# MineGeo — versi potong hasil ODM (ortofoto, DSM, DTM, awan titik) menurut batas persegi / poligon, dengan Python bawaan ODM.
+# Berkas asli ODM hanya DIBACA: hasil potongan ditulis sebagai berkas terpisah (folder minegeo-potong), jadi versi utuh dan
+# versi potong sama-sama tersedia. Piksel tidak disampel ulang: kisi, resolusi dan nilainya persis sama dengan aslinya; di luar
+# batas menjadi transparan / nodata dan bidang gambar dikecilkan ke kotak batas. Raster dikerjakan per baris petak (RAM kecil).
 # Argumen: berkas konfigurasi JSON (ditulis MineGeo, photogram.js cropApply):
-# { mode: crop|restore, ortho, backup, useBackup, info, shapes: [{ m: in|out, r: [[x, y], …] }], sig,
-#   post: { dst, def, label } | null, result, prog }
+# { items: [{ kind: ortho|dsm|dtm|laz, src, dst }], shapes: [{ m: in|out, r: [[x, y], …] }], result, prog, tmpdir }
+# Hasil: { ok, items: { kind: { w, h, fullW, fullH, area, … | n, total } }, errors: ['kind: pesan'] }
 import sys, os, json, math, time, traceback
 
 T0 = time.time()
@@ -55,7 +55,7 @@ def window(shapes, gt, W, H):
     x0, x1 = max(0, math.floor(min(c) + 1e-6)), min(W, math.ceil(max(c) - 1e-6))
     y0, y1 = max(0, math.floor(min(w) + 1e-6)), min(H, math.ceil(max(w) - 1e-6))
     if x1 <= x0 or y1 <= y0:
-        raise RuntimeError('batas potong tidak mengenai ortofoto')
+        raise RuntimeError('batas potong tidak mengenai data')
     return x0, y0, x1, y1
 
 class Mask:
@@ -95,17 +95,19 @@ class Mask:
             self.gdal.RasterizeLayer(d, [1], self.ly['out'], burn_values=[0])
         return d.GetRasterBand(1).ReadAsArray().astype(bool)
 
-def crop(src, dst, shapes, cfg, gdal, ogr, osr, np):
+def crop(src, dst, shapes, step_cb, dem, gdal, ogr, osr, np):
     ds = gdal.Open(src)
     W, H, nb = ds.RasterXSize, ds.RasterYSize, ds.RasterCount
     gt, wkt = ds.GetGeoTransform(), ds.GetProjection()
     if gt[2] or gt[4]:
-        raise RuntimeError('ortofoto terputar — tidak bisa dipotong')
+        raise RuntimeError('raster terputar — tidak bisa dipotong')
     b1, last = ds.GetRasterBand(1), ds.GetRasterBand(nb)
     dt = b1.DataType
     alpha = nb > 1 and last.GetColorInterpretation() == gdal.GCI_AlphaBand
     addA = not alpha and nb == 3 and dt == gdal.GDT_Byte   # RGB tanpa alfa → ditambah alfa
     nodata = b1.GetNoDataValue()
+    if dem and nodata is None:
+        nodata = -9999.0
     fill = 0 if (alpha or addA or nodata is None) else nodata
     x0, y0, x1, y1 = window(shapes, gt, W, H)
     w, h, no = x1 - x0, y1 - y0, nb + (1 if addA else 0)
@@ -150,16 +152,71 @@ def crop(src, dst, shapes, cfg, gdal, ogr, osr, np):
             out.GetRasterBand(b + 1).WriteArray(a[b], 0, r)
         if addA:
             out.GetRasterBand(nb + 1).WriteArray((m * 255).astype('uint8'), 0, r)
-        progress(cfg, 5 + 75 * (r + n) / h, 'potong')
+        step_cb((r + n) / h)
     if kept == 0:
-        raise RuntimeError('batas potong tidak menyisakan ortofoto sama sekali')
+        raise RuntimeError('batas potong tidak menyisakan data sama sekali')
     if b1.GetOverviewCount():
         out.FlushCache()
         lv = [2 ** (k + 1) for k in range(b1.GetOverviewCount()) if max(w, h) / 2 ** (k + 1) >= 64]
         if lv:
-            out.BuildOverviews('AVERAGE', lv)
+            out.BuildOverviews('NEAREST' if dem else 'AVERAGE', lv)
     out = None
     return {'w': w, 'h': h, 'fullW': W, 'fullH': H, 'x0': x0, 'y0': y0, 'kept': kept, 'area': kept * abs(gt[1] * gt[5])}
+
+def in_ring(x, y, r, np):
+    # aturan genap-ganjil, sama dengan odmcore.js cropKeeps
+    m = np.zeros(x.shape[0], dtype=bool)
+    n = len(r)
+    for i in range(n):
+        (xi, yi), (xj, yj) = r[i], r[i - 1]
+        if yi == yj:
+            continue
+        k = np.nonzero((yi > y) != (yj > y))[0]
+        if k.size:
+            m[k] ^= x[k] < (xj - xi) * (y[k] - yi) / (yj - yi) + xi
+    return m
+
+def keep_xy(xyz, shapes, np):
+    n = xyz.shape[0]
+    keep = np.zeros(n, dtype=bool)
+    inn, out = [s['r'] for s in shapes if s['m'] != 'out'], [s['r'] for s in shapes if s['m'] == 'out']
+    for a in range(0, n, 1 << 20):
+        x, y = xyz[a:a + (1 << 20), 0], xyz[a:a + (1 << 20), 1]
+        m = np.zeros(x.shape[0], dtype=bool) if inn else np.ones(x.shape[0], dtype=bool)
+        for r in inn:
+            m |= in_ring(x, y, r, np)
+        for r in out:
+            m &= ~in_ring(x, y, r, np)
+        keep[a:a + (1 << 20)] = m
+    return keep
+
+def crop_laz(src, dst, shapes, step_cb, cfg, np):
+    import minegeo_pc as P
+    las, tmp = P.as_las(src, cfg['tmpdir'], 'potong')
+    out = os.path.join(cfg['tmpdir'], 'mg-potong-%d.las' % os.getpid())
+    try:
+        step_cb(0.4)
+        h, raw, xyz, cls, rgb, ret = P.las_read(las, np)
+        keep = keep_xy(xyz, shapes, np)
+        n, total = int(keep.sum()), int(h['n'])
+        del raw, xyz, cls, rgb, ret
+        if n == 0:
+            raise RuntimeError('batas potong tidak menyisakan data sama sekali')
+        P.las_write_subset(las, out, keep, np)
+        step_cb(0.7)
+        if P.las_header(src)['compressed']:
+            P.pdal_translate(out, dst)
+        else:
+            os.replace(out, dst)
+        if P.las_header(dst)['n'] != n:
+            raise RuntimeError('jumlah titik hasil tidak sesuai (%d ≠ %d)' % (P.las_header(dst)['n'], n))
+        return {'n': n, 'total': total}
+    finally:
+        for f in ([las] if tmp else []) + [out]:
+            try:
+                os.remove(f)
+            except OSError:
+                pass
 
 def main(cfg):
     from osgeo import gdal, ogr, osr
@@ -168,69 +225,45 @@ def main(cfg):
     ogr.UseExceptions()
     osr.UseExceptions()
     gdal.SetCacheMax(256 * 1024 * 1024)
-    ortho, bak, post = cfg['ortho'], cfg['backup'], cfg.get('post')
-    restore = cfg['mode'] == 'restore'
-    src = bak if cfg.get('useBackup') else ortho
-    if not os.path.isfile(src):
-        raise RuntimeError('ortofoto tidak ditemukan')
-    tmp, ptmp, res = ortho + '.potong.tif', post and post['dst'] + '.potong.tif', {}
-    try:
-        for f in (tmp, ptmp):
-            if f:
-                remove(f)
-        if not restore:
-            progress(cfg, 3, 'potong')
-            res = crop(src, tmp, cfg['shapes'], cfg, gdal, ogr, osr, np)
-        if post:
-            # hasil di CRS keluaran (minegeo-crs) ikut diperbarui dari ortofoto yang sama
-            import minegeo_crs as C
-            progress(cfg, 82, 'crs')
-            tgt = C.srs_from(post['def'], osr)
-            label = C.srs_from(post.get('label') or post['def'], osr)
-            C.warp(src if restore else tmp, ptmp, tgt, label, False, gdal)
-            C.overviews(ptmp, gdal, False)
-        progress(cfg, 96, 'simpan')
-        if restore:
-            move(bak, ortho)
-            remove(cfg['info'])
-        else:
-            size = os.path.getsize(tmp)
-            # keterangan ditulis SEBELUM berkas ditukar: bila komputer mati di tengah, cadangan utuh tetap dikenali
-            sizes = [size] + ([os.path.getsize(ortho)] if cfg.get('useBackup') and os.path.isfile(ortho) else [])
-            write_json(cfg['info'], dict(res, sizes=sizes, sig=cfg['sig'], shapes=cfg['shapes'], at=time.strftime('%Y-%m-%dT%H:%M:%S')))
-            if not cfg.get('useBackup'):
-                move(ortho, bak)
-            try:
-                move(tmp, ortho)
-            except Exception:
-                if not cfg.get('useBackup'):
-                    move(bak, ortho)
-                raise
-        for f in (ortho + '.aux.xml', ortho + '.ovr', ortho + '.msk'):
-            remove(f)
-        if post:
-            move(ptmp, post['dst'])
-            remove(post['dst'] + '.aux.xml')
-    finally:
-        for f in (tmp, ptmp):
-            if f:
+    items = [i for i in cfg['items'] if os.path.isfile(i['src'])]
+    size = [max(1, os.path.getsize(i['src'])) for i in items]
+    res, errors, done = {}, [], 0
+    for it, sz in zip(items, size):
+        k, dst, t = it['kind'], it['dst'], time.time()
+        cb = lambda f, a=done, b=sz: progress(cfg, 2 + 96 * (a + b * f) / sum(size), k)
+        cb(0)
+        tmp = dst + ('.potong.laz' if k == 'laz' else '.potong.tif')
+        try:
+            os.makedirs(os.path.dirname(dst), exist_ok=True)
+            remove(tmp)
+            r = crop_laz(it['src'], tmp, cfg['shapes'], cb, cfg, np) if k == 'laz' else crop(it['src'], tmp, cfg['shapes'], cb, k != 'ortho', gdal, ogr, osr, np)
+            move(tmp, dst)
+            remove(dst + '.aux.xml')
+            r['size'] = os.path.getsize(dst)
+            res[k] = r
+            log('%s dipotong: %s (%.1f dtk)' % (k, '%d dari %d titik' % (r['n'], r['total']) if k == 'laz' else '%d×%d → %d×%d piksel' % (r['fullW'], r['fullH'], r['w'], r['h']), time.time() - t))
+        except Exception as e:
+            traceback.print_exc()
+            errors.append('%s: %s' % (k, e))
+            log('%s gagal dipotong: %s' % (k, e))
+            for f in (tmp, dst):
                 try:
                     remove(f)
-                except Exception:
+                except OSError:
                     pass
-    return res
+        done += sz
+    if not res and not errors:
+        errors.append('hasil ODM tidak ditemukan')
+    return {'items': res, 'errors': errors, 'ok': bool(res)}
 
 if __name__ == '__main__':
     cfg = json.load(open(sys.argv[1], encoding='utf-8'))
-    out = {'ok': False, 'errors': []}
     try:
-        out.update(main(cfg))
-        out['ok'] = True
-        log('ortofoto %s (%.1f dtk)' % ('utuh dikembalikan' if cfg['mode'] == 'restore' else 'dipotong: %d×%d → %d×%d piksel' % (out['fullW'], out['fullH'], out['w'], out['h']), time.time() - T0))
+        out = main(cfg)
     except Exception as e:
         traceback.print_exc()
-        out['errors'].append(str(e))
-        log('potong ortofoto gagal: %s' % e)
+        out = {'ok': False, 'errors': [str(e)]}
+        log('pemotongan gagal: %s' % e)
     out['sec'] = round(time.time() - T0, 1)
     write_json(cfg['result'], out)
     sys.exit(0 if out['ok'] else 2)

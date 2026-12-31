@@ -1427,6 +1427,7 @@ td.st-al { color: #60a5fa; } td.st-na { color: #fb7185; }
 .ws-crl div { display: flex; align-items: center; gap: 6px; padding: 1px 0; font-variant-numeric: tabular-nums; }
 .ws-crl i { width: 10px; height: 10px; border-radius: 2px; flex: none; }
 .ws-crl span { flex: 1; }
+.ws-crk { flex-wrap: wrap; gap: 4px 10px; align-items: center; }
 .ws-pct { display: flex; gap: 2px; margin: 2px 0 6px; border-bottom: 1px solid #334155; }
 .ws-pct button { flex: 1; background: none; border: 0; border-bottom: 2px solid transparent; color: #94a3b8; font: inherit; padding: 4px 6px; cursor: pointer; }
 .ws-pct button:hover { color: #e2e8f0; }

@@ -2,6 +2,7 @@
 // penampil 2D ortofoto / DSM / DTM. Berjalan di jendela foto (proses renderer terpisah dari jendela utama).
 import OC from '../../photogram/odmcore.js';
 import { demInfo } from './demread.js';
+import { RasterTiles, shadeDem, demOk, rgbSamples, rgbaOf, resText } from './pgtiles.js';
 import { t as tr, numLoc } from './i18n.js';
 
 const nf = (v, d = 0) => (+v).toLocaleString(numLoc(), { minimumFractionDigits: d, maximumFractionDigits: d });
@@ -244,44 +245,26 @@ function flag(ctx, x, y, col, label) {
 }
 
 // ---------- raster (ortofoto / DSM / DTM) → gambar pratinjau ----------
-// hasil: { bmp, box: [x0, y0, x1, y1] (UTM), crs, kind, zr: [zmin, zmax] }
-export async function rasterPreview(path, api, kind, maxSize = 2048) {
+// hasil: { bmp, box: [x0, y0, x1, y1] (UTM), crs, kind, zr: [zmin, zmax], gsd, tiles (petak resolusi asli) }; tutup dengan closeLayer
+export async function rasterPreview(path, api, kind, maxSize = 2048, tiles = true) {
   const I = await demInfo(path, api);
   const k = Math.max(1, Math.max(I.W, I.H) / maxSize), w = Math.max(1, Math.round(I.W / k)), h = Math.max(1, Math.round(I.H / k));
   const im = await I.tiff.getImage(0), spp = im.getSamplesPerPixel();
-  const img = new ImageData(w, h);
-  const D = img.data;
-  let zr = null;
-  if (kind === 'ortho') {
-    const rs = await I.tiff.readRasters({ width: w, height: h, resampleMethod: 'nearest', samples: spp >= 4 ? [0, 1, 2, 3] : spp >= 3 ? [0, 1, 2] : [0], interleave: false });
-    for (let i = 0; i < w * h; i++) {
-      const r = rs[0][i], g = spp >= 3 ? rs[1][i] : r, b = spp >= 3 ? rs[2][i] : r, a = spp >= 4 ? rs[3][i] : (r || g || b ? 255 : 0);
-      D[4 * i] = r; D[4 * i + 1] = g; D[4 * i + 2] = b; D[4 * i + 3] = a;
-    }
-  } else {
-    const rs = await I.tiff.readRasters({ width: w, height: h, resampleMethod: 'nearest', samples: [0] });
-    const z = rs[0], nd = I.nodata, ok = (v) => isFinite(v) && !(nd !== null && Math.abs(v - nd) < 1e-6) && v > -10000 && v < 100000;
+  let D, zr = null;
+  if (kind === 'ortho') D = rgbaOf(await I.tiff.readRasters({ width: w, height: h, resampleMethod: 'nearest', samples: rgbSamples(spp), interleave: false }), w * h, spp);
+  else {
+    const z = (await I.tiff.readRasters({ width: w, height: h, resampleMethod: 'nearest', samples: [0] }))[0], ok = demOk(I.nodata);
     let lo = Infinity, hi = -Infinity;
     for (let i = 0; i < z.length; i++) if (ok(z[i])) { if (z[i] < lo) lo = z[i]; if (z[i] > hi) hi = z[i]; }
     if (lo > hi) throw new Error(tr('DEM tidak berisi data (semua nodata)'));
     zr = [lo, hi];
-    // warna ketinggian (biru → hijau → kuning → merah) × bayangan bukit (cahaya dari barat laut)
-    const px = Math.abs(I.affine[1]) * I.W / w, py = Math.abs(I.affine[5]) * I.H / h;
-    const ramp = [[0, [43, 131, 186]], [0.25, [128, 191, 172]], [0.5, [199, 233, 173]], [0.75, [253, 174, 97]], [1, [215, 25, 28]]];
-    const col = (t) => { for (let j = 1; j < ramp.length; j++) if (t <= ramp[j][0]) { const [a, ca] = ramp[j - 1], [b, cb] = ramp[j], u = (t - a) / (b - a || 1); return ca.map((c, q) => c + (cb[q] - c) * u); } return ramp[ramp.length - 1][1]; };
-    for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
-      const i = y * w + x, v = z[i]; if (!ok(v)) continue;
-      const zx = (at(z, w, h, x + 1, y, v, ok) - at(z, w, h, x - 1, y, v, ok)) / (2 * px), zy = (at(z, w, h, x, y + 1, v, ok) - at(z, w, h, x, y - 1, v, ok)) / (2 * py);
-      const nx = -zx, ny = zy, nz = 1, L = Math.hypot(nx, ny, nz), sh = Math.max(0, (nx * -0.5 + ny * 0.5 + nz * 0.7071) / L / 1.0);
-      const c = col((v - lo) / (hi - lo || 1)), m = 0.45 + 0.55 * sh;
-      D[4 * i] = c[0] * m; D[4 * i + 1] = c[1] * m; D[4 * i + 2] = c[2] * m; D[4 * i + 3] = 255;
-    }
+    D = shadeDem(z, w, h, Math.abs(I.affine[1]) * I.W / w, Math.abs(I.affine[5]) * I.H / h, zr, ok);
   }
-  const bmp = await createImageBitmap(img);
+  const bmp = await createImageBitmap(new ImageData(D, w, h));
   const x0 = I.affine[0], y0 = I.affine[3], x1 = x0 + I.affine[1] * I.W, y1 = y0 + I.affine[5] * I.H;
-  return { bmp, box: [Math.min(x0, x1), Math.min(y0, y1), Math.max(x0, x1), Math.max(y0, y1)], crs: I.crs, kind, zr, W: I.W, H: I.H, gsd: Math.abs(I.affine[1]) };
+  return { bmp, box: [Math.min(x0, x1), Math.min(y0, y1), Math.max(x0, x1), Math.max(y0, y1)], crs: I.crs, kind, zr, W: I.W, H: I.H, gsd: Math.abs(I.affine[1]), tiles: tiles && k > 1 ? new RasterTiles(I, kind, { baseK: k, zr }) : null };
 }
-const at = (z, w, h, x, y, def, ok) => { if (x < 0 || y < 0 || x >= w || y >= h) return def; const v = z[y * w + x]; return ok(v) ? v : def; };
+export function closeLayer(L) { if (!L) return; if (L.bmp) L.bmp.close(); if (L.tiles) L.tiles.close(); }
 
 // ---------- DEM (DSM / DTM) untuk identifikasi ketinggian: grid ringkas (cepat, saat kursor bergerak) + baca tepat ----------
 // hasil: { sample(x, y) → Z (bilinear grid ringkas) | null, exact(x, y) → Promise<Z | null> (bilinear resolusi penuh),
@@ -365,8 +348,16 @@ export class OrthoViewer {
     if (L && L.bmp) {
       const a = this.pz.toScreen(L.box[0], L.box[3]);
       ctx.save(); ctx.translate(a[0], a[1]); ctx.rotate(T.r);
-      ctx.imageSmoothingEnabled = true; ctx.drawImage(L.bmp, 0, 0, (L.box[2] - L.box[0]) * T.s, (L.box[3] - L.box[1]) * T.s);
-      ctx.restore();
+      const nps = 1 / (T.s * L.gsd * (devicePixelRatio || 1));      // piksel asli per piksel layar
+      ctx.imageSmoothingEnabled = nps > 0.5 || L.W > L.bmp.width; ctx.drawImage(L.bmp, 0, 0, (L.box[2] - L.box[0]) * T.s, (L.box[3] - L.box[1]) * T.s);
+      if (L.tiles) {
+        const C = [[0, 0], [W, 0], [0, H], [W, H]].map(([x, y]) => { const w = this.pz.toWorld(x, y); return [(w[0] - L.box[0]) / (L.box[2] - L.box[0]) * L.W, (L.box[3] - w[1]) / (L.box[3] - L.box[1]) * L.H]; });
+        const X = C.map(p => p[0]), Y = C.map(p => p[1]);
+        ctx.scale((L.box[2] - L.box[0]) * T.s / L.W, (L.box[3] - L.box[1]) * T.s / L.H);
+        L.tiles.onTile = () => this.render();
+        this.sharp = L.tiles.draw(ctx, nps, [Math.min(...X), Math.min(...Y), Math.max(...X), Math.max(...Y)]);
+      } else this.sharp = true;
+      ctx.restore(); ctx.imageSmoothingEnabled = true;
     }
     if (this.o.edit && this.o.edit.on()) this.o.edit.draw(ctx, (p) => this.pz.toScreen(p[0], p[1]), W, H, L);
     const P = this.o.getPhotos();
@@ -386,7 +377,8 @@ export class OrthoViewer {
       ctx.strokeStyle = '#000'; ctx.lineWidth = 4; ctx.beginPath(); ctx.arc(x, y, 7, 0, 7); ctx.moveTo(x - 13, y); ctx.lineTo(x + 13, y); ctx.moveTo(x, y - 13); ctx.lineTo(x, y + 13); ctx.stroke();
       ctx.strokeStyle = '#f472b6'; ctx.lineWidth = 2; ctx.beginPath(); ctx.arc(x, y, 7, 0, 7); ctx.moveTo(x - 13, y); ctx.lineTo(x + 13, y); ctx.moveTo(x, y - 13); ctx.lineTo(x, y + 13); ctx.stroke();
     }
-    if (!L && !P.length) { ctx.fillStyle = '#8a9bb8'; ctx.font = '13px Segoe UI, sans-serif'; ctx.textAlign = 'center'; ctx.fillText(tr('Belum ada ortofoto / DEM'), W / 2, H / 2); ctx.textAlign = 'left'; }
+    const msg = !L ? (this.o.getMsg && this.o.getMsg()) || (P.length ? '' : tr('Belum ada ortofoto / DEM')) : '';
+    if (msg) { ctx.font = '13px Segoe UI, sans-serif'; const mw = ctx.measureText(msg).width; ctx.fillStyle = 'rgba(0,0,0,.6)'; ctx.fillRect(W / 2 - mw / 2 - 10, H / 2 - 17, mw + 20, 26); ctx.fillStyle = '#cbd5e1'; ctx.textAlign = 'center'; ctx.fillText(msg, W / 2, H / 2); ctx.textAlign = 'left'; }
     ctx.font = '11px Segoe UI, sans-serif';
     // skala (kanan-bawah, supaya tidak menutupi koordinat kursor di kiri-bawah)
     const m = niceLen(120 / T.s), px = m * T.s, lab = m >= 1 ? `${nf(m)} m` : `${nf(m * 100)} cm`, lw = ctx.measureText(lab).width;
@@ -394,7 +386,8 @@ export class OrthoViewer {
     ctx.fillStyle = 'rgba(0,0,0,.55)'; ctx.fillRect(bx - 6, H - 30, px + lw + 24, 22);
     ctx.strokeStyle = '#fff'; ctx.lineWidth = 2; ctx.beginPath(); ctx.moveTo(bx, H - 18); ctx.lineTo(bx, H - 14); ctx.lineTo(bx + px, H - 14); ctx.lineTo(bx + px, H - 18); ctx.stroke();
     ctx.fillStyle = '#fff'; ctx.fillText(lab, bx + px + 6, H - 10);
-    if (L && L.zr) { const zt = `Z ${nf(L.zr[0], 1)} – ${nf(L.zr[1], 1)} m`, zw = ctx.measureText(zt).width; ctx.fillStyle = 'rgba(0,0,0,.55)'; ctx.fillRect(W - zw - 20, H - 56, zw + 12, 20); ctx.fillStyle = '#fff'; ctx.fillText(zt, W - zw - 14, H - 42); }
+    // resolusi berkas asli (bukan resolusi pratinjau) & rentang Z
+    if (L) { const zt = (L.zr ? `Z ${nf(L.zr[0], 1)} – ${nf(L.zr[1], 1)} m · ` : '') + resText(L.gsd, nf) + (this.sharp ? '' : ' · ' + tr('memuat detail…')), zw = ctx.measureText(zt).width; ctx.fillStyle = 'rgba(0,0,0,.55)'; ctx.fillRect(W - zw - 20, H - 56, zw + 12, 20); ctx.fillStyle = '#fff'; ctx.fillText(zt, W - zw - 14, H - 42); }
     // panah utara (kanan-atas, di bawah tulisan "memuat…")
     const nx = W - 28, ny = 62, a = this.pz.toScreen(0, 0), b = this.pz.toScreen(0, 1), ang = Math.atan2(b[0] - a[0], -(b[1] - a[1]));
     ctx.save(); ctx.translate(nx, ny);

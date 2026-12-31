@@ -25,7 +25,7 @@ class Client extends BaseClient {
 
 // info dasar: ukuran, ukuran piksel, CRS (EPSG UTM), nodata
 export async function demInfo(path, api) {
-  const tiff = await fromCustomClient(new Client(path, api), { blockSize: 65536, cacheSize: 400 });
+  const tiff = await fromCustomClient(new Client(path, api), { blockSize: 65536, cacheSize: 800 });
   const im = await tiff.getImage(0);
   const W = im.getWidth(), H = im.getHeight(), o = im.getOrigin(), r = im.getResolution();
   let nodata = null; try { nodata = im.getGDALNoData(); } catch { }

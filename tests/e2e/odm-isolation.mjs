@@ -570,8 +570,8 @@ try {
       const csv = fs.existsSync(path.join(EXP, 'Toledo_dsm.csv')) ? fs.readFileSync(path.join(EXP, 'Toledo_dsm.csv'), 'utf8').split('\n') : [];
       const c1 = csv[1] ? csv[1].split(',').map(Number) : [];
       ok('ODM asli: ekspor ke folder pilihan — ortofoto JPEG + .jgw, DSM CSV 5 m (CRS kustom), DTM GeoTIFF + .tfw, LAS, laporan', re.ok && csv[0].trim() === 'X,Y,Z' && csv.length > 100 && Math.abs(c1[0] - cb[0]) < 3000 && Math.abs(c1[1] - cb[1]) < 3000 && ['Toledo_ortofoto.jpg', 'Toledo_ortofoto.jgw', 'Toledo_dtm.tif', 'Toledo_dtm.tfw', 'Toledo_awan-titik.las', 'Toledo_info.txt'].every(f => fs.existsSync(path.join(EXP, f))), `${((Date.now() - t0e) / 1000).toFixed(0)} dtk · ${csv.length - 1} titik CSV · ${(re.errors || []).join('; ')}${re.error || ''}`);
-      // potong ortofoto sungguhan lewat jendela foto (jendela membaca ortofoto → berkas sedang terbuka), termasuk hasil di CRS kustom
-      const OCm = require(path.join(ROOT, 'photogram', 'odmcore.js')), oF = path.join(s1.dir, 'odm_orthophoto', 'odm_orthophoto.tif'), oB = path.join(s1.dir, 'odm_orthophoto', 'odm_orthophoto.minegeo-utuh.tif'), oC = path.join(s1.dir, 'minegeo-crs', 'odm_orthophoto.tif');
+      // versi potong ortofoto, DSM, DTM & awan titik lewat jendela foto (jendela membaca ortofoto → berkas sedang terbuka), termasuk hasil di CRS kustom
+      const OCm = require(path.join(ROOT, 'photogram', 'odmcore.js')), oF = path.join(s1.dir, 'odm_orthophoto', 'odm_orthophoto.tif'), CUT = path.join(s1.dir, 'minegeo-potong'), oC = path.join(s1.dir, 'minegeo-crs', 'odm_orthophoto.tif');
       const md5 = (f) => require('crypto').createHash('md5').update(fs.readFileSync(f)).digest('hex');
       const rdA = async (f) => { const b = fs.readFileSync(f), t = await fromArrayBuffer(b.buffer.slice(b.byteOffset, b.byteOffset + b.byteLength)), im = await t.getImage(), o = im.getOrigin(), r = im.getResolution(); return { w: im.getWidth(), h: im.getHeight(), x: o[0], y: o[1], px: r[0], py: r[1], b: await im.readRasters(), n: im.getSamplesPerPixel() }; };
       const h0 = md5(oF), F = await rdA(oF), C0 = await rdA(oC), P = (u, v) => [F.x + u * F.w * F.px, F.y + v * F.h * F.py];
@@ -582,18 +582,22 @@ try {
       const t0c = Date.now(), okA = await pw.evaluate(() => window.__pg.ws.crop.apply(false)), stC = await pw.evaluate(() => window.__pg.ws.crop.state()), tC = ((Date.now() - t0c) / 1000).toFixed(1);
       await pw.screenshot({ path: path.join(OUT, 'potong-ortofoto-asli.png') }).catch(() => { });
       if (okA) {
-        const B = await rdA(oF), c0 = Math.round((B.x - F.x) / F.px), r0 = Math.round((B.y - F.y) / F.py); let bad = 0, kept = 0;
-        for (let r = 0; r < F.h; r++) for (let c = 0; c < F.w; c++) {
-          const k = OCm.cropKeeps(shapes, F.x + (c + 0.5) * F.px, F.y + (r + 0.5) * F.py), i = r * F.w + c, inb = c >= c0 && r >= r0 && c < c0 + B.w && r < r0 + B.h, j = (r - r0) * B.w + c - c0;
-          let d = false; for (let b = 0; b < F.n; b++) if ((inb ? B.b[b][j] : 0) !== (k ? F.b[b][i] : 0)) d = true;
-          if (d) bad++; if (k && F.b[F.n - 1][i]) kept++;
-        }
-        ok('ODM asli: ortofoto dipotong — piksel di dalam batas sama persis, di luar kosong', B.n === F.n && kept > 1000 && bad <= F.w * F.h * 1e-6, `${F.w}×${F.h} → ${B.w}×${B.h} · ${kept} piksel · beda ${bad} · ${tC} dtk`);
-        const C1 = await rdA(oC), area = (q) => { let n = 0; for (const v of q.b[q.n - 1]) if (v) n++; return n * q.px * -q.py; };
-        ok('ODM asli: ortofoto di CRS kustom ikut terpotong (luas ±1 %)', C1.w < C0.w && Math.abs(area(C1) / (kept * F.px * -F.py) - 1) < 0.01, `${area(C1).toFixed(0)} / ${(kept * F.px * -F.py).toFixed(0)} m²`);
-        await pw.evaluate(() => window.__pg.ws.crop.apply(true));
-        const C2 = await rdA(oC); ok('ODM asli: kembalikan utuh → ortofoto sama persis dengan buatan ODM, hasil CRS kustom utuh lagi', md5(oF) === h0 && !fs.existsSync(oB) && C2.w === C0.w && C2.h === C0.h);
-      } else ok('ODM asli: ortofoto dipotong — piksel di dalam batas sama persis, di luar kosong', false, JSON.stringify(stC).slice(0, 200) + ' · ' + await pw.evaluate(() => [...document.querySelectorAll('.toast')].map(x => x.textContent).join(' | ')));
+        const cmp = async (A, B, void_) => { const c0 = Math.round((B.x - A.x) / A.px), r0 = Math.round((B.y - A.y) / A.py); let bad = 0, kept = 0;
+          for (let r = 0; r < A.h; r++) for (let c = 0; c < A.w; c++) {
+            const k = OCm.cropKeeps(shapes, A.x + (c + 0.5) * A.px, A.y + (r + 0.5) * A.py), i = r * A.w + c, inb = c >= c0 && r >= r0 && c < c0 + B.w && r < r0 + B.h, j = (r - r0) * B.w + c - c0;
+            let d = false; for (let b = 0; b < A.n; b++) if ((inb ? B.b[b][j] : void_) !== (k ? A.b[b][i] : void_)) d = true;
+            if (d) bad++; if (k && A.b[A.n - 1][i] !== void_) kept++;
+          } return { bad, kept }; };
+        const B = await rdA(path.join(CUT, 'ortofoto.tif')), q = await cmp(F, B, 0);
+        ok('ODM asli: versi potong ortofoto — piksel di dalam batas sama persis, di luar kosong; berkas asli tidak berubah', B.n === F.n && q.kept > 1000 && q.bad <= F.w * F.h * 1e-6 && md5(oF) === h0, `${F.w}×${F.h} → ${B.w}×${B.h} · ${q.kept} piksel · beda ${q.bad} · semua jenis data ${tC} dtk`);
+        for (const k of ['dsm', 'dtm']) { const A1 = await rdA(path.join(s1.dir, 'odm_dem', k + '.tif')), B1 = await rdA(path.join(CUT, k + '.tif')), q1 = await cmp(A1, B1, -9999); ok(`ODM asli: versi potong ${k.toUpperCase()} — ketinggian di dalam batas sama persis`, q1.kept > 1000 && q1.bad <= A1.w * A1.h * 1e-6, `${A1.w}×${A1.h} → ${B1.w}×${B1.h} · beda ${q1.bad}`); }
+        const az = stC.applied.items.laz; ok('ODM asli: versi potong awan titik (LAZ)', !!az && az.n > 1000 && az.n < az.total && fs.existsSync(path.join(CUT, 'awan-titik.laz')), JSON.stringify(az));
+        const C1 = await rdA(path.join(CUT, 'crs', 'ortofoto.tif')), area = (q) => { let n = 0; for (const v of q.b[q.n - 1]) if (v) n++; return n * q.px * -q.py; };
+        ok('ODM asli: versi potong di CRS kustom ikut dibuat (luas ±1 %), versi utuhnya tetap', C1.w < C0.w && Math.abs(area(C1) / (q.kept * F.px * -F.py) - 1) < 0.01 && (await rdA(oC)).w === C0.w, `${area(C1).toFixed(0)} / ${(q.kept * F.px * -F.py).toFixed(0)} m²`);
+        const EX2 = path.join(T, 'ekspor versi'), r2 = await pgCall(`window.mg.pg.exportResults(${JSON.stringify(p1)}, { dir: ${JSON.stringify(EX2)}, prefix: 'V', items: [{ kind: 'ortho', fmt: 'tif' }, { kind: 'ortho', fmt: 'tif', cut: true }, { kind: 'dsm', fmt: 'csv', cut: true }, { kind: 'laz', fmt: 'las', cut: true }] })`);
+        ok('ODM asli: ekspor versi utuh & versi potong sekaligus', r2.ok && ['V_ortofoto.tif', 'V_ortofoto_potong.tif', 'V_dsm_potong.csv', 'V_awan-titik_potong.las'].every(n => fs.existsSync(path.join(EX2, n)) && fs.statSync(path.join(EX2, n)).size > 1000), JSON.stringify({ f: (r2.files || []).map(x => x.name), e: r2.errors, g: r2.error }));
+        await pw.evaluate(() => window.__pg.ws.crop.apply(true)); ok('ODM asli: hapus versi potong → hasil utuh sama persis dengan buatan ODM', md5(oF) === h0 && !fs.existsSync(CUT));
+      } else ok('ODM asli: versi potong dibuat', false, JSON.stringify(stC).slice(0, 200) + ' · ' + await pw.evaluate(() => [...document.querySelectorAll('.toast')].map(x => x.textContent).join(' | ')));
       await pw.evaluate(() => window.__pg.ws.crop.setOn(false));
     }
     } catch (e) { ok('ODM asli: proyeksi ulang CRS / geoid', false, String(e && e.stack || e).slice(0, 300)); }

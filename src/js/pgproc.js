@@ -18,6 +18,7 @@ export function procHTML(v, { cpus = 4 } = {}) {
   const notes = [];
   if (!v.cloud && v.ortho) notes.push('Tanpa awan titik rapat: ortofoto dibuat dari titik ikat — jauh lebih cepat & ringan, tetapi tepi lereng / bangunan kurang tepat.');
   if (!v.cloud && (v.dsm || v.dtm)) notes.push('Tanpa awan titik rapat: DSM / DTM dibuat dari titik ikat dan hanya kasar — jangan dipakai untuk volume.');
+  if (v.ortho && v.orthoRes <= 0.5) notes.push('Ortofoto sedetail foto: resolusinya mengikuti ukuran piksel foto di tanah (GSD).');
   if (v.pc === 'ultra' || v.feature === 'ultra') notes.push('Kualitas sangat tinggi memakai foto ukuran penuh: bisa berkali-kali lebih lama daripada Sedang.');
   return `<div class="pg-form pg-proc">
       <label>Preset</label><select id="npPreset" data-p="preset">${Object.entries(OC.PRESETS).map(([k, x]) => `<option value="${k}" ${k === v.preset ? 'selected' : ''}>${esc(tr(x.label))}</option>`).join('')}</select>
@@ -26,7 +27,7 @@ export function procHTML(v, { cpus = 4 } = {}) {
         <div class="pg-quick">${Object.entries(QUICK).map(([k, x]) => `<button type="button" class="btn sm" data-pq="${k}">${esc(tr(x[0]))}</button>`).join('')}</div></div>
       <label>${esc(tr('Ketelitian penyelarasan'))}</label>${q('npFeature', 'feature', ['ultra', 'high', 'medium', 'low'])}
       <label>${esc(tr('Kualitas awan titik rapat'))}</label>${q('npPc', 'pc', OC.QUALITY, !v.cloud)}
-      <label>Resolusi ortofoto (cm/piksel)</label><input id="npOrtho" data-p="orthoRes" type="number" min="0.5" step="0.5" value="${v.orthoRes}" ${v.ortho ? '' : 'disabled'}>
+      <label>Resolusi ortofoto (cm/piksel)</label><div class="pg-res"><input id="npOrtho" data-p="orthoRes" type="number" min="0.5" step="0.5" value="${v.orthoRes}" ${v.ortho ? '' : 'disabled'}><button type="button" class="btn sm" data-pq="max" ${v.ortho ? '' : 'disabled'} title="${esc(tr('0,5 cm = paling detail: ODM membatasinya sendiri ke ukuran piksel foto di tanah (GSD). Berkas lebih besar & proses lebih lama.'))}">${esc(tr('Sedetail foto'))}</button></div>
       <label>Resolusi DSM/DTM (cm/piksel)</label><input id="npDem" data-p="demRes" type="number" min="0.5" step="0.5" value="${v.demRes}" ${v.dsm || v.dtm ? '' : 'disabled'}>
       <label>${esc(tr('Beban komputer'))}</label><select id="npBeban" data-p="beban">${Object.entries(OC.BEBAN).map(([k, x]) => `<option value="${k}" ${k === v.beban ? 'selected' : ''}>${esc(tr(x.label))}</option>`).join('')}</select>
       <label>${esc(tr('Batas thread CPU'))}</label><div><input id="npThreads" data-p="threads" type="number" min="0" max="${cpus}" value="${v.threads || 0}"> <span class="muted small">${esc(tr('0 = otomatis · komputer ini {n} inti', { n: cpus }))}</span></div>
@@ -37,6 +38,7 @@ export function procHTML(v, { cpus = 4 } = {}) {
 // perubahan sebuah isian / tombol cepat → nilai baru (preset mengisi ulang kualitas, resolusi & hasil)
 export function procChange(v, el) {
   const k = el.dataset.p, n = { ...v };
+  if (el.dataset.pq === 'max') return { ...n, orthoRes: 0.5 };
   if (el.dataset.pq) return { ...n, ...QUICK[el.dataset.pq][1] };
   if (!k) return n;
   if (k === 'preset') return { ...procState({ preset: el.value }), beban: v.beban, threads: v.threads };

@@ -369,6 +369,9 @@ export async function reloadImage(img, api, onProgress) {
       const r = await loadTiffPath(img.path, api, onProgress);
       if (r.bordered) canvases.set(img.id, r.cv); else putCanvas(img.id, r.cv, r.t.W, r.t.H);
       tiffs.set(img.id, r.t);
+      // berkasnya diganti di luar (ortofoto diproses / dipotong ulang): ukuran & posisi ikut berkas yang sekarang, bukan yang tersimpan —
+      // kalau tidak, gambar baru direntangkan ke kotak lama dan letaknya salah. Citra yang digeoreferensi tangan tidak disentuh.
+      if (img.georef === 'geotiff' && r.t.affine && !img.edited) { img.w = r.t.W; img.h = r.t.H; img.affine = r.t.affine.slice(); }
       return true;
     }
     const f = await api.readBinary(img.path); if (!f || f.tooBig) return false;

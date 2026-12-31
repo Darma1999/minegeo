@@ -313,14 +313,16 @@ function outputsView(p) {
   const crs = p.crs;
   const row = (x) => {
     let act = '';
-    if (x.kind === 'ortho') act = `<button class="btn primary" data-a="imp-ortho">Masukkan ke MineGeo</button>`;
-    else if (x.kind === 'dsm' || x.kind === 'dtm') act = `<button class="btn primary" data-a="imp-dem" data-kind="${x.kind}">Masukkan sebagai DTM</button>`;
-    else if (x.kind === 'laz' || x.kind === 'laz-odm') act = `<button class="btn primary" data-a="imp-pc" data-src="${x.converted ? 'conv' : 'odm'}" title="${esc(tr('Awan titik sebagai titik STR di layer baru (ditipiskan per grid)'))}">${esc(tr('Masukkan ke MineGeo…'))}</button>`;
+    const cut = x.cut ? 'data-cut="1"' : '', k = x.cut ? x.kind.replace('-potong', '') : x.kind;
+    if (k === 'ortho') act = `<button class="btn primary" data-a="imp-ortho" ${cut}>Masukkan ke MineGeo</button>`;
+    else if (k === 'dsm' || k === 'dtm') act = `<button class="btn primary" data-a="imp-dem" data-kind="${k}" ${cut}>Masukkan sebagai DTM</button>`;
+    else if (k === 'laz' || k === 'laz-odm') act = `<button class="btn primary" data-a="imp-pc" ${cut} data-src="${x.converted ? 'conv' : 'odm'}" title="${esc(tr('Awan titik sebagai titik STR di layer baru (ditipiskan per grid)'))}">${esc(tr('Masukkan ke MineGeo…'))}</button>`;
     else if (x.kind === 'report') act = `<button class="btn" data-a="open" data-path="${esc(x.path)}">Buka</button>`;
     else act = `<button class="btn" data-a="reveal" data-path="${esc(x.path)}">Tampilkan di folder</button>`;
     // hasil langkah MineGeo (CRS hasil / koreksi tinggi) dan hasil asli ODM (WGS84 UTM) dibedakan
     const tag = x.converted ? `<div class="muted small" data-noi18n>${esc(trS(x.crsName || ''))}</div>` : x.original ? `<div class="muted small">asli ODM (WGS84 UTM)</div>` : '';
-    return `<tr class="${x.original ? 'pg-orig' : ''}"><td>${esc(x.label)}${tag}</td><td class="muted">${fmtB(x.size)}</td><td class="pg-act">${act}</td></tr>`;
+    const vt = x.cut ? `<div class="small pg-cut">✂ ${esc(tr('versi potong'))}${x.area ? ' · ' + esc(x.area >= 1e4 ? nf(x.area / 1e4, 2) + ' ha' : nf(x.area) + ' m²') : x.n ? ' · ' + esc(tr('{n} titik', { n: nf(x.n) })) : ''}</div>` : '';
+    return `<tr class="${x.original ? 'pg-orig' : ''}"><td>${esc(x.label)}${vt}${tag}</td><td class="muted">${fmtB(x.size)}</td><td class="pg-act">${act}</td></tr>`;
   };
   const rf = p.ref, po = p.post;
   const hl = { ortho: 'ortometrik', ellipsoid: 'ellipsoid' };
@@ -460,14 +462,14 @@ async function optimize(p, R) {
 
 // ---------------- impor ke jendela utama ----------------
 let reqN = 0;
-async function importOrtho(p) {
-  const o = (p.outputs || []).find(x => x.kind === 'ortho'); if (!o) return;
-  const r = await pg.toMain({ kind: 'ortho', reqId: ++reqN, path: o.path, name: o.path.split(/[\\/]/).pop(), label: `Ortofoto ${p.name}`, size: o.size, crs: p.crs || null });
+async function importOrtho(p, cut) {
+  const o = OC.pickOutput(p.outputs || [], 'ortho', { cut }); if (!o) return;
+  const r = await pg.toMain({ kind: 'ortho', reqId: ++reqN, path: o.path, name: o.path.split(/[\\/]/).pop(), label: `Ortofoto ${p.name}${cut ? ' (' + tr('potong') + ')' : ''}`, size: o.size, crs: p.crs || null });
   if (!r || !r.ok) toast(r && r.error || tr('Jendela utama tidak tersedia'), 'error');
   else toast(tr('Dikirim ke jendela utama MineGeo — lanjutkan di sana'), 'ok');
 }
-async function importDem(p, kind) {
-  const o = (p.outputs || []).find(x => x.kind === kind); if (!o) return;
+async function importDem(p, kind, cut) {
+  const o = OC.pickOutput(p.outputs || [], kind, { cut }); if (!o) return;
   if (busyMsg) return;
   const spacing = +($('#spc') ? $('#spc').value : 0);
   const set = (m) => { busyMsg = m; renderProj(true); };
@@ -475,7 +477,7 @@ async function importDem(p, kind) {
     set(tr('Menyiapkan {k}…', { k: kind.toUpperCase() }));
     const r = await demToTinFile(o.path, api, { spacing, maxPts: 1.5e6 }, set);
     set(tr('Mengirim {n} titik ke jendela utama…', { n: nf(r.n) }));
-    const res = await pg.toMain({ kind: 'dtm', reqId: ++reqN, name: `${kind.toUpperCase()} ${p.name}`, xyz: r.xyz, tris: r.tris, crs: r.crs || p.crs || null, spacing: r.spacing });
+    const res = await pg.toMain({ kind: 'dtm', reqId: ++reqN, name: `${kind.toUpperCase()} ${p.name}${cut ? ' (' + tr('potong') + ')' : ''}`, xyz: r.xyz, tris: r.tris, crs: r.crs || p.crs || null, spacing: r.spacing });
     if (!res || !res.ok) throw new Error(res && res.error || tr('Jendela utama tidak tersedia'));
     toast(tr('{k} dikirim: {n} titik, grid {s} m', { k: kind.toUpperCase(), n: nf(r.n), s: nf(r.spacing, 2) }), 'ok');
   } catch (e) { toast(tr('Gagal membaca DEM') + ': ' + (e.message || e), 'error'); }
@@ -483,12 +485,12 @@ async function importDem(p, kind) {
 }
 
 // awan titik LAZ → ditipiskan (Python ODM) → layer titik STR di jendela utama
-async function importPoints(p, src) {
+async function importPoints(p, src, cut) {
   if (busyMsg) return;
   let st = {}; try { st = JSON.parse(localStorage.getItem('mg-pg-pcimp') || '{}') || {}; } catch { }
   const o = (v, l, cur) => `<option value="${v}" ${String(cur) === String(v) ? 'selected' : ''}>${esc(tr(l))}</option>`;
   const body = document.createElement('div'); body.className = 'pr-dlg';
-  body.innerHTML = `<label class="pr-row"><span>${esc(tr('Nama layer'))}</span><div><input data-k="name" value="${esc(tr('Awan titik {p}', { p: p.name }))}" style="width:240px" data-noi18n></div></label>
+  body.innerHTML = `<label class="pr-row"><span>${esc(tr('Nama layer'))}</span><div><input data-k="name" value="${esc(tr('Awan titik {p}', { p: p.name }) + (cut ? ' (' + tr('potong') + ')' : ''))}" style="width:240px" data-noi18n></div></label>
     <label class="pr-row"><span>${esc(tr('Jarak titik (grid)'))}</span><div><select data-k="step">${[[0, 'Semua titik (tanpa penipisan)'], [0.25, '0,25 m'], [0.5, '0,5 m'], [1, '1 m'], [2, '2 m'], [5, '5 m'], [10, '10 m']].map(([v, l]) => o(v, l, st.step ?? 1)).join('')}</select></div></label>
     <label class="pr-row"><span>${esc(tr('Titik per sel'))}</span><div><select data-k="agg">${[['min', 'Titik terendah per sel'], ['max', 'Titik tertinggi per sel'], ['mean', 'Rata-rata per sel'], ['center', 'Terdekat ke pusat sel']].map(([v, l]) => o(v, l, st.agg || 'min')).join('')}</select></div></label>
     <label class="pr-row"><span>${esc(tr('Kelas titik'))}</span><div><select data-k="cls">${[['all', 'Semua kelas'], ['ground', 'Tanah saja (kelas 2)'], ['nonground', 'Selain tanah']].map(([v, l]) => o(v, l, st.cls || 'all')).join('')}</select></div></label>
@@ -501,7 +503,7 @@ async function importPoints(p, src) {
   try { localStorage.setItem('mg-pg-pcimp', JSON.stringify(v)); } catch { }
   busyMsg = tr('Menipiskan awan titik…'); renderProj(true);
   try {
-    const r = await pg.pcImport(p.id, { ...v, src, name: q('name').value.trim() || tr('Awan titik {p}', { p: p.name }), reqId: ++reqN, crs: p.crs || null });
+    const r = await pg.pcImport(p.id, { ...v, src, cut: !!cut, name: q('name').value.trim() || tr('Awan titik {p}', { p: p.name }), reqId: ++reqN, crs: p.crs || null });
     if (r && r.tooMany) toast(r.error, 'warn');
     else if (!r || r.ok === false) throw new Error(r && r.error || 'gagal');
     else toast(tr('{n} dari {t} titik dikirim ke jendela utama MineGeo', { n: nf(r.n), t: nf(r.total) }), 'ok');
@@ -580,9 +582,9 @@ async function act(a, el) {
     case 'open': return pg.openPath(el.dataset.path);
     case 'reveal': return pg.openPath(el.dataset.path, true);
     case 'export': if (p) { if (['berjalan', 'menyiapkan'].includes(p.status)) { toast(tr('Tunggu pengolahan selesai'), 'warn'); return; } await openExportDialog({ pg, p }); } return;
-    case 'imp-ortho': if (p) return importOrtho(p); return;
-    case 'imp-dem': if (p) return importDem(p, el.dataset.kind); return;
-    case 'imp-pc': if (p) return importPoints(p, el.dataset.src); return;
+    case 'imp-ortho': if (p) return importOrtho(p, !!el.dataset.cut); return;
+    case 'imp-dem': if (p) return importDem(p, el.dataset.kind, !!el.dataset.cut); return;
+    case 'imp-pc': if (p) return importPoints(p, el.dataset.src, !!el.dataset.cut); return;
   }
 }
 document.addEventListener('click', (e) => {

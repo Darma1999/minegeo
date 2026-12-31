@@ -288,6 +288,26 @@ def child(cfg, argv, ctl):
     # ---- tahap ----
     run_stage = types.ODM_Stage.run
 
+    # Resolusi ortofoto diturunkan (lebih tajam) sesudah pernah diproses: ODM hanya mengulang tahap ortofoto, padahal foto lurus &
+    # teksturnya dulu DIPERKECIL sesuai resolusi lama → gambarnya tetap kabur. Foto diluruskan lagi pada ukuran yang perlu lalu tekstur diulang;
+    # penyelarasan, awan titik, DSM & DTM tidak diulang.
+    def lebih_tajam(self, args, tree, rec):
+        try:
+            import yaml
+            from opendm import gsd
+            from opendm.utils import get_depthmap_resolution
+            od_ = tree.opensfm; u = os.path.join(od_, 'undistorted')
+            if not (os.path.isfile(tree.opensfm_reconstruction) and os.path.isfile(os.path.join(u, 'nominal_done.txt')) or os.path.isfile(os.path.join(u, 'primary_done.txt'))): return
+            with open(os.path.join(od_, 'config.yaml'), encoding='utf-8') as f: ada = (yaml.safe_load(f) or {}).get('undistorted_image_max_size')
+            perlu = max(gsd.image_max_size(rec.photos, args.orthophoto_resolution, tree.opensfm_reconstruction, ignore_gsd=args.ignore_gsd, has_gcp=rec.has_gcp()), get_depthmap_resolution(args, rec.photos))
+            if not ada or perlu <= ada * 1.02: return
+            for x in [os.path.join(od_, 'updated_config.txt')] + [os.path.join(u, x) for x in os.listdir(u) if x.endswith('_done.txt') or (x.startswith('reconstruction') and x.endswith('.nvm'))]:
+                if os.path.isfile(x): os.remove(x)
+            # hanya tekstur & ortofoto: awan titik (mungkin sudah disunting pengguna), DSM & DTM tidak disentuh
+            args.rerun_from = [x for x in ORDER if x in (args.rerun_from or []) or x in ('mvs_texturing', 'odm_orthophoto', 'odm_report', 'odm_postprocess')]
+            say(f'foto diluruskan lagi lebih tajam ({ada} → {perlu} piksel) untuk ortofoto {args.orthophoto_resolution:g} cm')
+        except Exception as e: say(f'ukuran foto lurus tidak bisa diperiksa: {e}')
+
     def stage_run(self, outputs={}):
         nm, args = self.name, self.args
         rec = outputs.get('reconstruction')
@@ -308,6 +328,7 @@ def child(cfg, argv, ctl):
                 elif nm in began and nm == 'openmvs': repair_mvs(tree)
                 elif nm in ORDER[3:] and os.path.isdir(d):      # terpotong / milik proses lama → dibuat ulang, begitu juga tahap sesudahnya
                     args.rerun_from = ORDER[ORDER.index(nm):]; say('ulangi ' + nm)
+        if nm == 'opensfm' and not cfg.get('align') and not self.rerun() and rec is not None: lebih_tajam(self, args, outputs.get('tree'), rec)
         if nm == 'opensfm' and cfg.get('align'):
             p0 = self.process
 

@@ -84,6 +84,15 @@ try {
   ok('Citra datar tanpa drape di bawahnya tetap tertutup DTM seperti sebelumnya', h !== 'BBBB', h);
   await w.evaluate(() => { window.__mg.S.images.forEach(i => { i.visible = true; }); window.__mg.emit('images'); });
   await w.waitForTimeout(300); await w.screenshot({ path: path.join(OUT, '3-drape.png') });
+  // GeoTIFF yang berkasnya diganti di luar (ortofoto dipotong / diproses ulang) → sesudah proyek dibuka lagi letaknya ikut berkas
+  {
+    const G = await import('geotiff'), f = path.join(OUT, 'ganti.tif'), wr = async (W, H, x, y) => { const v = new Uint8Array(W * H * 3).map((_, i) => 40 + i % 200); fs.writeFileSync(f, Buffer.from(await G.writeArrayBuffer(v, { width: W, height: H, SamplesPerPixel: 3, BitsPerSample: [8, 8, 8], PhotometricInterpretation: 2, ModelPixelScale: [0.5, 0.5, 0], ModelTiepoint: [0, 0, 0, x, y, 0], ProjectedCSTypeGeoKey: 32751, GTModelTypeGeoKey: 1, GTRasterTypeGeoKey: 1 }))); };
+    await wr(120, 80, 538000, 9935100);
+    const r = await w.evaluate(async (p) => { const M = window.__mg, im = await M.IMG.loadImageFile({ path: p, name: 'ganti.tif' }, window.mg); window.__gt = im.img || im; return [window.__gt.w, window.__gt.h, ...window.__gt.affine]; }, f);
+    await wr(60, 40, 538010, 9935090);
+    const q = await w.evaluate(async () => { const M = window.__mg, im = window.__gt; await M.IMG.reloadImage(im, window.mg); const a = [im.w, im.h, ...im.affine]; im.georef = 'manual'; im.affine = [1, 2, 3, 4, 5, 6]; await M.IMG.reloadImage(im, window.mg); const b = im.affine.join(); M.IMG.removeImage(im.id); M.emit('images'); return [a, b]; });
+    ok('GeoTIFF diganti di luar → ukuran & letak mengikuti berkas baru; georeferensi tangan tidak diubah', r.join() === '120,80,538000,0.5,0,9935100,0,-0.5' && q[0].join() === '60,40,538010,0.5,0,9935090,0,-0.5' && q[1] === '1,2,3,4,5,6', JSON.stringify([r, q]));
+  }
   // bahasa Inggris: tombol, menu, dan pesan urutan
   await w.evaluate(() => { window.__mg.run('lang'); }); await w.locator('select:has(option[value=en])').first().selectOption('en'); await w.getByRole('button', { name: 'Terapkan' }).click(); await w.waitForTimeout(700);
   await w.evaluate(() => window.__reorder('img', window.__mg.S.images.filter(i => i.name === 'biru').map(i => i.id), 'top')); await w.waitForTimeout(400);

@@ -2894,6 +2894,25 @@ sec('67. ODM: potong ortofoto (batas persegi / poligon)');
   checkTrue('Menggeser sudut persegi: sudut seberang tetap & bentuk tetap persegi', [0, 1, 2, 3].every(i => { const w = [sq[i][0] + (i === 0 || i === 3 ? -7 : 7), sq[i][1] + (i < 2 ? -9 : 9)], q = OC.rectDrag(sq, i, w), o = (i + 2) % 4; return q[i].join() === w.join() && q[o].join() === sq[o].join() && OC.ringArea(q) === 207 * 109; }));
 }
 
+sec('67b. ODM: versi utuh & versi potong, penampil resolusi asli');
+{
+  const OC = createRequire(import.meta.url)('../photogram/odmcore.js'), PT = await import('../src/js/pgtiles.js');
+  const outs = [{ kind: 'ortho', path: '/p/a.tif', size: 9 }, { kind: 'ortho-potong', base: 'ortho', cut: true, path: '/p/minegeo-potong/ortofoto.tif', size: 4 }, { kind: 'dsm', path: '/p/crs/dsm.tif', converted: true, size: 8 }, { kind: 'dsm-odm', path: '/p/dsm.tif', size: 8 },
+    { kind: 'dsm-potong', base: 'dsm', cut: true, converted: true, path: '/p/minegeo-potong/crs/dsm.tif', size: 3 }, { kind: 'dsm-potong-odm', base: 'dsm', cut: true, path: '/p/minegeo-potong/dsm.tif', size: 3 }, { kind: 'laz', path: '/p/a.laz', size: 5 }];
+  checkTrue('Pilih hasil: utuh tidak pernah tertukar dengan versi potong', OC.pickOutput(outs, 'ortho', {}).path === '/p/a.tif' && OC.pickOutput(outs, 'ortho', { cut: true }).path === '/p/minegeo-potong/ortofoto.tif' && OC.pickOutput(outs, 'dsm', {}).path === '/p/crs/dsm.tif' && OC.pickOutput(outs, 'dsm', { cut: true }).path === '/p/minegeo-potong/crs/dsm.tif' && OC.pickOutput(outs, 'dsm', { cut: true, src: 'odm' }).path === '/p/minegeo-potong/dsm.tif' && !OC.pickOutput(outs, 'laz', { cut: true }));
+  const pl = OC.exportPlan(outs, { dir: '/x', prefix: 'A', items: [{ kind: 'ortho', fmt: 'tif' }, { kind: 'ortho', fmt: 'tif', cut: true }, { kind: 'dsm', fmt: 'tif', cut: true }] });
+  checkTrue('Ekspor dua versi sekaligus: nama berkas berbeda, sumber benar', !pl.errors.length && pl.ops.length === 3 && /A_ortofoto\.tif$/.test(pl.ops[0].dst) && /A_ortofoto_potong\.tif$/.test(pl.ops[1].dst) && pl.ops[1].src === '/p/minegeo-potong/ortofoto.tif' && /A_dsm_potong\.tif$/.test(pl.ops[2].dst), JSON.stringify(pl.errors.concat(pl.ops.map(x => x.dst))));
+  checkTrue('Versi potong diminta padahal belum ada → pesan jelas', /versi potong belum ada/.test(OC.exportPlan(outs, { dir: '/x', items: [{ kind: 'laz', cut: true }] }).errors.join()));
+  // bayangan bukit: petak dengan tepi = potongan dari gambar utuh (tanpa garis sambungan)
+  const w = 40, h = 30, z = new Float32Array(w * h).map((_, i) => 100 + 3 * Math.sin((i % w) / 5) + 0.2 * Math.floor(i / w)); z[5 * w + 7] = -9999; const ok = PT.demOk(-9999), F = PT.shadeDem(z, w, h, 0.5, 0.5, [95, 110], ok);
+  const a = [9, 4, 14, 12], sub = new Float32Array(16 * 14); for (let y = 0; y < 14; y++) for (let x = 0; x < 16; x++) sub[y * 16 + x] = z[(y + a[1] - 1) * w + x + a[0] - 1];
+  const Q = PT.shadeDem(sub, 16, 14, 0.5, 0.5, [95, 110], ok, [1, 1, 14, 12]); let bad = 0; for (let y = 0; y < 12; y++) for (let x = 0; x < 14; x++) for (let c = 0; c < 4; c++) if (Q[4 * (y * 14 + x) + c] !== F[4 * ((y + a[1]) * w + x + a[0]) + c]) bad++;
+  check('Petak DEM = bagian gambar utuh (tanpa sambungan)', 0, bad, 0, 'piksel'); checkTrue('Nodata transparan', F[4 * (5 * w + 7) + 3] === 0 && F[3] === 255);
+  // tingkat petak: diperbesar sampai 1 piksel layar ≤ 1 piksel berkas → selalu dari berkas resolusi penuh
+  const V = Object.create(PT.RasterTiles.prototype); V.I = { W: 20000, H: 16000 }; V.levels = [20000, 10000, 5000, 2500].map(q => ({ w: q, h: q * 0.8 }));
+  checkTrue('Tingkat overview: 1:1 → berkas asli; 1:4 → overview ¼', V._level(0).L.w === 20000 && V._level(0).r === 1 && V._level(2).L.w === 5000 && V._level(2).r === 1); V.levels.length = 1; checkTrue('Tanpa overview: dibaca berjarak dari berkas asli, tidak pernah lebih kasar dari pratinjau', V._level(2).r === 4 && V._level(3) === null);
+}
+
 sec('68. Urutan citra (paling atas di daftar = paling atas di peta)');
 {
   const ST = await import('../src/js/state.js'), S0 = ST.S.images, P0 = ST.S.project;

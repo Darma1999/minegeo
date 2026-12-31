@@ -979,6 +979,7 @@ function cropSig(L) {
 }
 const inRing = (r, x, y) => { let c = false; for (let i = 0, j = r.length - 1; i < r.length; j = i++) if ((r[i][1] > y) !== (r[j][1] > y) && x < (r[j][0] - r[i][0]) * (y - r[i][1]) / (r[j][1] - r[i][1]) + r[i][0]) c = !c; return c; };
 // titik disisakan? gabungan batas "sisakan" (tanpa batas sisakan = semua) dikurangi batas "buang"
+const CROP_KINDS = ['ortho', 'dsm', 'dtm', 'laz'];     // hasil ODM yang punya versi potong
 function cropKeeps(L, x, y) { const I = L.filter(s => s.m !== 'out'); return (!I.length || I.some(s => inRing(s.r, x, y))) && !L.some(s => s.m === 'out' && inRing(s.r, x, y)); }
 // sudut ke-i persegi digeser ke w: sudut seberang tetap, bentuk tetap persegi tegak
 function rectDrag(r, i, w) { const o = r[(i + 2) % 4], a = r[i].slice(), q = r.map(p => p.slice()), n = (i + 1) % 4, v = (i + 3) % 4; q[i] = [w[0], w[1]]; if (r[n][1] === a[1]) { q[n] = [o[0], w[1]]; q[v] = [w[0], o[1]]; } else { q[n] = [w[0], o[1]]; q[v] = [o[0], w[1]]; } return q; }
@@ -1135,30 +1136,35 @@ const EXPORT_FORMATS = {
   model: [{ fmt: 'obj', label: 'OBJ + tekstur (folder)', ext: '', op: 'dir' }]
 };
 const EXPORT_BASE = { ortho: 'ortofoto', dsm: 'dsm', dtm: 'dtm', laz: 'awan-titik', report: 'laporan', model: 'model3d' };
+const CUT_SUFFIX = '_potong';     // nama berkas ekspor versi potong
 const exportFormats = (kind) => EXPORT_FORMATS[kind === 'dsm' || kind === 'dtm' ? 'dem' : kind] || [];
 // nama berkas aman di Windows (tanpa \ / : * ? " < > |, tanpa titik / spasi di akhir)
 function exportName(s) { return String(s || '').replace(/[\\/:*?"<>|\x00-\x1f]+/g, '_').replace(/[. ]+$/, '').trim().slice(0, 80) || 'hasil'; }
 // outputs: daftar dari listOutputs (kind / kind-odm, path, converted / original)
 // o: { dir, prefix, sep ('\\' | '/'), side (tfw + prj untuk GeoTIFF), demStep (m, 0 = tiap piksel),
 //      items: [{ kind, src: 'conv' | 'odm', fmt }] } → { ops: [{ kind, src, dst, op, fmt, side, step, label }], errors }
+// berkas sebuah hasil: versi utuh / potong (o.cut) × hasil MineGeo (CRS hasil / koreksi tinggi) / asli ODM (o.src = 'odm'); bila hanya
+// satu sumber ada, pakai yang ada. Versi potong yang tidak ada TIDAK diganti versi utuh.
+function pickOutput(outputs, base, o = {}) {
+  const L = outputs.filter(x => (x.base || x.kind.replace(/-odm$/, '')) === base && !!x.cut === !!o.cut), conv = L.find(x => x.converted), orig = L.find(x => !x.converted);
+  return (o.src === 'odm' ? (orig || conv) : (conv || orig)) || null;
+}
 function exportPlan(outputs, o) {
   const sep = o.sep || '/', dir = String(o.dir || '').replace(/[\\/]+$/, ''), pre = exportName(o.prefix);
   const ops = [], errors = [], seen = new Set();
   for (const it of o.items || []) {
     const base = String(it.kind || '').replace(/-odm$/, '');
-    if (!EXPORT_BASE[base] || seen.has(base)) continue;
-    seen.add(base);
-    // sumber: hasil MineGeo (CRS hasil / koreksi tinggi) atau asli ODM; bila hanya satu ada, pakai yang ada
-    const conv = outputs.find(x => x.kind === base && x.converted);
-    const orig = outputs.find(x => x.kind === base + '-odm') || outputs.find(x => x.kind === base && !x.converted);
-    const src = it.src === 'odm' ? (orig || conv) : (conv || orig);
-    if (!src) { errors.push(`${base}: hasil belum ada`); continue; }
+    const cut = !!it.cut, key = base + (cut ? '#potong' : '');
+    if (!EXPORT_BASE[base] || seen.has(key)) continue;
+    seen.add(key);
+    const src = pickOutput(outputs, base, { cut, src: it.src });
+    if (!src) { errors.push(`${base}: ${cut ? 'versi potong belum ada' : 'hasil belum ada'}`); continue; }
     const f = exportFormats(base).find(x => x.fmt === it.fmt) || exportFormats(base)[0];
-    const name = `${pre}_${EXPORT_BASE[base]}${f.ext}`;
+    const name = `${pre}_${EXPORT_BASE[base]}${cut ? CUT_SUFFIX : ''}${f.ext}`;
     const isDem = base === 'dsm' || base === 'dtm';
     ops.push({
       kind: base, label: src.label, src: f.op === 'dir' ? src.path.replace(/[\\/][^\\/]+$/, '') : src.path, dst: dir + sep + name, name, op: f.op, fmt: f.fmt,
-      converted: !!src.converted, side: !!o.side && f.op === 'copy' && (base === 'ortho' || isDem),
+      converted: !!src.converted, cut, side: !!o.side && f.op === 'copy' && (base === 'ortho' || isDem),
       step: isDem && f.op === 'py' && +o.demStep > 0 ? +o.demStep : base === 'laz' && f.fmt === 'str' ? Math.max(0, +o.pcStep >= 0 && o.pcStep !== '' && o.pcStep != null ? +o.pcStep : 1) : 0,
       ...(base === 'laz' && f.fmt === 'str' ? { agg: ['min', 'max', 'mean', 'center'].includes(o.pcAgg) ? o.pcAgg : 'min', cls: ['all', 'ground', 'nonground'].includes(o.pcCls) ? o.pcCls : 'all' } : {})
     });
@@ -1218,5 +1224,5 @@ module.exports = {
   parseSrsHeader, utmFromEpsg, parseGcp, summarizePhotos, hullArea, estimateNeeds, demToTin, demStep,
   llaToEcef, ecefToLla, llaToEnu, enuToLla, rotVec, shotCenter, parseReconstruction, projectPoint, distortN, undistortN, pixelRay, triangulateRays, markerSolve, markerWhere, exifCamera, parsePlyHeader, plyPoints, pcShapeIn, pcSelMask, pcDelMask, simplifyPoly, pcOpClean, pcOpsSig, pcOpOk, ringArea, cropClean, cropList, cropSig, cropKeeps, rectDrag, pcCritIn, pcSelect, pcThin, pcEval, pcOpNeedsAnal, planeOf3, PC_CLASSES, pcClassInfo, PC_PRESETS, pcViewParse, pcCounts, lasInfo, wktEpsg,
   imageQuality, rateQuality, QUALITY_MIN, photoFlags, parseGcpCoords, gcpFromList, gcpApprox, writeGcp, gcpCheck, gcpCandidates,
-  EXPORT_FORMATS, EXPORT_BASE, exportFormats, exportName, exportPlan
+  EXPORT_FORMATS, EXPORT_BASE, CUT_SUFFIX, pickOutput, CROP_KINDS, exportFormats, exportName, exportPlan
 };

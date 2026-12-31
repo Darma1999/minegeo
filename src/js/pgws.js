@@ -11,10 +11,11 @@ import { openRefDialog } from './pgref.js';
 import { readExif } from './camera.js';
 import { latLonToUTM, utmToLatLon } from './io.js';
 import { toast, message, esc, contextMenu } from './ui.js';
+import { resText } from './pgtiles.js';
 import { t as tr, trS, numLoc } from './i18n.js';
 import { ModelView } from './pgmodel.js';
 import { createCrop } from './pgcrop.js';
-import { PhotoViewer, OrthoViewer, analyzePhoto, rasterPreview, demSampler, isJpeg } from './pgimage.js';
+import { PhotoViewer, OrthoViewer, analyzePhoto, rasterPreview, closeLayer, demSampler, isJpeg } from './pgimage.js';
 
 const nf = (v, d = 0) => (v === null || v === undefined || !isFinite(v)) ? '–' : (+v).toLocaleString(numLoc(), { minimumFractionDigits: d, maximumFractionDigits: d });
 const $ = (s, r = document) => r.querySelector(s);
@@ -30,7 +31,7 @@ export function createWorkspace(host, ctx) {
     id: null, p: null, photos: [], by: new Map(), ws: null, files: {}, recon: null, reconKey: '', denseKey: '', dense: null,
     ref: null, zone: null, sel: new Set(), cur: null, gcpAct: '', mark: true,
     ctab: LS('ctab', 'model'), btab: LS('btab', 'photos'), filter: 'all', sort: 'name', tsize: LS('tsize', 'm'),
-    layer: LS('layer', 'ortho'), layers: {}, layerKey: {}, show: LS('show', { cams: true, sparse: true, dense: true, gcp: true, path: true, oPhotos: true, oGcp: true }),
+    layer: LS('layer', 'ortho') === 'none' ? 'ortho' : LS('layer', 'ortho'), ver: LS('ver', 'cut'), layers: {}, layerKey: {}, show: LS('show', { cams: true, sparse: true, dense: true, gcp: true, path: true, oPhotos: true, oGcp: true }),
     thumbs: new Map(), analyzing: null, closed: false, lastFiles: 0, gcpSaveT: 0, metaDirty: {}, logKey: '',
     dem: {}, demReady: {}, demWait: new Set(), pin: null, camCrs: LS('camcrs', 'utm'), surf: LS('surf', 'none'), surfTex: LS('stex', true), surfKey: '', mErr: null,
     // sunting awan titik (ala Metashape): sel = bentuk seleksi aktif, ops = operasi hapus / potong (disimpan di workspace.json)
@@ -90,7 +91,7 @@ export function createWorkspace(host, ctx) {
   </div>`;
   const el = (id) => host.querySelector('#' + id);
   // potong ortofoto (tab Ortho) — pgcrop.js
-  const CROP = createCrop({ W, pg, el, hist, view: () => orthoV, setTab: () => setCTab('ortho'), reload: () => loadLayer(), files: () => loadArtifacts(false), refresh: () => { renderTree(); renderCTools(); } });
+  const CROP = createCrop({ W, pg, el, hist, view: () => orthoV, setTab: () => setCTab('ortho'), layer: () => layerNow(), setVer: (v) => setVer(v), reload: () => loadLayer(), files: () => loadArtifacts(false), refresh: () => { renderTree(); renderCTools(); } });
   el('wsBottom').style.height = LS('bh', 280) + 'px';
   const bhKey = () => W.isCloud ? 'bhc' : 'bh';
 
@@ -123,7 +124,9 @@ export function createWorkspace(host, ctx) {
     if (W.btab === 'console') renderConsole();
     const now = Date.now();
     const statusChanged = !prev || prev.status !== p.status || (prev.progress || {}).stage !== (p.progress || {}).stage;
-    if (force || statusChanged || (p.status === 'berjalan' && now - W.lastFiles > 4000)) loadArtifacts(false);
+    // hasil yang ditulis ulang di antara dua pemeriksaan (proses selesai cepat: status tetap 'selesai') juga harus dibaca lagi
+    const ok = (p.runs || 0) + '|' + (p.outputs || []).map(x => [x.kind, x.size, x.mtime || 0].join(':')).join(), outCh = ok !== W.outKey; W.outKey = ok;
+    if (force || statusChanged || outCh || (p.status === 'berjalan' && now - W.lastFiles > 4000)) loadArtifacts(false);
     if (statusChanged) { renderTree(); renderBottom(); }
     const pk = JSON.stringify([p.pcRun && p.pcRun.state, p.pcRun && p.pcRun.at, p.pc, p.status]);
     CROP.update(p);
@@ -228,21 +231,22 @@ export function createWorkspace(host, ctx) {
   // ---------------- hasil antara ODM ----------------
   async function loadArtifacts(first) {
     if (!W.id) return;
-    W.lastFiles = Date.now();
-    const f = await pg.files(W.id); if (!f || f.ok === false || W.closed) return;
-    W.files = f;
+    W.lastFiles = Date.now(); const seq = W.fSeq = (W.fSeq || 0) + 1;
+    const f = await pg.files(W.id); if (!f || f.ok === false || W.closed || seq < (W.fDone || 0)) return;      // jawaban lama tidak menimpa yang lebih baru
+    W.fDone = seq; W.files = f;
     const rf = f.topo || f.recon;
     const rk = rf ? rf.mtime + ':' + rf.size : '';
     if (rk !== W.reconKey) { W.reconKey = rk; if (rk) { W.reconP = loadRecon(); await W.reconP; } else { W.recon = null; positions(); refreshViews(); } }
     const dk = f.dense ? f.dense.mtime + ':' + f.dense.size : '';
     if (dk !== W.denseKey) { W.denseKey = dk; W.dense = null; if (dk && W.show.dense) loadDense(); else if (model) model.setPoints('dense', null); }
     let surfCh = false;
-    for (const k of ['ortho', 'orthoFull', 'dsm', 'dtm']) { const key = f[k] ? f[k].mtime + ':' + f[k].size : ''; if (key !== W.layerKey[k]) { W.layerKey[k] = key; if (W.layers[k] && W.layers[k].bmp) W.layers[k].bmp.close(); W.layers[k] = null; W.demReady[k] = null; surfCh = true; } }
+    for (const k of LAYERS) { const key = fkey(k); if (key !== W.layerKey[k]) { W.layerKey[k] = key; closeLayer(W.layers[k]); W.layers[k] = null; W.demReady[k] = null; surfCh = true; } else if (W.layers[k] && W.layers[k].error && W.layers[k].n < 4) W.layers[k] = { ...W.layers[k], retry: true }; }
+    const ck = f.crop && f.crop.items.laz ? f.crop.at : ''; if (ck !== W.cutKey) { W.cutKey = ck; W.cutM = null; if (W.dense && W.dense.points) pcRefresh(true); }
     if (W.ctab === 'ortho') { loadLayer(); loadDems(); }
     if (surfCh && model && W.surf !== 'none') { W.surfKey = ''; loadSurface(); }
     renderTree(); CROP.render();
-    if (first || !!f.ortho !== W.hadOrtho) renderCTools();
-    W.hadOrtho = !!f.ortho;
+    const have = LAYERS.filter(k => f[k]).join(); if (first || have !== W.hadLayers) renderCTools();
+    W.hadLayers = have;
   }
   async function loadRecon() {
     busy(tr('Memuat hasil penyelarasan foto (OpenSfM)…'));
@@ -284,7 +288,7 @@ export function createWorkspace(host, ctx) {
       W.pc.sel = W.pc.sel.filter(s => s.k !== 'obj' && s.k !== 'cls');
       if (!bin && !['', 'rgb'].includes(W.pc.color)) W.pc.color = '';
       if (model) model.setPoints('dense', r.points, r.colors);
-      if (W.pc.ops.length || W.pc.sel.length || bin) pcRefresh(true);
+      if (W.pc.ops.length || W.pc.sel.length || bin || cutMask()) pcRefresh(true);
     } catch (e) { console.warn('dense', e); W.dense = { error: String(e.message || e) }; }
     W.denseLoading = false; busy(''); renderTree();
   }
@@ -308,19 +312,81 @@ export function createWorkspace(host, ctx) {
       }
     }
   }
-  // saat batas potong diubah, ortofoto utuh yang ditampilkan supaya batas bisa diperluas lagi
-  const layerKeyNow = () => W.layer === 'ortho' && CROP.on() && W.files.orthoFull ? 'orthoFull' : W.layer;
+  const LAYERS = ['ortho', 'dsm', 'dtm', 'cut_ortho', 'cut_dsm', 'cut_dtm'];
+  const fkey = (k) => W.files[k] ? W.files[k].mtime + ':' + W.files[k].size : '';
+  // lapisan yang tampil: pilihan pengguna; bila hasil itu tidak ada di proyek ini (mis. DSM pada "Ortofoto saja") → hasil lain yang ada
+  const layerNow = () => W.layer === 'none' || W.files[W.layer] ? W.layer : ['ortho', 'dsm', 'dtm'].find(k => W.files[k]) || W.layer;
+  // versi potong dipakai bila ada; saat batas potong diubah selalu versi utuh supaya batas bisa diperluas lagi
+  const verKey = (k) => W.ver === 'cut' && W.files['cut_' + k] ? 'cut_' + k : k;
+  const layerKeyNow = () => { const k = layerNow(); return CROP.on() ? k : verKey(k); };
+  const layerName = (k) => ({ ortho: tr('ortofoto'), dsm: 'DSM', dtm: 'DTM' })[k.replace('cut_', '')] || k;
   async function loadLayer(k = layerKeyNow()) {
-    if (W.layerLoading) await W.layerLoading;
-    if (k === 'none' || !W.files[k] || W.layers[k]) { if (orthoV) orthoV.render(); return; }
-    let done; W.layerLoading = new Promise(r => { done = r; }); busy(tr('Memuat {k}…', { k: { ortho: tr('ortofoto'), orthoFull: tr('ortofoto'), dsm: 'DSM', dtm: 'DTM' }[k] }));
-    try {
-      W.layers[k] = await rasterPreview(W.files[k].path, ctx.api, k === 'orthoFull' ? 'ortho' : k, 2048);
-      if (W.layers[k].crs && W.layers[k].crs.zone && !(W.zone && W.zone.zone === W.layers[k].crs.zone)) { W.zone = { zone: W.layers[k].crs.zone, south: W.layers[k].crs.south }; positions(); }
-      if (orthoV && !W.orthoFitted) { W.orthoFitted = true; orthoV.fit(); }
-    } catch (e) { W.layers[k] = { error: String(e.message || e) }; toast(tr('Gagal membaca {k}', { k: k.toUpperCase() }) + ': ' + (e.message || e), 'error'); }
+    while (W.layerLoading) await W.layerLoading;
+    if (W.closed) return;
+    const old = W.layers[k];
+    if (k === 'none' || !W.files[k] || (old && !old.retry)) { if (orthoV) orthoV.render(); return; }
+    let done; W.layerLoading = new Promise(r => { done = r; }); busy(tr('Memuat {k}…', { k: layerName(k) }));
+    const key = fkey(k); let L, again = false;
+    try { L = await rasterPreview(W.files[k].path, ctx.api, k.replace('cut_', ''), 2048); }
+    catch (e) { L = { error: String(e && e.message || e), n: (old && old.n || 0) + 1 }; }
+    // berkas diganti ODM / dipotong ulang selagi dibaca → hasil bacaan lama dibuang, berkas yang baru dibaca
+    if (W.closed) { closeLayer(L); return; }
+    if (fkey(k) !== key) { closeLayer(L); again = !!W.files[k]; }
+    else {
+      W.layers[k] = L;
+      if (L.error) {
+        // berkas yang sedang ditulis / dikunci sebentar: dicoba lagi sendiri; baru diberitahukan bila tetap gagal
+        if (L.n < 4) setTimeout(() => { if (!W.closed && W.layers[k] === L) { L.retry = true; if (W.ctab === 'ortho') loadLayer(); } }, 1500 * L.n);
+        else toast(tr('Gagal membaca {k}', { k: layerName(k) }) + ': ' + L.error, 'error');
+      } else {
+        if (L.crs && L.crs.zone && !(W.zone && W.zone.zone === L.crs.zone)) { W.zone = { zone: L.crs.zone, south: L.crs.south }; positions(); }
+        if (orthoV && !W.orthoFitted) { W.orthoFitted = true; orthoV.fit(); }
+      }
+    }
     W.layerLoading = null; done(); busy('');
-    if (orthoV) orthoV.render();
+    if (again) return loadLayer(k);
+    if (orthoV) orthoV.render(); renderResHint();
+  }
+  // versi utuh ⇄ potong: tab Ortho, permukaan 3D dan awan titik rapat
+  function setVer(v) {
+    W.ver = v === 'cut' ? 'cut' : 'full'; LSset('ver', W.ver);
+    if (W.ctab === 'ortho') loadLayer(); W.surfKey = ''; loadSurface();
+    if (W.dense && W.dense.points) pcRefresh(true); else showSparse(true);
+    renderCTools();
+  }
+  // titik awan rapat di dalam batas potong yang diterapkan (tampilan 3D versi potong); null = semua
+  function cutMask() {
+    const at = cutAt(), D = W.dense; if (!at) return null;
+    if (W.cutM && W.cutM.D === D && W.cutM.at === at) return W.cutM.m;
+    const m = maskOf(D.points); W.cutM = { D, at, m }; return m;
+  }
+  const cutAt = () => { const c = W.files.crop; return W.ver !== 'cut' || W.pc.on || W.isCloud || !c || !c.items.laz || !c.shapes || !c.shapes.length || !W.ref || !W.zone ? '' : c.at; };
+  // titik ikat ikut disaring supaya bagian yang dibuang benar-benar kosong di tampilan 3D (datanya tidak diubah)
+  function showSparse(keep) {
+    if (!model) return; const R = W.recon, at = R && R.points ? cutAt() : ''; if (keep && W.spKey === at) return; W.spKey = at;
+    if (!at) return model.setPoints('sparse', R ? R.points : null, R ? R.colors : null, keep);
+    const m = maskOf(R.points), P = [], C = []; for (let i = 0; i < m.length; i++) if (m[i]) for (let k = 0; k < 3; k++) { P.push(R.points[3 * i + k]); if (R.colors) C.push(R.colors[3 * i + k]); }
+    model.setPoints('sparse', new Float32Array(P), R.colors ? new R.colors.constructor(C) : null, keep);
+  }
+  function maskOf(pts) {
+    const c = W.files.crop;
+    const S = c.shapes.map(q => { const P = new Float64Array(q.r.length * 3); q.r.forEach((p, i) => { P[3 * i] = p[0]; P[3 * i + 1] = p[1]; }); utmToEnuPts(P, [0, 0], W.files.crs && W.files.crs.zone ? W.files.crs : W.zone); return { ...q, r: q.r.map((_, i) => [P[3 * i], P[3 * i + 1]]) }; });
+    const n = Math.floor(pts.length / 3), m = new Uint8Array(n); for (let i = 0; i < n; i++) m[i] = OC.cropKeeps(S, pts[3 * i], pts[3 * i + 1]) ? 1 : 0;
+    return m;
+  }
+  // ukuran piksel foto di tanah (GSD, m): jarak kamera ke titik ikat / panjang fokus; null bila belum selaras
+  function photoGsd() {
+    const R = W.recon; if (!R || !R.points || !R.points.length) return null;
+    if (W.gsdP && W.gsdP.R === R) return W.gsdP.v;
+    const med = (a) => { a.sort((x, y) => x - y); return a[a.length >> 1]; }, z = []; for (let i = 2; i < R.points.length; i += 3 * Math.max(1, Math.floor(R.points.length / 60000))) z.push(R.points[i]);
+    const zg = med(z), g = Object.values(R.shots).map(q => { const c = R.cameras[q.cam] || {}, f = c.focal || c.focal_x; return f && c.width ? (q.c[2] - zg) / (f * Math.max(c.width, c.height)) : NaN; }).filter(v => v > 0);
+    W.gsdP = { R, v: g.length ? med(g) : null }; return W.gsdP.v;
+  }
+  // ortofoto dibuat jauh lebih kasar daripada fotonya → beri tahu & tawarkan resolusi yang lebih tajam
+  function renderResHint() {
+    const h = host.querySelector('#wsResHint'); if (!h) return;
+    const L = W.layers[layerKeyNow()], g = photoGsd(), show = L && L.bmp && layerNow() === 'ortho' && g && L.gsd > 1.5 * g && !CROP.on() && !(W.p && W.p.status === 'berjalan');
+    h.innerHTML = show ? `<button class="btn sm" data-a="proc" title="${esc(tr('Ortofoto ini dibuat {a}, padahal foto aslinya ±{b}. Turunkan "Resolusi ortofoto" di Atur proses, lalu lanjutkan — hanya tahap yang perlu yang diulang.', { a: resText(L.gsd, nf), b: resText(g, nf) }))}">🔍 ${esc(tr('Perjelas ortofoto…'))}</button>` : '';
   }
 
   // ---------------- DEM: identifikasi ketinggian (grid ringkas untuk kursor & tabel, baca tepat saat diklik) ----------------
@@ -429,19 +495,23 @@ export function createWorkspace(host, ctx) {
   // ---------------- permukaan DSM / DTM di tampilan 3D ----------------
   async function loadSurface() {
     if (!model) return;
-    const k = W.surf, f = k !== 'none' ? W.files[k] : null;
+    const k = W.surf, fk = verKey(k), f = k !== 'none' ? W.files[fk] : null, ok = verKey('ortho');
     if (!f) { W.surfKey = ''; model.setSurface(null); return; }
-    const key = `${k}:${f.mtime}:${f.size}:${W.surfTex}:${W.files.ortho ? W.files.ortho.mtime : ''}`;
+    const key = `${fk}:${f.mtime}:${f.size}:${W.surfTex}:${fkey(ok)}`;
     if (key === W.surfKey) return; W.surfKey = key;
     busy(tr('Membuat permukaan 3D {k}…', { k: k.toUpperCase() }));
     try {
       if (W.reconP) await W.reconP;
       if (!W.ref && !W.local) throw new Error(tr('Titik acuan model belum ada (foto tanpa GPS)'));
-      const S = await dem(k, 420);
+      const S = await dem(fk, 420);
       const crs = S.crs && S.crs.zone ? S.crs : (W.files.crs && W.files.crs.zone ? W.files.crs : W.zone);
       if (!W.local && (!crs || !crs.zone)) throw new Error(tr('Sistem koordinat DEM tidak dikenal'));
       let L = null;
-      if (W.surfTex && W.files.ortho) { await loadLayer('ortho'); L = W.layers.ortho && W.layers.ortho.bmp ? W.layers.ortho : null; }
+      if (W.surfTex && W.files[ok]) {
+        // tekstur 3D lebih rapat daripada pratinjau 2D (maks. 4096 piksel)
+        const tk = ok + ':' + fkey(ok); if (!W.tex || W.tex.key !== tk) { closeLayer(W.tex && W.tex.L); W.tex = null; W.tex = { key: tk, L: await rasterPreview(W.files[ok].path, ctx.api, 'ortho', 4096, false) }; }
+        L = W.tex.L;
+      }
       const w = S.w, h = S.h, n = w * h, pos = new Float32Array(n * 3), xy = new Float64Array(n * 3);
       for (let j = 0; j < h; j++) for (let i = 0; i < w; i++) { const q = j * w + i, z = S.z[q]; xy[3 * q] = S.cellX(i); xy[3 * q + 1] = S.cellY(j); xy[3 * q + 2] = isFinite(z) ? z : S.zr[0]; }
       const uvx = Float64Array.from(xy);
@@ -458,7 +528,7 @@ export function createWorkspace(host, ctx) {
         uv = new Float32Array(n * 2); const bw = L.box[2] - L.box[0], bh = L.box[3] - L.box[1];
         for (let q = 0; q < n; q++) { uv[2 * q] = (uvx[3 * q] - L.box[0]) / bw; uv[2 * q + 1] = (L.box[3] - uvx[3 * q + 1]) / bh; }
       } else col = demColors(S);
-      if (W.surf !== k) return;
+      if (W.surf !== k || W.closed || verKey(k) !== fk) return;
       model.setSurface({ pos, idx: Uint32Array.from(idx), uv, col, tex: L ? L.bmp : null }, k);
     } catch (e) { W.surfKey = ''; toast(tr('Permukaan 3D gagal dibuat') + ': ' + (e.message || e), 'error'); }
     busy('');
@@ -488,13 +558,14 @@ export function createWorkspace(host, ctx) {
         for (const k of ['cams', 'sparse', 'dense', 'gcp', 'path']) model.setVisible(k, W.show[k] !== false);
         loadSurface();
       } catch (e) { pane.innerHTML = `<p class="pg-err" style="padding:20px">${esc(tr('Tampilan 3D tidak tersedia (WebGL)'))}: ${esc(e.message || e)}</p>`; model = null; }
-      refreshModel(); if (W.dense && W.dense.points) { if (model) { model.setPoints('dense', W.dense.points, W.dense.colors); if (W.pc.ops.length || W.pc.sel.length || W.dense.info) pcRefresh(true); } } else if (W.show.dense) loadDense();
+      refreshModel(); if (W.dense && W.dense.points) { if (model) { model.setPoints('dense', W.dense.points, W.dense.colors); if (W.pc.ops.length || W.pc.sel.length || W.dense.info || cutMask()) pcRefresh(true); } } else if (W.show.dense) loadDense();
       if (model && W.pc.on) model.setSelectTool(W.pc.tool);
     }
     if (t === 'ortho' && !orthoV) {
       orthoV = new OrthoViewer(pane, {
         edit: CROP.tool,
-        getLayer: () => { const L = W.layers[layerKeyNow()] || (CROP.on() && W.layer === 'ortho' ? W.layers.ortho : null); return W.layer !== 'none' && L && L.bmp ? L : null; },
+        getLayer: () => { const L = W.layers[layerKeyNow()]; return L && L.bmp ? L : null; },
+        getMsg: () => { const k = layerKeyNow(), L = W.layers[k]; return k === 'none' ? '' : W.files[k] ? (L && L.error && L.n >= 4 ? tr('Gagal membaca {k}', { k: layerName(k) }) : tr('Memuat {k}…', { k: layerName(k) })) : W.p && W.p.status === 'berjalan' ? tr('Ortofoto / DEM belum selesai dibuat') : ''; },
         getPhotos: () => W.show.oPhotos === false || CROP.on() ? [] : W.photos.filter(x => x.utm).map(x => ({ name: x.name, x: x.utm[0], y: x.utm[1], sel: W.sel.has(x.name), on: x.on, aligned: aligned(x) })),
         getGcps: () => W.show.oGcp === false ? [] : gcpList().map(g => ({ ...g, ...(gcpPos(g) || {}) })).filter(g => g.utm).map(g => ({ name: g.name, x: g.utm[0], y: g.utm[1], on: g.on, active: g.name === W.gcpAct })),
         getPin: () => W.pin ? { x: W.pin.E, y: W.pin.N } : null,
@@ -523,7 +594,7 @@ export function createWorkspace(host, ctx) {
     host.querySelectorAll('#wsCTabs [data-w="ctab"]').forEach(b => b.classList.toggle('on', b.dataset.t === t));
     host.querySelectorAll('.ws-pane').forEach(p => p.classList.toggle('on', p.dataset.pane === t));
     ensureView(t);
-    if (t === 'ortho') { loadLayer(); loadDems(); }
+    if (t === 'ortho') { for (const q in W.layers) if (W.layers[q] && W.layers[q].error) W.layers[q].retry = true; loadLayer(); loadDems(); }      // tab dibuka lagi = coba baca lagi
     if (t === 'model' && model) model.resize();
     renderCTools(); info(''); renderPin(); renderPcBar(); CROP.render();
   }
@@ -540,7 +611,7 @@ export function createWorkspace(host, ctx) {
     }
     model.sel = new Set(W.sel);
     model.setCameras(cams);
-    model.setPoints('sparse', W.recon ? W.recon.points : null, W.recon ? W.recon.colors : null);
+    showSparse();
     model.setGcps(gcpList().map(g => ({ g, p: gcpPos(g) })).filter(o => o.p && o.p.enu).map(o => ({ name: o.g.name, c: o.p.enu, on: o.g.on, active: o.g.name === W.gcpAct })));
   }
   function refreshViews() { refreshModel(); if (orthoV) orthoV.render(); if (photoV) photoV.render(); }
@@ -595,6 +666,7 @@ export function createWorkspace(host, ctx) {
   }
   // hitung ulang topeng (masks) & gambar ulang awan rapat: titik terhapus / kelas tersembunyi tidak digambar, terpilih merah
   function pcRefresh(delToo) {
+    showSparse(true);
     const D = W.dense; if (!D || !D.points) { renderPcBar(); return; }
     const P = D.points, n = D.n || Math.floor(P.length / 3);
     if (!D.n) D.n = n;
@@ -602,8 +674,8 @@ export function createWorkspace(host, ctx) {
     W.pc.selM = W.pc.sel.length ? OC.pcSelect({ ...D, cls: r.cls }, W.pc.sel) : null;
     const del = r.del, sel = W.pc.selM, cls = r.cls, hid = cls && W.pc.hide.size ? W.pc.hide : null, C = pcColors(cls);
     let nd = 0, ns = 0, m = 0;
-    const map = new Int32Array(n);
-    for (let i = 0; i < n; i++) { if (del && del[i]) { nd++; continue; } if (sel && sel[i]) ns++; if (hid && hid.has(cls[i])) continue; map[m++] = i; }
+    const map = new Int32Array(n), cut = cutMask();
+    for (let i = 0; i < n; i++) { if (del && del[i]) { nd++; continue; } if (sel && sel[i]) ns++; if ((hid && hid.has(cls[i])) || (cut && !cut[i])) continue; map[m++] = i; }
     W.pc.nDel = nd; W.pc.nSel = ns;
     if (model) {
       if (m === n && !sel) { W.pc.map = null; model.setPoints('dense', P, C, true); }
@@ -755,6 +827,7 @@ export function createWorkspace(host, ctx) {
     if (!on && W.pc.surfPrev) { W.surf = W.pc.surfPrev; W.pc.surfPrev = ''; loadSurface(); }
     W.pc.pick = '';
     W.phSel = false;
+    if (W.files.crop && W.ver === 'cut' && W.dense && W.dense.points) pcRefresh();      // menyunting selalu pada awan titik utuh
     if (model) model.setSelectTool(on ? W.pc.tool : null);
     if (on) pcLoadState();
     renderCTools(); renderPcBar();
@@ -1189,30 +1262,31 @@ export function createWorkspace(host, ctx) {
       treeItem('📷', tr('Kamera'), esc(tr('{a}/{b} aktif', { a: nOn, b: W.photos.length })) + (W.recon ? ' · ' + esc(tr('{n} selaras', { n: nAl })) : '') + (bad ? ` · <b class="q-bad">${esc(tr('{n} buram', { n: bad }))}</b>` : ''), 'done', 'cams'),
       treeItem('⚑', tr('Penanda (GCP)'), gc.length ? esc(tr('{a} titik · {b} siap', { a: gc.length, b: used })) : esc(tr('belum ada')), gc.length ? 'done' : 'wait', 'gcp'),
       treeItem('∴', tr('Titik ikat'), W.recon ? esc(tr('{n} titik', { n: nf(W.recon.nPts) })) : waitT(['opensfm']), st(['dataset', 'opensfm'], !!W.recon), 'sparse'),
-      treeItem('⁘', tr('Awan titik rapat'), f.dense ? denseInfo : waitT(['openmvs']), st(['openmvs', 'odm_filterpoints'], !!f.dense), 'dense'),
-      treeItem('▦', 'DSM', f.dsm ? esc(tr('ada')) : (p.opts && p.opts.dsm === false ? esc(tr('tidak dibuat')) : waitT(['odm_dem'])), st(['odm_dem'], !!f.dsm), 'dsm'),
-      treeItem('▦', 'DTM', f.dtm ? esc(tr('ada')) : (p.opts && p.opts.dtm === false ? esc(tr('tidak dibuat')) : waitT(['odm_dem'])), st(['odm_dem'], !!f.dtm), 'dtm'),
-      treeItem('🗺', tr('Ortofoto'), f.ortho ? esc(tr('ada')) + CROP.treeNote() : waitT(['odm_orthophoto']), st(['odm_orthophoto'], !!f.ortho), 'ortho'),
+      treeItem('⁘', tr('Awan titik rapat'), f.dense ? denseInfo + CROP.treeNote('laz') : waitT(['openmvs']), st(['openmvs', 'odm_filterpoints'], !!f.dense), 'dense'),
+      treeItem('▦', 'DSM', f.dsm ? esc(tr('ada')) + CROP.treeNote('dsm') : (p.opts && p.opts.dsm === false ? esc(tr('tidak dibuat')) : waitT(['odm_dem'])), st(['odm_dem'], !!f.dsm), 'dsm'),
+      treeItem('▦', 'DTM', f.dtm ? esc(tr('ada')) + CROP.treeNote('dtm') : (p.opts && p.opts.dtm === false ? esc(tr('tidak dibuat')) : waitT(['odm_dem'])), st(['odm_dem'], !!f.dtm), 'dtm'),
+      treeItem('🗺', tr('Ortofoto'), f.ortho ? esc(tr('ada')) + CROP.treeNote('ortho') : waitT(['odm_orthophoto']), st(['odm_orthophoto'], !!f.ortho), 'ortho'),
       treeItem('📄', tr('Laporan'), f.report ? esc(tr('ada')) : waitT(['odm_report']), st(['odm_report'], !!f.report), f.report ? 'report' : '')
     ].join('');
   }
   function renderCTools() {
     const t = W.ctab, s = W.show;
     const ck = (k, label) => `<label class="ws-ck"><input type="checkbox" data-w="show" data-k="${k}" ${s[k] !== false ? 'checked' : ''}> ${esc(label)}</label>`;
+    const CV = W.files.crop ? W.files.crop.items : {}, ver = (show) => show ? `<select data-w="ver" title="${esc(tr('Versi hasil: utuh (asli ODM) atau potong'))}"><option value="full" ${W.ver === 'cut' ? '' : 'selected'}>${esc(tr('Versi utuh'))}</option><option value="cut" ${W.ver === 'cut' ? 'selected' : ''}>✂ ${esc(tr('Versi potong'))}</option></select>` : '';
     let h = '';
     if (t === 'model') {
       const so = (k, l) => `<option value="${k}" ${W.surf === k ? 'selected' : ''} ${k !== 'none' && !W.files[k] ? 'disabled' : ''}>${esc(l)}</option>`;
       h = (W.isCloud ? ck('dense', tr('Awan titik')) : ck('cams', tr('Kamera')) + ck('sparse', tr('Titik ikat')) + ck('dense', tr('Awan rapat')) + ck('gcp', 'GCP') + ck('path', tr('Jalur terbang')) + `<button class="btn sm ${W.phSel ? 'primary' : ''}" data-w="phsel" title="${esc(tr('Seret kotak di tampilan 3D untuk memilih foto (Shift = tambah, Ctrl = kurangi, klik kanan = putar), lalu Del / Nonaktifkan'))}">▭ ${esc(tr('Pilih foto'))}</button>`)
         + `<span class="ws-sep"></span><select data-w="surf" title="${esc(tr('Permukaan DSM / DTM 3D — klik permukaan / awan titik untuk melihat koordinat & ketinggian'))}">${so('none', tr('Tanpa permukaan'))}${so('dsm', tr('Permukaan DSM'))}${so('dtm', tr('Permukaan DTM'))}</select>`
         + (W.surf !== 'none' ? `<label class="ws-ck"><input type="checkbox" data-w="stex" ${W.surfTex ? 'checked' : ''} ${W.files.ortho ? '' : 'disabled'}> ${esc(tr('Tekstur ortofoto'))}</label>` : '')
-        + `<span class="ws-sep"></span><button class="btn sm" data-w="top">${esc(tr('Pandangan atas'))}</button><button class="btn sm" data-w="fit">${esc(tr('Pas layar'))}</button>`
+        + ver(CV.laz || CV.dsm || CV.dtm) + `<span class="ws-sep"></span><button class="btn sm" data-w="top">${esc(tr('Pandangan atas'))}</button><button class="btn sm" data-w="fit">${esc(tr('Pas layar'))}</button>`
         + `<span class="ws-sep"></span><button class="btn sm ${W.pc.on ? 'primary' : ''}" data-w="pcedit" ${W.files.dense ? '' : 'disabled'} title="${esc(tr('Analisa otomatis (tanah, alat, vegetasi, noise), pilih objek, filter, lalu hapus — seperti filter RiSCAN / Metashape'))}">✂ ${esc(tr('Sunting awan titik'))}</button>`;
     } else if (t === 'ortho') {
-      const opt = (k, l) => `<option value="${k}" ${W.layer === k ? 'selected' : ''} ${k !== 'none' && !W.files[k] ? 'disabled' : ''}>${esc(l)}</option>`;
-      h = `<select data-w="layer">${W.isCloud ? '' : opt('ortho', tr('Ortofoto'))}${opt('dsm', 'DSM')}${opt('dtm', 'DTM')}${opt('none', tr('Tanpa latar'))}</select>` + (W.isCloud ? '' : ck('oPhotos', tr('Posisi foto')) + ck('oGcp', 'GCP'))
+      const ln = layerNow(), opt = (k, l) => `<option value="${k}" ${ln === k ? 'selected' : ''} ${k !== 'none' && !W.files[k] ? 'disabled' : ''}>${esc(l)}</option>`;
+      h = `<select data-w="layer">${W.isCloud ? '' : opt('ortho', tr('Ortofoto'))}${opt('dsm', 'DSM')}${opt('dtm', 'DTM')}${opt('none', tr('Tanpa latar'))}</select>` + ver(!CROP.on() && CV[ln]) + (W.isCloud ? '' : ck('oPhotos', tr('Posisi foto')) + ck('oGcp', 'GCP'))
         + `<span class="ws-sep"></span><button class="btn sm" data-w="rotl" title="${esc(tr('Putar 15° berlawanan jarum jam (atau klik kanan + seret)'))}">⟲</button><button class="btn sm" data-w="rotr" title="${esc(tr('Putar 15° searah jarum jam (atau klik kanan + seret)'))}">⟳</button><button class="btn sm" data-w="north" title="${esc(tr('Utara ke atas'))}">${esc(tr('Utara ↑'))}</button>`
         + `<span class="ws-sep"></span><button class="btn sm" data-w="fit">${esc(tr('Pas layar'))}</button><span class="muted small">${esc(tr('klik peta: identifikasi E, N, Z'))}</span>`
-        + (W.isCloud ? '' : `<span class="ws-sep"></span><button class="btn sm ${CROP.on() ? 'primary' : ''}" data-w="crop" ${W.files.ortho ? '' : 'disabled'} title="${esc(tr('Potong ortofoto dengan persegi / poligon; ortofoto utuh tetap disimpan'))}">✂ ${esc(tr('Potong ortofoto'))}</button>`);
+        + (W.isCloud ? '' : `<span class="ws-sep"></span><button class="btn sm ${CROP.on() ? 'primary' : ''}" data-w="crop" ${W.files.ortho || W.files.dsm || W.files.dtm ? '' : 'disabled'} title="${esc(tr('Buat versi potong ortofoto, DSM, DTM & awan titik dengan persegi / poligon; versi utuh tidak berubah'))}">✂ ${esc(tr('Potong hasil'))}</button><span id="wsResHint"></span>`);
     } else {
       const x = W.cur && W.by.get(W.cur);
       const gopt = gcpList().map(g => `<option value="${esc(g.name)}" ${g.name === W.gcpAct ? 'selected' : ''} data-noi18n>${esc(g.name)} (${markCount(g)})</option>`).join('');
@@ -1222,7 +1296,7 @@ export function createWorkspace(host, ctx) {
         + (W.gcpAct && x && ((W.ws.gcp.marks || {})[W.gcpAct] || {})[x.name] ? `<button class="btn sm" data-w="unmark">${esc(tr('Hapus penanda'))}</button>` : '')
         + `<button class="btn sm" data-w="fit">${esc(tr('Pas layar'))}</button>`;
     }
-    el('wsCTools').innerHTML = h;
+    el('wsCTools').innerHTML = h; renderResHint();
   }
   const qcls = (q) => q == null ? '' : q < OC.QUALITY_MIN ? 'q-bad' : q < 0.7 ? 'q-mid' : 'q-good';
   function setBTab(t) {
@@ -1604,7 +1678,9 @@ export function createWorkspace(host, ctx) {
     if (a === 'pcto') { W.pc.to = +w.value; return; }
     if (a === 'pcfk') { W.pc.f.kind = w.value; if (W.pc.pick) return pcSetPick(''); return renderPcBar(); }
     if (a === 'pcf') { const f = W.pc.f[W.pc.f.kind], k = w.dataset.k; f[k] = k === 'how' ? w.value : w.value === '' || !isFinite(+w.value) ? null : +w.value; return; }
-    if (a === 'layer') { W.layer = w.value; LSset('layer', W.layer); loadLayer(); return; }
+    if (a === 'layer') { W.layer = w.value; if (W.layer !== 'none') LSset('layer', W.layer); loadLayer(); renderCTools(); return; }
+    if (a === 'ver') return setVer(w.value);
+    if (a === 'cropkind') return CROP.setKind(w.dataset.k, w.checked);
     if (a === 'surf') { W.pc.surfPrev = ''; W.surf = w.value; LSset('surf', W.surf); loadSurface(); renderCTools(); return; }
     if (a === 'stex') { W.surfTex = w.checked; LSset('stex', W.surfTex); loadSurface(); return; }
     if (a === 'camcrs') { W.camCrs = w.value; LSset('camcrs', W.camCrs); renderRef(); return; }
@@ -1674,7 +1750,8 @@ export function createWorkspace(host, ctx) {
     host.removeEventListener('click', onClick); host.removeEventListener('dblclick', onDbl); host.removeEventListener('change', onChange); host.removeEventListener('toggle', onToggle, true);
     document.removeEventListener('keydown', onKey); document.removeEventListener('pointerdown', onRegion, true);
     if (model) model.destroy(); if (photoV) photoV.destroy(); if (orthoV) orthoV.destroy();
-    for (const k in W.layers) if (W.layers[k] && W.layers[k].bmp) W.layers[k].bmp.close();
+    for (const k in W.layers) closeLayer(W.layers[k]);
+    closeLayer(W.tex && W.tex.L);
     for (const u of W.thumbs.values()) URL.revokeObjectURL(u);
     host.classList.remove('ws-host'); host.innerHTML = '';
   }
@@ -1685,7 +1762,7 @@ export function createWorkspace(host, ctx) {
   return { open, update, close, editCloud, get id() { return W.id; }, debug, estimates: (n) => estimates(n), markers: () => [...markerErrors().entries()].map(([name, v]) => ({ name, ...v })), flushGcp, gcp: () => W.ws && W.ws.gcp, refSettings, openPhoto, setCTab, setBTab, setGcpAct, placeMark: (xy) => placeMark(xy), setMark: (g, ph, xy) => setMark(g, ph, xy, true), identify: (o) => identify(o), photoMenu: (xy, hit) => photoMenu(xy, { clientX: 200, clientY: 200 }, hit), newGcpAt: (xy) => newGcpAt(xy), pickPhoto,
     pcSetOn, pcOp, pcUndo, pcAnalyze, pcAdd, pcFilter, pcThinOp, pcSetClass, pcPickPt, pcCounts: () => pcCnt(), pcDem: () => pcRebuildDem(),
     pcSet: (o) => { if (o.f) { Object.assign(W.pc.f[o.f.kind], o.f); W.pc.f.kind = o.f.kind; } for (const k of ['to', 'tab', 'tool', 'color', 'auto']) if (o[k] !== undefined) W.pc[k] = o[k]; if (o.hide) { W.pc.hide = new Set(o.hide); pcRefresh(); } if (o.tool && model) model.setSelectTool(o.tool); renderPcBar(); },
-    pcData: () => W.dense, pcApply: () => pcApplyNow(false), pcRestore: () => pcApplyNow(true), pcLoadState, crop: CROP, ortho: () => orthoV,
+    pcData: () => W.dense, pcApply: () => pcApplyNow(false), pcRestore: () => pcApplyNow(true), pcLoadState, crop: CROP, ortho: () => orthoV, sparseShown: () => { const o = model && model.groups.sparse.children[0]; return o ? o.geometry.attributes.position.count : 0; }, denseShown: () => W.dense && W.dense.n ? (W.pc.map ? W.pc.map.length : W.dense.n) : 0,
     // uji: seleksi bentuk layar (NDC) dengan kamera saat ini / pandangan tertentu
     pcSelect: (poly, mode = 'new') => { if (!model) return false; pcOnSelect({ poly, m: model.viewProj(), mode }); return W.pc.nSel; },
     pcView: (v) => { if (!model) return; if (v === 'top') model.top(); else model.sideView(v); },

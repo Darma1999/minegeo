@@ -241,15 +241,20 @@ try {
   fakeCfg({ stage_sec: 0.1 });
   await pgCall(`window.mg.pg.start(${JSON.stringify(m2)})`); p = await waitStatus(pw, m2, ['selesai', 'gagal']); ok('Lanjutkan sesudah RAM lega → selesai', p.status === 'selesai', p.status);
 
-  // ===== 5. potong ortofoto (gambar batas dengan mouse sungguhan) =====
+  // ===== 5. versi potong ortofoto, DSM, DTM & awan titik (gambar batas dengan mouse sungguhan) =====
   {
     const OC = require(path.join(ROOT, 'photogram', 'odmcore.js')), G = await import(pathToFileURL(require.resolve('geotiff')).href), md5 = (f) => require('crypto').createHash('md5').update(fs.readFileSync(f)).digest('hex');
-    const dir = (await proj(pw, id)).dir, tif = path.join(dir, 'odm_orthophoto', 'odm_orthophoto.tif'), bak = path.join(dir, 'odm_orthophoto', 'odm_orthophoto.minegeo-utuh.tif'), h0 = md5(tif);
-    const rd = async (f) => { const t = await G.fromArrayBuffer(new Uint8Array(fs.readFileSync(f)).buffer), im = await t.getImage(), r = await im.readRasters(), o = im.getOrigin(), s = im.getResolution(); return { w: im.getWidth(), h: im.getHeight(), x: o[0], y: o[1], px: s[0], py: s[1], b: r }; };
+    const dir = (await proj(pw, id)).dir, tif = path.join(dir, 'odm_orthophoto', 'odm_orthophoto.tif'), bak = path.join(dir, 'odm_orthophoto', 'odm_orthophoto.minegeo-utuh.tif'), CUT = path.join(dir, 'minegeo-potong'), cutF = path.join(CUT, 'ortofoto.tif');
+    const src = { ortho: tif, dsm: path.join(dir, 'odm_dem', 'dsm.tif'), dtm: path.join(dir, 'odm_dem', 'dtm.tif'), laz: path.join(dir, 'odm_georeferencing', 'odm_georeferenced_model.laz') }, cut = { ortho: cutF, dsm: path.join(CUT, 'dsm.tif'), dtm: path.join(CUT, 'dtm.tif'), laz: path.join(CUT, 'awan-titik.laz') };
+    const H0 = Object.fromEntries(Object.entries(src).map(([k, f]) => [k, md5(f)])), same = () => Object.entries(src).every(([k, f]) => md5(f) === H0[k]);
+    const rd = async (f) => { const t = await G.fromArrayBuffer(new Uint8Array(fs.readFileSync(f)).buffer), im = await t.getImage(), r = await im.readRasters(), o = im.getOrigin(), s = im.getResolution(); return { w: im.getWidth(), h: im.getHeight(), x: o[0], y: o[1], px: s[0], py: s[1], b: r, n: im.getSamplesPerPixel() }; };
+    const las = (f) => { const b = fs.readFileSync(f), off = b.readUInt32LE(96), rl = b.readUInt16LE(105), n = b.readUInt32LE(107) || Number(b.readBigUInt64LE(247)), s = [131, 139, 147].map(q => b.readDoubleLE(q)), o = [155, 163, 171].map(q => b.readDoubleLE(q)); return Array.from({ length: n }, (_, i) => [0, 1, 2].map(k => b.readInt32LE(off + i * rl + 4 * k) * s[k] + o[k])); };
+    // beda piksel versi potong terhadap (versi utuh × batas); kosong = 0 (transparan) / nodata
+    const diff = (F, B, L, void_) => { const c0 = Math.round((B.x - F.x) / F.px), r0 = Math.round((B.y - F.y) / F.py); let bad = 0, kept = 0; for (let r = 0; r < F.h; r++) for (let c = 0; c < F.w; c++) { const k = OC.cropKeeps(L, F.x + (c + 0.5) * F.px, F.y + (r + 0.5) * F.py), i = r * F.w + c, inb = c >= c0 && r >= r0 && c < c0 + B.w && r < r0 + B.h, j = (r - r0) * B.w + c - c0; for (let q = 0; q < F.n; q++) if ((inb ? B.b[q][j] : void_) !== (k ? F.b[q][i] : void_)) bad++; kept += k; } return { bad, kept }; };
     const F = await rd(tif), CR = () => pw.evaluate(() => window.__pg.ws.crop.state());
     await ws(id); await pw.evaluate(() => { window.__pg.ws.setCTab('ortho'); }); await sleep(1200);
     await pw.click('[data-w="crop"]'); await sleep(500);
-    ok('Tombol "Potong ortofoto" membuka panel di tab Ortho', (await CR()).on && await pw.isVisible('#wsCropBar.on'));
+    ok('Tombol "Potong hasil" membuka panel di tab Ortho', (await CR()).on && await pw.isVisible('#wsCropBar.on'));
     // letak piksel ortofoto (kolom, baris) di layar
     const at = async (c, r) => pw.evaluate(([E, N]) => { const v = window.__pg.ws.ortho().pz, q = v.toScreen(E, N), b = v.cv.getBoundingClientRect(); return [q[0] + b.left, q[1] + b.top]; }, [F.x + c * F.px, F.y + r * F.py]);
     const drag = async (a, b) => { const p = await at(...a), q = await at(...b); await pw.mouse.move(...p); await pw.mouse.down(); await pw.mouse.move((p[0] + q[0]) / 2, (p[1] + q[1]) / 2, { steps: 4 }); await pw.mouse.move(...q, { steps: 4 }); await pw.mouse.up(); await sleep(150); };
@@ -266,43 +271,111 @@ try {
     await pw.mouse.dblclick(...await at(...f(0.7, 0.5))); await sleep(200); s = await CR(); ok('Klik ganda menutup poligon tanpa titik kembar', s.L.length === 3 && s.L[2].r.length === 4, JSON.stringify(s.L[2]));
     await pw.keyboard.press('Control+z'); await sleep(200); const u1 = (await CR()).L.length; await pw.keyboard.press('Control+y'); await sleep(200); ok('Urung & ulangi batas', u1 === 2 && (await CR()).L.length === 3);
     await shot('9b-potong-batas');
-    ok('Ortofoto belum berubah sebelum diterapkan', md5(tif) === h0 && !fs.existsSync(bak));
+    ok('Belum ada berkas yang dibuat sebelum diterapkan', same() && !fs.existsSync(CUT));
     await sleep(500); await pw.click('[data-w="cropapply"]'); await until(async () => !(await CR()).busy, 60000, 'potong');
     s = await CR();
     if (GPY) {
-      const B = await rd(tif), c0 = Math.round((B.x - F.x) / F.px), r0 = Math.round((B.y - F.y) / F.py); let bad = 0, kept = 0;
-      for (let r = 0; r < F.h; r++) for (let c = 0; c < F.w; c++) {
-        const k = OC.cropKeeps(s.L, F.x + (c + 0.5) * F.px, F.y + (r + 0.5) * F.py), i = r * F.w + c, inb = c >= c0 && r >= r0 && c < c0 + B.w && r < r0 + B.h, j = (r - r0) * B.w + c - c0;
-        for (let b = 0; b < 4; b++) if ((inb ? B.b[b][j] : 0) !== (k ? F.b[b][i] : 0)) bad++;
-        kept += k;
-      }
-      ok('Hasil potongan: semua piksel tepat (di dalam sama persis, di luar kosong), kotak gambar mengecil', bad === 0 && B.w < F.w && B.h < F.h && kept > 0, `${F.w}×${F.h} → ${B.w}×${B.h} · ${kept} piksel disisakan · beda ${bad}`);
-      ok('Ortofoto utuh disimpan & status "dipotong" tampil', md5(bak) === h0 && !!s.applied && !s.pending && /dipotong/.test(await pw.evaluate(() => document.querySelector('#wsTree').innerText)), JSON.stringify(s.applied));
-      ok('Hasil yang dikirim ke MineGeo / diekspor = berkas potongan', (await proj(pw, id)).outputs.find(o => o.kind === 'ortho').size === fs.statSync(tif).size);
-      const lay = () => pw.evaluate(() => { const L = window.__pg.ws.ortho().o.getLayer(); return L && Math.round((L.box[2] - L.box[0]) * 100); });
-      const full = await until(async () => { const v = await lay(); return v === Math.round(F.w * F.px * 100) ? v : null; }, 10000, 'pratinjau utuh'); await shot('9c-potong-diterapkan');
-      await pw.click('[data-w="cropdone"]'); const cut = await until(async () => { const v = await lay(); return v === Math.round(B.w * B.px * 100) ? v : null; }, 10000, 'pratinjau potongan'); await sleep(400);
-      ok('Panel terbuka: ortofoto utuh tampil; ditutup: hasil potongan tampil', full > cut, `${full} / ${cut} cm`); await shot('9d-potong-hasil');
+      const B = await rd(cutF), d = diff(F, B, s.L, 0), kept = d.kept;
+      ok('Versi potong ortofoto: semua piksel tepat (di dalam sama persis, di luar kosong), kotak gambar mengecil', d.bad === 0 && B.w < F.w && B.h < F.h && kept > 0, `${F.w}×${F.h} → ${B.w}×${B.h} · ${kept} piksel disisakan · beda ${d.bad}`);
+      for (const k of ['dsm', 'dtm']) { const A1 = await rd(src[k]), B1 = await rd(cut[k]), q = diff(A1, B1, s.L, -9999); ok(`Versi potong ${k.toUpperCase()}: ketinggian di dalam batas sama persis, di luar nodata`, q.bad === 0 && B1.w < A1.w && B1.b[0].some(v => v > -9000), `${A1.w}×${A1.h} → ${B1.w}×${B1.h} · beda ${q.bad}`); }
+      const P0 = las(src.laz), P1 = las(cut.laz), key = (p) => p.map(v => v.toFixed(3)).join(), W1 = new Set(P1.map(key)), want = P0.filter(p => OC.cropKeeps(s.L, p[0], p[1]));
+      ok('Versi potong awan titik: tepat titik di dalam batas', P1.length === want.length && P1.length > 0 && P1.length < P0.length && want.every(p => W1.has(key(p))), `${P0.length} → ${P1.length} titik`);
+      ok('Semua berkas asli ODM tidak berubah', same() && !fs.existsSync(bak));
+      ok('Status versi potong tampil', Object.keys(s.applied.items).join() === 'ortho,dsm,dtm,laz' && !s.pending && /utuh \+ potong/.test(await pw.evaluate(() => document.querySelector('#wsTree').innerText)), JSON.stringify(s.applied.items));
+      const lay = () => pw.evaluate(() => { const L = window.__pg.ws.ortho().o.getLayer(); return L && Math.round((L.box[2] - L.box[0]) * 100); }), fw = Math.round(F.w * F.px * 100), bw = Math.round(B.w * B.px * 100);
+      await until(async () => (await lay()) === bw, 10000, 'versi potong tampil'); await sleep(400);
+      ok('Sesudah dibuat, versi potong LANGSUNG tampil (panel tertutup)', !s.on && await pw.evaluate(() => document.querySelector('[data-w="ver"]').value) === 'cut'); await shot('9c-potong-hasil');
+      await pw.selectOption('[data-w="ver"]', 'full'); await until(async () => (await lay()) === fw, 10000, 'versi utuh'); await shot('9d-utuh');
+      ok('Pilihan versi: utuh ⇄ potong', true);
+      await pw.selectOption('[data-w="ver"]', 'cut'); await pw.selectOption('[data-w="layer"]', 'dsm'); await until(async () => (await pw.evaluate(() => { const L = window.__pg.ws.ortho().o.getLayer(); return L && L.kind; })) === 'dsm', 10000, 'dsm potong');
+      ok('Versi potong juga untuk DSM', (await lay()) < fw && await pw.isVisible('[data-w="ver"]')); await shot('9e-potong-dsm'); await pw.selectOption('[data-w="layer"]', 'ortho');
+      // awan titik di tab Model
+      await pw.evaluate(() => { window.__pg.ws.setCTab('model'); window.__pg.ws.pcSet({}); }); await sleep(900); const nv = () => pw.evaluate(() => window.__pg.ws.denseShown()); const v1 = await until(nv, 10000, 'awan titik'); const sp = () => pw.evaluate(() => window.__pg.ws.sparseShown()), t1 = await sp(); await shot('9f-model-potong');
+      await pw.selectOption('[data-w="ver"]', 'full'); await sleep(400); const v2 = await nv(), t2 = await sp(); await pw.selectOption('[data-w="ver"]', 'cut');
+      ok('Tab Model: awan titik & titik ikat versi potong ⇄ utuh', v1 > 0 && v1 < v2 && t1 > 0 && t1 < t2, `rapat ${v1} / ${v2} · titik ikat ${t1} / ${t2}`); await pw.evaluate(() => window.__pg.ws.setCTab('ortho'));
+      // daftar hasil & ekspor
+      const outs = (await proj(pw, id)).outputs.map(o => o.kind); ok('Daftar hasil memuat versi utuh & potong', ['ortho', 'ortho-potong', 'dsm', 'dsm-potong', 'dtm', 'dtm-potong', 'laz', 'laz-potong'].every(k => outs.includes(k)), outs.join());
+      ok('Tombol "Masukkan" ada untuk tiap versi', await pw.evaluate(() => ['imp-ortho', 'imp-dem', 'imp-pc'].every(a => document.querySelector(`#wsOut [data-a="${a}"][data-cut]`) && document.querySelector(`#wsOut [data-a="${a}"]:not([data-cut])`))));
+      const EXP = path.join(T, 'ekspor potong'); fs.mkdirSync(EXP, { recursive: true });
+      await pw.evaluate((d) => localStorage.setItem('mg-pg-export', JSON.stringify({ dir: d, sel: { ortho: { on: true, fmt: 'tif' }, dsm: { on: true, fmt: 'tif' }, dtm: { on: false }, laz: { on: true, fmt: 'laz' } } })), EXP);
+      await pw.click('#wsOut [data-a="export"]'); await pw.waitForSelector('.pe-dlg');
+      const nm = () => pw.evaluate(() => [...document.querySelectorAll('.pe-name')].map(e => e.innerText.trim().replace(/\s+/g, ' + ')).filter(Boolean)); const n1 = await nm();
+      await pw.selectOption('tr[data-kind="ortho"] [data-k="ver"]', 'both'); await pw.selectOption('tr[data-kind="laz"] [data-k="ver"]', 'full'); const n2x = await nm(); await shot('9g-ekspor-versi');
+      ok('Dialog ekspor: versi utuh / terpotong / keduanya per jenis data', n1.every(x => /_potong\./.test(x)) && /_ortofoto\.tif \+ .*_ortofoto_potong\.tif/.test(n2x[0]) && /_dsm_potong\.tif$/.test(n2x[1]) && !/_potong/.test(n2x[2]), JSON.stringify([n1, n2x]));
+      await pw.evaluate(() => [...document.querySelectorAll('.modal button, .dlg-back button')].find(b => b.textContent.trim() === 'Ekspor').click()); await until(() => pw.evaluate(() => !!document.querySelector('.pe-files')), 30000, 'ekspor');
+      const ex = fs.readdirSync(EXP), fx = (re) => { const n = ex.find(q => re.test(q)); return n && md5(path.join(EXP, n)); };
+      ok('Berkas ekspor = versi yang dipilih', fx(/_ortofoto\.tif$/) === H0.ortho && fx(/_ortofoto_potong\.tif$/) === md5(cutF) && fx(/_dsm_potong\.tif$/) === md5(cut.dsm) && !fx(/_dsm\.tif$/) && fx(/_awan-titik\.laz$/) === H0.laz, ex.join(', '));
+      await pw.evaluate(() => [...document.querySelectorAll('.modal button, .dlg-back button')].find(b => b.textContent.trim() === 'Tutup').click()); await sleep(200);
       // jendela dimuat ulang: batas & status tetap ada
       await pw.evaluate(() => location.reload()); await pw.waitForFunction(() => window.__pg, null, { timeout: 20000 }); await sel(id); await ws(id); await pw.evaluate(() => window.__pg.ws.setCTab('ortho'));
-      await until(async () => (await CR()).applied, 15000, 'status potongan'); s = await CR(); ok('Batas & status tersimpan sesudah jendela dimuat ulang', s.L.length === 3 && !s.pending);
-      // batas diubah → dipotong ulang dari ortofoto utuh
-      await pw.evaluate(() => window.__pg.ws.crop.setOn(true)); await pw.click('[data-w="croprm"][data-i="1"]'); await pw.evaluate(() => window.__pg.ws.crop.apply(false)); const B2 = await rd(tif); s = await CR();
-      let n2 = 0; for (const v of B2.b[3]) if (v) n2++; ok('Batas "buang" dihapus lalu diterapkan lagi → bagian itu kembali', n2 > kept && md5(bak) === h0 && !s.pending, `${kept} → ${n2} piksel`);
+      await until(async () => (await CR()).applied, 15000, 'status potongan'); s = await CR(); ok('Batas & status tersimpan sesudah jendela dimuat ulang', s.L.length === 3 && !s.pending); ok('Versi potong tetap yang tampil', await until(async () => (await lay()) === bw, 10000, 'potong lagi'));
+      // batas diubah → dipotong ulang dari versi utuh; awan titik tidak ikut
+      await pw.evaluate(() => window.__pg.ws.crop.setOn(true)); ok('Panel dibuka lagi: versi utuh tampil supaya batas bisa diperluas', await until(async () => (await lay()) === fw, 10000, 'utuh di panel'));
+      await pw.click('[data-w="croprm"][data-i="1"]'); await pw.click('[data-w="cropkind"][data-k="laz"]'); await pw.evaluate(() => window.__pg.ws.crop.apply(false)); const B2 = await rd(cutF); s = await CR();
+      let n2 = 0; for (const v of B2.b[3]) if (v) n2++; ok('Batas "buang" dihapus lalu dibuat lagi → bagian itu kembali; hanya hasil yang dicentang dipotong', n2 > kept && same() && !s.pending && !s.applied.items.laz && !fs.existsSync(cut.laz), `${kept} → ${n2} piksel`);
+      // proyek v6.14: potongan menggantikan berkas ODM + cadangan utuh → dipisah menjadi dua versi
+      { const st0 = fs.statSync(tif), hc = md5(cutF), L = OC.cropList(s.L); fs.renameSync(tif, bak); fs.renameSync(cutF, tif); fs.rmSync(CUT, { recursive: true });
+        fs.writeFileSync(path.join(dir, 'minegeo-job', 'minegeo-potong-info.json'), JSON.stringify({ w: B2.w, h: B2.h, fullW: F.w, fullH: F.h, area: 1, sizes: [fs.statSync(tif).size], sig: OC.cropSig(L), shapes: L, at: '2026-12-01T00:00:00' }));
+        const f = await pgCall(`window.mg.pg.files(${JSON.stringify(id)})`); ok('Proyek v6.14 (ortofoto tertimpa potongan) → versi utuh kembali & versi potong tetap ada', md5(tif) === H0.ortho && md5(cutF) === hc && !fs.existsSync(bak) && !!f.cut_ortho && f.ortho.size === st0.size, JSON.stringify(f.crop)); }
       // ODM membuat ortofoto baru → potongan lama dinyatakan perlu diterapkan lagi, lalu dipotong dari ortofoto baru
       await pgCall(`window.mg.pg.start(${JSON.stringify(id)}, { from: 'odm_orthophoto', manual: true })`); await waitStatus(pw, id, ['selesai', 'gagal']); await until(async () => (await CR()).stale, 15000, 'potongan basi');
-      ok('Ortofoto dibuat ulang ODM → pengguna diberi tahu potongan perlu diterapkan lagi', (await CR()).pending && fs.statSync(tif).size > 0);
-      await pw.evaluate(() => window.__pg.ws.crop.apply(false)); s = await CR(); ok('Potongan diterapkan ke ortofoto baru', !!s.applied && !s.pending && !s.stale);
-      const hNew = md5(bak); await pw.click('[data-w="croprestore"]'); await until(async () => { const q = await CR(); return !q.busy && !q.applied; }, 30000, 'kembalikan'); s = await CR();
-      ok('Kembalikan utuh: ortofoto sama persis dengan buatan ODM', md5(tif) === hNew && !fs.existsSync(bak) && !s.L.length);
-      // komputer mati di antara dua penggantian nama berkas
-      fs.renameSync(tif, bak); await pgCall(`window.mg.pg.files(${JSON.stringify(id)})`); ok('Terputus di tengah penggantian berkas → ortofoto utuh dipulihkan sendiri', fs.existsSync(tif) && md5(tif) === hNew && !fs.existsSync(bak));
-      const r = await pw.evaluate((id) => window.mg.pg.cropOrtho(id, { shapes: [{ m: 'in', r: [[0, 0], [10, 0], [10, 10]] }] }), id); ok('Batas di luar ortofoto → pesan jelas, ortofoto tidak berubah', r && r.ok === false && /tidak mengenai ortofoto/.test(r.error) && md5(tif) === hNew, r && r.error);
+      ok('Hasil dibuat ulang ODM → pengguna diberi tahu, versi potong lama tidak ditawarkan', (await CR()).pending && !(await proj(pw, id)).outputs.some(o => o.kind === 'ortho-potong'));
+      for (const [k, f] of Object.entries(src)) H0[k] = md5(f);
+      await pw.evaluate(() => window.__pg.ws.crop.apply(false)); s = await CR(); ok('Versi potong dibuat dari hasil baru', !!s.applied && !s.pending && !s.stale);
+      await pw.evaluate(() => window.__pg.ws.crop.setOn(true)); await sleep(300); await pw.click('[data-w="croprestore"]'); await until(async () => { const q = await CR(); return !q.busy && !q.applied; }, 30000, 'hapus versi potong'); s = await CR();
+      ok('Hapus versi potong: hasil utuh sama persis dengan buatan ODM', same() && !fs.existsSync(CUT) && !s.L.length);
+      // komputer mati di antara dua penggantian nama berkas (v6.14)
+      fs.renameSync(tif, bak); await pgCall(`window.mg.pg.files(${JSON.stringify(id)})`); ok('Terputus di tengah penggantian berkas v6.14 → ortofoto utuh dipulihkan sendiri', fs.existsSync(tif) && same() && !fs.existsSync(bak));
+      const r = await pw.evaluate((id) => window.mg.pg.cropOrtho(id, { shapes: [{ m: 'in', r: [[0, 0], [10, 0], [10, 10]] }] }), id); ok('Batas di luar data → pesan jelas, hasil tidak berubah', r && r.ok === false && /tidak mengenai data/.test(r.error) && same(), r && r.error);
       await pw.evaluate(() => window.__pg.ws.crop.setOn(false));
     } else {
-      ok('Tanpa GDAL (ODM tiruan): gagal dengan pesan, ortofoto asli tidak berubah', md5(tif) === h0 && !fs.existsSync(bak) && !s.applied && s.pending && await pw.evaluate(() => /Pemotongan ortofoto gagal/.test(document.body.innerText)));
+      ok('Tanpa GDAL (ODM tiruan): gagal dengan pesan, ortofoto asli tidak berubah', same() && !fs.existsSync(path.join(CUT, 'info.json')) && !s.applied && s.pending && await pw.evaluate(() => /Pemotongan gagal/.test(document.body.innerText)));
       await pw.evaluate(() => { window.__pg.ws.crop.set([], ''); window.__pg.ws.crop.setOn(false); });
     }
+
+    // ===== 5b. resolusi asli di tab Ortho: ortofoto 3600 × 3000 piksel, tiap piksel berbeda =====
+    const big = (file, W, H, px, x0, y0, epsg, pix) => {
+      const ent = [], ext = []; let eo = 8; const put = (b) => { const o = eo; ext.push(b); eo += b.length; if (b.length & 1) { ext.push(Buffer.alloc(1)); eo++; } return o; };
+      const u16 = (a) => { const b = Buffer.alloc(a.length * 2); a.forEach((v, i) => b.writeUInt16LE(v, i * 2)); return b; }, f64 = (a) => { const b = Buffer.alloc(a.length * 8); a.forEach((v, i) => b.writeDoubleLE(v, i * 8)); return b; }, u32 = (n, f) => { const b = Buffer.alloc(n * 4); for (let i = 0; i < n; i++) b.writeUInt32LE(f(i), i * 4); return b; };
+      const E = (t, ty, n, v) => ent.push([t, ty, n, v]);
+      E(256, 4, 1, W); E(257, 4, 1, H); E(258, 3, 4, put(u16([8, 8, 8, 8]))); E(259, 3, 1, 1); E(262, 3, 1, 2);
+      const so = eo; const st = put(Buffer.alloc(H * 4)), sc = put(u32(H, () => W * 4));
+      E(273, 4, H, st); E(277, 3, 1, 4); E(278, 4, 1, 1); E(279, 4, H, sc); E(284, 3, 1, 1); E(338, 3, 1, 2);
+      E(33550, 12, 3, put(f64([px, px, 0]))); E(33922, 12, 6, put(f64([0, 0, 0, x0, y0, 0]))); E(34735, 3, 16, put(u16([1, 1, 0, 3, 1024, 0, 1, 1, 1025, 0, 1, 1, 3072, 0, 1, epsg])));
+      const ifd = eo, data = ifd + 2 + ent.length * 12 + 4; u32(H, i => data + i * W * 4).copy(ext[ext.findIndex((_, i) => ext.slice(0, i).reduce((a, b) => a + b.length, 8) === so)]);
+      const hd = Buffer.alloc(8); hd.write('II'); hd.writeUInt16LE(42, 2); hd.writeUInt32LE(ifd, 4); const id_ = Buffer.alloc(2 + ent.length * 12 + 4); id_.writeUInt16LE(ent.length, 0);
+      ent.forEach(([t, ty, n, v], i) => { const o = 2 + i * 12; id_.writeUInt16LE(t, o); id_.writeUInt16LE(ty, o + 2); id_.writeUInt32LE(n, o + 4); if (ty === 3 && n === 1) id_.writeUInt16LE(v, o + 8); else id_.writeUInt32LE(v, o + 8); });
+      const D = Buffer.alloc(W * H * 4); for (let r = 0, o = 0; r < H; r++) for (let c = 0; c < W; c++, o += 4) { const q = pix(c, r); D[o] = q[0]; D[o + 1] = q[1]; D[o + 2] = q[2]; D[o + 3] = 255; }
+      fs.writeFileSync(file, Buffer.concat([hd, ...ext, id_, D]));
+    };
+    const pix = (c, r) => [(c * 37 + r * 91) & 255, (c * c + r * 13) & 255, ((c ^ r) * 53) & 255], W2 = 3600, H2 = 3000, px2 = F.w * F.px / W2, epsg = (await proj(pw, id)).outputs.crs?.epsg || 32651;
+    const asli = fs.readFileSync(tif); big(tif, W2, H2, px2, F.x, F.y, epsg, pix);
+    await pw.evaluate(() => window.__pg.ws.loadArtifacts()); await until(() => pw.evaluate((w) => { const L = window.__pg.ws.ortho().o.getLayer(); return L && L.W === w; }, W2), 20000, 'ortofoto besar');
+    ok('Pratinjau ortofoto besar tetap ringkas', await pw.evaluate(() => window.__pg.ws.ortho().o.getLayer().bmp.width) === 2048);
+    const zoomed = async (z) => {
+      // z piksel layar per piksel berkas, sudut kiri-atas = piksel berkas (1500, 1200)
+      await pw.evaluate(([z, px, x, y]) => { const v = window.__pg.ws.ortho().pz, s = z / px; v.T = { s, ox: -x * s, oy: y * s, r: 0 }; v.render(); }, [z, px2, F.x + 1500 * px2, F.y - 1200 * px2]);
+      await until(() => pw.evaluate(() => window.__pg.ws.ortho().sharp), 20000, 'detail ' + z); await sleep(250);
+      return pw.evaluate((z) => { const c = window.__pg.ws.ortho().pz.cv, n = 100, d = c.getContext('2d').getImageData(0, 0, n * z, n * z).data, o = []; for (let r = 0; r < n; r++) for (let q = 0; q < n; q++) { const i = 4 * ((Math.floor((r + 0.5) * z)) * n * z + Math.floor((q + 0.5) * z)); o.push([d[i], d[i + 1], d[i + 2]]); } return o; }, z);
+    };
+    await pw.evaluate(() => { for (const k of ['oPhotos', 'oGcp']) { const e = document.querySelector(`[data-w="show"][data-k="${k}"]`); if (e && e.checked) e.click(); } });
+    for (const z of [1, 4]) { const d = await zoomed(z); let bad = 0; d.forEach((q, i) => { const p = pix(1500 + i % 100, 1200 + Math.floor(i / 100)); if (Math.abs(q[0] - p[0]) + Math.abs(q[1] - p[1]) + Math.abs(q[2] - p[2]) > 3) bad++; }); ok(`Diperbesar ${z}×: yang tampil = piksel asli berkas (bukan pratinjau)`, bad === 0, `beda ${bad} dari 10000 piksel`); }
+    await shot('9h-resolusi-asli'); await pw.evaluate(() => window.__pg.ws.ortho().fit());
+    // berkas sedang ditulis (terpotong) lalu selesai → muncul sendiri
+    const muat = () => pw.evaluate(() => window.__pg.ws.loadArtifacts()), lay3 = () => pw.evaluate(() => { const L = window.__pg.ws.ortho().o.getLayer(); if (!L || L.kind !== 'ortho') return null; const c = document.createElement('canvas'); c.width = L.bmp.width; c.height = L.bmp.height; const x = c.getContext('2d'); x.drawImage(L.bmp, 0, 0); const d = x.getImageData(0, c.height - 1, c.width, 1).data; let n = 0; for (let i = 3; i < d.length; i += 4) n += d[i] === 255; return [c.width, n]; });
+    fs.writeFileSync(tif, Buffer.alloc(asli.length, 120)); await muat(); await sleep(700); const kosong = await lay3();
+    fs.writeFileSync(tif, asli); ok('Ortofoto belum terbaca (sedang ditulis) → dicoba lagi & muncul sendiri', !kosong && await until(async () => (await lay3() || [])[0] === F.w, 15000, 'muncul lagi'), JSON.stringify(kosong));
+    fs.writeFileSync(tif, asli.subarray(0, Math.floor(asli.length * 0.6))); await muat(); await sleep(900); const sebagian = await lay3();
+    fs.writeFileSync(tif, asli); await muat(); ok('Berkas selesai ditulis → gambar utuh dibaca lagi, bukan yang sebagian', await until(async () => { const q = await lay3(); return q && q[0] === F.w && q[1] === F.w; }, 15000, 'utuh lagi'), JSON.stringify([sebagian, await lay3()]));
+
+    // ===== 5c. "Ortofoto saja" sementara tampilan terakhir DSM & jendela dibuka selama proses =====
+    await pw.evaluate(() => localStorage.setItem('mg-pgws-layer', '"dsm"')); await pw.evaluate(() => location.reload()); await pw.waitForFunction(() => window.__pg, null, { timeout: 20000 });
+    fakeCfg({ stage_sec: 0.4 });
+    const ro = await pw.evaluate((o) => window.mg.pg.create(o), { name: 'Orto_Saja', root: RESULTS_ROOT, files: names.map(f => path.join(A, f)), opts: { preset: 'standar', cloud: false, dsm: false, dtm: false, ortho: true } });
+    await sel(ro.id); await ws(ro.id); await pw.evaluate(() => window.__pg.ws.setCTab('ortho'));
+    p = await waitStatus(pw, ro.id, ['selesai', 'gagal']);
+    const L3 = await until(() => pw.evaluate(() => { const L = window.__pg.ws.ortho().o.getLayer(); return L && L.kind; }), 15000, 'ortofoto saja'); ok('Ortofoto saja: langsung tampil walau pilihan terakhir DSM', p.status === 'selesai' && L3 === 'ortho' && await pw.evaluate(() => document.querySelector('[data-w="layer"]').value) === 'ortho'); await shot('9i-ortofoto-saja');
+    await pw.evaluate(() => localStorage.setItem('mg-pgws-layer', '"ortho"')); await sel(id); await ws(id); fakeCfg({ stage_sec: 0.1 });
   }
 
   // ===== 6. bahasa Inggris =====
