@@ -4,7 +4,7 @@ import { K95 } from './svnet.js';
 import { numLoc, t as tr } from './i18n.js';
 export const COL = { fix: '#facc15', ok: '#34d399', cek: '#fbbf24', bad: '#f87171', no: '#94a3b8', no2: '#94a3b8' }, PCOL = { fix: '#b7791f', ok: '#0a7d3e', cek: '#c27803', bad: '#c21d2f', no: '#64748b' };
 export function scene(P, m) {
-  let K = m.fin.C, local = false; if (!Object.keys(K).length) { const B = m.free.B; local = true; K = {}; if (B) for (const [k, p] of Object.entries(B.approx.xy)) K[k] = { e: p[0], n: p[1], z: B.approx.z[k] ?? null }; }
+  let K = m.fin.C, local = false; if (!Object.keys(K).length || (!m.fin.use && m.red.length)) { const B = m.free.B; local = true; K = {}; if (B) for (const [k, p] of Object.entries(B.approx.xy)) K[k] = { e: p[0], n: p[1], z: B.approx.z[k] ?? null }; }
   const st = {}; for (const s of m.st) st[s.name] = s; const pts = Object.entries(K).map(([k, p]) => ({ k, x: p.e, y: p.n, st: st[k] ? st[k].st : C.ptOf(P, k)?.ctl ? 'fix' : 'no', el: st[k] && st[k].st !== 'fix' ? st[k].el : null })).filter(p => isFinite(p.x) && isFinite(p.y));
   const role = {}; for (const o of P.obs) role[o.id] = o.role; const all = Object.keys(K).length ? C.details({ ...P, obs: P.obs.map(o => ({ ...o, role: 'S' })) }, K, P.set.final === 'trav' ? null : m.ls.ok ? m.ls : null, m.red).pts : [];
   const lines = all.map(q => { const a = K[q.from], r = q.ids.some(i => role[i] === 'K') ? 'K' : q.ids.some(i => role[i] === 'S') ? 'S' : 'X', b = r === 'K' && K[q.name] ? { e: K[q.name].e, n: K[q.name].n } : q; return { x0: a.e, y0: a.n, x1: b.e, y1: b.n, r, ids: q.ids, name: q.name, from: q.from }; }); return { pts, lines, local };

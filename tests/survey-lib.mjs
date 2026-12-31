@@ -9,7 +9,7 @@ export function shot(T, i, j, o = {}) {
   if (o.face === 2) { hz += 180; v = 360 - v; } return { hz: ((hz % 360) + 360) % 360, v, sd };
 }
 export function project(T, sets, o = {}) {   // sets: [[titik alat, [sasaran…], { free, hi, ht }]]
-  const P = C.newProject(o.name || 'uji'); P.set.ci = P.set.ct = P.set.sh = o.cent ?? 0; P.sources.push({ id: C.nid(P), name: 'uji', kind: 'ts' }); const src = P.sources[0].id;
+  const P = C.newProject(o.name || 'uji'); P.set.ci = P.set.ct = P.set.cw = P.set.sh = o.cent ?? 0; P.sources.push({ id: C.nid(P), name: 'uji', kind: 'ts' }); const src = P.sources[0].id;
   sets.forEach(([st, tg, q = {}], i) => { const id = C.nid(P), hi = q.free ? null : q.hi ?? 1.5, ori = (37 * i + 11) % 360; P.setups.push({ id, src, stn: st, hi, free: !!q.free, date: '' }); const dn = Object.fromEntries(tg.map(t => [t, o.rnd ? (o.noise || 0) * 0.002 * o.rnd.g() : 0])); for (const face of o.faces || [1, 2]) for (const t of tg) { const ht = q.ht ?? (q.free ? 0 : 1.6), s = shot(T, st, t, { hi: hi || 0, ht, ori, face, ...o, dn: dn[t] }); P.obs.push({ id: C.nid(P), src, set: id, to: t, ...s, hd: null, dh: null, ht, pc: 0, ppm: 0, code: '', face: null, role: (q.S || []).includes(t) ? 'S' : 'K' }); } });
   for (const [nm, ctl] of Object.entries(o.fix || {})) P.points.push({ name: nm, e: T[nm][0], n: T[nm][1], z: T[nm][2], ctl, sxy: 0, sz: 0, note: '' }); return P;
 }

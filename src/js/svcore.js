@@ -5,7 +5,7 @@ const { RHO, D2R, R_BUMI, wrap1, wrap2 } = N;
 
 export const DEF = {
   angFmt: 'dms', sfMode: 'none', sf: 1, zone: 0, south: true, k: 0.13, curv: true,
-  sHz: 5, sV: 5, sD: 2, ppm: 2, ci: 1.5, ct: 1.5, sh: 1.5,                                    // ″ ″ mm ppm mm mm mm
+  sHz: 5, sV: 5, sD: 2, ppm: 2, ci: 1.5, ct: 1.5, sh: 1.5, cw: 0.5,                                    // ″ ″ mm ppm mm mm mm
   tol: { ang: 10, lin: 5000, h: 25, face: 20, dist: 5, conflict: 0.5 },                      // ″√n · 1:X · mm√km · ″ · mm · m
   final: 'ls', zsrc: 'level', lim: { xy: 30, z: 30 }, alpha: 5, crit: 3.29, patK: '', patS: '',
   lev: { mode: 'jarak', sKm: 2.5, sSlag: 1, cls: 'LC', kTol: 12, bt: 2, bal: 5, max: 60, dbl: 2, coll: 0, curv: false, scoped: 'TP*,CP*,TB*' }
@@ -170,12 +170,13 @@ export function approx(P, red, extra = {}) {
   const K = { ...known }; let done = grow(K, Sx);
   if (done.size < Sx.length && Object.keys(hint).length) { for (const k in hint) if (!K[k] && Sx.some(s => !done.has(s) && (s.loc[k] || s.dir[k] != null))) K[k] = hint[k]; grow(K, Sx.filter(s => !done.has(s))).forEach(s => done.add(s)); }
   // blok tanpa orientasi: dirangkai di sistem lokal lalu ditempelkan ke ≥ 2 titik yang sudah diketahui
-  let rest = Sx.filter(s => !done.has(s) && Object.keys(s.loc).length > 1);
+  let put = false, rest = Sx.filter(s => !done.has(s) && Object.keys(s.loc).length > 1);
   while (rest.length) {
     const L = {}; for (const [k, p] of Object.entries(rest[0].loc)) L[k] = p; const d = grow(L, rest); d.add(rest[0]);
     const c = Object.keys(L).filter(k => K[k]); const T = c.length >= 2 ? helmert(c.map(k => L[k]), c.map(k => K[k])) : null;
     if (T) for (const [k, p] of Object.entries(L)) if (!K[k]) K[k] = T.f(p);
-    if (!T && !Object.keys(K).length && extra.local) for (const [k, p] of Object.entries(L)) K[k] = [p[0] + 1000, p[1] + 1000];
+    // sistem sementara: ditempel ke satu titik yang diketahui, atau di (1000, 1000)
+    if (!T && extra.local && !put && (c.length || !Object.keys(K).length)) { put = true; const o = c.length ? [K[c[0]][0] - L[c[0]][0], K[c[0]][1] - L[c[0]][1]] : [1000, 1000]; for (const [k, p] of Object.entries(L)) if (!K[k]) K[k] = [p[0] + o[0], p[1] + o[1]]; }
     rest = rest.filter(s => !d.has(s));
   }
   // tinggi: rambat beda tinggi dari titik bertinggi tetap
@@ -193,7 +194,7 @@ export function dzOf(P, g) {   // beda tinggi titik ke titik (kelengkungan & ref
 // ---------- jaringan least square ----------
 const srcAcc = (P, id) => { const s = P.sources.find(x => x.id === id) || {}, S = P.set, v = (k) => (s[k] === '' || s[k] == null || !isFinite(s[k]) ? +S[k] : +s[k]); return { sHz: v('sHz'), sV: v('sV'), sD: v('sD'), ppm: v('ppm'), ci: v('ci'), ct: v('ct'), sh: v('sh') }; };
 export function sigmaOf(P, g) {
-  const A = srcAcc(P, g.src), d = Math.max(0.5, g.hd || 50), q = Math.SQRT2 / Math.sqrt(Math.max(1, g.n)), ci = g.free ? 0 : A.ci / 1000, ct = A.ct / 1000, sh = Math.hypot(A.sh / 1000, g.free ? 0 : A.sh / 1000);
+  const A = srcAcc(P, g.src), d = Math.max(0.5, g.hd || 50), q = Math.SQRT2 / Math.sqrt(Math.max(1, g.n)), ci = g.free ? 0 : A.ci / 1000, ct = (g.free && !g.ht ? +(P.set.cw ?? DEF.cw) : A.ct) / 1000, sh = Math.hypot(A.sh / 1000, g.free ? 0 : A.sh / 1000);
   const wall = g.free && !g.ht ? 0 : sh, sd = g.sd || g.hd || 50, sv = g.v != null ? Math.abs(Math.sin(g.v * D2R)) : 1;
   return { hz: Math.hypot(A.sHz * q / RHO, ct / d, ci / Math.SQRT2 / d), v: Math.hypot(A.sV * q / RHO, wall * sv / sd, ct * Math.sqrt(1 - sv * sv) / sd), sd: Math.hypot(A.sD / 1000, A.ppm * 1e-6 * sd, ct, ci), dh: Math.hypot(wall, 0.002) };
 }
@@ -292,6 +293,7 @@ export function resections(P, C, red) {
       const c = [mean(B.map(p => p[0])), mean(B.map(p => p[1]))], q = Math.sqrt(B.reduce((t, p) => t + (p[0] - c[0]) ** 2 + (p[1] - c[1]) ** 2, 0)); r.span = Math.max(...B.map(a => Math.max(...B.map(b => Math.hypot(a[0] - b[0], a[1] - b[1]))))); r.ori = 0.002 / q * RHO;
     }
     if (s.free) { if (L.length < 2) r.warn.push('Prisma kurang dari 2, posisi alat tidak bisa dihitung'); else if (L.length === 2) r.warn.push('Hanya 2 prisma, salah baca sulit dilacak'); if (r.span != null && r.span < 20) r.warn.push('Prisma terlalu berdekatan, arah alat lemah'); }
+    if (r.max * 1000 > Math.max(10, +P.set.lim.xy || 30)) r.warn.push('Selisih ke titik yang diketahui besar, periksa bidikan alat ini');
     out.push(r);
   }
   return out;
