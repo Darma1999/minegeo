@@ -294,6 +294,9 @@ def child(cfg, argv, ctl):
         if rec is not None and getattr(rec, 'photos', None):
             ph = [p for p in rec.photos if getattr(p, 'width', None) and getattr(p, 'height', None)]
             if ph: info['dim'] = max(max(p.width, p.height) for p in ph); info['mp'] = max(p.width * p.height for p in ph) / 1e6
+        # ulang dari awal: data lama sudah dihapus saat tahap pertama mulai → opsi baru disimpan sekarang, jadi proses yang terputus
+        # dilanjutkan (bukan dianggap 'opsi berubah' lalu diulang dari nol)
+        if nm == ORDER[0] and args.rerun_all: arghelpers.save_opts(os.path.join(args.project_path, 'options.json'), args)
         if nm in skip:
             self.process = lambda *a, **k: say('lewati ' + nm)      # dicetak sesudah "Running …" → tidak dihitung tuntas
         elif nm not in done0 and not self.rerun():

@@ -812,6 +812,18 @@ try {
       ok('ODM asli: LAZ dari luar → penipisan 0,2 m (PDAL), analisa, terapkan, DSM & DTM', pc2.status === 'selesai' && ra.ok && rp.ok && rd.ok && ra.total < n0 && lasN(l2) === ra.total - ((ra.info.classes[7] || 0) + (ra.info.classes[18] || 0)) && ['dsm', 'dtm', 'laz'].every(k => q2.outputs.some(o => o.kind === k)), `${n0} → ${ra.total} titik · ${JSON.stringify(ra.info && ra.info.classes)} · DEM ${rd.w}×${rd.h} ${rd.error || ra.error || rp.error || (pc2.pcRun && pc2.pcRun.msg) || ''}`);
       await pw.evaluate(() => window.__pg.ws.pcSetOn(false));
     } catch (e) { ok('ODM asli: uji sunting awan titik berjalan', false, e && e.stack || e); }
+    // ODM asli: Optimalkan (kamera dihitung ulang dari penyelarasan lama) selagi ruang kerja terbuka, lalu lanjut sampai ortofoto
+    try {
+      const wsd = () => pw.evaluate(() => window.__pg.ws ? window.__pg.ws.debug() : null);
+      const recF = path.join(s1.dir, 'opensfm', 'reconstruction.topocentric.json'), shots = () => Object.fromEntries(Object.entries(JSON.parse(fs.readFileSync(recF, 'utf8'))[0].shots).map(([n, q]) => [n, OC.shotCenter(OC.rotVec(q.rotation), q.translation)]));
+      const OC = require(path.join(ROOT, 'photogram', 'odmcore.js')), logT = () => fs.readFileSync(path.join(s1.dir, 'minegeo-job', 'odm.log'), 'utf8');
+      await pw.evaluate((id) => window.__pg.sel(id), p1); await until(async () => { const d = await wsd(); return d && d.id === p1 && d.aligned > 0; }, 60000, 'ruang kerja');
+      const S0 = shots(), can = (await proj(pw, p1)).canOpt, n0 = logT().length, t0 = Date.now(), rs = await pw.evaluate((id) => window.mg.pg.start(id, { optimal: true, align: true }), p1), sR = await waitStatus(pw, p1, ['selesai', 'gagal'], 3600000), L = logT(), lg = L.length >= n0 ? L.slice(n0) : L;
+      const S1 = shots(), dd = Object.keys(S1).filter(n => S0[n]).map(n => Math.hypot(...S1[n].map((v, k) => v - S0[n][k]))).sort((a, b) => a - b);
+      ok('ODM asli: Optimalkan — fitur & pasangan foto dipakai lagi, kamera dihitung ulang, berhenti untuk diperiksa', can && rs && rs.ok !== false && sR.status === 'selesai' && sR.alignOnly && /optimasi selesai/.test(lg) && !/detect_features|match_features/.test(lg) && Object.keys(S1).length >= Object.keys(S0).length && dd[dd.length >> 1] < 1, `${((Date.now() - t0) / 1000).toFixed(0)} dtk · ${Object.keys(S1).length} foto · geser median ${dd.length ? dd[dd.length >> 1].toFixed(3) : '–'} m · ${(lg.match(/\[MineGeo\] (optimasi|penyelarasan|fitur).*/g) || []).join(' | ')}`);
+      const t1 = Date.now(); await pw.evaluate((id) => window.mg.pg.start(id, { align: false }), p1); const sL = await waitStatus(pw, p1, ['selesai', 'gagal'], 3600000);
+      ok('ODM asli: lanjutkan sesudah optimasi → DSM & ortofoto dibuat lagi', sL.status === 'selesai' && !sL.alignOnly && ['dsm', 'ortho'].every(k => sL.outputs.some(o => o.kind === k)), `${((Date.now() - t1) / 60000).toFixed(1)} mnt · ${sL.status}`);
+    } catch (e) { ok('ODM asli: uji Optimalkan berjalan', false, e && e.stack || e); }
   }
 
   // ===== 2. crash jendela foto saat ODM berjalan =====
