@@ -13,6 +13,7 @@ import { latLonToUTM, utmToLatLon } from './io.js';
 import { toast, message, esc, contextMenu } from './ui.js';
 import { t as tr, trS, numLoc } from './i18n.js';
 import { ModelView } from './pgmodel.js';
+import { createCrop } from './pgcrop.js';
 import { PhotoViewer, OrthoViewer, analyzePhoto, rasterPreview, demSampler, isJpeg } from './pgimage.js';
 
 const nf = (v, d = 0) => (v === null || v === undefined || !isFinite(v)) ? '–' : (+v).toLocaleString(numLoc(), { minimumFractionDigits: d, maximumFractionDigits: d });
@@ -74,7 +75,7 @@ export function createWorkspace(host, ctx) {
       </div>
       <div class="ws-view">
         <div class="ws-pane" data-pane="model"></div><div class="ws-pane" data-pane="ortho"></div><div class="ws-pane" data-pane="photo"></div>
-        <div class="ws-info" id="wsInfo"></div><div class="ws-busy" id="wsBusy"></div><div class="ws-pin" id="wsPin"></div><div class="ws-pcbar" id="wsPcBar"></div>
+        <div class="ws-info" id="wsInfo"></div><div class="ws-busy" id="wsBusy"></div><div class="ws-pin" id="wsPin"></div><div class="ws-pcbar" id="wsPcBar"></div><div class="ws-pcbar" id="wsCropBar"></div>
       </div>
       <div class="ws-split" id="wsSplit" title="Seret untuk mengubah tinggi panel"></div>
       <div class="ws-bottom" id="wsBottom">
@@ -87,6 +88,8 @@ export function createWorkspace(host, ctx) {
     </section>
   </div>`;
   const el = (id) => host.querySelector('#' + id);
+  // potong ortofoto (tab Ortho) — pgcrop.js
+  const CROP = createCrop({ W, pg, el, hist, view: () => orthoV, setTab: () => setCTab('ortho'), reload: () => loadLayer(), files: () => loadArtifacts(false), refresh: () => { renderTree(); renderCTools(); } });
   el('wsBottom').style.height = LS('bh', 280) + 'px';
   const bhKey = () => W.isCloud ? 'bhc' : 'bh';
 
@@ -103,6 +106,7 @@ export function createWorkspace(host, ctx) {
     W.hist.u = []; W.hist.r = []; W.gcpSnap = JSON.stringify(W.ws.gcp); W.removed = d.removed || []; renderHist();
     W.photos = d.photos.map(x => ({ ...x, meta: d.ws.meta[x.name] || null }));
     W.by = new Map(W.photos.map(x => [x.name, x]));
+    CROP.load(d.ws.crop);
     rateAll(); positions();
     renderAll();
     if (!W.isCloud) readExifAll().then(() => { flushMeta(); positions(); refreshViews(); renderBottom(); analyzeAll(); loadRefRes(); });
@@ -118,6 +122,7 @@ export function createWorkspace(host, ctx) {
     if (force || statusChanged || (p.status === 'berjalan' && now - W.lastFiles > 4000)) loadArtifacts(false);
     if (statusChanged) { renderTree(); renderBottom(); }
     const pk = JSON.stringify([p.pcRun && p.pcRun.state, p.pcRun && p.pcRun.at, p.pc, p.status]);
+    CROP.update(p);
     if (pk !== W.pcKey) { W.pcKey = pk; pcLoadState(); } else if (p.pcRun && p.pcRun.state === 'berjalan') renderPcBar();
   }
 
@@ -228,11 +233,12 @@ export function createWorkspace(host, ctx) {
     const dk = f.dense ? f.dense.mtime + ':' + f.dense.size : '';
     if (dk !== W.denseKey) { W.denseKey = dk; W.dense = null; if (dk && W.show.dense) loadDense(); else if (model) model.setPoints('dense', null); }
     let surfCh = false;
-    for (const k of ['ortho', 'dsm', 'dtm']) { const key = f[k] ? f[k].mtime + ':' + f[k].size : ''; if (key !== W.layerKey[k]) { W.layerKey[k] = key; if (W.layers[k] && W.layers[k].bmp) W.layers[k].bmp.close(); W.layers[k] = null; W.demReady[k] = null; surfCh = true; } }
+    for (const k of ['ortho', 'orthoFull', 'dsm', 'dtm']) { const key = f[k] ? f[k].mtime + ':' + f[k].size : ''; if (key !== W.layerKey[k]) { W.layerKey[k] = key; if (W.layers[k] && W.layers[k].bmp) W.layers[k].bmp.close(); W.layers[k] = null; W.demReady[k] = null; surfCh = true; } }
     if (W.ctab === 'ortho') { loadLayer(); loadDems(); }
     if (surfCh && model && W.surf !== 'none') { W.surfKey = ''; loadSurface(); }
-    renderTree();
-    if (first) renderCTools();
+    renderTree(); CROP.render();
+    if (first || !!f.ortho !== W.hadOrtho) renderCTools();
+    W.hadOrtho = !!f.ortho;
   }
   async function loadRecon() {
     busy(tr('Memuat hasil penyelarasan foto (OpenSfM)…'));
@@ -297,12 +303,14 @@ export function createWorkspace(host, ctx) {
       }
     }
   }
-  async function loadLayer(k = W.layer) {
+  // saat batas potong diubah, ortofoto utuh yang ditampilkan supaya batas bisa diperluas lagi
+  const layerKeyNow = () => W.layer === 'ortho' && CROP.on() && W.files.orthoFull ? 'orthoFull' : W.layer;
+  async function loadLayer(k = layerKeyNow()) {
     if (W.layerLoading) await W.layerLoading;
     if (k === 'none' || !W.files[k] || W.layers[k]) { if (orthoV) orthoV.render(); return; }
-    let done; W.layerLoading = new Promise(r => { done = r; }); busy(tr('Memuat {k}…', { k: { ortho: tr('ortofoto'), dsm: 'DSM', dtm: 'DTM' }[k] }));
+    let done; W.layerLoading = new Promise(r => { done = r; }); busy(tr('Memuat {k}…', { k: { ortho: tr('ortofoto'), orthoFull: tr('ortofoto'), dsm: 'DSM', dtm: 'DTM' }[k] }));
     try {
-      W.layers[k] = await rasterPreview(W.files[k].path, ctx.api, k, 2048);
+      W.layers[k] = await rasterPreview(W.files[k].path, ctx.api, k === 'orthoFull' ? 'ortho' : k, 2048);
       if (W.layers[k].crs && W.layers[k].crs.zone && !(W.zone && W.zone.zone === W.layers[k].crs.zone)) { W.zone = { zone: W.layers[k].crs.zone, south: W.layers[k].crs.south }; positions(); }
       if (orthoV && !W.orthoFitted) { W.orthoFitted = true; orthoV.fit(); }
     } catch (e) { W.layers[k] = { error: String(e.message || e) }; toast(tr('Gagal membaca {k}', { k: k.toUpperCase() }) + ': ' + (e.message || e), 'error'); }
@@ -480,8 +488,9 @@ export function createWorkspace(host, ctx) {
     }
     if (t === 'ortho' && !orthoV) {
       orthoV = new OrthoViewer(pane, {
-        getLayer: () => W.layer !== 'none' && W.layers[W.layer] && W.layers[W.layer].bmp ? W.layers[W.layer] : null,
-        getPhotos: () => W.show.oPhotos === false ? [] : W.photos.filter(x => x.utm).map(x => ({ name: x.name, x: x.utm[0], y: x.utm[1], sel: W.sel.has(x.name), on: x.on, aligned: aligned(x) })),
+        edit: CROP.tool,
+        getLayer: () => { const L = W.layers[layerKeyNow()] || (CROP.on() && W.layer === 'ortho' ? W.layers.ortho : null); return W.layer !== 'none' && L && L.bmp ? L : null; },
+        getPhotos: () => W.show.oPhotos === false || CROP.on() ? [] : W.photos.filter(x => x.utm).map(x => ({ name: x.name, x: x.utm[0], y: x.utm[1], sel: W.sel.has(x.name), on: x.on, aligned: aligned(x) })),
         getGcps: () => W.show.oGcp === false ? [] : gcpList().map(g => ({ ...g, ...(gcpPos(g) || {}) })).filter(g => g.utm).map(g => ({ name: g.name, x: g.utm[0], y: g.utm[1], on: g.on, active: g.name === W.gcpAct })),
         getPin: () => W.pin ? { x: W.pin.E, y: W.pin.N } : null,
         onPick: (n, e) => pickPhoto(n, e),
@@ -511,7 +520,7 @@ export function createWorkspace(host, ctx) {
     ensureView(t);
     if (t === 'ortho') { loadLayer(); loadDems(); }
     if (t === 'model' && model) model.resize();
-    renderCTools(); info(''); renderPin(); renderPcBar();
+    renderCTools(); info(''); renderPin(); renderPcBar(); CROP.render();
   }
   const aligned = (x) => W.recon ? !!W.recon.shots[x.name] : null;
   const alignDone = () => !!(W.recon && W.p && W.p.progress && (W.p.progress.done || []).includes('opensfm'));
@@ -1150,7 +1159,7 @@ export function createWorkspace(host, ctx) {
       treeItem('⁘', tr('Awan titik rapat'), f.dense ? denseInfo : waitT(['openmvs']), st(['openmvs', 'odm_filterpoints'], !!f.dense), 'dense'),
       treeItem('▦', 'DSM', f.dsm ? esc(tr('ada')) : (p.opts && p.opts.dsm === false ? esc(tr('tidak dibuat')) : waitT(['odm_dem'])), st(['odm_dem'], !!f.dsm), 'dsm'),
       treeItem('▦', 'DTM', f.dtm ? esc(tr('ada')) : (p.opts && p.opts.dtm === false ? esc(tr('tidak dibuat')) : waitT(['odm_dem'])), st(['odm_dem'], !!f.dtm), 'dtm'),
-      treeItem('🗺', tr('Ortofoto'), f.ortho ? esc(tr('ada')) : waitT(['odm_orthophoto']), st(['odm_orthophoto'], !!f.ortho), 'ortho'),
+      treeItem('🗺', tr('Ortofoto'), f.ortho ? esc(tr('ada')) + CROP.treeNote() : waitT(['odm_orthophoto']), st(['odm_orthophoto'], !!f.ortho), 'ortho'),
       treeItem('📄', tr('Laporan'), f.report ? esc(tr('ada')) : waitT(['odm_report']), st(['odm_report'], !!f.report), f.report ? 'report' : '')
     ].join('');
   }
@@ -1169,7 +1178,8 @@ export function createWorkspace(host, ctx) {
       const opt = (k, l) => `<option value="${k}" ${W.layer === k ? 'selected' : ''} ${k !== 'none' && !W.files[k] ? 'disabled' : ''}>${esc(l)}</option>`;
       h = `<select data-w="layer">${W.isCloud ? '' : opt('ortho', tr('Ortofoto'))}${opt('dsm', 'DSM')}${opt('dtm', 'DTM')}${opt('none', tr('Tanpa latar'))}</select>` + (W.isCloud ? '' : ck('oPhotos', tr('Posisi foto')) + ck('oGcp', 'GCP'))
         + `<span class="ws-sep"></span><button class="btn sm" data-w="rotl" title="${esc(tr('Putar 15° berlawanan jarum jam (atau klik kanan + seret)'))}">⟲</button><button class="btn sm" data-w="rotr" title="${esc(tr('Putar 15° searah jarum jam (atau klik kanan + seret)'))}">⟳</button><button class="btn sm" data-w="north" title="${esc(tr('Utara ke atas'))}">${esc(tr('Utara ↑'))}</button>`
-        + `<span class="ws-sep"></span><button class="btn sm" data-w="fit">${esc(tr('Pas layar'))}</button><span class="muted small">${esc(tr('klik peta: identifikasi E, N, Z'))}</span>`;
+        + `<span class="ws-sep"></span><button class="btn sm" data-w="fit">${esc(tr('Pas layar'))}</button><span class="muted small">${esc(tr('klik peta: identifikasi E, N, Z'))}</span>`
+        + (W.isCloud ? '' : `<span class="ws-sep"></span><button class="btn sm ${CROP.on() ? 'primary' : ''}" data-w="crop" ${W.files.ortho ? '' : 'disabled'} title="${esc(tr('Potong ortofoto dengan persegi / poligon; ortofoto utuh tetap disimpan'))}">✂ ${esc(tr('Potong ortofoto'))}</button>`);
     } else {
       const x = W.cur && W.by.get(W.cur);
       const gopt = gcpList().map(g => `<option value="${esc(g.name)}" ${g.name === W.gcpAct ? 'selected' : ''} data-noi18n>${esc(g.name)} (${markCount(g)})</option>`).join('');
@@ -1502,6 +1512,7 @@ export function createWorkspace(host, ctx) {
       if (a === 'off') return enable([...W.sel], false);
       if (a === 'on') return enable([...W.sel], true);
       if (a === 'gcpimp') return importGcp();
+      if (CROP.action(a, w)) return;
       if (a === 'refset') return refSettings();
       if (a === 'gcpexp') return exportGcp();
       if (a === 'gcpadd') {
@@ -1571,6 +1582,7 @@ export function createWorkspace(host, ctx) {
   function onKey(e) {
     const typing = /INPUT|SELECT|TEXTAREA/.test((document.activeElement || {}).tagName || '') && !/checkbox|button/.test((document.activeElement || {}).type || ''), dlg = !!document.querySelector('.modal, .dlg-back'), ctrl = e.ctrlKey || e.metaKey, k = (e.key || '').toLowerCase();
     if (!typing && !dlg && ctrl && (k === 'y' || (k === 'z' && e.shiftKey))) { e.preventDefault(); doHist(true); return; }
+    if (!typing && !dlg && CROP.key(e)) { e.preventDefault(); return; }
     if (!typing && !dlg && !W.isCloud) {
       if (ctrl && k === 'a' && W.region === 'bottom' && W.btab === 'photos') { e.preventDefault(); W.sel = new Set(visiblePhotos().map(x => x.name)); syncSel(); return; }
       if (e.key === 'Delete' && W.sel.size && ((W.region === 'bottom' && W.btab === 'photos') || (W.region === 'view' && W.ctab !== 'photo' && !W.pc.on))) { e.preventDefault(); removePhotos([...W.sel]); return; }
@@ -1618,7 +1630,7 @@ export function createWorkspace(host, ctx) {
   return { open, update, close, editCloud, get id() { return W.id; }, debug, refSettings, openPhoto, setCTab, setBTab, setGcpAct, placeMark: (xy) => placeMark(xy), setMark: (g, ph, xy) => setMark(g, ph, xy, true), identify: (o) => identify(o), photoMenu: (xy, hit) => photoMenu(xy, { clientX: 200, clientY: 200 }, hit), newGcpAt: (xy) => newGcpAt(xy), pickPhoto,
     pcSetOn, pcOp, pcUndo, pcAnalyze, pcAdd, pcFilter, pcThinOp, pcSetClass, pcPickPt, pcCounts: () => pcCnt(), pcDem: () => pcRebuildDem(),
     pcSet: (o) => { if (o.f) { Object.assign(W.pc.f[o.f.kind], o.f); W.pc.f.kind = o.f.kind; } for (const k of ['to', 'tab', 'tool', 'color', 'auto']) if (o[k] !== undefined) W.pc[k] = o[k]; if (o.hide) { W.pc.hide = new Set(o.hide); pcRefresh(); } if (o.tool && model) model.setSelectTool(o.tool); renderPcBar(); },
-    pcData: () => W.dense, pcApply: () => pcApplyNow(false), pcRestore: () => pcApplyNow(true), pcLoadState,
+    pcData: () => W.dense, pcApply: () => pcApplyNow(false), pcRestore: () => pcApplyNow(true), pcLoadState, crop: CROP, ortho: () => orthoV,
     // uji: seleksi bentuk layar (NDC) dengan kamera saat ini / pandangan tertentu
     pcSelect: (poly, mode = 'new') => { if (!model) return false; pcOnSelect({ poly, m: model.viewProj(), mode }); return W.pc.nSel; },
     pcView: (v) => { if (!model) return; if (v === 'top') model.top(); else model.sideView(v); },

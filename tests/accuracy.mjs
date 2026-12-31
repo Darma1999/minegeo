@@ -2878,6 +2878,22 @@ sec('66. ODM: pilihan proses, kualitas per tahap & hemat RAM');
   checkTrue('Foto jauh dari blok ditemukan; jalur terbang memanjang tidak dianggap jauh', OC.farPhotos([...blok, [507000, 9900000, 'kantor']]).join() === 'kantor' && OC.farPhotos(blok).length === 0);
 }
 
+sec('67. ODM: potong ortofoto (batas persegi / poligon)');
+{
+  const OC = createRequire(import.meta.url)('../photogram/odmcore.js');
+  const E0 = 538000, N0 = 9935000, sq = [[E0, N0], [E0 + 200, N0], [E0 + 200, N0 + 100], [E0, N0 + 100]];
+  check('Luas batas persegi 200 × 100 m di koordinat UTM besar', 20000, OC.ringArea(sq), 1e-6, 'm²');
+  check('Luas batas poligon segitiga', 5000, OC.ringArea([[E0, N0], [E0 + 100, N0], [E0, N0 + 100]]), 1e-6, 'm²');
+  const c = OC.cropClean({ m: 'x', k: 'rect', r: [...sq, sq[0], sq[0]] });
+  checkTrue('Titik kembar & titik penutup dibuang; mode asing = sisakan', c.r.length === 4 && c.m === 'in' && c.k === 'rect');
+  checkTrue('Batas tidak sah ditolak (kurang dari 3 titik, luas nol, bukan angka)', [[sq[0], sq[1]], [[0, 0], [1, 1], [2, 2]], [[0, 0], [1, NaN], [2, 2]]].every(r => OC.cropClean({ r }) === null) && OC.cropList(null).length === 0);
+  const L = OC.cropList([{ m: 'in', r: sq }, { m: 'in', r: sq.map(p => [p[0] + 300, p[1]]) }, { m: 'out', r: [[E0 + 50, N0 + 20], [E0 + 100, N0 + 20], [E0 + 100, N0 + 60], [E0 + 50, N0 + 60]] }]);
+  checkTrue('Sisakan = gabungan semua batas, dikurangi batas buang', OC.cropKeeps(L, E0 + 10, N0 + 10) && OC.cropKeeps(L, E0 + 310, N0 + 10) && !OC.cropKeeps(L, E0 + 75, N0 + 40) && !OC.cropKeeps(L, E0 + 250, N0 + 10));
+  checkTrue('Hanya batas buang: selain di dalamnya disisakan semua', OC.cropKeeps([L[2]], E0 - 900, N0) && !OC.cropKeeps([L[2]], E0 + 75, N0 + 40));
+  checkTrue('Tanda tangan batas: sama untuk bentuk sama, beda bila digeser 1 cm / mode diganti, kosong bila tanpa batas', OC.cropSig(L) === OC.cropSig(JSON.parse(JSON.stringify(L))) && OC.cropSig([{ m: 'in', r: sq }]) !== OC.cropSig([{ m: 'out', r: sq }]) && OC.cropSig([{ m: 'in', r: sq }]) !== OC.cropSig([{ m: 'in', r: [[E0 + 0.01, N0], ...sq.slice(1)] }]) && OC.cropSig([]) === '');
+  checkTrue('Menggeser sudut persegi: sudut seberang tetap & bentuk tetap persegi', [0, 1, 2, 3].every(i => { const w = [sq[i][0] + (i === 0 || i === 3 ? -7 : 7), sq[i][1] + (i < 2 ? -9 : 9)], q = OC.rectDrag(sq, i, w), o = (i + 2) % 4; return q[i].join() === w.join() && q[o].join() === sq[o].join() && OC.ringArea(q) === 207 * 109; }));
+}
+
 const pass = R.filter(r => r.ok).length;
 const fmtN = (v) => typeof v === 'number' ? (Math.abs(v) >= 1e6 ? v.toFixed(3) : +v.toPrecision(12)).toString() : String(v);
 let md = `# Laporan uji akurasi MineGeo\n\nTanggal: ${new Date().toISOString().slice(0, 10)} • ${pass}/${R.length} uji lulus\n\n`;

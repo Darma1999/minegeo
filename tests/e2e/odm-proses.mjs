@@ -40,6 +40,10 @@ function alive(pid) { try { process.kill(pid, 0); return true; } catch (e) { ret
 // ---------- lingkungan terisolasi ----------
 const HOME = path.join(T, 'home');
 const env = { ...process.env, MINEGEO_PG_HOME: path.join(T, 'pghome') };
+// potong ortofoto memakai GDAL dari Python ODM; ODM tiruan memakai Python sistem yang belum tentu punya GDAL
+const hasGdal = (py) => { try { execFileSync(py, ['-c', 'from osgeo import gdal, ogr, osr; import numpy'], { stdio: 'ignore' }); return true; } catch { return false; } };
+const GPY = [process.env.MINEGEO_PG_PYTHON, IS_WIN ? 'python' : 'python3', ...(IS_WIN ? [] : ['python3.12'])].find(p => p && hasGdal(p));
+if (GPY && !IS_WIN) env.MINEGEO_PG_PYTHON = GPY;
 if (IS_WIN) { env.APPDATA = path.join(HOME, 'AppData', 'Roaming'); env.LOCALAPPDATA = path.join(HOME, 'AppData', 'Local'); }
 else { env.HOME = HOME; delete env.XDG_CONFIG_HOME; delete env.XDG_CACHE_HOME; }
 const appData = IS_WIN ? env.APPDATA : path.join(HOME, '.config');
@@ -235,13 +239,78 @@ try {
   fakeCfg({ stage_sec: 0.1 });
   await pgCall(`window.mg.pg.start(${JSON.stringify(m2)})`); p = await waitStatus(pw, m2, ['selesai', 'gagal']); ok('Lanjutkan sesudah RAM lega → selesai', p.status === 'selesai', p.status);
 
-  // ===== 5. bahasa Inggris =====
+  // ===== 5. potong ortofoto (gambar batas dengan mouse sungguhan) =====
+  {
+    const OC = require(path.join(ROOT, 'photogram', 'odmcore.js')), G = await import(pathToFileURL(require.resolve('geotiff')).href), md5 = (f) => require('crypto').createHash('md5').update(fs.readFileSync(f)).digest('hex');
+    const dir = (await proj(pw, id)).dir, tif = path.join(dir, 'odm_orthophoto', 'odm_orthophoto.tif'), bak = path.join(dir, 'odm_orthophoto', 'odm_orthophoto.minegeo-utuh.tif'), h0 = md5(tif);
+    const rd = async (f) => { const t = await G.fromArrayBuffer(new Uint8Array(fs.readFileSync(f)).buffer), im = await t.getImage(), r = await im.readRasters(), o = im.getOrigin(), s = im.getResolution(); return { w: im.getWidth(), h: im.getHeight(), x: o[0], y: o[1], px: s[0], py: s[1], b: r }; };
+    const F = await rd(tif), CR = () => pw.evaluate(() => window.__pg.ws.crop.state());
+    await ws(id); await pw.evaluate(() => { window.__pg.ws.setCTab('ortho'); }); await sleep(1200);
+    await pw.click('[data-w="crop"]'); await sleep(500);
+    ok('Tombol "Potong ortofoto" membuka panel di tab Ortho', (await CR()).on && await pw.isVisible('#wsCropBar.on'));
+    // letak piksel ortofoto (kolom, baris) di layar
+    const at = async (c, r) => pw.evaluate(([E, N]) => { const v = window.__pg.ws.ortho().pz, q = v.toScreen(E, N), b = v.cv.getBoundingClientRect(); return [q[0] + b.left, q[1] + b.top]; }, [F.x + c * F.px, F.y + r * F.py]);
+    const drag = async (a, b) => { const p = await at(...a), q = await at(...b); await pw.mouse.move(...p); await pw.mouse.down(); await pw.mouse.move((p[0] + q[0]) / 2, (p[1] + q[1]) / 2, { steps: 4 }); await pw.mouse.move(...q, { steps: 4 }); await pw.mouse.up(); await sleep(150); };
+    const f = (x, y) => [x * F.w, y * F.h];
+    await drag(f(0.12, 0.15), f(0.55, 0.8)); let s = await CR();
+    ok('Seret = batas persegi', s.L.length === 1 && s.L[0].k === 'rect' && s.pending && Math.abs(OC.ringArea(s.L[0].r) / (0.43 * 0.65 * F.w * F.h * F.px * -F.py) - 1) < 0.03, JSON.stringify(s.L));
+    await drag(f(0.55, 0.8), f(0.6, 0.85)); s = await CR(); ok('Seret titik sudut = ukuran persegi berubah, tetap persegi', s.L.length === 1 && Math.abs(OC.ringArea(s.L[0].r) / (0.48 * 0.7 * F.w * F.h * F.px * -F.py) - 1) < 0.03);
+    await pw.click('[data-w="cropm"][data-t="out"]'); await pw.click('[data-w="croptool"][data-t="poly"]');
+    for (const q of [f(0.25, 0.3), f(0.45, 0.35), f(0.4, 0.6)]) { await pw.mouse.click(...await at(...q)); await sleep(60); }
+    ok('Klik = titik poligon', (await CR()).draft === 3); await shot('9a-potong-poligon');
+    await pw.keyboard.press('Enter'); await sleep(150); s = await CR(); ok('Enter menutup poligon "Buang di dalam"', s.L.length === 2 && s.L[1].m === 'out' && s.L[1].r.length === 3 && !s.draft);
+    await pw.click('[data-w="cropm"][data-t="in"]');
+    for (const q of [f(0.7, 0.2), f(0.9, 0.2), f(0.9, 0.5)]) { await pw.mouse.click(...await at(...q)); await sleep(60); }
+    await pw.mouse.dblclick(...await at(...f(0.7, 0.5))); await sleep(200); s = await CR(); ok('Klik ganda menutup poligon tanpa titik kembar', s.L.length === 3 && s.L[2].r.length === 4, JSON.stringify(s.L[2]));
+    await pw.keyboard.press('Control+z'); await sleep(200); const u1 = (await CR()).L.length; await pw.keyboard.press('Control+y'); await sleep(200); ok('Urung & ulangi batas', u1 === 2 && (await CR()).L.length === 3);
+    await shot('9b-potong-batas');
+    ok('Ortofoto belum berubah sebelum diterapkan', md5(tif) === h0 && !fs.existsSync(bak));
+    await sleep(500); await pw.click('[data-w="cropapply"]'); await until(async () => !(await CR()).busy, 60000, 'potong');
+    s = await CR();
+    if (GPY) {
+      const B = await rd(tif), c0 = Math.round((B.x - F.x) / F.px), r0 = Math.round((B.y - F.y) / F.py); let bad = 0, kept = 0;
+      for (let r = 0; r < F.h; r++) for (let c = 0; c < F.w; c++) {
+        const k = OC.cropKeeps(s.L, F.x + (c + 0.5) * F.px, F.y + (r + 0.5) * F.py), i = r * F.w + c, inb = c >= c0 && r >= r0 && c < c0 + B.w && r < r0 + B.h, j = (r - r0) * B.w + c - c0;
+        for (let b = 0; b < 4; b++) if ((inb ? B.b[b][j] : 0) !== (k ? F.b[b][i] : 0)) bad++;
+        kept += k;
+      }
+      ok('Hasil potongan: semua piksel tepat (di dalam sama persis, di luar kosong), kotak gambar mengecil', bad === 0 && B.w < F.w && B.h < F.h && kept > 0, `${F.w}×${F.h} → ${B.w}×${B.h} · ${kept} piksel disisakan · beda ${bad}`);
+      ok('Ortofoto utuh disimpan & status "dipotong" tampil', md5(bak) === h0 && !!s.applied && !s.pending && /dipotong/.test(await pw.evaluate(() => document.querySelector('#wsTree').innerText)), JSON.stringify(s.applied));
+      ok('Hasil yang dikirim ke MineGeo / diekspor = berkas potongan', (await proj(pw, id)).outputs.find(o => o.kind === 'ortho').size === fs.statSync(tif).size);
+      const lay = () => pw.evaluate(() => { const L = window.__pg.ws.ortho().o.getLayer(); return L && Math.round((L.box[2] - L.box[0]) * 100); });
+      const full = await until(async () => { const v = await lay(); return v === Math.round(F.w * F.px * 100) ? v : null; }, 10000, 'pratinjau utuh'); await shot('9c-potong-diterapkan');
+      await pw.click('[data-w="cropdone"]'); const cut = await until(async () => { const v = await lay(); return v === Math.round(B.w * B.px * 100) ? v : null; }, 10000, 'pratinjau potongan'); await sleep(400);
+      ok('Panel terbuka: ortofoto utuh tampil; ditutup: hasil potongan tampil', full > cut, `${full} / ${cut} cm`); await shot('9d-potong-hasil');
+      // jendela dimuat ulang: batas & status tetap ada
+      await pw.evaluate(() => location.reload()); await pw.waitForFunction(() => window.__pg, null, { timeout: 20000 }); await sel(id); await ws(id); await pw.evaluate(() => window.__pg.ws.setCTab('ortho'));
+      await until(async () => (await CR()).applied, 15000, 'status potongan'); s = await CR(); ok('Batas & status tersimpan sesudah jendela dimuat ulang', s.L.length === 3 && !s.pending);
+      // batas diubah → dipotong ulang dari ortofoto utuh
+      await pw.evaluate(() => window.__pg.ws.crop.setOn(true)); await pw.click('[data-w="croprm"][data-i="1"]'); await pw.evaluate(() => window.__pg.ws.crop.apply(false)); const B2 = await rd(tif); s = await CR();
+      let n2 = 0; for (const v of B2.b[3]) if (v) n2++; ok('Batas "buang" dihapus lalu diterapkan lagi → bagian itu kembali', n2 > kept && md5(bak) === h0 && !s.pending, `${kept} → ${n2} piksel`);
+      // ODM membuat ortofoto baru → potongan lama dinyatakan perlu diterapkan lagi, lalu dipotong dari ortofoto baru
+      await pgCall(`window.mg.pg.start(${JSON.stringify(id)}, { from: 'odm_orthophoto', manual: true })`); await waitStatus(pw, id, ['selesai', 'gagal']); await until(async () => (await CR()).stale, 15000, 'potongan basi');
+      ok('Ortofoto dibuat ulang ODM → pengguna diberi tahu potongan perlu diterapkan lagi', (await CR()).pending && fs.statSync(tif).size > 0);
+      await pw.evaluate(() => window.__pg.ws.crop.apply(false)); s = await CR(); ok('Potongan diterapkan ke ortofoto baru', !!s.applied && !s.pending && !s.stale);
+      const hNew = md5(bak); await pw.click('[data-w="croprestore"]'); await until(async () => { const q = await CR(); return !q.busy && !q.applied; }, 30000, 'kembalikan'); s = await CR();
+      ok('Kembalikan utuh: ortofoto sama persis dengan buatan ODM', md5(tif) === hNew && !fs.existsSync(bak) && !s.L.length);
+      // komputer mati di antara dua penggantian nama berkas
+      fs.renameSync(tif, bak); await pgCall(`window.mg.pg.files(${JSON.stringify(id)})`); ok('Terputus di tengah penggantian berkas → ortofoto utuh dipulihkan sendiri', fs.existsSync(tif) && md5(tif) === hNew && !fs.existsSync(bak));
+      const r = await pw.evaluate((id) => window.mg.pg.cropOrtho(id, { shapes: [{ m: 'in', r: [[0, 0], [10, 0], [10, 10]] }] }), id); ok('Batas di luar ortofoto → pesan jelas, ortofoto tidak berubah', r && r.ok === false && /tidak mengenai ortofoto/.test(r.error) && md5(tif) === hNew, r && r.error);
+      await pw.evaluate(() => window.__pg.ws.crop.setOn(false));
+    } else {
+      ok('Tanpa GDAL (ODM tiruan): gagal dengan pesan, ortofoto asli tidak berubah', md5(tif) === h0 && !fs.existsSync(bak) && !s.applied && s.pending && await pw.evaluate(() => /Pemotongan ortofoto gagal/.test(document.body.innerText)));
+      await pw.evaluate(() => { window.__pg.ws.crop.set([], ''); window.__pg.ws.crop.setOn(false); });
+    }
+  }
+
+  // ===== 6. bahasa Inggris =====
   await pw.evaluate(() => { localStorage.setItem('mg-lang', 'en'); location.reload(); });
   pw = await until(async () => { const w = app.windows().find(x => /photo\.html/.test(x.url())); try { await w.waitForFunction(() => window.__pg, null, { timeout: 3000 }); return w; } catch { return null; } }, 20000, 'muat ulang EN'); watch();
   const bad = new Set(), scan = async () => { for (const t of await pw.evaluate(() => { const re = /\b(foto|proses|diproses|Proses|Pilih|Kosongkan|Balik|Keluarkan|Urung|Ulangi|klik|titik|Awan|awan|Ketelitian|Kualitas|Beban|Batas|Tinggi|Rendah|Sedang|Sangat|Hemat|Seimbang|Penuh|Tanpa|tanpa|Jumlah|tahap|RAM habis|diulang|Hapus|hapus|Tambah|Kembalikan|penyelarasan|terpakai|otomatis|Simpan|Batal|menunggu|dilewati)\b/, out = []; const w = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT); while (w.nextNode()) { const n = w.currentNode; if (n.parentElement.closest('[data-noi18n],script,style,#wsConsole,pre')) continue; const t = n.textContent.trim(); if (t && re.test(t)) out.push(t.slice(0, 90)); } for (const e of document.querySelectorAll('[title]')) if (!e.closest('[data-noi18n]') && re.test(e.title)) out.push('title: ' + e.title.slice(0, 90)); return out; })) bad.add(t); };
   await sleep(500); await pw.evaluate(() => window.__pg.act('new')); await sleep(300); await pw.evaluate(async (L) => window.__pg.addFiles(L), names.map(f => ({ name: f, path: path.join(A, f), size: 1 }))); await scanned(names.length); await sleep(300); await scan(); await shot('9-proyek-baru-en');
   await pw.click('[data-pq="ortho"]'); await sleep(200); await scan();
   await ws(id); await pw.evaluate(() => window.__pg.ws.setBTab('photos')); await sleep(800); await pw.evaluate((n) => window.__pg.ws.removePhotos([n]), names[1]); await sleep(600); await scan(); await shot('10-proyek-en');
+  await pw.evaluate(() => { window.__pg.ws.setCTab('ortho'); window.__pg.ws.crop.setOn(true); }); await sleep(700); await scan(); await shot('10b-potong-en'); await pw.evaluate(() => window.__pg.ws.crop.setOn(false));
   await pw.click('[data-a="proc"]'); await pw.waitForSelector('.pg-procdlg'); await sleep(300); await scan(); await shot('11-atur-proses-en');
   ok('Semua bagian baru tampil dalam bahasa Inggris', !bad.size, [...bad].slice(0, 14).join(' | '));
   await pw.evaluate(() => localStorage.setItem('mg-lang', 'id'));

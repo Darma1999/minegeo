@@ -568,6 +568,31 @@ try {
       const csv = fs.existsSync(path.join(EXP, 'Toledo_dsm.csv')) ? fs.readFileSync(path.join(EXP, 'Toledo_dsm.csv'), 'utf8').split('\n') : [];
       const c1 = csv[1] ? csv[1].split(',').map(Number) : [];
       ok('ODM asli: ekspor ke folder pilihan — ortofoto JPEG + .jgw, DSM CSV 5 m (CRS kustom), DTM GeoTIFF + .tfw, LAS, laporan', re.ok && csv[0].trim() === 'X,Y,Z' && csv.length > 100 && Math.abs(c1[0] - cb[0]) < 3000 && Math.abs(c1[1] - cb[1]) < 3000 && ['Toledo_ortofoto.jpg', 'Toledo_ortofoto.jgw', 'Toledo_dtm.tif', 'Toledo_dtm.tfw', 'Toledo_awan-titik.las', 'Toledo_info.txt'].every(f => fs.existsSync(path.join(EXP, f))), `${((Date.now() - t0e) / 1000).toFixed(0)} dtk · ${csv.length - 1} titik CSV · ${(re.errors || []).join('; ')}${re.error || ''}`);
+      // potong ortofoto sungguhan lewat jendela foto (jendela membaca ortofoto → berkas sedang terbuka), termasuk hasil di CRS kustom
+      const OCm = require(path.join(ROOT, 'photogram', 'odmcore.js')), oF = path.join(s1.dir, 'odm_orthophoto', 'odm_orthophoto.tif'), oB = path.join(s1.dir, 'odm_orthophoto', 'odm_orthophoto.minegeo-utuh.tif'), oC = path.join(s1.dir, 'minegeo-crs', 'odm_orthophoto.tif');
+      const md5 = (f) => require('crypto').createHash('md5').update(fs.readFileSync(f)).digest('hex');
+      const rdA = async (f) => { const b = fs.readFileSync(f), t = await fromArrayBuffer(b.buffer.slice(b.byteOffset, b.byteOffset + b.byteLength)), im = await t.getImage(), o = im.getOrigin(), r = im.getResolution(); return { w: im.getWidth(), h: im.getHeight(), x: o[0], y: o[1], px: r[0], py: r[1], b: await im.readRasters(), n: im.getSamplesPerPixel() }; };
+      const h0 = md5(oF), F = await rdA(oF), C0 = await rdA(oC), P = (u, v) => [F.x + u * F.w * F.px, F.y + v * F.h * F.py];
+      const shapes = OCm.cropList([{ m: 'in', k: 'poly', r: [P(0.2, 0.25), P(0.75, 0.2), P(0.8, 0.7), P(0.3, 0.8)] }, { m: 'out', k: 'poly', r: [P(0.45, 0.4), P(0.6, 0.42), P(0.5, 0.6)] }]);
+      await pw.evaluate(() => { window.__pg.ws.setCTab('ortho'); window.__pg.ws.crop.setOn(true); });
+      await until(() => pw.evaluate(() => { const v = window.__pg.ws.ortho(); return !!(v && v.o.getLayer()); }), 120000, 'pratinjau ortofoto asli');
+      await pw.evaluate((L) => window.__pg.ws.crop.set(L, 'tambah batas potong'), shapes);
+      const t0c = Date.now(), okA = await pw.evaluate(() => window.__pg.ws.crop.apply(false)), stC = await pw.evaluate(() => window.__pg.ws.crop.state()), tC = ((Date.now() - t0c) / 1000).toFixed(1);
+      await pw.screenshot({ path: path.join(OUT, 'potong-ortofoto-asli.png') }).catch(() => { });
+      if (okA) {
+        const B = await rdA(oF), c0 = Math.round((B.x - F.x) / F.px), r0 = Math.round((B.y - F.y) / F.py); let bad = 0, kept = 0;
+        for (let r = 0; r < F.h; r++) for (let c = 0; c < F.w; c++) {
+          const k = OCm.cropKeeps(shapes, F.x + (c + 0.5) * F.px, F.y + (r + 0.5) * F.py), i = r * F.w + c, inb = c >= c0 && r >= r0 && c < c0 + B.w && r < r0 + B.h, j = (r - r0) * B.w + c - c0;
+          let d = false; for (let b = 0; b < F.n; b++) if ((inb ? B.b[b][j] : 0) !== (k ? F.b[b][i] : 0)) d = true;
+          if (d) bad++; if (k && F.b[F.n - 1][i]) kept++;
+        }
+        ok('ODM asli: ortofoto dipotong — piksel di dalam batas sama persis, di luar kosong', B.n === F.n && kept > 1000 && bad <= F.w * F.h * 1e-6, `${F.w}×${F.h} → ${B.w}×${B.h} · ${kept} piksel · beda ${bad} · ${tC} dtk`);
+        const C1 = await rdA(oC), area = (q) => { let n = 0; for (const v of q.b[q.n - 1]) if (v) n++; return n * q.px * -q.py; };
+        ok('ODM asli: ortofoto di CRS kustom ikut terpotong (luas ±1 %)', C1.w < C0.w && Math.abs(area(C1) / (kept * F.px * -F.py) - 1) < 0.01, `${area(C1).toFixed(0)} / ${(kept * F.px * -F.py).toFixed(0)} m²`);
+        await pw.evaluate(() => window.__pg.ws.crop.apply(true));
+        const C2 = await rdA(oC); ok('ODM asli: kembalikan utuh → ortofoto sama persis dengan buatan ODM, hasil CRS kustom utuh lagi', md5(oF) === h0 && !fs.existsSync(oB) && C2.w === C0.w && C2.h === C0.h);
+      } else ok('ODM asli: ortofoto dipotong — piksel di dalam batas sama persis, di luar kosong', false, JSON.stringify(stC).slice(0, 200) + ' · ' + await pw.evaluate(() => [...document.querySelectorAll('.toast')].map(x => x.textContent).join(' | ')));
+      await pw.evaluate(() => window.__pg.ws.crop.setOn(false));
     }
     } catch (e) { ok('ODM asli: proyeksi ulang CRS / geoid', false, String(e && e.stack || e).slice(0, 300)); }
   }

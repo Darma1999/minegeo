@@ -925,6 +925,28 @@ function pcOpsSig(ops) {
   return s === '[]' ? '' : h.toString(16).padStart(8, '0') + ':' + s.length;
 }
 
+// ---------- potong ortofoto: batas { m: 'in' (sisakan) | 'out' (buang), k: 'rect' | 'poly', r: [[E, N], …] } di CRS ortofoto ----------
+function ringArea(r) { let a = 0; for (let i = 0, j = r.length - 1; i < r.length; j = i++) a += (r[j][0] - r[0][0]) * (r[i][1] - r[0][1]) - (r[i][0] - r[0][0]) * (r[j][1] - r[0][1]); return Math.abs(a) / 2; }
+function cropClean(s) {
+  if (!s || !Array.isArray(s.r)) return null;
+  const r = [];
+  for (const p of s.r) { if (!Array.isArray(p) || !isFinite(p[0]) || !isFinite(p[1])) return null; const q = [Math.round(+p[0] * 1000) / 1000, Math.round(+p[1] * 1000) / 1000], l = r[r.length - 1]; if (!l || l[0] !== q[0] || l[1] !== q[1]) r.push(q); }
+  while (r.length > 1 && r[0][0] === r[r.length - 1][0] && r[0][1] === r[r.length - 1][1]) r.pop();
+  if (r.length < 3 || r.length > 20000 || !(ringArea(r) > 1e-4)) return null;
+  return { m: s.m === 'out' ? 'out' : 'in', k: s.k === 'rect' && r.length === 4 ? 'rect' : 'poly', r };
+}
+const cropList = (L) => (Array.isArray(L) ? L : []).map(cropClean).filter(Boolean);
+function cropSig(L) {
+  const s = JSON.stringify(cropList(L).map(q => [q.m, q.r]));
+  let h = 0x811c9dc5; for (let i = 0; i < s.length; i++) { h ^= s.charCodeAt(i); h = Math.imul(h, 0x01000193) >>> 0; }
+  return s === '[]' ? '' : h.toString(16).padStart(8, '0') + ':' + s.length;
+}
+const inRing = (r, x, y) => { let c = false; for (let i = 0, j = r.length - 1; i < r.length; j = i++) if ((r[i][1] > y) !== (r[j][1] > y) && x < (r[j][0] - r[i][0]) * (y - r[i][1]) / (r[j][1] - r[i][1]) + r[i][0]) c = !c; return c; };
+// titik disisakan? gabungan batas "sisakan" (tanpa batas sisakan = semua) dikurangi batas "buang"
+function cropKeeps(L, x, y) { const I = L.filter(s => s.m !== 'out'); return (!I.length || I.some(s => inRing(s.r, x, y))) && !L.some(s => s.m === 'out' && inRing(s.r, x, y)); }
+// sudut ke-i persegi digeser ke w: sudut seberang tetap, bentuk tetap persegi tegak
+function rectDrag(r, i, w) { const o = r[(i + 2) % 4], a = r[i].slice(), q = r.map(p => p.slice()), n = (i + 1) % 4, v = (i + 3) % 4; q[i] = [w[0], w[1]]; if (r[n][1] === a[1]) { q[n] = [o[0], w[1]]; q[v] = [w[0], o[1]]; } else { q[n] = [w[0], o[1]]; q[v] = [o[0], w[1]]; } return q; }
+
 // ---------- kualitas foto (ketajaman & pencahayaan) ----------
 // g: kecerahan 0..255 (w×h, foto diperkecil ±1000 px). Ketajaman = persentil 90 rata-rata |Laplacian| per blok
 // (bagian foto yang paling tajam, seperti "Estimate Image Quality"): foto buram gerak / tidak fokus → kecil.
@@ -1154,7 +1176,7 @@ module.exports = {
   ODM_PKG, STAGES, PRESETS, QUALITY, QUALITY_LABEL, BEBAN, procOf, stagePlan, farPhotos, safeName, buildArgs, batArg, shArg, JOB_FILES, jobScriptWin, jobScriptSh,
   createLogParser, progressOf, resolveStatus, lateStageFailure, LATE_FAIL_NOTE, STATUS_LABEL, parseExitCode, diagnose, MEM_HINT, OUTPUTS, findOutputs,
   parseSrsHeader, utmFromEpsg, parseGcp, summarizePhotos, hullArea, estimateNeeds, demToTin, demStep,
-  llaToEcef, ecefToLla, llaToEnu, enuToLla, rotVec, shotCenter, parseReconstruction, projectPoint, distortN, undistortN, pixelRay, triangulateRays, markerSolve, exifCamera, parsePlyHeader, plyPoints, pcShapeIn, pcSelMask, pcDelMask, simplifyPoly, pcOpClean, pcOpsSig, pcOpOk, pcCritIn, pcSelect, pcThin, pcEval, pcOpNeedsAnal, planeOf3, PC_CLASSES, pcClassInfo, PC_PRESETS, pcViewParse, pcCounts, lasInfo, wktEpsg,
+  llaToEcef, ecefToLla, llaToEnu, enuToLla, rotVec, shotCenter, parseReconstruction, projectPoint, distortN, undistortN, pixelRay, triangulateRays, markerSolve, exifCamera, parsePlyHeader, plyPoints, pcShapeIn, pcSelMask, pcDelMask, simplifyPoly, pcOpClean, pcOpsSig, pcOpOk, ringArea, cropClean, cropList, cropSig, cropKeeps, rectDrag, pcCritIn, pcSelect, pcThin, pcEval, pcOpNeedsAnal, planeOf3, PC_CLASSES, pcClassInfo, PC_PRESETS, pcViewParse, pcCounts, lasInfo, wktEpsg,
   imageQuality, rateQuality, QUALITY_MIN, photoFlags, parseGcpCoords, gcpFromList, writeGcp, gcpCheck, gcpCandidates,
   EXPORT_FORMATS, EXPORT_BASE, exportFormats, exportName, exportPlan
 };

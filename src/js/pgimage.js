@@ -78,7 +78,7 @@ class PanZoom {
       if (this._noCtx) { this._noCtx = false; return; }
       const p = loc(e); if (this.onContext) this.onContext(this.toWorld(p.x, p.y), e, p);
     });
-    this.cv.addEventListener('dblclick', () => this.fit());
+    this.cv.addEventListener('dblclick', (e) => { if (!(this.onDbl && this.onDbl(e))) this.fit(); });
     this.ro = new ResizeObserver(() => this.render()); this.ro.observe(el);
   }
   toWorld(x, y) {
@@ -106,9 +106,10 @@ class PanZoom {
     const P = [[box[0], box[1]], [box[2], box[1]], [box[0], box[3]], [box[2], box[3]]].map(([x, y]) => [x * c - fy * y * s, x * s + fy * y * c]);
     const xs = P.map(p => p[0]), ys = P.map(p => p[1]);
     const bw = Math.max(1e-9, Math.max(...xs) - Math.min(...xs)), bh = Math.max(1e-9, Math.max(...ys) - Math.min(...ys));
-    const sc = Math.min((W - 30) / bw, (H - 30) / bh);
+    const pr = this.padR && W > this.padR * 1.6 ? this.padR : 0;   // panel di kanan tidak menutupi gambar
+    const sc = Math.min((W - pr - 30) / bw, (H - 30) / bh);
     const mx = (Math.max(...xs) + Math.min(...xs)) / 2, my = (Math.max(...ys) + Math.min(...ys)) / 2;
-    this.T = { s: sc, ox: W / 2 - mx * sc, oy: H / 2 - my * sc, r: this.T.r };
+    this.T = { s: sc, ox: (W - pr) / 2 - mx * sc, oy: H / 2 - my * sc, r: this.T.r };
     this.render();
   }
   render() {
@@ -328,19 +329,25 @@ export async function demSampler(path, api, maxSize = 1024) {
 //      getPin() → { x, y } | null, onPick(name), onIdentify([x, y]), onHover([x, y]) }
 // Kiri-bawah: koordinat kursor (#wsInfo); kanan-bawah: skala & rentang Z; kanan-atas: panah utara.
 export class OrthoViewer {
+  // o.edit (opsional): alat gambar batas { on(), down, drag, end, click, move, dbl, draw } — dipakai "Potong ortofoto"
   constructor(el, o) {
     this.o = o;
+    const E = o.edit && (() => o.edit.on() ? o.edit : null);
     this.pz = new PanZoom(el, {
       flipY: true, rotate: true,
+      onDown: (w, e, s) => { const t = E && E(); return t ? t.down(w, s) : null; },
+      onDragMove: (h, w) => o.edit.drag(h, w), onDragEnd: (h, w, e, moved) => o.edit.end(h, w, moved),
       draw: (ctx, T, W, H) => this._draw(ctx, T, W, H),
       onClick: (w, e, s) => {
+        const t = E && E(); if (t) { t.click(w, s); return; }
         let best = null, bd = 12;
         for (const p of this.o.getPhotos()) { const q = this.pz.toScreen(p.x, p.y), d = Math.hypot(q[0] - s.x, q[1] - s.y); if (d < bd) { bd = d; best = p; } }
         if (best && this.o.onPick) this.o.onPick(best.name, e);
         else if (this.o.onIdentify) this.o.onIdentify(w, e);
       },
-      onMove: (w) => { if (this.o.onHover) this.o.onHover(w); }
+      onMove: (w) => { const t = E && E(); if (t) t.move(w); if (this.o.onHover) this.o.onHover(w); }
     });
+    this.pz.onDbl = () => { const t = E && E(); if (!t) return false; t.dbl(); return true; };
   }
   fit() {
     const L = this.o.getLayer();
@@ -361,6 +368,7 @@ export class OrthoViewer {
       ctx.imageSmoothingEnabled = true; ctx.drawImage(L.bmp, 0, 0, (L.box[2] - L.box[0]) * T.s, (L.box[3] - L.box[1]) * T.s);
       ctx.restore();
     }
+    if (this.o.edit && this.o.edit.on()) this.o.edit.draw(ctx, (p) => this.pz.toScreen(p[0], p[1]), W, H, L);
     const P = this.o.getPhotos();
     ctx.lineWidth = 1;
     for (const p of P) {

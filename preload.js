@@ -108,6 +108,7 @@ contextBridge.exposeInMainWorld('mg', {
     pcView: (id, o) => invoke('pg:pc-view', id, o),
     pcClassify: (id, o) => invoke('pg:pc-classify', id, o),
     pcDem: (id, o) => invoke('pg:pc-dem', id, o),
+    cropOrtho: (id, o) => invoke('pg:crop', id, o),
     pcState: (id) => invoke('pg:pc-state', id),
     pcApply: (id, o) => invoke('pg:pc-apply', id, o),
     pcImport: (id, o) => invoke('pg:pc-import', id, o),

@@ -400,6 +400,7 @@ async function startJob(id, o = {}) {
   if (pcRun.get(id) && pcRun.get(id).state === 'berjalan') throw new Error(tx('Tunggu awan titik selesai diproses', 'Wait until the point cloud has been processed'));
   if (postRun.get(id) && postRun.get(id).state === 'berjalan') throw new Error(tx('Tunggu proyeksi ulang hasil selesai', 'Wait until the results have been reprojected'));
   if (exportBusy.has(id)) throw new Error(tx('Tunggu ekspor hasil selesai', 'Wait until the results have been exported'));
+  cropGuard(id);
   // pengaturan referensi aktif: geo.txt / gcp_list.txt ditulis ulang dari data terbaru (EXIF, GCP, geoid)
   const ws0 = await wsRead(p, job);
   if (ws0.ref && ws0.ref.on) {
@@ -471,6 +472,7 @@ async function removeProject(id, deleteFiles) {
   const p = projects.find(x => x.id === id); if (!p) return { ok: true };
   const r = rt.get(id);
   if (r && (r.last === 'berjalan' || (r.prep && r.prep.active))) throw new Error('Hentikan pengolahan proyek ini terlebih dahulu');
+  cropGuard(id);
   projects = projects.filter(x => x.id !== id); saveProjects(); rt.delete(id);
   if (deleteFiles) {
     // hanya folder proyek buatan MineGeo (berisi minegeo-job/job.json dengan id ini)
@@ -555,7 +557,7 @@ async function refresh(p) {
     id: p.id, name: p.name, dir: p.dir, root: p.root, created: p.created, status, statusLabel: OC.STATUS_LABEL[status] || (status === 'belumsiap' ? 'Persiapan foto belum selesai' : status),
     photos: job.photos.length - (job.off || []).length, photosAll: job.photos.length, dirty: !!job.dirty, bytes: job.bytes, opts: job.opts, gcp: !!job.gcp, prep: r.prep ? { done: r.prep.done, total: r.prep.total, error: r.prep.error, active: r.prep.active, linked: r.prep.linked } : null,
     startError: r.startError || '', pid: info && info.pid, startedAt: lastRun && lastRun.start, runs: job.runs.length,
-    ref: job.ref || null, post: postRun.get(p.id) || (job.post ? { state: 'selesai', ...job.post } : null), pcRun: pcRun.get(p.id) || null, pc: job.pc || null, outHeight: outputs.height || '',
+    ref: job.ref || null, post: postRun.get(p.id) || (job.post ? { state: 'selesai', ...job.post } : null), pcRun: pcRun.get(p.id) || null, pc: job.pc || null, cropRun: cropRun.get(p.id) || null, outHeight: outputs.height || '',
     ram: ram && ram.total ? { total: ram.total, avail: ram.avail, threads: ram.threads } : null, removed: (job.removed || []).length,
     progress: prog, warn: late ? OC.LATE_FAIL_NOTE : '', hints: status === 'gagal' || status === 'terputus' ? OC.diagnose(r.parser.raw.tail) : [], tail: r.parser.raw.tail.slice(-80), outputs
   };
@@ -629,6 +631,8 @@ async function artifacts(p) {
   const v = await pcValidView(p, job);
   if (v) { const st = await exists(jobPath(p, PC_VIEW)); if (st) out.dense = { path: jobPath(p, PC_VIEW), size: st.size, mtime: st.mtimeMs, bin: v, anal: v.anal ? job.pc.anal : null }; }
   if (isCloud(job)) out.cloud = { origin: job.cloud.origin, crs: job.cloud.crs };
+  // ortofoto dipotong: berkas utuhnya tetap bisa ditampilkan saat batas diubah
+  else { const c = await cropInfo(p); if (c.applied) { const st = await exists(c.bak); out.orthoFull = { path: c.bak, size: st.size, mtime: st.mtimeMs }; out.crop = c.applied; } else if (c.stale) out.crop = { stale: true }; }
   return out;
 }
 async function wsRead(p, job) {
@@ -665,6 +669,7 @@ async function wsSave(id, patch = {}) {
   if (patch.ref) ws.ref = CR.normRef(patch.ref);
   // suntingan awan titik yang belum / sudah diterapkan (operasi hapus / potong; disimpan agar tidak hilang saat jendela ditutup)
   if (patch.pcEdit) ws.pcEdit = { ops: (Array.isArray(patch.pcEdit.ops) ? patch.pcEdit.ops : []).map(OC.pcOpClean).filter(OC.pcOpOk) };
+  if (patch.crop) ws.crop = { shapes: OC.cropList(patch.crop.shapes) };
   let changed = false, res = null;
   if (patch.gcp || patch.ref) {
     const a = await applyReference(p, job, ws);
@@ -911,6 +916,7 @@ async function runPost(id, o = {}) {
   const p = proj(id), job = await readJob(p); if (!job) throw new Error('job.json proyek tidak ditemukan');
   if (!S.odm) throw new Error('Komponen ODM belum terpasang');
   if (busyNow(id)) throw new Error('Tunggu pengolahan selesai');
+  cropGuard(id);
   const cur = postRun.get(id); if (cur && cur.state === 'berjalan') return cur;
   const cfg = await postConfig(p, job, o);
   if (!cfg.target && !cfg.vshift) throw new Error('Tidak ada yang perlu diproyeksikan ulang');
@@ -936,6 +942,60 @@ async function autoPost(p, job) {
   if (postRun.has(p.id) || (job.post && job.post.run === job.runs.length)) return;
   if (!(await exists(path.join(p.dir, 'odm_orthophoto', 'odm_orthophoto.tif'))) && !(await exists(path.join(p.dir, 'odm_dem', 'dsm.tif')))) return;
   runPost(p.id).catch(e => { postRun.set(p.id, { state: 'gagal', msg: errMsg(e) }); log('proyeksi ulang: ' + errMsg(e)); });
+}
+
+// ---------- potong ortofoto (persegi / poligon) dengan GDAL ODM: minegeo_potong.py ----------
+// Ortofoto ODM diganti hasil potongan (ukuran piksel & kisi sama) sehingga tampilan, impor, ekspor & proyeksi ulang memakainya;
+// ortofoto utuh disimpan sekali sebagai cadangan dan potongan selalu dibuat dari cadangan itu.
+const ORTHO = 'odm_orthophoto/odm_orthophoto.tif', ORTHO_BAK = 'odm_orthophoto/odm_orthophoto.minegeo-utuh.tif', CROP_INFO = 'minegeo-potong-info.json';
+let fileHold = () => { };     // (path, boleh ditahan) — main.js: pembacaan sebagian berkas tidak menahan berkas yang akan diganti
+const cropRun = new Map();   // id → { state, msg, at, kind, pct, step }
+function cropGuard(id) { const c = cropRun.get(id); if (c && c.state === 'berjalan') throw new Error(tx('Tunggu ortofoto selesai dipotong', 'Wait until the orthophoto has been cropped')); }
+// potongan berlaku bila ortofoto sekarang memang hasil potongan kita (ukuran berkas) dan cadangan utuh ada;
+// ODM yang membuat ortofoto baru → potongan perlu diterapkan lagi (cadangan lama tidak dipakai)
+async function cropInfo(p) {
+  const f = path.join(p.dir, ...ORTHO.split('/')), bak = path.join(p.dir, ...ORTHO_BAK.split('/')), info = UC.readJson(jobPath(p, CROP_INFO));
+  let a = await exists(f); const b = await exists(bak);
+  const run = cropRun.get(p.id);
+  // komputer mati tepat di antara dua penggantian nama → ortofoto utuh dikembalikan
+  if (!a && b && !busyNow(p.id) && !(run && run.state === 'berjalan')) { try { await fsp.rename(bak, f); a = b; log(`ortofoto ${p.name}: berkas utuh dipulihkan dari cadangan`); } catch { } return { f, bak, applied: null }; }
+  if (!a || !b || !info || !Array.isArray(info.sizes)) return { f, bak, applied: null };
+  const i = info.sizes.indexOf(a.size);
+  if (i < 0) return { f, bak, applied: null, stale: true };
+  return { f, bak, applied: { sig: i === 0 ? info.sig : '?', w: info.w, h: info.h, fullW: info.fullW, fullH: info.fullH, area: info.area, at: info.at } };
+}
+// o: { shapes: [{ m, k, r }] } — kosong / restore = kembalikan ortofoto utuh
+async function cropApply(id, o = {}) {
+  const p = proj(id), job = await readJob(p); if (!job) throw new Error('job.json proyek tidak ditemukan');
+  if (!S.odm) throw new Error('Komponen ODM belum terpasang');
+  if (busyNow(id)) throw new Error('Tunggu pengolahan selesai');
+  cropGuard(id);
+  if (postRun.get(id) && postRun.get(id).state === 'berjalan') throw new Error(tx('Tunggu proyeksi ulang hasil selesai', 'Wait until the results have been reprojected'));
+  if (exportBusy.has(id)) throw new Error(tx('Tunggu ekspor hasil selesai', 'Wait until the results have been exported'));
+  if (pcRun.get(id) && pcRun.get(id).state === 'berjalan') throw new Error(tx('Tunggu awan titik selesai diproses', 'Wait until the point cloud has been processed'));
+  const shapes = o.restore ? [] : OC.cropList(o.shapes), restore = !shapes.length;
+  const st = { state: 'berjalan', msg: '', at: new Date().toISOString(), kind: restore ? 'restore' : 'crop', pct: 0 }; cropRun.set(id, st);
+  const lock = [];
+  try {
+    const c = await cropInfo(p), src = await exists(c.applied ? c.bak : c.f);
+    if (!src) throw new Error(tx('Ortofoto belum ada', 'There is no orthophoto yet'));
+    if (restore && !c.applied) throw new Error(tx('Ortofoto masih utuh', 'The orthophoto has not been cropped'));
+    push();
+    // ortofoto di CRS hasil (minegeo-crs) ikut dibuat ulang
+    const pi = UC.readJson(path.join(p.dir, POST_DIR, 'info.json')), it = pi && pi.ok && pi.crs && (pi.items || []).find(x => x.kind === 'ortho');
+    const tgt = it && await exists(it.dst) ? CR.resolve(pi.crs.code) : null;
+    if (it && !tgt && await exists(it.dst)) throw new Error(tx('Sistem koordinat hasil tidak dikenali', 'The output coordinate system is not recognised'));
+    const free = diskFree(p.dir), need = src.size * ((restore ? 0 : 1.1) + (tgt ? 1.5 : 0)) + 50e6;
+    if (free !== null && free < need) throw new Error(tx(`Ruang disk tidak cukup (perlu ±${Math.ceil(need / 1e8) / 10} GB)`, `Not enough disk space (about ${Math.ceil(need / 1e8) / 10} GB needed)`));
+    log(`ortofoto ${p.name}: ${restore ? 'kembalikan utuh' : 'potong, ' + shapes.length + ' batas'}`);
+    lock.push(c.f, c.bak); if (tgt) lock.push(it.dst); lock.forEach(f => fileHold(f, false));
+    const r = await runPcPython(p, { mode: restore ? 'restore' : 'crop', ortho: c.f, backup: c.bak, useBackup: !!c.applied, info: jobPath(p, CROP_INFO), shapes: shapes.map(s => ({ m: s.m, r: s.r })), sig: OC.cropSig(shapes),
+      post: tgt ? { dst: it.dst, def: tgt.def, label: /^EPSG:\d+$/.test(tgt.code) ? tgt.code : tgt.def } : null }, 'potong-ortofoto', st, ['minegeo_potong.py', 'minegeo_crs.py']);
+    st.state = 'selesai'; st.pct = 100;
+    log(`ortofoto ${p.name}: ${restore ? 'utuh dikembalikan' : `${r.fullW}×${r.fullH} → ${r.w}×${r.h} piksel`} (${r.sec} dtk)`);
+    return { ok: true, restore, ...r };
+  } catch (e) { st.state = 'gagal'; st.msg = errMsg(e); log(`potong ortofoto ${p.name}: gagal — ${st.msg}`); throw e; }
+  finally { lock.forEach(f => fileHold(f, true)); push(); }
 }
 
 // ---------- sunting awan titik (hapus titik ala Metashape) & impor titik ke jendela utama (Python ODM: numpy + pdal) ----------
@@ -1018,18 +1078,18 @@ async function pcState(id) {
   const v = await pcValidView(p, job), dem = job.pc && job.pc.dem;
   return { cloud: isCloud(job), view: v, anal: v && v.anal ? job.pc.anal : null, dem: dem || null, demSame: !!(dem && dem.sig === (applied ? applied.sig : '')), laz: n != null, n, backup: nb, applied, stale: !!(a && !applied), run: pcRun.get(id) || null, demAfter: !!(applied && job.pc.demRun != null && job.pc.demRun >= (job.pc.appliedRun ?? -1)) };
 }
-async function runPcPython(p, cfg, tag, run) {
+async function runPcPython(p, cfg, tag, run, scripts = ['minegeo_pc.py', 'minegeo_pcf.py']) {
   if (!S.odm) throw new Error(tx('Perlu komponen ODM (Python + PDAL)', 'Needs the ODM component (Python + PDAL)'));
   const jd = path.join(p.dir, JOBDIR);
-  const cfgF = path.join(jd, `minegeo-pc-${tag}.json`), res = path.join(jd, `minegeo-pc-${tag}-hasil.json`), scr = path.join(jd, 'minegeo_pc.py');
+  const cfgF = path.join(jd, `minegeo-pc-${tag}.json`), res = path.join(jd, `minegeo-pc-${tag}-hasil.json`), scr = path.join(jd, scripts[0]);
   await fsp.rm(res, { force: true });
   cfg.result = res; cfg.tmpdir = jd; if (run) { cfg.prog = path.join(jd, `minegeo-pc-${tag}-proses.json`); await fsp.rm(cfg.prog, { force: true }); }
   await fsp.writeFile(cfgF, JSON.stringify(cfg), 'utf8');
-  for (const f of ['minegeo_pc.py', 'minegeo_pcf.py']) await fsp.writeFile(path.join(jd, f), await fsp.readFile(path.join(__dirname, f)));
+  for (const f of scripts) await fsp.writeFile(path.join(jd, f), await fsp.readFile(path.join(__dirname, f)));
   const t = run ? setInterval(() => { const q = UC.readJson(cfg.prog); if (q && (q.pct !== run.pct || q.msg !== run.step)) { run.pct = q.pct; run.step = q.msg; push(); } }, 700) : null;
   let code; try { code = await runOdmPython(jd, scr, cfgF, `awan-titik-${tag}.cmd`); } finally { clearInterval(t); if (cfg.prog) await fsp.rm(cfg.prog, { force: true }).catch(() => { }); }
   const r = UC.readJson(res);
-  if (!r) throw new Error(tx(`Skrip awan titik gagal (kode ${code}) — lihat Konsol`, `Point cloud script failed (code ${code}) — see the Console`));
+  if (!r) throw new Error(tx(`Skrip pengolahan gagal (kode ${code}) — lihat Konsol`, `Processing script failed (code ${code}) — see the Console`));
   if (!r.ok) throw new Error((r.errors || []).join('; ') || `kode ${code}`);
   return r;
 }
@@ -1214,6 +1274,7 @@ async function exportResults(id, o = {}) {
   const p = proj(id), job = await readJob(p); if (!job) throw new Error('job.json proyek tidak ditemukan');
   if (busyNow(id)) throw new Error('Tunggu pengolahan selesai');
   if (exportBusy.has(id)) throw new Error('Ekspor proyek ini sedang berjalan');
+  cropGuard(id);
   if (!o.dir) throw new Error('Pilih folder tujuan');
   const outputs = await listOutputs(p);
   const plan = OC.exportPlan(outputs, { ...o, sep: path.sep });
@@ -1410,7 +1471,7 @@ function toMain(payload) {
 // ======================================================================
 function init(o = {}) {
   if (inited) return; inited = true;
-  netRequest = o.netRequest || null; if (o.psEnv) psEnv = o.psEnv; if (o.getMain) getMain = o.getMain;
+  netRequest = o.netRequest || null; if (o.psEnv) psEnv = o.psEnv; if (o.getMain) getMain = o.getMain; if (o.fileHold) fileHold = o.fileHold;
   S = { ...S, ...(UC.readJson(F.state) || {}) };
   projects = Array.isArray(UC.readJson(F.projects)) ? UC.readJson(F.projects) : [];
   // persiapan foto yang terputus (MineGeo ditutup saat menyalin) dilanjutkan; job yang masih berjalan dipantau lagi
@@ -1489,6 +1550,7 @@ function init(o = {}) {
   H('pg:ref-preview', (_e, id, o) => refPreview(id, o || {}));
   H('pg:post-run', (_e, id, o) => runPost(id, o || {}));
   H('pg:export', (_e, id, o) => exportResults(id, o || {}));
+  H('pg:crop', (_e, id, o) => cropApply(id, o || {}));
   H('pg:pc-state', (_e, id) => pcState(id));
   H('pg:pc-apply', (_e, id, o) => pcApply(id, o || {}));
   H('pg:pc-import', (_e, id, o) => pcImport(id, o || {}));

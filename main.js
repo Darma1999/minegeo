@@ -133,7 +133,7 @@ function quitForUpdate() {
 function mulaiAplikasi() {
   updater.init({ quit: quitForUpdate });
   if (updater.selftestActive) { updater.runSelftest(); return; }
-  photogram.init({ getMain: () => win, netRequest: updater.netRequest, psEnv: updater.psEnv });
+  photogram.init({ getMain: () => win, fileHold, netRequest: updater.netRequest, psEnv: updater.psEnv });
   const s = lic.statusLokal();
   if (!s.ok) { bukaJendelaLisensi(s.pesan); return; }
   createWindow();
@@ -204,25 +204,34 @@ ipcMain.handle('file:readBinary', async (_e, p) => {
   return { path: p, name: path.basename(p), data: fs.readFileSync(p) };
 });
 // baca sebagian file (GeoTIFF besar dibaca per tile, tidak dimuat seluruhnya ke memori)
-const fdCache = new Map(); // path -> { fd, t }
-function fdOf(p) {
+const fdCache = new Map(); // path -> { fd, t, n: pembacaan yang sedang berjalan, dead }
+const fdDrop = (p, e) => { fdCache.delete(p); e.dead = true; if (!e.n) try { fs.closeSync(e.fd); } catch { } };   // ditutup sesudah pembacaan terakhir selesai
+// berkas yang akan diganti tidak ditahan terbuka (Windows menolak mengganti berkas yang sedang dibuka): fileHold(p, false) … fileHold(p, true)
+const noHold = new Set(), fKey = (p) => { const r = path.resolve(String(p)); return process.platform === 'win32' ? r.toLowerCase() : r; };
+function fileHold(p, on) { if (on) { noHold.delete(fKey(p)); return; } noHold.add(fKey(p)); for (const [k, e] of [...fdCache]) if (fKey(k) === fKey(p)) fdDrop(k, e); }
+function fdOpen(p) {
   let e = fdCache.get(p);
-  if (!e) { e = { fd: fs.openSync(p, 'r'), t: 0 }; fdCache.set(p, e); }
-  e.t = Date.now();
-  return e.fd;
+  // berkas diganti di tempat (ortofoto dipotong, DSM dibangun ulang) → dibuka ulang, bukan membaca berkas lama
+  if (e) { let same = false; try { const a = fs.fstatSync(e.fd), b = fs.statSync(p); same = a.ino === b.ino && a.dev === b.dev; } catch { } if (!same) { fdDrop(p, e); e = null; } }
+  if (!e) { e = { fd: fs.openSync(p, 'r'), t: 0, n: 0, dead: false }; fdCache.set(p, e); }
+  e.t = Date.now(); e.n++;
+  return e;
 }
-setInterval(() => { const now = Date.now(); for (const [p, e] of fdCache) if (now - e.t > 60000) { try { fs.closeSync(e.fd); } catch { } fdCache.delete(p); } }, 20000).unref?.();
+function fdDone(p, e) { e.n--; if (e.dead) { if (!e.n) try { fs.closeSync(e.fd); } catch { } } else if (noHold.has(fKey(p))) fdDrop(p, e); }
+setInterval(() => { const now = Date.now(); for (const [p, e] of [...fdCache]) if (!e.n && now - e.t > 60000) fdDrop(p, e); }, 20000).unref?.();
 ipcMain.handle('file:stat', async (_e, p) => {
   try { const st = fs.statSync(p); return { size: st.size, mtime: st.mtimeMs }; } catch { return null; }
 });
 ipcMain.handle('file:readRange', async (_e, p, offset, length) => {
-  const fd = fdOf(p);
-  const size = fs.fstatSync(fd).size;
-  const len = Math.max(0, Math.min(length, size - offset));
-  const buf = Buffer.allocUnsafe(len);
-  let got = 0;
-  while (got < len) { const n = await new Promise((res, rej) => fs.read(fd, buf, got, len - got, offset + got, (err, b) => err ? rej(err) : res(b))); if (!n) break; got += n; }
-  return { data: got < len ? buf.subarray(0, got) : buf, size };
+  const e = fdOpen(p), fd = e.fd;
+  try {
+    const size = fs.fstatSync(fd).size;
+    const len = Math.max(0, Math.min(length, size - offset));
+    const buf = Buffer.allocUnsafe(len);
+    let got = 0;
+    while (got < len) { const n = await new Promise((res, rej) => fs.read(fd, buf, got, len - got, offset + got, (err, b) => err ? rej(err) : res(b))); if (!n) break; got += n; }
+    return { data: got < len ? buf.subarray(0, got) : buf, size };
+  } finally { fdDone(p, e); }
 });
 ipcMain.handle('file:pickPath', async (_e, opts = {}) => {
   const r = await dialog.showOpenDialog(senderWin(_e), { title: opts.title || 'Pilih file', filters: toFilters(opts.filters), properties: ['openFile'] });
