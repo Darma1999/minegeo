@@ -1,6 +1,6 @@
 # Laporan uji akurasi MineGeo
 
-Tanggal: 2026-12-23 • 1007/1007 uji lulus
+Tanggal: 2026-12-31 • 1041/1041 uji lulus
 
 Setiap uji membandingkan hasil MineGeo dengan nilai teoretis yang diketahui pasti (rumus geometri, bidang analitik, nilai referensi UTM). Koordinat uji memakai angka UTM besar (E 538.000, N 9.935.000) untuk memastikan tidak ada kehilangan presisi.
 
@@ -48,7 +48,7 @@ Setiap uji membandingkan hasil MineGeo dengan nilai teoretis yang diketahui past
 | Penyederhanaan 5 cm: vertex berkurang, bentuk menyimpang < 5 cm | benar 208 → 64 | benar 208 → 64 | 0.0e+0 | 0 | ✅ lulus |
 | Batas polygon: kontur tertutup terpotong jadi 1 busur di dalam batas | benar 1 | benar 1 | 0.0e+0 | 0 | ✅ lulus |
 | Panjang busur setengah lingkaran r 20 m | 62.8318530718 m | 62.8224029779 m | 9.5e-3 | 0.5 | ✅ lulus |
-| Kontur 500 rb segitiga, 99 level < 4 dtk (0.40 dtk) | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| Kontur 500 rb segitiga, 99 level < 4 dtk (0.36 dtk) | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
 
 ## 4. Volume (metode eksak segitiga TIN)
 
@@ -1279,12 +1279,12 @@ a.jpg 123.210000000 -0.907500000 312.5000 nan nan nan 0.027 0.060
 | LAS 1.2 format 3: minegeo_pc.py menghapus titik yang sama persis dengan rumus JS (789 dari 6000 dihapus) | benar {"ok":true,"errors":[],"total":6000,"deleted":789,"kept":5211,"classes":{"1":2123,"2":3088},"sec":0.01} | benar {"ok":true,"errors":[],"total":6000,"deleted":789,"kept":5211,"classes":{"1":2123,"2":3088},"sec":0.01} | 0.0e+0 | 0 | ✅ lulus |
 | … LAS 1.2: jumlah & batas header diperbarui, VLR dan isi rekaman (kelas, warna) utuh, cadangan asli tersimpan | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
 | … LAS 1.2: terapkan ulang dari cadangan asli; tanpa operasi = awan titik asli kembali (berkas identik) | benar [{"ok":true,"errors":[],"total":6000,"deleted":0,"kept":6000,"classes":{"1":2442,"2":3558},"sec":0},{"ok":true,"errors":[],"total":6000,"deleted":0,"kept":6000,"restored":true,"sec":0}] | benar [{"ok":true,"errors":[],"total":6000,"deleted":0,"kept":6000,"classes":{"1":2442,"2":3558},"sec":0},{"ok":true,"errors":[],"total":6000,"deleted":0,"kept":6000,"restored":true,"sec":0}] | 0.0e+0 | 0 | ✅ lulus |
-| LAS 1.4 format 7: minegeo_pc.py menghapus titik yang sama persis dengan rumus JS (789 dari 6000 dihapus) | benar {"ok":true,"errors":[],"total":6000,"deleted":789,"kept":5211,"classes":{"1":2123,"2":3088},"sec":0.01} | benar {"ok":true,"errors":[],"total":6000,"deleted":789,"kept":5211,"classes":{"1":2123,"2":3088},"sec":0.01} | 0.0e+0 | 0 | ✅ lulus |
+| LAS 1.4 format 7: minegeo_pc.py menghapus titik yang sama persis dengan rumus JS (789 dari 6000 dihapus) | benar {"ok":true,"errors":[],"total":6000,"deleted":789,"kept":5211,"classes":{"1":2123,"2":3088},"sec":0} | benar {"ok":true,"errors":[],"total":6000,"deleted":789,"kept":5211,"classes":{"1":2123,"2":3088},"sec":0} | 0.0e+0 | 0 | ✅ lulus |
 | … LAS 1.4: jumlah & batas header diperbarui, VLR + EVLR dan isi rekaman (kelas, warna) utuh, cadangan asli tersimpan | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
 | … LAS 1.4: terapkan ulang dari cadangan asli; tanpa operasi = awan titik asli kembali (berkas identik) | benar [{"ok":true,"errors":[],"total":6000,"deleted":0,"kept":6000,"classes":{"1":2442,"2":3558},"sec":0},{"ok":true,"errors":[],"total":6000,"deleted":0,"kept":6000,"restored":true,"sec":0}] | benar [{"ok":true,"errors":[],"total":6000,"deleted":0,"kept":6000,"classes":{"1":2442,"2":3558},"sec":0},{"ok":true,"errors":[],"total":6000,"deleted":0,"kept":6000,"restored":true,"sec":0}] | 0.0e+0 | 0 | ✅ lulus |
 | Penipisan grid 10 m, min: 942 titik = pembanding JS | benar {"ok":true,"errors":[],"total":6000,"n":942,"rgb":true,"classes":{"1":370,"2":572},"sec":0} | benar {"ok":true,"errors":[],"total":6000,"n":942,"rgb":true,"classes":{"1":370,"2":572},"sec":0} | 0.0e+0 | 0 | ✅ lulus |
 | Penipisan grid 10 m, max: 942 titik = pembanding JS | benar {"ok":true,"errors":[],"total":6000,"n":942,"rgb":true,"classes":{"1":367,"2":575},"sec":0} | benar {"ok":true,"errors":[],"total":6000,"n":942,"rgb":true,"classes":{"1":367,"2":575},"sec":0} | 0.0e+0 | 0 | ✅ lulus |
-| Penipisan grid 7.5 m, mean: 1608 titik = pembanding JS | benar {"ok":true,"errors":[],"total":6000,"n":1608,"rgb":true,"classes":{"1":655,"2":953},"sec":0.01} | benar {"ok":true,"errors":[],"total":6000,"n":1608,"rgb":true,"classes":{"1":655,"2":953},"sec":0.01} | 0.0e+0 | 0 | ✅ lulus |
+| Penipisan grid 7.5 m, mean: 1608 titik = pembanding JS | benar {"ok":true,"errors":[],"total":6000,"n":1608,"rgb":true,"classes":{"1":655,"2":953},"sec":0} | benar {"ok":true,"errors":[],"total":6000,"n":1608,"rgb":true,"classes":{"1":655,"2":953},"sec":0} | 0.0e+0 | 0 | ✅ lulus |
 | Penipisan grid 10 m, center, tanah saja: 911 titik = pembanding JS | benar {"ok":true,"errors":[],"total":6000,"n":911,"rgb":true,"classes":{"2":911},"sec":0} | benar {"ok":true,"errors":[],"total":6000,"n":911,"rgb":true,"classes":{"2":911},"sec":0} | 0.0e+0 | 0 | ✅ lulus |
 | Ekspor STR Surpac: string titik (nomor string = kelas LAS, Y X Z), terbaca lagi oleh pembaca STR MineGeo | benar 942 / 942 | benar 942 / 942 | 0.0e+0 | 0 | ✅ lulus |
 | Batas jumlah titik untuk jendela utama: ditolak bila lebih (tanpa berkas) | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
@@ -1335,3 +1335,57 @@ a.jpg 123.210000000 -0.907500000 312.5000 nan nan nan 0.027 0.060
 | Buka dengan penipisan 0,5 m: jumlah titik berkurang, satu titik per voxel | benar 120579 dari 751315 | benar 120579 dari 751315 | 0.0e+0 | 0 | ✅ lulus |
 | Mobil di atas rumput → alat; semak kering bundar seukuran sama tidak ikut menjadi alat; tanah tetap tanah | benar mobil 100.0 %, semak 0.0 %, tanah 100.0 % | benar mobil 100.0 %, semak 0.0 %, tanah 100.0 % | 0.0e+0 | 0 | ✅ lulus |
 | Menghapus seluruh titik ditolak, LAZ tidak berubah | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+
+## 65. Berkas Surpac biner (.str / .dtm)
+
+| Uji | Nilai seharusnya | Hasil MineGeo | Deviasi | Toleransi | Status |
+|---|---|---|---|---|---|
+| STR biner: string tertutup, nomor string, titik mandiri & deskripsi terbaca | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| STR biner: koordinat persis (presisi ganda, tanpa pembulatan), urutan Y-X-Z benar | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| STR teks tetap dibaca seperti semula | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| DTM biner (permukaan tunggal): segitiga merujuk titik STR yang benar | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| DTM biner (koordinat tertanam & dua trisolation): segitiga merujuk titik STR yang benar | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| Biner terpotong / rusak / susunan lain ditolak jelas, tidak menjadi koordinat ngawur | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+
+## 66. ODM: pilihan proses, kualitas per tahap & hemat RAM
+
+| Uji | Nilai seharusnya | Hasil MineGeo | Deviasi | Toleransi | Status |
+|---|---|---|---|---|---|
+| Preset Standar: argumen sama dengan versi sebelumnya (semua hasil dibuat) | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| Preset Cepat: tanpa awan titik rapat, hanya ortofoto | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| Sampai awan titik: berhenti di georeferensi, mesh & tekstur dilewati | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| Penyelarasan saja: berhenti sesudah OpenSfM | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| DSM / DTM tanpa ortofoto: DEM tetap dibuat, mesh & tekstur dilewati | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| Kualitas per tahap mengalahkan preset; nilai asing diabaikan | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| Thread otomatis (0) tidak mengunci --max-concurrency | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| Skrip Windows menjalankan penjalan MineGeo dengan prioritas rendah | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| Diulang otomatis: galat lama dibuang, jumlah ulangan & catatan tersedia | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| Gagal karena RAM: sebab yang ditampilkan hanya RAM, bukan "pertampalan foto" | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| Persen kemajuan hanya menghitung tahap yang dipilih | benar 96.4 vs 79 | benar 96.4 vs 79 | 0.0e+0 | 0 | ✅ lulus |
+| Foto jauh dari blok ditemukan; jalur terbang memanjang tidak dianggap jauh | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+
+## 67. ODM: potong ortofoto (batas persegi / poligon)
+
+| Uji | Nilai seharusnya | Hasil MineGeo | Deviasi | Toleransi | Status |
+|---|---|---|---|---|---|
+| Luas batas persegi 200 × 100 m di koordinat UTM besar | 20000 m² | 20000 m² | 0.0e+0 | 0.000001 | ✅ lulus |
+| Luas batas poligon segitiga | 5000 m² | 5000 m² | 0.0e+0 | 0.000001 | ✅ lulus |
+| Titik kembar & titik penutup dibuang; mode asing = sisakan | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| Batas tidak sah ditolak (kurang dari 3 titik, luas nol, bukan angka) | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| Sisakan = gabungan semua batas, dikurangi batas buang | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| Hanya batas buang: selain di dalamnya disisakan semua | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| Tanda tangan batas: sama untuk bentuk sama, beda bila digeser 1 cm / mode diganti, kosong bila tanpa batas | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| Menggeser sudut persegi: sudut seberang tetap & bentuk tetap persegi | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+
+## 68. Urutan citra (paling atas di daftar = paling atas di peta)
+
+| Uji | Nilai seharusnya | Hasil MineGeo | Deviasi | Toleransi | Status |
+|---|---|---|---|---|---|
+| Daftar panel = kebalikan urutan simpan; citra yang dimuat terakhir di paling atas | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| Urutan baru disimpan di proyek (serialize) | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| Urung / ulangi urutan; citra yang ditambah sesudahnya tidak hilang & tetap di atas | benar dcba / dacb | benar dcba / dacb | 0.0e+0 | 0 | ✅ lulus |
+| Urutan gambar selalu naik menurut daftar, dan tetap di bawah string (< 10) | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| Tampilan atas: citra di bawah tidak menghalangi citra di atasnya lewat kedalaman | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| Citra datar di atas citra drape tampil di atasnya; citra datar tanpa drape di bawahnya tetap di bawah DTM | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| Satu citra: aturan gambar sama seperti sebelumnya | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| Tampilan 3D, citra sebidang: yang lebih atas selalu lebih dekat ke mata, termasuk detailnya | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
