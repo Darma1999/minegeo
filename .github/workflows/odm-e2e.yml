@@ -19,6 +19,10 @@ on:
         description: 'ODM asli: jalankan setiap skenario sampai selesai (lama)'
         type: boolean
         default: false
+      hanya_survey:
+        description: 'Hanya jalankan uji jendela Survey (±4 menit)'
+        type: boolean
+        default: false
   push:
     branches: [ main ]
     paths:
@@ -49,7 +53,31 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  # mesin sendiri: di Windows semua uji memakai folder data yang sama, sisa aplikasi dari uji lain membuat aplikasi menutup diri
+  survey:
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+      - run: npm ci
+      - run: npm i --no-save playwright@1.63.0
+      - run: npm run bundle
+      - name: Uji jendela Survey (impor alat, sunting data, poligon, least square, waterpass, laporan, kirim ke peta)
+        run: node tests/e2e/survey.mjs --out e2e-survey
+      - uses: actions/upload-artifact@v4
+        if: always()
+        continue-on-error: true
+        with:
+          name: survey-e2e
+          retention-days: 3
+          path: e2e-survey/
+
   tiruan:
+    if: github.event_name != 'workflow_dispatch' || !inputs.hanya_survey
     runs-on: windows-latest
     timeout-minutes: 40
     steps:
@@ -79,9 +107,6 @@ jobs:
       - name: Uji urutan citra di jendela utama (piksel tampilan atas, 3D, drape)
         if: ${{ !cancelled() }}
         run: node tests/e2e/citra-urutan.mjs --out e2e-odm
-      - name: Uji jendela Survey (impor alat, sunting data, poligon, least square, waterpass, laporan, kirim ke peta)
-        if: ${{ !cancelled() }}
-        run: node tests/e2e/survey.mjs --out e2e-odm/survey
       - name: Log
         if: always()
         shell: pwsh
@@ -99,7 +124,7 @@ jobs:
           path: e2e-odm/
 
   asli:
-    if: github.event_name == 'workflow_dispatch' && inputs.asli
+    if: github.event_name == 'workflow_dispatch' && inputs.asli && !inputs.hanya_survey
     runs-on: windows-latest
     timeout-minutes: 180
     steps:
