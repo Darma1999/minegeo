@@ -200,7 +200,7 @@ export class PhotoViewer {
     // perkiraan posisi GCP (proyeksi dari hasil penyelarasan / EXIF) — lingkaran putus-putus biru
     for (const e of (this.o.getEstimates ? this.o.getEstimates() : [])) {
       if (dg && dg.kind === 'est' && dg.name === e.name) continue;
-      const x = e.xy[0] * T.s + T.ox, y = e.xy[1] * T.s + T.oy, col = e.src === 'exif' ? '#c4b5fd' : '#60a5fa';
+      const x = e.xy[0] * T.s + T.ox, y = e.xy[1] * T.s + T.oy, col = e.src === 'exif' ? '#c4b5fd' : e.src === 'mark' ? '#34d399' : '#60a5fa';
       // halo gelap + garis putus-putus + tanda silang, supaya terlihat di atas tanah terang maupun gelap
       ctx.strokeStyle = 'rgba(0,0,0,.55)'; ctx.lineWidth = 4.5;
       ctx.beginPath(); ctx.arc(x, y, 18, 0, 7); ctx.stroke();

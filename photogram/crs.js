@@ -195,7 +195,7 @@ function buildReference(o) {
   const gcpIn = o.gcp || { crs: '', points: [], marks: {} };
   // 1) titik GCP → lintang / bujur
   let gcrs = null;
-  const gp = (gcpIn.points || []).filter(p => p.on !== false);
+  const gp = (gcpIn.points || []).filter(p => p.on !== false && !(Array.isArray(p.est) && p.est.length));      // koordinat perkiraan tidak dipakai
   if (gp.length) { try { gcrs = resolve(gcpIn.crs); } catch (e) { warn.push('GCP: ' + e.message); } }
   const gcps = gp.map(p => {
     const q = { name: p.name, x: +p.x, y: +p.y, zin: +p.z, z2: p.z2 === '' || p.z2 == null || !isFinite(+p.z2) ? null : +p.z2 };

@@ -352,6 +352,29 @@ function farPhotos(pts) {
   const lim = Math.max(500, 5 * q);
   return pts.filter((_, i) => d[i] > lim).map(p => p[2]);
 }
+// kelompok foto per lokasi pemotretan: foto yang jaraknya ≤ gap dianggap satu lokasi (berantai). gap otomatis dari jarak antar-foto yang lazim.
+// pts: [[x, y, nama], …] → [{ n, names, box: [x0, y0, x1, y1] }] terurut dari yang terbanyak
+function photoAreas(pts, gap) {
+  const n = (pts || []).length; if (!n) return [];
+  const grid = (c) => { const G = new Map(); pts.forEach((p, i) => { const k = Math.floor(p[0] / c) + ',' + Math.floor(p[1] / c); (G.get(k) || G.set(k, []).get(k)).push(i); }); return G; };
+  const near = (G, c, i) => { const x = Math.floor(pts[i][0] / c), y = Math.floor(pts[i][1] / c), o = []; for (let a = -1; a <= 1; a++) for (let b = -1; b <= 1; b++) o.push(...(G.get((x + a) + ',' + (y + b)) || [])); return o; };
+  const d = (i, j) => Math.hypot(pts[i][0] - pts[j][0], pts[i][1] - pts[j][1]);
+  if (!gap) {
+    const G = grid(500), nn = pts.map((_, i) => { let m = 500; for (const j of near(G, 500, i)) if (j !== i) m = Math.min(m, d(i, j)); return m; }).filter(v => v < 500).sort((a, b) => a - b);
+    gap = Math.max(120, Math.min(500, 8 * (nn[nn.length >> 1] || 0)));
+  }
+  const G = grid(gap), seen = new Uint8Array(n), out = [];
+  for (let i = 0; i < n; i++) {
+    if (seen[i]) continue;
+    const q = [i], names = []; seen[i] = 1; let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+    while (q.length) {
+      const k = q.pop(), p = pts[k]; names.push(p[2]); x0 = Math.min(x0, p[0]); y0 = Math.min(y0, p[1]); x1 = Math.max(x1, p[0]); y1 = Math.max(y1, p[1]);
+      for (const j of near(G, gap, k)) if (!seen[j] && d(k, j) <= gap) { seen[j] = 1; q.push(j); }
+    }
+    out.push({ n: names.length, names, box: [x0, y0, x1, y1] });
+  }
+  return out.sort((a, b) => b.n - a.n);
+}
 function hullArea(P) {
   const p = P.map(q => [q[0], q[1]]).sort((a, b) => a[0] - b[0] || a[1] - b[1]);
   if (p.length < 3) return 0;
@@ -582,6 +605,19 @@ function triangulateRays(rays) {
 // posisi penanda dari penandaan di foto (seperti "estimated" Metashape): sinar → titik awal, lalu Gauss-Newton
 // meminimalkan galat reproyeksi (piksel). marks: { foto: [px, py] }; shots / cameras dari parseReconstruction.
 // hasil: { X, n, rms (px, RMS galat reproyeksi), per: { foto: px } } atau null (kurang dari 2 foto selaras)
+// letak titik (ENU) untuk memperkirakan posisinya di foto lain: ≥ 2 foto → markerSolve; 1 foto → titik pada sinar penanda setinggi P0
+// (koordinat yang diketik / perkiraan), atau yang terdekat dengan P0 bila sinarnya hampir mendatar
+function markerWhere(marks, shots, cameras, P0) {
+  const s = markerSolve(marks, shots, cameras); if (s) return s.X;
+  if (!P0) return null;
+  for (const [ph, xy] of Object.entries(marks || {})) {
+    const h = shots[ph], cam = h && cameras[h.cam]; if (!xy || !cam) continue;
+    const r = pixelRay(xy[0], xy[1], h, cam); if (!r) continue;
+    const n = Math.hypot(...r.d), t = Math.abs(r.d[2]) > 0.2 * n ? (P0[2] - r.c[2]) / r.d[2] : [0, 1, 2].reduce((a, k) => a + (P0[k] - r.c[k]) * r.d[k], 0) / (n * n);
+    if (t > 0) return [0, 1, 2].map(k => r.c[k] + t * r.d[k]);
+  }
+  return null;
+}
 function markerSolve(marks, shots, cameras) {
   const obs = [];
   for (const [ph, xy] of Object.entries(marks || {})) {
@@ -1044,12 +1080,15 @@ function gcpFromList(g) {
   }
   return { crs: g.crs ? g.crs.text : '', points, marks };
 }
-// ruang kerja GCP → isi gcp_list.txt (hanya titik aktif yang punya penanda)
+// titik yang dibuat dengan menandai foto lebih dulu: koordinatnya masih perkiraan (p.est = komponen yang belum diketik) → belum boleh dipakai ODM
+const gcpApprox = (p) => !!(p && Array.isArray(p.est) && p.est.length);
+const estName = (p) => p.est.map(k => k.toUpperCase()).join(', ');
+// ruang kerja GCP → isi gcp_list.txt (hanya titik aktif yang punya penanda dan koordinat hasil ukur)
 function writeGcp(ws) {
   const out = [String(ws.crs || '').trim()];
   const f = (v, d) => (Math.round(v * 10 ** d) / 10 ** d).toString();
   for (const p of ws.points || []) {
-    if (p.on === false) continue;
+    if (p.on === false || gcpApprox(p)) continue;
     const m = (ws.marks || {})[p.name] || {};
     for (const [img, xy] of Object.entries(m)) if (xy) out.push([f(p.x, 4), f(p.y, 4), f(p.z, 4), f(xy[0], 2), f(xy[1], 2), img, p.name.replace(/\s+/g, '_')].join(' '));
   }
@@ -1058,8 +1097,9 @@ function writeGcp(ws) {
 // pemeriksaan sebelum diproses (teks Indonesia; dipakai juga sebagai kunci terjemahan pola)
 function gcpCheck(ws) {
   const warn = [];
-  const on = (ws.points || []).filter(p => p.on !== false);
-  if (!on.length) return { ok: true, used: 0, warn };
+  const on = (ws.points || []).filter(p => p.on !== false && !gcpApprox(p)), ap = (ws.points || []).filter(gcpApprox);
+  for (const p of ap) warn.push(`${p.name}: koordinat ${estName(p)} masih perkiraan — ketik hasil ukur; titik ini belum dipakai ODM`);
+  if (!on.length) return { ok: !warn.length, used: 0, warn };
   if (!ws.crs || !parseSrsHeader(ws.crs)) warn.push('Sistem koordinat GCP belum diisi (mis. WGS84 UTM 50S atau EPSG:32750)');
   let used = 0;
   for (const p of on) {
@@ -1173,10 +1213,10 @@ function rtkGeoTxt(list) {
 
 module.exports = {
   photoGeo, rtkGeoTxt,
-  ODM_PKG, STAGES, PRESETS, QUALITY, QUALITY_LABEL, BEBAN, procOf, stagePlan, farPhotos, safeName, buildArgs, batArg, shArg, JOB_FILES, jobScriptWin, jobScriptSh,
+  ODM_PKG, STAGES, PRESETS, QUALITY, QUALITY_LABEL, BEBAN, procOf, stagePlan, farPhotos, photoAreas, safeName, buildArgs, batArg, shArg, JOB_FILES, jobScriptWin, jobScriptSh,
   createLogParser, progressOf, resolveStatus, lateStageFailure, LATE_FAIL_NOTE, STATUS_LABEL, parseExitCode, diagnose, MEM_HINT, OUTPUTS, findOutputs,
   parseSrsHeader, utmFromEpsg, parseGcp, summarizePhotos, hullArea, estimateNeeds, demToTin, demStep,
-  llaToEcef, ecefToLla, llaToEnu, enuToLla, rotVec, shotCenter, parseReconstruction, projectPoint, distortN, undistortN, pixelRay, triangulateRays, markerSolve, exifCamera, parsePlyHeader, plyPoints, pcShapeIn, pcSelMask, pcDelMask, simplifyPoly, pcOpClean, pcOpsSig, pcOpOk, ringArea, cropClean, cropList, cropSig, cropKeeps, rectDrag, pcCritIn, pcSelect, pcThin, pcEval, pcOpNeedsAnal, planeOf3, PC_CLASSES, pcClassInfo, PC_PRESETS, pcViewParse, pcCounts, lasInfo, wktEpsg,
-  imageQuality, rateQuality, QUALITY_MIN, photoFlags, parseGcpCoords, gcpFromList, writeGcp, gcpCheck, gcpCandidates,
+  llaToEcef, ecefToLla, llaToEnu, enuToLla, rotVec, shotCenter, parseReconstruction, projectPoint, distortN, undistortN, pixelRay, triangulateRays, markerSolve, markerWhere, exifCamera, parsePlyHeader, plyPoints, pcShapeIn, pcSelMask, pcDelMask, simplifyPoly, pcOpClean, pcOpsSig, pcOpOk, ringArea, cropClean, cropList, cropSig, cropKeeps, rectDrag, pcCritIn, pcSelect, pcThin, pcEval, pcOpNeedsAnal, planeOf3, PC_CLASSES, pcClassInfo, PC_PRESETS, pcViewParse, pcCounts, lasInfo, wktEpsg,
+  imageQuality, rateQuality, QUALITY_MIN, photoFlags, parseGcpCoords, gcpFromList, gcpApprox, writeGcp, gcpCheck, gcpCandidates,
   EXPORT_FORMATS, EXPORT_BASE, exportFormats, exportName, exportPlan
 };

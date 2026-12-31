@@ -67,7 +67,9 @@ def photo_list(proj):
 
 def rotvec_pi_x(): return [math.pi, 0.0, 0.0]   # kamera tegak lurus ke bawah: R = diag(1, -1, -1)
 
-def opensfm(proj):
+def opensfm(proj, geser=(0, 0, 0)):
+    # geser: galat GPS yang lazim — hasil penyelarasan tanpa GCP meleset sejauh ini (m); dengan GCP tepat
+    gx, gy, gz = geser
     # seperti ODM 3.x: fitur & pasangan per foto, reference_lla.json, reconstruction.topocentric.json (ENU) dan
     # reconstruction.json di sistem UTM - offset. Foto terakhir sengaja TIDAK selaras (uji tampilan "tidak selaras").
     import random
@@ -94,10 +96,13 @@ def opensfm(proj):
             pts[str(k)] = {'coordinates': [e + dx, n + dy, hz(e, n) + dz], 'color': list(ground(e, n, k))}
         cam = {'fake_cam': {'projection_type': 'perspective', 'width': 640, 'height': 480, 'focal': 1.25, 'k1': 0.0, 'k2': 0.0}}
         return [{'cameras': cam, 'shots': shots, 'points': pts, 'reference_lla': REF}]
-    with open(os.path.join(d, 'reconstruction.topocentric.json'), 'w') as f: json.dump(recon(0, 0, 0), f)
+    with open(os.path.join(d, 'reconstruction.topocentric.json'), 'w') as f: json.dump(recon(gx, gy, gz), f)
     rnd.seed(7)
     with open(os.path.join(d, 'reconstruction.json'), 'w') as f:
-        json.dump(recon(UTM_REF[0] - OFFSET[0], UTM_REF[1] - OFFSET[1], REF['altitude']), f)
+        json.dump(recon(UTM_REF[0] - OFFSET[0] + gx, UTM_REF[1] - OFFSET[1] + gy, REF['altitude'] + gz), f)
+    os.makedirs(os.path.join(d, 'reports'), exist_ok=True)
+    for x in ('features', 'matches'): open(os.path.join(d, 'reports', x + '.json'), 'w').write('{}')
+    open(os.path.join(d, 'tracks.csv'), 'w').write('OPENSFM_TRACKS_VERSION_v2\n')
 
 def coords(proj):
     os.makedirs(os.path.join(proj, 'odm_georeferencing'), exist_ok=True)
@@ -198,6 +203,13 @@ def main():
     if len(imgs) < 2: log('ERROR', 'Not enough supported images in images'); return 1
     rr = STAGES[STAGES.index(a[a.index('--rerun-from') + 1]):] if '--rerun-from' in a else []
     if rr: log('INFO', 'Rerunning from: %s' % rr[0])
+    # catatan penjalan (run.json): pada ODM asli penjalan yang menyisihkan penyelarasan lama; di sini cukup dicatat
+    try: run = json.load(open(os.path.join(proj, 'minegeo-job', 'run.json'), encoding='utf-8'))
+    except Exception: run = {}
+    if run.get('optimal'): log('INFO', 'tiruan: optimalkan dari penyelarasan lama (%s)' % ('ada' if os.path.isfile(os.path.join(proj, 'opensfm', 'tracks.csv')) else 'TIDAK ADA'))
+    if '--rerun-all' in a:
+        import shutil
+        for x in ('odm_filterpoints', 'odm_georeferencing', 'odm_dem', 'odm_orthophoto', 'odm_report'): shutil.rmtree(os.path.join(proj, x), ignore_errors=True)
     if '--rerun-all' in a or rr:
         for s in (rr or STAGES):
             try: os.remove(os.path.join(proj, '.%s.done' % s))
@@ -243,7 +255,7 @@ def main():
                 L = [l.split() for l in open(gp, encoding='utf-8').read().strip().split('\n')[1:] if l.strip() and not l.startswith('#')]
                 log('INFO', 'Updated %d image positions' % len([x for x in L if x and x[0] in imgs]))
             if '--force-gps' in a: log('INFO', 'Forcing GPS (bundle_use_gps)')
-        if s == 'opensfm': opensfm(proj)
+        if s == 'opensfm': opensfm(proj, (0, 0, 0) if '--gcp' in a else tuple(cfg.get('geser') or (0, 0, 0)))
         if s == 'odm_filterpoints': dense(proj)
         if s == 'odm_georeferencing': write_las(proj)
         if s == 'odm_dem' and '--skip-orthophoto' in a: outputs(proj, a, False)

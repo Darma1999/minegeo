@@ -258,7 +258,7 @@ async function createProject(o) {
   saveProjects();
   S.lastRoot = o.root; saveState();
   log(`proyek baru ${name} (${pick.length} foto) di ${dir}`);
-  prepare(id, { autostart: o.autostart !== false });
+  prepare(id, { autostart: o.autostart !== false, align: !!o.align });
   return { ok: true, id };
 }
 // ---------- proyek awan titik dari luar (LAS / LAZ pemindai, drone lain, perangkat lunak lain) ----------
@@ -328,7 +328,7 @@ async function patchJob(p, job, fn) { const j = (await readJob(p)) || job; fn(j)
 function R(id) { if (!rt.has(id)) rt.set(id, { parser: OC.createLogParser(), off: 0, prep: null, verified: null, last: null, notified: false }); return rt.get(id); }
 
 // salin foto (hard link bila satu drive → instan & tanpa ruang tambahan; selain itu salin), bisa dilanjutkan
-async function prepare(id, { autostart = true } = {}) {
+async function prepare(id, { autostart = true, align = false } = {}) {
   const p = projects.find(x => x.id === id); if (!p) return;
   const r = R(id);
   if (r.prep && r.prep.active) return;
@@ -356,7 +356,7 @@ async function prepare(id, { autostart = true } = {}) {
     await patchJob(p, job, j => { j.prepared = true; });
     r.prep = null;
     log(`foto siap: ${p.name}`);
-    if (autostart) { try { await startJob(id); } catch (e) { log('mulai otomatis: ' + errMsg(e)); r.startError = errMsg(e); } }
+    if (autostart) { try { await startJob(id, { align }); } catch (e) { log('mulai otomatis: ' + errMsg(e)); r.startError = errMsg(e); } }
   } catch (e) {
     r.prep = { active: false, error: errMsg(e) };
     log(`persiapan ${p.name} gagal: ${errMsg(e)}`);
@@ -386,8 +386,10 @@ function psRun(script, timeout = 30000) {
 function anyRunning() { for (const p of projects) { const r = rt.get(p.id); if (r && (r.last === 'berjalan' || (r.prep && r.prep.active))) return true; } return false; }
 
 const RERUN_FROM = ['opensfm', 'openmvs', 'odm_filterpoints', 'odm_meshing', 'odm_georeferencing', 'odm_dem', 'odm_orthophoto'];
+// o: { fresh: dari awal, from: tahap ODM, align: berhenti sesudah penyelarasan foto, optimal: kamera dihitung ulang dari penyelarasan
+// yang sudah ada (GCP / posisi foto berubah) tanpa mengekstrak & mencocokkan fitur lagi }
 async function startJob(id, o = {}) {
-  let fresh = !!o.fresh;
+  let fresh = !!o.fresh || !!o.optimal;
   const p = projects.find(x => x.id === id); if (!p) throw new Error('Proyek tidak ditemukan');
   if (!S.odm) throw new Error('Komponen ODM belum terpasang');
   const v = await validateOdmDir(S.odm.dir); if (!v.ok) throw new Error(v.error);
@@ -407,23 +409,28 @@ async function startJob(id, o = {}) {
     const a = await applyReference(p, job, ws0, { fresh });
     if (a.res && a.res.noMeta) throw new Error(`${a.res.noMeta} foto belum terbaca posisi GPS-nya — buka ruang kerja proyek (tab Foto) sampai semua terbaca, lalu mulai lagi`);
   } else if (!job.runs.length || fresh || job.dirty || job.rtkGeo) await applyReference(p, job, ws0, { geoOnly: true, fresh });
+  const optimal = !!o.optimal && job.runs.length > 0 && await canOptimize(p, job);
+  // melanjutkan penyelarasan yang terputus = tetap berhenti sesudah penyelarasan
+  const align = o.align !== undefined ? !!o.align : !!job.alignOnly && cur.status !== 'selesai' && !o.from && !o.fresh;
   // foto dinonaktifkan / GCP diubah sesudah pernah diproses → ODM harus mengulang dari awal agar perubahan dipakai
   if (job.dirty && job.runs.length) fresh = true;
-  job.dirty = job.dirtyRef = false; job.ranPhotos = activeSig(job);
+  job.dirty = job.dirtyRef = false; job.ranPhotos = activeSig(job); job.ranFeature = OC.procOf(job.opts).feature; job.alignOnly = align;
   // hasil proyeksi ulang lama tidak berlaku lagi untuk hasil yang akan dibuat
   postRun.delete(id); job.post = null;
   await fsp.rm(path.join(p.dir, POST_DIR, 'info.json'), { force: true }).catch(() => { });
   // bangun ulang DSM / DTM dari awan titik yang sudah disunting: ODM mengulang mulai tahap odm_dem (LAZ dipakai apa adanya)
   const from = !fresh && RERUN_FROM.includes(o.from) ? o.from : '';
   if (from === 'odm_dem' && !o.manual) { if (!(await exists(path.join(p.dir, ...PC_LAZ.split('/'))))) throw new Error(tx('Awan titik LAZ belum ada', 'The LAZ point cloud does not exist yet')); }
-  const args = fresh ? [...job.args.slice(0, -1), '--rerun-all', job.args[job.args.length - 1]] : from ? [...job.args.slice(0, -1), '--rerun-from', from, job.args[job.args.length - 1]] : job.args;
+  const last = job.args[job.args.length - 1], base = job.args.slice(0, -1);
+  if (align) { const i = base.indexOf('--end-with'); if (i >= 0) base.splice(i, 2); base.push('--end-with', 'opensfm'); }
+  const args = [...base, ...(fresh ? ['--rerun-all'] : from ? ['--rerun-from', from] : []), last];
   const jd = path.join(p.dir, JOBDIR);
   for (const f of [OC.JOB_FILES.exit, OC.JOB_FILES.cancel, 'exitcode.tmp']) { try { await fsp.unlink(path.join(jd, f)); } catch { } }
   // penjalan ODM (thread per tahap dari RAM, ulang otomatis bila RAM habis, perbaikan data setengah jadi): disalin ke folder job
   // karena Python tidak bisa membaca isi app.asar
   for (const f of ['minegeo_odm.py', 'minegeo_orto.py']) await fsp.writeFile(path.join(jd, f), await fsp.readFile(path.join(__dirname, f)));
   const cfg = path.join(jd, 'run.json'), pc = OC.procOf(job.opts);
-  UC.writeJsonAtomic(cfg, { odmDir: S.odm.dir, jobDir: jd, log: jobPath(p, OC.JOB_FILES.log), beban: pc.beban, threads: +(job.opts || {}).threads || 0, skip: OC.stagePlan(job.opts).skip });
+  UC.writeJsonAtomic(cfg, { odmDir: S.odm.dir, jobDir: jd, log: jobPath(p, OC.JOB_FILES.log), beban: pc.beban, threads: +(job.opts || {}).threads || 0, skip: align ? [] : OC.stagePlan(job.opts).skip, align, optimal });
   await fsp.rm(path.join(jd, 'ram.json'), { force: true }).catch(() => { });
   let info;
   if (IS_WIN) {
@@ -445,13 +452,24 @@ async function startJob(id, o = {}) {
   }
   info.at = new Date().toISOString(); info.platform = process.platform; info.fresh = fresh;
   UC.writeJsonAtomic(path.join(jd, OC.JOB_FILES.pid), info);
-  job.runs.push({ start: info.at, pid: info.pid, fresh, ...(from ? { from } : {}) });
+  job.runs.push({ start: info.at, pid: info.pid, fresh, ...(from ? { from } : {}), ...(align ? { align } : {}), ...(optimal ? { optimal } : {}) });
   if (from === 'odm_dem' && job.pc) job.pc.demRun = job.runs.length;
   UC.writeJsonAtomic(jobPath(p, OC.JOB_FILES.job), job);
   const r = R(id); r.verified = true; r.notified = false; r.startError = '';
-  log(`mulai ODM ${p.name} pid ${info.pid}${fresh ? ' (ulang dari awal)' : ''}`);
+  log(`mulai ODM ${p.name} pid ${info.pid}${optimal ? ' (optimalkan kamera)' : fresh ? ' (ulang dari awal)' : ''}${align ? ' — penyelarasan saja' : ''}`);
+  if (o.optimal && !optimal) log(`${p.name}: penyelarasan lama tidak bisa dipakai lagi → diproses dari awal`);
   ensurePoll();
   return refresh(p);
+}
+
+// penyelarasan yang ada masih bisa dipakai untuk "Optimalkan": daftar foto & ketelitian sama, fitur + pasangan foto + posisi kamera lengkap
+async function canOptimize(p, job) {
+  if (!job.runs.length || job.ranPhotos !== activeSig(job) || (job.ranFeature && job.ranFeature !== OC.procOf(job.opts).feature)) return false;
+  for (const d of ['opensfm', 'opensfm-lama']) {
+    let n = 0; for (const f of ['features', 'matches', 'tracks.csv', 'reports/features.json', 'reports/matches.json']) if (await exists(path.join(p.dir, d, ...f.split('/')))) n++;
+    if (n === 5 && (await exists(path.join(p.dir, d, 'reconstruction.topocentric.json')) || await exists(path.join(p.dir, d, 'reconstruction.json')))) return true;
+  }
+  return false;
 }
 
 async function cancelJob(id) {
@@ -552,9 +570,9 @@ async function refresh(p) {
   const outputs = (status === 'selesai' || status === 'gagal' || status === 'dibatalkan' || status === 'terputus') ? await listOutputs(p) : [];
   if (prev === 'berjalan' && (status === 'selesai' || status === 'gagal') && !r.notified) { r.notified = true; notifyDone(p, status); }
   if (status === 'selesai') autoPost(p, job);
-  const lastRun = job.runs[job.runs.length - 1];
+  const lastRun = job.runs[job.runs.length - 1], alignOnly = status === 'selesai' && !!job.alignOnly;
   return {
-    id: p.id, name: p.name, dir: p.dir, root: p.root, created: p.created, status, statusLabel: OC.STATUS_LABEL[status] || (status === 'belumsiap' ? 'Persiapan foto belum selesai' : status),
+    id: p.id, name: p.name, dir: p.dir, root: p.root, created: p.created, status, alignOnly, canOpt: status !== 'berjalan' && !(r.prep && r.prep.active) && await canOptimize(p, job), statusLabel: alignOnly ? 'Penyelarasan selesai' : OC.STATUS_LABEL[status] || (status === 'belumsiap' ? 'Persiapan foto belum selesai' : status),
     photos: job.photos.length - (job.off || []).length, photosAll: job.photos.length, dirty: !!job.dirty, bytes: job.bytes, opts: job.opts, gcp: !!job.gcp, prep: r.prep ? { done: r.prep.done, total: r.prep.total, error: r.prep.error, active: r.prep.active, linked: r.prep.linked } : null,
     startError: r.startError || '', pid: info && info.pid, startedAt: lastRun && lastRun.start, runs: job.runs.length,
     ref: job.ref || null, post: postRun.get(p.id) || (job.post ? { state: 'selesai', ...job.post } : null), pcRun: pcRun.get(p.id) || null, pc: job.pc || null, cropRun: cropRun.get(p.id) || null, outHeight: outputs.height || '',

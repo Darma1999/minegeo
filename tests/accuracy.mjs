@@ -2916,6 +2916,38 @@ sec('68. Urutan citra (paling atas di daftar = paling atas di peta)');
   ST.S.images = S0; ST.S.project = P0; ST.clearHistory();
 }
 
+sec('69. ODM: GCP koordinat perkiraan, perkiraan dari penanda, lokasi pemotretan');
+{
+  const OC = createRequire(import.meta.url)('../photogram/odmcore.js'), CR = createRequire(import.meta.url)('../photogram/crs.js');
+  // titik yang dibuat dari foto (est) tidak boleh sampai ke ODM sebelum X, Y, Z-nya diketik
+  const mk = { G1: { 'a.jpg': [10, 20], 'b.jpg': [30, 40], 'c.jpg': [50, 60] }, G2: { 'a.jpg': [11, 21], 'b.jpg': [31, 41], 'c.jpg': [51, 61] } };
+  const ws = (est) => ({ crs: 'EPSG:32751', points: [{ name: 'G1', x: 400100, y: 9900100, z: 55, on: true }, { name: 'G2', x: 400200, y: 9900200, z: 56, on: true, ...(est ? { est } : {}) }], marks: mk });
+  const names = (t) => [...new Set(t.trim().split('\n').slice(1).map(l => l.trim().split(/\s+/)[6]))].join();
+  checkTrue('GCP perkiraan tidak ditulis ke gcp_list.txt; sesudah lengkap diketik ditulis', names(OC.writeGcp(ws(['z']))) === 'G1' && names(OC.writeGcp(ws(['x', 'y', 'z']))) === 'G1' && names(OC.writeGcp(ws([]))) === 'G1,G2' && names(OC.writeGcp(ws())) === 'G1,G2');
+  const c = OC.gcpCheck(ws(['x', 'z'])); checkTrue('Pemeriksaan GCP menyebut komponen yang masih perkiraan dan tidak menghitungnya', c.used === 1 && c.warn.some(w => /^G2: koordinat X, Z masih perkiraan/.test(w)) && OC.gcpCheck(ws()).used === 2, c.warn.join(' | '));
+  const ref = (est) => CR.buildReference({ ref: { on: true, gcp: { height: 'ellipsoid' }, out: { height: 'ellipsoid' }, cam: { height: 'ellipsoid' } }, gcp: ws(est), photos: [{ name: 'a.jpg', lat: -0.9, lon: 122.1, alt: 150 }] });
+  checkTrue('Pengaturan referensi aktif: GCP perkiraan juga tidak ikut ke ODM', !/G2/.test(ref(['y']).gcpTxt || '') && /G1/.test(ref(['y']).gcpTxt || '') && /G2/.test(ref().gcpTxt || ''));
+  // kamera drone (f 0,85 · 4000 × 3000 · miring acak ± 5°, distorsi), titik sebenarnya P; koordinat yang diketik meleset 4 m dari sistem penyelarasan
+  const cam = { projection_type: 'brown', width: 4000, height: 3000, focal_x: 0.85, focal_y: 0.85, c_x: 0.002, c_y: -0.001, k1: -0.03, k2: 0.01, p1: 0, p2: 0, k3: 0 }, shots = {}, P = [12.3, -8.4, 31.2], typed = [P[0] + 3, P[1] - 2, P[2] + 1.7];
+  const rnd = (() => { let q = 7; return () => (q = (q * 16807) % 2147483647) / 2147483647 - 0.5; })();
+  for (let i = 0; i < 12; i++) { const C = [(i % 4) * 22 - 30, Math.floor(i / 4) * 24 - 30, 120 + rnd() * 4], R = OC.rotVec([Math.PI + rnd() * 0.17, rnd() * 0.17, rnd() * 0.17]), t = [0, 3, 6].map(k => -(R[k] * C[0] + R[k + 1] * C[1] + R[k + 2] * C[2])); shots['f' + i] = { cam: 'k', R, t, c: C }; }
+  const cams = { k: cam }, px = (X, f) => OC.projectPoint(X, shots[f], cam), see = Object.keys(shots).filter(f => { const q = px(P, f); return q && q[2]; });
+  checkTrue('Titik uji terlihat di banyak foto', see.length >= 5, see.length + ' foto');
+  const err = (X) => Math.max(...see.map(f => { const a = px(P, f), b = px(X, f); return Math.hypot(a[0] - b[0], a[1] - b[1]); })), M = (n) => Object.fromEntries(see.slice(0, n).map(f => [f, px(P, f).slice(0, 2)]));
+  const e0 = err(typed), e1 = err(OC.markerWhere(M(1), shots, cams, typed)), e2 = err(OC.markerWhere(M(2), shots, cams, typed));
+  check('Perkiraan dari 2 penanda: galat terbesar di foto lain', 0, e2, 1e-3, 'px');
+  checkTrue('1 penanda sudah memperbaiki perkiraan dari koordinat yang diketik', e1 < e0 / 2 && e0 > 100, `diketik ${e0.toFixed(0)} px → 1 penanda ${e1.toFixed(0)} px → 2 penanda ${e2.toFixed(4)} px`);
+  checkTrue('Tanpa penanda / foto belum selaras → tidak menebak', OC.markerWhere({}, shots, cams, typed) === null && OC.markerWhere({ lain: [1, 2] }, shots, cams, typed) === null && OC.markerWhere(M(1), shots, cams, null) === null);
+  // lokasi pemotretan
+  const blk = (x, y, n, w, dx = 28, dy = 26) => Array.from({ length: n }, (_, i) => [500000 + x + (i % w) * dx, 9900000 + y + Math.floor(i / w) * dy, `${x}_${i}`]);
+  const five = [...blk(0, 0, 149, 12), ...blk(2400, 1500, 120, 12), ...blk(900, 4000, 100, 10), ...blk(2000, 7000, 80, 10), ...blk(2900, 9000, 43, 8)];
+  checkTrue('5 lokasi terpisah dikenali, terurut dari yang terbanyak, semua foto masuk tepat satu lokasi', OC.photoAreas(five).map(a => a.n).join() === '149,120,100,80,43' && new Set(OC.photoAreas(five).flatMap(a => a.names)).size === 492);
+  checkTrue('Satu blok (rapat, renggang 90 m, jalur memanjang) tetap satu lokasi', [blk(0, 0, 300, 20), blk(0, 0, 60, 10, 90, 90), blk(0, 0, 200, 100, 40, 40)].every(b => OC.photoAreas(b).length === 1));
+  checkTrue('Tanpa GPS / satu foto aman', OC.photoAreas([]).length === 0 && OC.photoAreas([[1, 2, 'a']])[0].n === 1);
+  const big = Array.from({ length: 5000 }, (_, i) => [500000 + (i % 100) * 20, 9900000 + Math.floor(i / 100) * 20, 'b' + i]), t0 = performance.now(), nb = OC.photoAreas(big).length, dt = performance.now() - t0;
+  checkTrue('5.000 foto dikelompokkan di bawah 1 detik', nb === 1 && dt < 1000);
+}
+
 const pass = R.filter(r => r.ok).length;
 const fmtN = (v) => typeof v === 'number' ? (Math.abs(v) >= 1e6 ? v.toFixed(3) : +v.toPrecision(12)).toString() : String(v);
 let md = `# Laporan uji akurasi MineGeo\n\nTanggal: ${new Date().toISOString().slice(0, 10)} • ${pass}/${R.length} uji lulus\n\n`;

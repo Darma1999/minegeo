@@ -10,6 +10,7 @@ import { installErrorToast, toast, message, esc } from './ui.js';
 import { startAutoTranslate, setLang, getLang, trDom, numLoc, t as tr, trS } from './i18n.js';
 import { demToTinFile } from './demread.js';
 import { createWorkspace } from './pgws.js';
+import { createPicker } from './pgpick.js';
 import { openExportDialog } from './pgexport.js';
 import CR from '../../photogram/crs.js';
 
@@ -17,7 +18,7 @@ const api = window.mg;
 const pg = api && api.pg;
 const $ = (s, r = document) => r.querySelector(s);
 let D = { odm: null, projects: [], cpus: 4, ramGB: 8, lastRoot: '' };
-let view = 'empty', sel = null, NP = null, lastKey = '', busyMsg = '', WS = null;
+let view = 'empty', sel = null, NP = null, lastKey = '', busyMsg = '', WS = null, PK = null;
 
 const nf = (v, d = 0) => (+v).toLocaleString(numLoc(), { minimumFractionDigits: d, maximumFractionDigits: d });
 const fmtB = (n) => n == null ? '-' : n >= 1e9 ? nf(n / 1e9, 2) + ' GB' : n >= 1e6 ? nf(n / 1e6, 1) + ' MB' : nf(n / 1e3, 0) + ' KB';
@@ -82,19 +83,32 @@ function odmView() {
 
 // ---------------- proyek baru ----------------
 function newState() {
-  return { name: '', photosDir: '', root: D.lastRoot || '', files: [], sum: null, gcp: null, gcpInfo: null, proc: procState({ preset: 'standar' }), scanning: '', free: null, filter: 'all', undo: [], redo: [], anchor: null };
+  return { name: '', photosDir: '', root: D.lastRoot || '', files: [], sum: null, gcp: null, gcpInfo: null, proc: procState({ preset: 'standar' }), scanning: '', free: null, filter: 'all', undo: [], redo: [], anchor: null, areas: [] };
 }
-function newView() {
-  const n = NP;
-  const sum = n.sum;
+// perkiraan kebutuhan + peringatan (ikut berubah saat foto dipilih)
+function estHTML() {
+  const n = NP, sum = n.sum;
   const est = sum ? OC.estimateNeeds({ n: sum.n, megapixels: sum.megapixels || 20, bytes: sum.bytes, ...n.proc }) : null;
   const warn = [];
   if (sum) warn.push(...sum.warnings);
   if (est && est.ramGB > D.ramGB * 0.85) warn.push(tr('Perkiraan kebutuhan RAM ±{a} GB mendekati / melebihi RAM komputer ({b} GB) — beban diturunkan otomatis sehingga pengolahan lebih lama. Lebih cepat bila kualitas awan titik diturunkan.', { a: nf(est.ramGB, 1), b: nf(D.ramGB, 1) }));
   if (est && n.free !== null && est.diskBytes > n.free) warn.push(tr('Ruang disk folder hasil mungkin kurang (perlu ±{a}, tersedia {b}).', { a: fmtB(est.diskBytes), b: fmtB(n.free) }));
   if (n.gcpInfo && n.gcpInfo.errors.length) warn.push(...n.gcpInfo.errors.slice(0, 5).map(e => 'GCP: ' + e));
-  const odmOk = D.odm && D.odm.installed;
-  return `<div class="pg-card">
+  if (sum && n.areas.length > 1) {
+    const on = new Set(n.files.filter(f => f.on).map(f => f.path)), k = n.areas.filter(a => a.names.some(p => on.has(p))).length;
+    if (k > 1) warn.push(tr('Foto yang diproses berasal dari {n} lokasi terpisah. ODM tidak bisa menyambungkan foto yang tidak bertampalan — buat satu proyek untuk tiap lokasi (tombol "Hanya ini" pada lokasi yang diolah).', { n: nf(k) }));
+  }
+  return `${est ? `<p class="small">${esc(tr('Perkiraan kebutuhan: RAM ±{a} GB (komputer {b} GB) · disk ±{c}', { a: nf(est.ramGB, 1), b: nf(D.ramGB, 1), c: fmtB(est.diskBytes) }))}</p>` : ''}
+    ${warn.length ? `<div class="pg-warn">${warn.map(w => `<div>⚠ ${esc(w)}</div>`).join('')}</div>` : ''}`;
+}
+const odmOk = () => !!(D.odm && D.odm.installed);
+function footHTML() {
+  const n = NP, k = n.files.filter(f => f.on).length, ready = n.sum && n.sum.n >= 3 && !n.scanning;
+  return `<span class="muted small">${n.files.length ? esc(tr('{a} dari {b} foto diproses', { a: nf(k), b: nf(n.files.length) })) : ''}</span><span class="ds-flex"></span><button class="btn" data-a="np-cancel">Batal</button>${odmOk() ? `<button class="btn" data-a="np-align" title="${esc(tr('Berhenti sesudah penyelarasan: periksa posisi kamera dan tandai GCP dulu, lalu lanjutkan'))}" ${ready ? '' : 'disabled'}>${esc(tr('Buat & selaraskan foto dulu'))}</button>` : ''}<button class="btn primary" data-a="np-create" ${ready ? '' : 'disabled'}>${odmOk() ? 'Buat &amp; mulai proses' : 'Buat proyek'}</button>`;
+}
+function newView() {
+  const n = NP;
+  return `<div class="pg-card np-card">
     <h2>Proyek baru</h2>
     <div class="pg-form">
       <label>Nama proyek</label><input id="npName" value="${esc(n.name)}" placeholder="${esc(tr('mis. Pit_Utara_Des2026'))}" data-noi18n>
@@ -102,7 +116,7 @@ function newView() {
       <label>Folder hasil (induk)</label><div class="pg-path"><span data-noi18n>${esc(n.root || '—')}</span><button class="btn" data-a="np-root">Pilih…</button></div>
       <label></label><div class="muted small">${n.root && n.name ? `<span>Hasil disimpan di</span> <span data-noi18n>${esc(n.root.replace(/[\\/]+$/, '') + (n.root.includes('\\') ? '\\' : '/') + OC.safeName(n.name))}</span>` : ''}${n.free !== null ? ` · <span>ruang kosong</span> ${fmtB(n.free)}` : ''}</div>
     </div>
-    <div id="npPhotos">${photoSummary()}</div>
+    <div id="npHere"></div>
     <h3>Pengaturan</h3>
     ${procHTML(n.proc, { cpus: D.cpus })}
     <div class="pg-form">
@@ -110,51 +124,31 @@ function newView() {
       ${n.gcpInfo ? `<label></label><div class="muted small">${esc(tr('{a} titik GCP · {b} pengamatan', { a: nf(n.gcpInfo.points), b: nf(n.gcpInfo.rows.length) }))} · <span data-noi18n>${esc(n.gcpInfo.crs ? n.gcpInfo.crs.text : '?')}</span></div>` : ''}
     </div>
     <p class="muted small">Resolusi dibatasi otomatis oleh ODM sesuai GSD foto.</p>
-    ${est ? `<p class="small">${esc(tr('Perkiraan kebutuhan: RAM ±{a} GB (komputer {b} GB) · disk ±{c}', { a: nf(est.ramGB, 1), b: nf(D.ramGB, 1), c: fmtB(est.diskBytes) }))}</p>` : ''}
-    ${warn.length ? `<div class="pg-warn">${warn.map(w => `<div>⚠ ${esc(w)}</div>`).join('')}</div>` : ''}
-    ${!odmOk ? `<div class="pg-warn"><div>⚠ <span>Komponen ODM belum terpasang — foto tetap disiapkan, proses dimulai setelah ODM dipasang.</span> <a href="#" data-a="odm">Pasang ODM</a></div></div>` : ''}
-    <div class="btnrow"><button class="btn" data-a="np-cancel">Batal</button><button class="btn primary" data-a="np-create" ${sum && sum.n >= 3 && !n.scanning ? '' : 'disabled'}>${odmOk ? 'Buat &amp; mulai proses' : 'Buat proyek'}</button></div>
+    <div id="npEst">${estHTML()}</div>
+    ${!odmOk() ? `<div class="pg-warn"><div>⚠ <span>Komponen ODM belum terpasang — foto tetap disiapkan, proses dimulai setelah ODM dipasang.</span> <a href="#" data-a="odm">Pasang ODM</a></div></div>` : ''}
+    <div class="np-foot" id="npFoot">${footHTML()}</div>
   </div>`;
 }
-function photoSummary() {
+function photoStats() {
   const n = NP;
-  if (n.scanning) return `<p class="muted">${esc(n.scanning)}</p>`;
-  if (!n.files.length) return '';
   const s = n.sum || { n: 0, bytes: 0, gps: 0, cameras: {}, pts: [] };
   const cams = Object.entries(s.cameras).map(([k, v]) => `${esc(k)} (${v})`).join(', ');
-  return `<div class="pg-sum">
-    <div class="pg-stats">
+  return `<div class="pg-stats">
       <div><b>${nf(s.n)}${s.n < n.files.length ? ' / ' + nf(n.files.length) : ''}</b><span>${esc(tr('foto diproses'))}</span></div><div><b>${fmtB(s.bytes)}</b><span>ukuran</span></div>
       <div><b>${nf(s.gps)}</b><span>dengan GPS</span></div><div><b>${s.megapixels ? nf(s.megapixels, 1) + ' MP' : '-'}</b><span>resolusi</span></div>
       <div><b>${s.alt ? nf(s.alt[0], 0) + '–' + nf(s.alt[1], 0) + ' m' : '-'}</b><span>ketinggian GPS</span></div>
       <div><b>${s.area ? nf(s.area / 10000, 2) + ' ha' : '-'}</b><span>cakupan</span></div>
       <div><b>${s.zone ? 'UTM ' + s.zone.zone + (s.zone.south ? 'S' : 'N') : '-'}</b><span>zona</span></div>
     </div>
-    <div class="muted small">Kamera: <span data-noi18n>${cams}</span></div>
-    ${n.pts && n.pts.length ? `<canvas id="npMap" class="pg-map" title="${esc(tr('Klik titik: sertakan / keluarkan foto · seret kotak: keluarkan · Shift + seret: sertakan'))}"></canvas>` : ''}
-    ${gridHTML()}
-  </div>`;
+    <div class="muted small">Kamera: <span data-noi18n>${cams}</span></div>`;
 }
-// ---------------- pilih foto yang diproses (sebelum proyek dibuat) ----------------
-const offN = () => NP.files.filter(f => !f.on).length;
-function shown() {
-  const far = new Set((NP.far || []));
-  return NP.files.filter(f => NP.filter === 'on' ? f.on : NP.filter === 'off' ? !f.on : NP.filter === 'far' ? far.has(f.path) : NP.filter === 'nogps' ? !hasGps(f) : true);
-}
-const hasGps = (f) => f.exif && isFinite(f.exif.lat) && isFinite(f.exif.lon) && !(f.exif.lat === 0 && f.exif.lon === 0);
-function gridHTML() {
-  const L = shown(), o = (v, l) => `<option value="${v}" ${NP.filter === v ? 'selected' : ''}>${esc(tr(l))}</option>`, nFar = (NP.far || []).length;
-  return `<div class="np-tools"><select id="npFilter">${o('all', 'Semua foto')}${o('on', 'Diproses')}${o('off', 'Tidak diproses')}${o('nogps', 'Tanpa GPS')}${nFar ? o('far', 'Jauh dari yang lain') : ''}</select>
-      <button class="btn sm" data-a="np-all">${esc(tr('Pilih semua'))}</button><button class="btn sm" data-a="np-none">${esc(tr('Kosongkan pilihan'))}</button><button class="btn sm" data-a="np-inv">${esc(tr('Balik pilihan'))}</button>
-      ${nFar ? `<button class="btn sm" data-a="np-far">${esc(tr('Keluarkan {n} foto yang jauh', { n: nFar }))}</button>` : ''}
-      <button class="btn sm" data-a="np-undo" title="Ctrl+Z" ${NP.undo.length ? '' : 'disabled'}>↶ ${esc(tr('Urung'))}</button><button class="btn sm" data-a="np-redo" title="Ctrl+Y" ${NP.redo.length ? '' : 'disabled'}>↷ ${esc(tr('Ulangi'))}</button>
-      <span class="muted small">${esc(tr('{a} diproses · {b} tidak — klik foto untuk mengubah, Shift + klik untuk rentang', { a: nf(NP.files.length - offN()), b: nf(offN()) }))}</span></div>
-    <div class="ws-grid ws-s np-grid" id="npGrid">${L.map(f => `<div class="ws-tile ${f.on ? '' : 'off'}" data-np="${NP.files.indexOf(f)}" title="${esc(f.path)}" data-noi18n><div class="ws-thumb">${f.thumb ? `<img src="${f.thumb}" alt="" loading="lazy">` : ''}<span class="np-ck">${f.on ? '✓' : '✕'}</span></div><div class="ws-tname">${esc(f.name)}</div></div>`).join('') || `<p class="muted small">${esc(tr('Tidak ada foto untuk saringan ini.'))}</p>`}</div>`;
-}
+// ---------------- pilih foto yang diproses (sebelum proyek dibuat) — tampilannya di pgpick.js ----------------
+const picker = () => PK || (PK = createPicker({ np: () => NP, stats: photoStats, pick: npPick, set: npSet }));
+const shown = () => picker().shown();
 function npSummarize() {
   const n = NP, L = n.files.filter(f => f.on);
   const all = OC.summarizePhotos(n.files.map(f => ({ ...f, name: f.path })), latLonToUTM);
-  n.pts = all.pts; n.far = all.far || [];
+  n.pts = all.pts; n.far = all.far || []; n.areas = OC.photoAreas(all.pts);
   n.sum = L.length ? OC.summarizePhotos(L, latLonToUTM) : null;
 }
 // ubah pilihan: paths → on (true / false / null = balik); satu langkah urung
@@ -164,31 +158,23 @@ function npPick(paths, on, keep) {
   if (!keep && JSON.stringify(before) !== JSON.stringify(NP.files.filter(f => !f.on).map(f => f.path))) { NP.undo.push(before); NP.redo = []; }
   npRefresh();
 }
+// hanya foto ini yang diproses (satu langkah urung)
+function npSet(paths) {
+  const set = new Set(paths), before = NP.files.filter(f => !f.on).map(f => f.path); let ch = false;
+  for (const f of NP.files) { const v = set.has(f.path); if (v !== f.on) { f.on = v; ch = true; } }
+  if (ch) { NP.undo.push(before); NP.redo = []; }
+  npRefresh();
+}
 function npUndo(redo) {
   const a = redo ? NP.redo : NP.undo, b = redo ? NP.undo : NP.redo; if (!a.length) return;
   b.push(NP.files.filter(f => !f.on).map(f => f.path));
   const off = new Set(a.pop()); for (const f of NP.files) f.on = !off.has(f.path);
   npRefresh();
 }
-function npRefresh() { readNPInputs(); npSummarize(); const g = $('#npGrid'), y = g ? g.scrollTop : 0; renderNew(); const h = $('#npGrid'); if (h) h.scrollTop = y; }
-let mapT = null;
-function drawMap(box) {
-  const cv = $('#npMap'); if (!cv || !NP || !NP.pts || !NP.pts.length) return;
-  const P = NP.pts, on = new Map(NP.files.map(f => [f.path, f.on])); const r = cv.getBoundingClientRect(), dpr = devicePixelRatio || 1;
-  cv.width = r.width * dpr; cv.height = r.height * dpr;
-  const ctx = cv.getContext('2d'); ctx.scale(dpr, dpr);
-  const xs = P.map(p => p[0]), ys = P.map(p => p[1]);
-  const x0 = Math.min(...xs), x1 = Math.max(...xs), y0 = Math.min(...ys), y1 = Math.max(...ys);
-  const s = Math.min((r.width - 20) / Math.max(1, x1 - x0), (r.height - 20) / Math.max(1, y1 - y0));
-  const ox = (r.width - (x1 - x0) * s) / 2, oy = (r.height - (y1 - y0) * s) / 2;
-  ctx.strokeStyle = 'rgba(45,212,191,.35)'; ctx.beginPath();
-  mapT = P.map(p => [ox + (p[0] - x0) * s, r.height - oy - (p[1] - y0) * s, p[2]]);
-  mapT.forEach(([x, y], i) => { if (i) ctx.lineTo(x, y); else ctx.moveTo(x, y); });
-  ctx.stroke();
-  for (const [x, y, id] of mapT) { ctx.fillStyle = on.get(id) ? '#2dd4bf' : '#ef4444'; ctx.beginPath(); ctx.arc(x, y, on.get(id) ? 2.6 : 2, 0, 7); ctx.fill(); }
-  if (box) { ctx.strokeStyle = '#f59e0b'; ctx.setLineDash([4, 3]); ctx.strokeRect(box[0], box[1], box[2] - box[0], box[3] - box[1]); ctx.setLineDash([]); }
-  ctx.fillStyle = '#8a9bb8'; ctx.font = '11px Segoe UI, sans-serif';
-  const w = x1 - x0; ctx.fillText(`${nf(w, 0)} m × ${nf(y1 - y0, 0)} m`, 8, r.height - 6);
+// pilihan foto berubah: hanya bagian yang terkait diperbarui (isian, posisi gulir & zum peta tetap)
+function npRefresh() {
+  npSummarize(); picker().update();
+  const e = $('#npEst'), f = $('#npFoot'); if (e) e.innerHTML = estHTML(); if (f) f.innerHTML = footHTML();
 }
 function readNPInputs() {
   if (view !== 'new' || !NP) return;
@@ -196,7 +182,10 @@ function readNPInputs() {
   NP.name = v('#npName') ?? NP.name;
   for (const e of document.querySelectorAll('#detail [data-p]')) if (e.dataset.p !== 'preset' && !e.disabled) NP.proc = procChange(NP.proc, e);
 }
-function renderNew() { $('#detail').innerHTML = newView(); drawMap(); }
+function renderNew() {
+  const d = $('#detail'), y = d.scrollTop, g = picker().scroll();
+  d.innerHTML = newView(); PK.attach($('#npHere'), g); d.scrollTop = y;
+}
 async function pickPhotos(asFiles) {
   if (NP.scanning) return;
   readNPInputs();
@@ -224,11 +213,11 @@ async function addFiles(files) {
   const work = async (f) => {
     try { const h = await pg.head(f.path, 196608); if (h && h.length) { f.exif = readExif(h); const t = isJpeg(f.name) && exifThumb(h); if (t) f.thumb = URL.createObjectURL(new Blob([t], { type: 'image/jpeg' })); } } catch { }
     done++;
-    if (done % 10 === 0 || done === list.length) { n.scanning = tr('Membaca EXIF/GPS foto {a}/{b}…', { a: done, b: list.length }); const e = $('#npPhotos'); if (e && NP === n) e.innerHTML = photoSummary(); }
+    if (done % 10 === 0 || done === list.length) { n.scanning = tr('Membaca EXIF/GPS foto {a}/{b}…', { a: done, b: list.length }); if (NP === n && view === 'new') picker().render(); }
   };
   const q = [...list]; await Promise.all(Array.from({ length: 6 }, async () => { while (q.length && NP === n) await work(q.shift()); }));
   n.scanning = ''; if (NP !== n) return;
-  npRefresh(); lazyThumbs(n);
+  npSummarize(); if (view === 'new') renderNew(); lazyThumbs(n);
 }
 // foto tanpa gambar kecil di EXIF: dibuat bertahap (satu per satu, tidak membebani)
 async function lazyThumbs(n) {
@@ -243,7 +232,7 @@ async function lazyThumbs(n) {
   }
   n.lazy = false;
 }
-function npDrop() { for (const f of (NP && NP.files) || []) if (f.thumb) URL.revokeObjectURL(f.thumb); }
+function npDrop() { if (PK) PK.reset(); for (const f of (NP && NP.files) || []) if (f.thumb) URL.revokeObjectURL(f.thumb); }
 async function pickRoot() {
   const dir = await pg.pickDir('Pilih folder induk untuk hasil pengolahan', NP.root || undefined); if (!dir) return;
   readNPInputs(); NP.root = dir;
@@ -257,7 +246,7 @@ async function pickGcp() {
   catch (e) { toast('GCP: ' + (e.message || e), 'error'); }
   renderNew();
 }
-async function createProject() {
+async function createProject(align) {
   readNPInputs();
   const n = NP;
   if (!n.sum || n.sum.n < 3) { toast(tr('Pilih minimal 3 foto'), 'warn'); return; }
@@ -267,9 +256,9 @@ async function createProject() {
     const go = await message('Berkas GCP bermasalah', `${n.gcpInfo.errors.slice(0, 6).map(e => `<div>${esc(e)}</div>`).join('')}<p>Lanjutkan tetap memakai GCP ini?</p>`, { buttons: [{ label: 'Batal', value: null }, { label: 'Lanjutkan', primary: true, value: 1 }] });
     if (!go) return;
   }
-  const btn = $('[data-a="np-create"]'); if (btn) btn.disabled = true;
-  const r = await pg.create({ name, root: n.root, files: n.files.filter(f => f.on).map(f => f.path), gcp: n.gcp, opts: procOpts(n.proc) });
-  if (!r || !r.ok) { if (btn) btn.disabled = false; toast(r && r.error || tr('Gagal membuat proyek'), 'error'); return; }
+  const btn = $('#npFoot'); if (btn) for (const b of btn.querySelectorAll('button')) b.disabled = true;
+  const r = await pg.create({ name, root: n.root, files: n.files.filter(f => f.on).map(f => f.path), gcp: n.gcp, opts: procOpts(n.proc), align: align === true });
+  if (!r || !r.ok) { if (btn) btn.innerHTML = footHTML(); toast(r && r.error || tr('Gagal membuat proyek'), 'error'); return; }
   toast(tr('Proyek {n} dibuat — foto sedang disiapkan', { n: name }), 'ok');
   npDrop(); NP = null; sel = r.id; view = 'proj'; lastKey = '';
   await refreshAll();
@@ -371,7 +360,7 @@ function statusHTML(p) {
   let actions = '', info = '';
   if (prep && p.prep) { info = `<p>Menyiapkan foto… <b>${nf(p.prep.done)}/${nf(p.prep.total)}</b></p><div class="pg-bar"><i style="width:${Math.round(p.prep.done / Math.max(1, p.prep.total) * 100)}%"></i></div>`; actions = `<button class="btn" data-a="cancel">Batalkan</button>`; }
   else if (p.status === 'belumsiap') { info = p.prep && p.prep.error ? `<p class="pg-err">${esc(p.prep.error)}</p>` : `<p>Penyiapan foto belum selesai.</p>`; actions = `<button class="btn primary" data-a="prepare">Lanjutkan penyiapan foto</button>`; }
-  else if (p.status === 'siap') { actions = `<button class="btn primary" data-a="start">Mulai proses</button><button class="btn" data-a="proc">${esc(tr('Atur proses…'))}</button>`; info = `<p class="muted small">Sebelum mulai: periksa foto di panel Foto (nonaktifkan foto buram) dan tandai GCP di tab Referensi bila ada.</p>`; if (p.startError) info += `<p class="pg-err">${esc(p.startError)}</p>`; }
+  else if (p.status === 'siap') { actions = `<button class="btn primary" data-a="start">Mulai proses</button><button class="btn" data-a="align" title="${esc(tr('Berhenti sesudah penyelarasan: periksa posisi kamera dan tandai GCP dulu, lalu lanjutkan'))}">${esc(tr('Selaraskan foto dulu'))}</button><button class="btn" data-a="proc">${esc(tr('Atur proses…'))}</button>`; info = `<p class="muted small">Sebelum mulai: periksa foto di panel Foto (nonaktifkan foto buram) dan tandai GCP di tab Referensi bila ada.</p>`; if (p.startError) info += `<p class="pg-err">${esc(p.startError)}</p>`; }
   else if (run) {
     info = `<p><b>${esc(pr.stageLabel || 'Memulai ODM…')}</b> · ${nf(pr.pct || 0, 1)} %${elapsed !== null ? ` · <span class="muted">${esc(dur(elapsed))}</span>` : ''}</p><div class="pg-bar"><i style="width:${pr.pct || 0}%"></i></div>
       ${p.ram ? `<p class="small pg-ram">${esc(tr('RAM terpakai {a} dari {b} GB', { a: nf((p.ram.total - p.ram.avail) / 2 ** 30, 1), b: nf(p.ram.total / 2 ** 30, 1) }))}${p.ram.threads ? ' · ' + esc(tr('{t} thread', { t: p.ram.threads })) : ''}</p><div class="pg-bar sm"><i style="width:${Math.round((1 - p.ram.avail / p.ram.total) * 100)}%"></i></div>` : ''}
@@ -389,7 +378,11 @@ function statusHTML(p) {
     actions = `<button class="btn primary" data-a="start">Lanjutkan dari tahap terakhir</button><button class="btn" data-a="proc">${esc(tr('Atur proses…'))}</button><button class="btn" data-a="fresh">Ulang dari awal</button>`;
   } else if (p.status === 'selesai') {
     info = `<p class="pg-ok">✓ ${esc(p.progress && p.progress.images ? tr('Selesai — {n} foto terpakai.', { n: nf(p.progress.images) }) : tr('Selesai.'))}</p>${p.warn ? `<div class="pg-warn"><div>⚠ ${esc(tr(p.warn))}</div></div>` : ''}`;
-    actions = `<button class="btn" data-a="proc">${esc(tr('Atur proses…'))}</button><button class="btn" data-a="fresh">Proses ulang</button>`;
+    if (p.alignOnly) {
+      info = `<p class="pg-ok">✓ ${esc(tr('Penyelarasan foto selesai.'))}</p><p class="muted small">${esc(tr('Periksa posisi kamera di tab Model. Bila memakai GCP: tandai titiknya di foto, ketik koordinat hasil ukur di tab Referensi, lalu klik Optimalkan dengan GCP. Setelah galatnya sesuai, lanjutkan pengolahan.'))}</p>`;
+      actions = `${p.dirty ? '' : `<button class="btn primary" data-a="start">${esc(tr('Lanjutkan pengolahan'))}</button>`}`;
+    }
+    actions += `<button class="btn" data-a="proc">${esc(tr('Atur proses…'))}</button><button class="btn" data-a="fresh">Proses ulang</button>`;
   } else if (p.status === 'hilang') info = `<p class="pg-err">Folder proyek tidak ditemukan (dipindah / dihapus / drive tidak terhubung).</p>`;
   const o = p.opts || {};
   return `<p class="muted small"><span data-noi18n>${esc(p.dir)}</span> · <a href="#" data-a="reveal" data-path="${esc(p.dir)}">buka folder</a></p>
@@ -450,6 +443,21 @@ async function openProc(p) {
   await refreshAll();
 }
 
+// ---------------- optimalkan kamera dengan GCP (seperti Optimize Cameras Metashape) ----------------
+async function optimize(p, R) {
+  if (!p || !p.canOpt) return;
+  if (WS) await WS.flushGcp();
+  const g = WS && WS.gcp(), c = OC.gcpCheck(g || {}), hasOut = !p.alignOnly && (p.outputs || []).length > 0;
+  const body = document.createElement('div'); body.className = 'pr-dlg';
+  body.innerHTML = `<p style="margin-top:0">${esc(tr('Posisi kamera dihitung ulang memakai GCP dan pengaturan terbaru. Fitur dan pasangan foto dari penyelarasan sebelumnya dipakai lagi, jadi jauh lebih cepat daripada memproses ulang dari awal.'))}</p>
+    <p>${esc(c.used ? tr('{n} GCP dengan ≥ 3 foto dipakai.', { n: nf(c.used) }) : tr('Belum ada GCP yang siap dipakai — kamera hanya disesuaikan ke GPS foto.'))}</p>
+    ${c.warn.length ? `<div class="pg-warn">${c.warn.slice(0, 8).map(w => `<div>⚠ ${esc(tr(w))}</div>`).join('')}</div>` : ''}
+    ${hasOut ? `<p>${esc(tr('Awan titik, DSM / DTM dan ortofoto yang ada dibuat dari posisi kamera lama, jadi dihapus dan dibuat lagi.'))}</p>` : ''}
+    ${p.pc && p.pc.applied && p.pc.applied.sig ? `<div class="pg-warn"><div>⚠ ${esc(tr('Awan titik proyek ini sudah disunting. Awan titik akan dibuat baru dan suntingan perlu diterapkan lagi.'))}</div></div>` : ''}`;
+  const go = await message(tr('Optimalkan dengan GCP'), '', { body, wide: true, buttons: [{ label: 'Batal', value: null }, { label: 'Kamera saja, periksa galat dulu', value: 'cam', primary: !hasOut }, { label: 'Optimalkan & lanjutkan semua', value: 'all', primary: hasOut }] });
+  if (go) return R(pg.start(p.id, { optimal: true, align: go === 'cam' }));
+}
+
 // ---------------- impor ke jendela utama ----------------
 let reqN = 0;
 async function importOrtho(p) {
@@ -507,14 +515,14 @@ async function act(a, el) {
   const R = async (pr) => { const r = await pr; if (r && r.ok === false && r.error) toast(r.error, 'error'); await refreshAll(); return r; };
   switch (a) {
     case 'sel': sel = el.dataset.id; view = 'proj'; lastKey = ''; renderList(); renderProj(true); return;
-    case 'new': NP = newState(); view = 'new'; sel = null; renderList(); if (NP.root) { const d = await pg.disk(NP.root); NP.free = d && d.free != null ? d.free : null; } renderNew(); return;
+    case 'new': npDrop(); NP = newState(); view = 'new'; sel = null; renderList(); renderDetail(); $('#detail').scrollTop = 0; if (NP.root) { const n = NP, d = await pg.disk(n.root); n.free = d && d.free != null ? d.free : null; if (NP === n && view === 'new') { readNPInputs(); renderNew(); } } return;
     case 'odm': view = 'odm'; sel = null; renderList(); renderDetail(); return;
     case 'cloud': return openCloud();
     case 'cloud-edit': if (WS && WS.editCloud) WS.editCloud(); return;
     case 'add-existing': { const r = await R(pg.addExisting()); if (r && r.id) { sel = r.id; view = 'proj'; renderDetail(); } return; }
     case 'np-photos': return pickPhotos(false);
     case 'np-files': return pickPhotos(true);
-    case 'np-clear': readNPInputs(); npDrop(); Object.assign(NP, { files: [], sum: null, pts: [], far: [], photosDir: '', undo: [], redo: [], filter: 'all' }); return renderNew();
+    case 'np-clear': readNPInputs(); npDrop(); Object.assign(NP, { files: [], sum: null, pts: [], far: [], areas: [], photosDir: '', undo: [], redo: [], filter: 'all' }); return renderNew();
     case 'np-all': return npPick(shown().map(f => f.path), true);
     case 'np-none': return npPick(shown().map(f => f.path), false);
     case 'np-inv': return npPick(shown().map(f => f.path), null);
@@ -527,6 +535,7 @@ async function act(a, el) {
     case 'np-gcp-clear': readNPInputs(); NP.gcp = null; NP.gcpInfo = null; return renderNew();
     case 'np-cancel': npDrop(); NP = null; view = 'empty'; return renderDetail();
     case 'np-create': return createProject();
+    case 'np-align': return createProject(true);
     case 'odm-install': return R(pg.odmInstall());
     case 'odm-pause': return R(pg.odmPause());
     case 'odm-file': {
@@ -545,7 +554,9 @@ async function act(a, el) {
       if (go) return R(pg.odmForget(D.odm.source !== 'custom'));
       return;
     }
-    case 'start': if (p) return R(pg.start(p.id)); return;
+    case 'start': if (p) { if (WS) await WS.flushGcp(); return R(pg.start(p.id, p.alignOnly ? { align: false } : {})); } return;
+    case 'align': if (p) { if (WS) await WS.flushGcp(); return R(pg.start(p.id, { align: true })); } return;
+    case 'optimal': return optimize(p, R);
     case 'fresh': {
       if (!p) return;
       const go = await message('Ulang dari awal', '<p>Semua hasil proyek ini dihapus dan ODM memproses ulang dari tahap pertama. Lanjutkan?</p>', { buttons: [{ label: 'Batal', value: null }, { label: 'Ulang dari awal', primary: true, value: 1 }] });
@@ -584,7 +595,7 @@ document.addEventListener('change', (e) => {
   if (e.target.id === 'npFilter') { NP.filter = e.target.value; npRefresh(); return; }
   if (e.target.dataset.p) { const old = NP.proc; readNPInputs(); NP.proc = procChange(e.target.dataset.p === 'preset' ? old : NP.proc, e.target); renderNew(); }
 });
-// pilih foto di daftar (Shift = rentang) dan di peta (klik titik / seret kotak)
+// pilih foto di daftar (Shift = rentang); peta: pgpick.js
 document.addEventListener('click', (e) => {
   if (view !== 'new' || !NP) return;
   const b = e.target.closest('#detail [data-pq]'); if (b) { e.preventDefault(); readNPInputs(); NP.proc = procChange(NP.proc, b); renderNew(); return; }
@@ -593,24 +604,11 @@ document.addEventListener('click', (e) => {
   if (e.shiftKey && NP.anchor && L.includes(NP.anchor)) { const a = L.indexOf(NP.anchor), z = L.indexOf(f); npPick(L.slice(Math.min(a, z), Math.max(a, z) + 1).map(x => x.path), NP.anchor.on); }
   else { NP.anchor = f; npPick([f.path], null); }
 });
-document.addEventListener('pointerdown', (e) => {
-  if (view !== 'new' || !NP || NP.scanning || e.target.id !== 'npMap' || e.button) return;
-  const cv = e.target, at = (ev) => { const r = cv.getBoundingClientRect(); return [ev.clientX - r.left, ev.clientY - r.top]; }, [x0, y0] = at(e);
-  const mv = (ev) => { const [x, y] = at(ev); drawMap([Math.min(x0, x), Math.min(y0, y), Math.max(x0, x), Math.max(y0, y)]); };
-  const up = (ev) => {
-    window.removeEventListener('pointermove', mv); window.removeEventListener('pointerup', up);
-    const [x, y] = at(ev);
-    if (Math.hypot(x - x0, y - y0) < 4) { let b = null, bd = 9; for (const q of mapT || []) { const d = Math.hypot(q[0] - x, q[1] - y); if (d < bd) { bd = d; b = q; } } if (b) npPick([b[2]], null); return; }
-    const a = [Math.min(x0, x), Math.min(y0, y), Math.max(x0, x), Math.max(y0, y)];
-    npPick((mapT || []).filter(q => q[0] >= a[0] && q[0] <= a[2] && q[1] >= a[1] && q[1] <= a[3]).map(q => q[2]), ev.shiftKey);
-  };
-  window.addEventListener('pointermove', mv); window.addEventListener('pointerup', up);
-});
 document.addEventListener('keydown', (e) => {
   if (view !== 'new' || !NP || !(e.ctrlKey || e.metaKey) || /INPUT|SELECT|TEXTAREA/.test((document.activeElement || {}).tagName || '')) return;
   const k = e.key.toLowerCase(); if (k === 'z' || k === 'y') { e.preventDefault(); npUndo(k === 'y' || e.shiftKey); }
 });
-window.addEventListener('resize', () => { if (view === 'new') drawMap(); });
+window.addEventListener('resize', () => { if (view === 'new') picker().draw(); });
 
 // ---------------- data dari proses utama ----------------
 function onState(s) {

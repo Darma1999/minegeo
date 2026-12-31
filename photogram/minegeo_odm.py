@@ -1,6 +1,8 @@
 # MineGeo - penjalan ODM yang tidak gagal karena RAM / CPU.
 #   python minegeo_odm.py <run.json> <argumen ODM …>
-# run.json: { odmDir, jobDir, log, beban: 'hemat'|'seimbang'|'penuh', threads (batas atas, 0 = otomatis), skip: [tahap] }
+# run.json: { odmDir, jobDir, log, beban: 'hemat'|'seimbang'|'penuh', threads (batas atas, 0 = otomatis), skip: [tahap],
+#             align: berhenti sesudah penyelarasan foto (sebelum foto diluruskan / undistort),
+#             optimal: GCP / posisi foto berubah → kamera dihitung ulang dari penyelarasan yang ada, fitur & pasangan foto dipakai lagi }
 # Berkas ODM TIDAK diubah. Dua lapis:
 #  1. Pengawas (proses induk): menjalankan ODM; bila berhenti karena RAM habis, tahap yang gagal diulang otomatis dengan
 #     beban lebih ringan (tahap yang sudah tuntas tidak diulang).
@@ -8,7 +10,7 @@
 #     setengah jadi dari proses yang terputus diperbaiki (ODM asli menganggapnya selesai lalu gagal "tampalan kurang"),
 #     dan ortofoto dibuat dengan cara hemat RAM (minegeo_orto.py) bila tekstur + kanvas tidak muat di RAM.
 # Bila versi ODM lain tidak cocok dengan pendamping, ODM tetap dijalankan biasa dengan thread yang disesuaikan RAM.
-import json, os, re, runpy, shutil, subprocess, sys, threading, time
+import inspect, json, os, re, runpy, shutil, subprocess, sys, threading, time
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ORDER = ['dataset', 'split', 'merge', 'opensfm', 'openmvs', 'odm_filterpoints', 'odm_meshing', 'mvs_texturing', 'odm_georeferencing', 'odm_dem', 'odm_orthophoto', 'odm_report', 'odm_postprocess']
@@ -247,6 +249,42 @@ def child(cfg, argv, ctl):
     osfm.OSFMContext.convert_and_undistort = convert_and_undistort
     redo = set()
 
+    # ---- optimalkan dengan GCP (seperti Optimize Cameras Metashape): --rerun-all menghapus folder opensfm, jadi penyelarasan
+    # lama disisihkan dulu ke opensfm-lama lalu fitur, pasangan foto, titik ikat & posisi kameranya dipakai lagi ----
+    proj = os.path.dirname(os.path.abspath(cfg['jobDir'])); od, lama = os.path.join(proj, 'opensfm'), os.path.join(proj, 'opensfm-lama')
+    if '--rerun-all' in argv:
+        if cfg.get('optimal'): sisihkan(od, lama)
+        elif os.path.isdir(lama): shutil.rmtree(lama, ignore_errors=True)
+    OC = osfm.OSFMContext; su0, fm1, ct0, rc0 = OC.setup, OC.feature_matching, OC.create_tracks, OC.reconstruct
+    flag = lambda self: os.path.isfile(self.path(OPTIMAL))
+
+    def setup(self, *a, **k):
+        r = su0(self, *a, **k)
+        if os.path.isdir(lama) and os.path.normcase(os.path.abspath(self.opensfm_project_path)) == os.path.normcase(od): pakai_lama(od, lama)
+        return r
+
+    def feature_matching1(self, rerun=False):
+        if flag(self) and repair_features(self.opensfm_project_path): buang_lama(self.opensfm_project_path, 'fitur sebagian foto tidak ada')
+        return fm1(self, rerun and not flag(self))
+
+    def create_tracks(self, rerun=False): return ct0(self, rerun and not flag(self))
+
+    def reconstruct(self, *a, **k):
+        b = inspect.signature(rc0).bind(self, *a, **k)               # urutan argumen berbeda antar-versi ODM
+        if flag(self):
+            try: self.run('minegeo_optimal'); b.arguments['rerun'] = False
+            except system.SubprocessException as e: say(f'optimasi dari penyelarasan lama tidak bisa dipakai (kode {e.errorCode}) — posisi kamera dihitung ulang penuh'); b.arguments['rerun'] = True
+            for x in (OPTIMAL, 'reconstruction.lama.json', 'laporan.lama.json'):
+                if os.path.isfile(self.path(x)): os.remove(self.path(x))
+        return rc0(*b.args, **b.kwargs)
+    OC.setup, OC.feature_matching, OC.create_tracks, OC.reconstruct = setup, feature_matching1, create_tracks, reconstruct
+
+    # penyelarasan saja: foto diluruskan (undistort, ± 35 MB per foto) baru saat pengolahan dilanjutkan
+    class Cukup(Exception): pass
+    if cfg.get('align'):
+        def cukup(self, *a, **k): raise Cukup()
+        OC.convert_and_undistort = cukup
+
     # ---- tahap ----
     run_stage = types.ODM_Stage.run
 
@@ -267,6 +305,16 @@ def child(cfg, argv, ctl):
                 elif nm in began and nm == 'openmvs': repair_mvs(tree)
                 elif nm in ORDER[3:] and os.path.isdir(d):      # terpotong / milik proses lama → dibuat ulang, begitu juga tahap sesudahnya
                     args.rerun_from = ORDER[ORDER.index(nm):]; say('ulangi ' + nm)
+        if nm == 'opensfm' and cfg.get('align'):
+            p0 = self.process
+
+            def process(a, o):
+                try: p0(a, o)
+                except Cukup:
+                    f = os.path.join(o['tree'].opensfm, 'updated_config.txt')      # ukuran foto lurus dihitung lagi saat dilanjutkan
+                    if os.path.isfile(f): os.remove(f)
+                    say('penyelarasan foto selesai')
+            self.process = process
         n = threads(nm, args); args.max_concurrency = n
         if 'max_concurrency' in (self.params or {}): self.params['max_concurrency'] = n
         w.stage, w.thr = nm, n; w.reset(); state(cfg, stage=nm, mem=False)
@@ -378,6 +426,82 @@ def repair_osfm(d):
     return need
 
 
+# ---- optimalkan: bagian penyelarasan lama yang dipakai lagi ----
+OPTIMAL = 'minegeo-optimal.json'
+SFM_KEY = ('feature_process_size', 'feature_type', 'feature_min_frames', 'matcher_type', 'sift_peak_threshold', 'matching_gps_neighbors', 'matching_graph_rounds', 'camera_projection_type')
+
+
+def sfm_lengkap(d):
+    j = lambda *p: os.path.join(d, *p)
+    return all(os.path.isdir(j(x)) for x in ('features', 'matches')) and all(os.path.isfile(j(*x)) for x in (('reports', 'features.json'), ('reports', 'matches.json'), ('image_list.txt',), ('config.yaml',)))
+
+
+def sisihkan(od, lama):
+    if sfm_lengkap(od):
+        shutil.rmtree(lama, ignore_errors=True)
+        for t in range(8):
+            try: os.rename(od, lama); say('penyelarasan lama dipakai lagi'); return
+            except OSError as e: err = e; time.sleep(1.5)                      # Windows: berkas sebentar dipegang antivirus / penampil
+        say(f'penyelarasan lama tidak bisa disisihkan ({err}) — diproses dari awal')
+    elif sfm_lengkap(lama): say('penyelarasan lama dipakai lagi')              # optimasi sebelumnya terputus sebelum dipakai
+    else: say('tidak ada penyelarasan lama yang lengkap — diproses dari awal'); shutil.rmtree(lama, ignore_errors=True)
+
+
+def sfm_kunci(d):
+    L = sorted(re.split(r'[\\/]', l.strip())[-1] for l in open(os.path.join(d, 'image_list.txt'), encoding='utf-8') if l.strip())
+    c = dict(l.strip().split(': ', 1) for l in open(os.path.join(d, 'config.yaml'), encoding='utf-8') if ': ' in l)
+    return L, {k: c.get(k, '').replace('SIFT_GPU', 'SIFT') for k in SFM_KEY}
+
+
+# isi lama → folder opensfm baru. Aman diulang bila terputus di tengah (tanda OPTIMAL ditulis paling akhir)
+def pakai_lama(od, lama):
+    try: a, b = sfm_kunci(od), sfm_kunci(lama); why = 'daftar foto berubah' if a[0] != b[0] else 'ketelitian penyelarasan berubah' if a[1] != b[1] else ''
+    except OSError as e: why = str(e)
+    if why:
+        say(f'penyelarasan lama tidak dipakai ({why}) — diproses dari awal'); shutil.rmtree(lama, ignore_errors=True); return
+    os.makedirs(os.path.join(od, 'reports'), exist_ok=True)
+    topo = 'reconstruction.topocentric.json' if os.path.isfile(os.path.join(lama, 'reconstruction.topocentric.json')) else 'reconstruction.json'
+    P = [(x, x) for x in ('features', 'matches', 'tracks.csv')] + [(os.path.join('reports', x), os.path.join('reports', x)) for x in ('features', 'matches', 'features.json', 'matches.json', 'tracks.json')]
+    for s, d in P + [(topo, 'reconstruction.lama.json'), (os.path.join('reports', 'reconstruction.json'), 'laporan.lama.json')]:
+        s, d = os.path.join(lama, s), os.path.join(od, d)
+        if os.path.exists(s) and not os.path.exists(d): os.rename(s, d)
+    if os.path.isfile(os.path.join(od, 'reconstruction.lama.json')) and os.path.isfile(os.path.join(od, 'tracks.csv')):
+        with open(os.path.join(od, OPTIMAL), 'w') as h: h.write('{}')
+        say('fitur dan pasangan foto dipakai lagi — hanya posisi kamera yang dihitung ulang')
+    shutil.rmtree(lama, ignore_errors=True)
+
+
+def buang_lama(d, why):
+    say(f'penyelarasan lama tidak dipakai ({why}) — diproses dari awal')
+    for x in ('features', 'matches'): shutil.rmtree(os.path.join(d, x), ignore_errors=True)
+    for x in (OPTIMAL, 'tracks.csv', 'reconstruction.lama.json', 'laporan.lama.json'):
+        if os.path.isfile(os.path.join(d, x)): os.remove(os.path.join(d, x))
+
+
+# Dijalankan di lingkungan OpenSfM: rekonstruksi lama dilanjutkan dengan fungsi OpenSfM sendiri (grow_reconstruction: selaraskan ke
+# GPS / GCP → bundle adjustment → foto yang belum selaras dicoba lagi → bundle adjustment akhir dengan GCP), sama dengan langkah akhir
+# proses penuh. Rekonstruksi yang terpecah (> 1 bagian) → kode 71: dihitung ulang penuh.
+def optimal(path):
+    import logging
+    logging.basicConfig(level=logging.INFO, format='%(asctime)s %(levelname)s: %(message)s')
+    from opensfm import dataset, io, reconstruction as R, reconstruction_helpers as H
+    data = dataset.DataSet(path); recs = data.load_reconstruction('reconstruction.lama.json')
+    try: rep = json.load(open(os.path.join(path, 'laporan.lama.json'), encoding='utf-8'))
+    except (OSError, ValueError): rep = {}
+    if len(recs) != 1 or sum(1 for q in rep.get('reconstructions') or [] if 'grow' in q) > 1:
+        say('foto terbagi dalam beberapa bagian yang tidak tersambung'); sys.exit(71)
+    tm = data.load_tracks_manager(); r = recs[0]; images = set(tm.get_shot_ids()); data.init_reference(list(images))
+    n0 = len(r.shots); r.reference = data.load_reference(); r.add_correspondences_from_tracks_manager(tm)
+    for s in r.shots.values(): s.metadata = H.get_image_metadata(data, s.id)      # posisi GPS dalam titik acuan yang baru
+    gcp = data.load_ground_control_points(); t = time.time()
+    r, g = R.grow_reconstruction(data, tm, r, images - set(r.shots), gcp)
+    if len(r.shots) < n0 or not len(r.points): say('sebagian foto lepas saat optimasi'); sys.exit(71)
+    data.save_reconstruction([r])
+    rep['not_reconstructed_images'] = sorted(images - set(r.shots)); rep['minegeo_optimal'] = {'steps': len(g.get('steps', [])), 'wall_time': time.time() - t}
+    data.save_report(io.json_dumps(rep), 'reconstruction.json')
+    say(f'optimasi selesai: {len(r.shots)} foto, {len(r.points)} titik ikat, {len(gcp)} GCP, {time.time() - t:.0f} detik')
+
+
 def repair_mvs(tree):
     d = tree.openmvs; dm = os.path.join(d, 'depthmaps')
     if not os.path.isdir(d): return
@@ -396,6 +520,7 @@ def osfm_main(n, rest):
     import queue, types as T
     root = next((p for p in sys.path if os.path.isfile(os.path.join(p, 'opensfm', 'features_processing.py'))), None)
     if root is None: root = os.path.join(os.environ.get('MINEGEO_ODM', ''), 'SuperBuild', 'install', 'bin', 'opensfm'); sys.path.insert(0, root)
+    if rest[0] == 'minegeo_optimal': return optimal(rest[1])
     if rest[0] == 'detect_features':
         try:
             from opensfm import features_processing as fp
