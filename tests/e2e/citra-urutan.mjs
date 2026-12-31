@@ -25,6 +25,8 @@ try {
   let w = null; for (let i = 0; i < 200 && !w; i++) { w = app.windows().find(x => /index\.html/.test(x.url())); if (!w) await new Promise(r => setTimeout(r, 200)); }
   w.on('pageerror', e => errs.push(String(e)));
   await w.waitForFunction(() => window.__mg && window.__mg.IMG, null, { timeout: 60000 }); await w.waitForTimeout(800);
+  // Windows: profil dipakai bersama semua uji; bahasa Inggris dari uji sebelumnya bisa tertinggal → selalu mulai dalam bahasa Indonesia
+  if (await w.evaluate(() => { const en = (localStorage.getItem('mg-lang') || 'id') !== 'id'; if (en) { localStorage.setItem('mg-lang', 'id'); setTimeout(() => location.reload(), 50); } return en; })) { await new Promise(r => setTimeout(r, 1500)); await w.waitForFunction(() => window.__mg && window.__mg.IMG, null, { timeout: 60000 }); }
   // tiga citra 100×100 m bertumpuk (merah, hijau, biru), hijau diputar / Z lebih rendah
   await w.evaluate(() => {
     const M = window.__mg, mk = (name, c, affine, z) => { const n = 64, data = new Uint8ClampedArray(n * n * 4); for (let i = 0; i < n * n; i++) data.set([...c, 255], 4 * i); const im = M.IMG.addRasterImage({ name, px: { w: n, h: n, data }, affine }); im.z = z; return im; };

@@ -63,6 +63,8 @@ async function launch() {
   app.process().stderr.on('data', d => { const s = String(d); if (/Error|error/.test(s) && !/GPU|gpu|dbus|Fontconfig|ALSA|libva|viz|vaInit|ContextResult/.test(s)) process.stderr.write('[electron] ' + s); });
   const main = await until(async () => app.windows().find(w => /index\.html/.test(w.url())), 60000, 'jendela utama');
   await main.waitForFunction(() => window.__mg && window.mg && window.mg.pg, null, { timeout: 60000 });
+  // Windows: profil dipakai bersama semua uji; bahasa Inggris dari uji sebelumnya bisa tertinggal → selalu mulai dalam bahasa Indonesia
+  if (await main.evaluate(() => { const en = (localStorage.getItem('mg-lang') || 'id') !== 'id'; if (en) { localStorage.setItem('mg-lang', 'id'); setTimeout(() => location.reload(), 50); } return en; })) { await new Promise(r => setTimeout(r, 1500)); await main.waitForFunction(() => window.__mg && window.mg && window.mg.pg, null, { timeout: 60000 }); }
   // dialog sistem diganti jawaban otomatis (uji tanpa layar); semua dialog dicatat
   await app.evaluate(({ dialog }) => {
     globalThis.__dlg = []; globalThis.__dlgResp = globalThis.__dlgResp ?? 0;
