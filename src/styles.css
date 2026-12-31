@@ -544,6 +544,7 @@ input[type=range], input[type=checkbox] { accent-color: var(--accent); }
 .lmeta { flex-basis: 100%; display: flex; align-items: center; gap: 2px; padding-left: 54px; min-width: 0; margin-top: -2px; }
 .lmeta small { flex: 1; min-width: 0; color: var(--muted); font-size: 11px; overflow-wrap: anywhere; }
 .lmeta .ib { width: 24px; height: 24px; }
+.imgrow .iup, .imgrow .idn { width: 20px; height: 22px; font-size: 9px; }
 .dellist { margin: 6px 0 8px 18px; max-height: 220px; overflow: auto; overflow-wrap: anywhere; }
 .lmeta small.warnc, .lmeta .warnc { color: #f59e0b; }
 .ctag { display: inline-block; padding: 0 5px; border-radius: 4px; font-size: 10px; background: color-mix(in srgb, #f59e0b 18%, transparent); color: #f59e0b; margin-right: 2px; }

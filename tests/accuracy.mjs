@@ -2894,6 +2894,28 @@ sec('67. ODM: potong ortofoto (batas persegi / poligon)');
   checkTrue('Menggeser sudut persegi: sudut seberang tetap & bentuk tetap persegi', [0, 1, 2, 3].every(i => { const w = [sq[i][0] + (i === 0 || i === 3 ? -7 : 7), sq[i][1] + (i < 2 ? -9 : 9)], q = OC.rectDrag(sq, i, w), o = (i + 2) % 4; return q[i].join() === w.join() && q[o].join() === sq[o].join() && OC.ringArea(q) === 207 * 109; }));
 }
 
+sec('68. Urutan citra (paling atas di daftar = paling atas di peta)');
+{
+  const ST = await import('../src/js/state.js'), S0 = ST.S.images, P0 = ST.S.project;
+  const names = () => ST.imagesTop().map(i => i.id).join('');
+  ST.S.images = ['a', 'b', 'c'].map(id => ({ id }));
+  checkTrue('Daftar panel = kebalikan urutan simpan; citra yang dimuat terakhir di paling atas', names() === 'cba');
+  ST.checkpoint(); ST.setImagesTop(['a', 'c', 'b'].map(id => ST.S.images.find(i => i.id === id)));
+  checkTrue('Urutan baru disimpan di proyek (serialize)', names() === 'acb' && JSON.parse(ST.serialize()).images.map(i => i.id).join('') === 'bca');
+  ST.S.images.push({ id: 'd' }); ST.undo(); const u = names(); ST.redo();
+  checkTrue('Urung / ulangi urutan; citra yang ditambah sesudahnya tidak hilang & tetap di atas', u === 'dcba' && names() === 'dacb', u + ' / ' + names());
+  // simulasi tampilan atas: urutan gambar + uji kedalaman → citra teratas di daftar selalu yang terlihat
+  const F = (o = {}) => ({ drape: false, dtmId: null, opacity: 1, ...o }), D = (dtmId, o) => F({ drape: true, dtmId, ...o });
+  const naik = (r) => r.every((q, i) => !i || q.order > r[i - 1].order);
+  const kasus = [[F(), F(), F()], [F(), D(1), F(), D(1)], [D(1), D(2), F()], [F({ opacity: 0.5 }), D(1), D(1), F()]];
+  checkTrue('Urutan gambar selalu naik menurut daftar, dan tetap di bawah string (< 10)', kasus.every(L => { const a = ST.imageDraw(L, true, 0), b = ST.imageDraw(L, true, 1); return naik(a) && naik(b) && b.every((q, i) => q.order > a[i].order && (i === L.length - 1 || q.order < a[i + 1].order) && q.order < 10); }));
+  checkTrue('Tampilan atas: citra di bawah tidak menghalangi citra di atasnya lewat kedalaman', kasus.every(L => ST.imageDraw(L, true).every((q, i) => i === L.length - 1 || !q.depthWrite)));
+  checkTrue('Citra datar di atas citra drape tampil di atasnya; citra datar tanpa drape di bawahnya tetap di bawah DTM', ST.imageDraw([D(1), F()], true)[1].depthTest === false && ST.imageDraw([F(), D(1)], true)[0].depthTest === true && ST.imageDraw([F(), D(1)], true)[0].order < 0);
+  checkTrue('Satu citra: aturan gambar sama seperti sebelumnya', JSON.stringify([ST.imageDraw([F()], true)[0], ST.imageDraw([D(1)], false)[0]]) === JSON.stringify([{ order: -1, depthTest: true, depthWrite: true, factor: 2, units: 4 }, { order: 1, depthTest: true, depthWrite: true, factor: -2, units: -4 }]));
+  const t3 = ST.imageDraw([F(), F(), F()], false), d3 = ST.imageDraw([F(), F(), F()], false, 1); checkTrue('Tampilan 3D, citra sebidang: yang lebih atas selalu lebih dekat ke mata, termasuk detailnya', t3.every((q, i) => !i || (q.factor < d3[i - 1].factor && q.units < d3[i - 1].units)) && t3.every(q => q.depthTest && q.depthWrite));
+  ST.S.images = S0; ST.S.project = P0; ST.clearHistory();
+}
+
 const pass = R.filter(r => r.ok).length;
 const fmtN = (v) => typeof v === 'number' ? (Math.abs(v) >= 1e6 ? v.toFixed(3) : +v.toPrecision(12)).toString() : String(v);
 let md = `# Laporan uji akurasi MineGeo\n\nTanggal: ${new Date().toISOString().slice(0, 10)} • ${pass}/${R.length} uji lulus\n\n`;

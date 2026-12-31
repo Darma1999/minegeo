@@ -9,6 +9,7 @@
 - **Hapus, tambah, dan kembalikan foto** di proyek yang sudah ada (tombol atau **Del**). Foto asli di folder sumber tidak pernah disentuh.
 - **Urung / Ulangi (Ctrl+Z / Ctrl+Y)** untuk semua suntingan proyek ODM: foto, GCP dan penanda, pengaturan referensi, dan awan titik.
 - **Potong ortofoto** (tab *Ortho* → **✂ Potong ortofoto**): gambar persegi atau poligon, pilih *Sisakan di dalam* atau *Buang di dalam*, lalu terapkan. Ketajaman dan ukuran piksel tidak berubah. Ortofoto utuh tetap disimpan, jadi batas bisa diubah lagi atau dikembalikan utuh.
+- **Urutan citra bisa diatur seperti layer** di jendela utama: tombol ▲ ▼, seret baris, Alt+↑/↓, atau klik kanan → *Pindah ke paling atas / bawah*. Paling atas di daftar sekarang selalu paling atas di peta, tata letak, dan mosaik. Citra yang baru dimuat muncul di paling atas daftar.
 - **STR & DTM biner Surpac** terbaca benar; susunan yang belum dikenal ditolak dengan pesan jelas, tidak lagi tampil kotak-kotak.
 
 ## MineGeo 6.13.0

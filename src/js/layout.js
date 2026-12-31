@@ -2,7 +2,7 @@
 // gambar / logo, panah utara, skala batang, legenda, tabel, kotak / elips / garis / polygon / panah.
 // Satuan semua item: milimeter. Gambar memakai satu antarmuka (Gfx) dengan dua keluaran: SVG (ekspor PDF / SVG, vektor)
 // dan Canvas (tampilan editor & ekspor PNG) → hasil cetak sama dengan yang terlihat di editor.
-import { S, emit, extent } from './state.js';
+import { S, emit, extent, imagesTop } from './state.js';
 import * as IMG from './imagery.js';
 import { effStyle, layerStyleSrc, styleListOf, usesStyle } from './styles.js';
 import { dtmStyle, paletteColor, slopeDeg, faceColor } from './dtmstyle.js';
@@ -490,7 +490,7 @@ export function legendAuto(L, it) {
     else if (C.slope) C.slope.slice().reverse().forEach(b => out.push({ key: `dt${d.id}s${b.a}`, color: rgb(b.c), auto: `${d.name}: ${b.b === undefined ? '≥ ' + b.a : b.a + ' – ' + b.b}°`, kind: 'poly' }));
     else for (let k = 4; k >= 0; k--) { const z = C.z0 + (C.z1 - C.z0) * k / 4; out.push({ key: `dt${d.id}e${k}`, color: rgb(paletteColor(ds.palette, k / 4)), auto: `${d.name}: ${f2(z)} m`, kind: 'poly' }); }
   }
-  if (m && m.images !== false) for (const im of S.images) if (im.visible) out.push({ key: 'im' + im.id, color: '#64748b', auto: im.name || 'Citra', kind: 'image' });
+  if (m && m.images !== false) for (const im of imagesTop()) if (im.visible) out.push({ key: 'im' + im.id, color: '#64748b', auto: im.name || 'Citra', kind: 'image' });
   // pengaturan per entri: it.ents[key] = { on, label }, it.order = [key...]
   const E = it.ents || {}; const ord = it.order || [];
   for (const e of out) { const o = E[e.key] || {}; e.on = o.on !== false; e.label = (o.label && String(o.label).trim()) || e.auto; }

@@ -1,7 +1,7 @@
 // MineGeo - dialog EDIT CITRA / RASTER: potong (kotak / poligon / tampilan / koordinat), warna, transparansi, resolusi &
 // luruskan ke utara, gabung (mosaik), simpan sebagai citra baru + ekspor GeoTIFF / PNG / JPEG (+ world file, .prj).
 // Citra asli tidak diubah: hasil selalu citra baru.
-import { S, emit, selItems } from './state.js';
+import { S, emit, selItems, imagesTop } from './state.js';
 import { message, toast, esc, fmt } from './ui.js';
 import * as IMG from './imagery.js';
 import * as RX from './rasteredit.js';
@@ -34,6 +34,7 @@ function areaOf(srcs) {
   return { box, polys };
 }
 // JALANKAN: maxSide = batas sisi untuk pratinjau (null = resolusi penuh)
+const sortIds = () => { const T = imagesTop().map(m => m.id); ST.ids.sort((a, b) => T.indexOf(a) - T.indexOf(b)); };   // urutan panel: yang lebih atas menutupi
 async function runEdit(maxSide, onProgress) {
   const srcs = ST.ids.map(id => S.images.find(i => i.id === id)).filter(Boolean);
   if (!srcs.length) throw new Error('Pilih minimal satu citra sumber');
@@ -99,7 +100,7 @@ export async function openRasterEdit(view, id) {
   VIEW = view || VIEW;
   if (!S.images.length) { toast('Belum ada citra. Muat orthophoto atau citra satelit dulu.', 'warn'); return; }
   if (id != null) ST.ids = [id];
-  ST.ids = ST.ids.filter(i => S.images.some(m => m.id === i)); if (!ST.ids.length) ST.ids = [S.images[S.images.length - 1].id];
+  ST.ids = ST.ids.filter(i => S.images.some(m => m.id === i)); sortIds(); if (!ST.ids.length) ST.ids = [S.images[S.images.length - 1].id];
   for (;;) {
     const act = await dialog();
     if (act === 'pickRect') {
@@ -119,7 +120,7 @@ async function dialog() {
   const nPoly = polysSel().length, bx = ST.box || [0, 0, 0, 0];
   const rng = (k, min, max, step, v) => `<label class="rf">${{ brightness: 'Kecerahan', contrast: 'Kontras', gamma: 'Gamma', saturation: 'Saturasi' }[k]} <span class="rv">${v}</span><input type="range" data-adj="${k}" min="${min}" max="${max}" step="${step}" value="${v}"></label>`;
   el.innerHTML = `<div class="rasted-main"><div class="rasted-side">
-    <section><h4>1. Citra sumber</h4><div class="rlist">${S.images.map(m => `<label class="chkrow"><input type="checkbox" data-src="${m.id}" ${ST.ids.includes(m.id) ? 'checked' : ''}> <span class="lname">${esc(m.name)}</span> <small class="muted">${m.w}×${m.h} • ${fPs(groundPs(m))} m</small></label>`).join('')}</div>
+    <section><h4>1. Citra sumber</h4><div class="rlist">${imagesTop().map(m => `<label class="chkrow"><input type="checkbox" data-src="${m.id}" ${ST.ids.includes(m.id) ? 'checked' : ''}> <span class="lname">${esc(m.name)}</span> <small class="muted">${m.w}×${m.h} • ${fPs(groundPs(m))} m</small></label>`).join('')}</div>
       <small class="muted">Pilih lebih dari satu = <b>digabung (mosaik)</b>; citra yang lebih atas di daftar menutupi yang di bawahnya.</small></section>
     <section><h4>2. Potong</h4>
       <label class="rf">Area <select data-k="area">${[['all', 'Seluruh citra'], ['rect', 'Kotak — gambar di layar'], ['poly', `Poligon terpilih (${nPoly} string tertutup)`], ['view', 'Tampilan layar saat ini'], ['coords', 'Koordinat (X / Y min–maks)']].map(([v, l]) => `<option value="${v}" ${ST.area === v ? 'selected' : ''}>${esc(l)}</option>`).join('')}</select></label>
@@ -165,7 +166,7 @@ async function dialog() {
   });
   el.addEventListener('change', (e) => {
     const t = e.target, k = t.dataset.k;
-    if (t.dataset.src) { const id = +t.dataset.src; ST.ids = t.checked ? [...new Set([...ST.ids, id])] : ST.ids.filter(i => i !== id); ST.ids.sort((a, b) => S.images.findIndex(m => m.id === a) - S.images.findIndex(m => m.id === b)); if (ST.nameAuto !== false) { ST.name = autoName(); const n = el.querySelector('[data-k="name"]'); if (n) n.value = ST.name; } preview(); return; }
+    if (t.dataset.src) { const id = +t.dataset.src; ST.ids = t.checked ? [...new Set([...ST.ids, id])] : ST.ids.filter(i => i !== id); sortIds(); if (ST.nameAuto !== false) { ST.name = autoName(); const n = el.querySelector('[data-k="name"]'); if (n) n.value = ST.name; } preview(); return; }
     if (t.dataset.adjb) { ST.adj[t.dataset.adjb] = t.checked; preview(); return; }
     if (t.dataset.al) { const f = t.dataset.al; ST.alpha[f] = t.type === 'checkbox' ? t.checked : f === 'tol' ? +t.value : t.value; preview(); return; }
     if (t.dataset.box != null) { ST.box = ST.box || [0, 0, 0, 0]; ST.box[+t.dataset.box] = +t.value; preview(); return; }

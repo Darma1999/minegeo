@@ -147,16 +147,40 @@ export function toggleSel(layer, item) {
 }
 export function cleanSel() { const look = finder(S.sel.length); S.sel = S.sel.filter(r => look(r.itemId)); }
 
+// ---------- urutan citra ----------
+// S.images disimpan dari yang digambar pertama (paling bawah) ke terakhir (paling atas) — sama dengan proyek lama & tata letak.
+// Panel dan daftar pilihan memakai urutan sebaliknya: paling atas di daftar = paling atas di peta, seperti layer.
+export const imagesTop = () => S.images.slice().reverse();
+export function setImagesTop(list) { S.images = list.slice().reverse(); }
+// aturan gambar citra di tampilan peta. L: citra yang tergambar, dari paling bawah: [{ drape, dtmId, opacity }]
+// → [{ order, depthTest, depthWrite, factor, units }] (det = lapisan detail citra itu, sedikit di atas dasarnya).
+// Tampilan atas (plan): urutan daftar selalu menang, juga antara citra datar dan drape / beda Z. Tampilan 3D: kedalaman
+// sebenarnya tetap berlaku; urutan daftar menentukan citra yang sebidang (datar pada Z sama / drape ke DTM yang sama).
+export function imageDraw(L, plan, det = 0) {
+  const n = L.length;
+  return L.map((q, k) => {
+    const below = L.slice(0, k), over = plan && below.some(b => b.drape && (!q.drape || b.dtmId !== q.dtmId)), t = n - 1 - k;
+    const front = q.drape || (plan && below.some(b => b.drape));
+    return {
+      order: (front ? 1 : -1) + 0.9 * (k + det / 2) / n,
+      depthTest: !over, depthWrite: q.opacity >= 1 && (!plan || k === n - 1),
+      factor: q.drape ? -2 - 2 * k - det : 2 + 2 * t - det, units: q.drape ? -4 - 8 * k - 2 * det : 4 + 8 * t - 2 * det
+    };
+  });
+}
+
 // ---------- undo/redo ----------
 const undoStack = [], redoStack = [];
 function snap() {
-  return { layers: structuredClone(S.project.layers), dtms: S.project.dtms.slice(), styles: structuredClone(S.project.styles), nextId: S.project.nextId };
+  return { layers: structuredClone(S.project.layers), dtms: S.project.dtms.slice(), styles: structuredClone(S.project.styles), nextId: S.project.nextId, imgs: S.images.map(i => i.id) };
 }
 function restore(s) {
   // status kunci bukan bagian riwayat undo: pertahankan kondisi kunci saat ini
   const lk = new Set(S.project.layers.filter(l => l.locked).map(l => l.id));
   s.layers.forEach(l => { if (lk.has(l.id)) l.locked = true; else delete l.locked; });
   S.project.layers = s.layers; S.project.dtms = s.dtms; S.project.styles = s.styles; S.project.nextId = Math.max(S.project.nextId, s.nextId);
+  // urutan citra ikut riwayat; citra yang ditambah sesudahnya tetap di atas
+  if (s.imgs) { const at = new Map(s.imgs.map((id, i) => [id, i])), k = (m) => at.has(m.id) ? at.get(m.id) : 1e9; S.images = S.images.map((m, i) => [m, i]).sort((a, b) => (k(a[0]) - k(b[0])) || (a[1] - b[1])).map(q => q[0]); }
   cleanSel();
 }
 export function checkpoint() {

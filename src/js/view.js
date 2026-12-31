@@ -1,6 +1,6 @@
 // MineGeo - jendela grafis tunggal (plan & 3D digabung), kamera ORTOGRAFIK tanpa distorsi
 import * as THREE from 'three';
-import { S, extent, isSel, selItems } from './state.js';
+import { S, extent, isSel, selItems, imageDraw } from './state.js';
 import { i18nCanvas, numLoc } from './i18n.js';
 import { effStyle, DASH } from './styles.js';
 import { rampColor, bboxOf, TinIndex } from './geom.js';
@@ -494,7 +494,7 @@ export class GView {
         for (let j = 0; j < N; j++) for (let i = 0; i < N; i++) { const a = j * (N + 1) + i; idx.push(a, a + 1, a + N + 2, a, a + N + 2, a + N + 1); }
         geo = new THREE.BufferGeometry(); geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); geo.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2)); geo.setIndex(idx);
       }
-      const mesh = new THREE.Mesh(geo, mat); mesh.renderOrder = img.mode === 'drape' ? 1 : -1; mesh.userData.imgId = img.id;
+      const mesh = new THREE.Mesh(geo, mat); mesh.userData.imgId = img.id; mesh.userData.drape = !!dtm;   // urutan gambar: orderImages()
       this.imgG.add(mesh);
       this.addDetailMesh(img);
     }
@@ -546,7 +546,7 @@ export class GView {
       for (let j = 0; j < N; j++) for (let i = 0; i < N; i++) { const a = j * (N + 1) + i; idx.push(a, a + 1, a + N + 2, a, a + N + 2, a + N + 1); }
       geo = new THREE.BufferGeometry(); geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); geo.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2)); geo.setIndex(idx);
     }
-    const mesh = new THREE.Mesh(geo, mat); mesh.renderOrder = drape ? 1.5 : -0.5; mesh.userData.imgId = img.id; mesh.userData.detailOf = img.id;
+    const mesh = new THREE.Mesh(geo, mat); mesh.userData.imgId = img.id; mesh.userData.drape = !!dtm; mesh.userData.detailOf = img.id;
     this.imgG.add(mesh);
   }
   buildStrings() {
@@ -609,6 +609,17 @@ export class GView {
     this.scene.background = new THREE.Color(this.colors.bg || '#0a1020');
   }
 
+  // urutan citra mengikuti panel Citra (paling atas di daftar digambar paling atas) — aturan: state.js imageDraw
+  orderImages() {
+    const G = this.imgG.children; if (!G.length) return;
+    const info = new Map(); for (const m of G) if (!m.userData.detailOf) info.set(m.userData.imgId, m);
+    const L = S.images.filter(i => info.has(i.id)), Q = L.map(i => ({ drape: info.get(i.id).userData.drape, dtmId: i.dtmId, opacity: info.get(i.id).material.opacity }));
+    const at = new Map(L.map((i, k) => [i.id, k])), R = [imageDraw(Q, this.isPlan(), 0), imageDraw(Q, this.isPlan(), 1)];
+    for (const m of G) {
+      const k = at.get(m.userData.imgId), r = k === undefined ? null : R[m.userData.detailOf ? 1 : 0][k]; if (!r) continue;
+      m.renderOrder = r.order; const t = m.material; t.depthTest = r.depthTest; t.depthWrite = r.depthWrite; t.polygonOffsetFactor = r.factor; t.polygonOffsetUnits = r.units;
+    }
+  }
   // ---------------- render ----------------
   render() {
     if (this._raf) return;
@@ -625,6 +636,7 @@ export class GView {
       m.dashSize = p[0] * this.upp; m.gapSize = (p[1] + (p[3] ? p[2] + p[3] : 0)) * this.upp;
     }
     for (const m of (this.fatMats || [])) m.resolution.set(this.W, this.H);
+    this.orderImages();
     this.renderer.render(this.scene, this.camera);
     this.drawOverlay();
     // beri tahu (sekali, setelah tampilan diam) agar detail citra bisa dimuat untuk area yang terlihat

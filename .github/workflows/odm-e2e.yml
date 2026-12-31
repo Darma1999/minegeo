@@ -67,6 +67,9 @@ jobs:
       - name: Uji filter awan titik (buka LAS dari luar, analisa otomatis, pilih objek, filter, DSM/DTM)
         if: ${{ !cancelled() }}
         run: node tests/e2e/awan-titik.mjs --out e2e-odm
+      - name: Uji urutan citra di jendela utama (piksel tampilan atas, 3D, drape)
+        if: ${{ !cancelled() }}
+        run: node tests/e2e/citra-urutan.mjs --out e2e-odm
       - name: Log
         if: always()
         shell: pwsh
