@@ -193,7 +193,7 @@ def keep_xy(xyz, shapes, np):
 def crop_laz(src, dst, shapes, step_cb, cfg, np):
     import minegeo_pc as P
     las, tmp = P.as_las(src, cfg['tmpdir'], 'potong')
-    out = os.path.join(cfg['tmpdir'], 'mg-potong-%d.las' % os.getpid())
+    out = os.path.join(cfg['tmpdir'], 'mg-potong-hasil-%d.las' % os.getpid())
     try:
         step_cb(0.4)
         h, raw, xyz, cls, rgb, ret = P.las_read(las, np)
