@@ -173,6 +173,10 @@ ipcMain.handle('lisensi:info', async () => {
 const senderWin = (e) => (e && BrowserWindow.fromWebContents(e.sender)) || win;
 const toFilters = (filters) => (filters && filters.length ? filters : [{ name: 'Semua file', extensions: ['*'] }]);
 
+// .str / .dtm Surpac bisa berupa biner (bawaan Surpac 6.9+): diterjemahkan ke teks setara; berkas lain UTF-8 / UTF-16 (ber-BOM)
+const SB = require('./surpacbin');
+const bacaTeks = (p) => SB.decode(fs.readFileSync(p), p);
+
 ipcMain.handle('file:open', async (_e, opts = {}) => {
   const r = await dialog.showOpenDialog(senderWin(_e), {
     title: opts.title || 'Buka file',
@@ -180,11 +184,10 @@ ipcMain.handle('file:open', async (_e, opts = {}) => {
     properties: opts.multi ? ['openFile', 'multiSelections'] : ['openFile']
   });
   if (r.canceled) return [];
-  return r.filePaths.map(p => ({
-    path: p,
-    name: path.basename(p),
-    text: fs.readFileSync(p, 'utf8')
-  }));
+  return r.filePaths.map(p => {
+    const name = path.basename(p);
+    try { return { path: p, name, text: bacaTeks(p) }; } catch (e) { if (!/\.(str|dtm)$/i.test(p) || e.code) throw fileErr(e, p); return { path: p, name, text: '', err: e.message }; } // satu berkas rusak tidak menggagalkan berkas lain
+  });
 });
 
 // file biner (orthophoto, GeoTIFF)
@@ -374,7 +377,7 @@ const keyFile = (sub, key) => path.join(cacheDir(sub), require('crypto').createH
 ipcMain.handle('imgcache:get', async (_e, key) => { try { return fs.readFileSync(keyFile('imgcache', key)); } catch { return null; } });
 ipcMain.handle('imgcache:put', async (_e, key, data) => { try { fs.writeFileSync(keyFile('imgcache', key), Buffer.from(data)); return true; } catch { return false; } });
 ipcMain.handle('file:exists', async (_e, p) => fs.existsSync(p));
-ipcMain.handle('file:readText', async (_e, p) => (fs.existsSync(p) ? fs.readFileSync(p, 'utf8') : null));
+ipcMain.handle('file:readText', async (_e, p) => (fs.existsSync(p) ? bacaTeks(p) : null));
 ipcMain.handle('file:pick', async (_e, opts = {}) => {
   const r = await dialog.showOpenDialog(senderWin(_e), { title: opts.title || 'Pilih file', filters: toFilters(opts.filters), properties: ['openFile'] });
   return r.canceled ? null : r.filePaths[0];
@@ -464,7 +467,7 @@ ipcMain.handle('file:reveal', async (_e, p) => {
   } catch (e) { return { ok: false, err: e.message }; }
 });
 ipcMain.handle('file:read', async (_e, p) => {
-  try { return { path: p, name: path.basename(p), text: fs.readFileSync(p, 'utf8') }; } catch (e) { throw fileErr(e, p); }
+  try { return { path: p, name: path.basename(p), text: bacaTeks(p) }; } catch (e) { throw fileErr(e, p); }
 });
 
 // tulis utuh lewat berkas sementara lalu ganti nama: disk penuh / listrik padam / crash di tengah penyimpanan tidak merusak file lama.

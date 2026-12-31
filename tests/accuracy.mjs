@@ -2823,6 +2823,32 @@ print(json.dumps([float((k[(L == 1) & z] == 6).mean()), float((k[(L == 2) & z] =
   }
 }
 
+// ---------- 65. Surpac biner ----------
+sec('65. Berkas Surpac biner (.str / .dtm)');
+{
+  const SB = (await import('../surpacbin.js')).default;
+  // penyusun berkas uji mandiri (tata letak biner big-endian), bukan kebalikan dari pembaca MineGeo
+  const B = (f, ...v) => Buffer.concat([...f].map((c, i) => { const b = Buffer.alloc(c === 'd' ? 8 : c === 'i' ? 4 : 1); if (c === 'd') b.writeDoubleBE(v[i]); else if (c === 'i') b.writeInt32BE(v[i]); else b.writeUInt8(v[i]); return b; }));
+  const T = (s) => Buffer.from(s, 'latin1'), Z = (n) => Buffer.alloc(n), rec = (s, y, x, z, d = '') => Buffer.concat([B('iddd', s, y, x, z), T(d), Z(1)]);
+  const Q = [[9935000.123456789, 538000.5, 101.25], [9935010, 538000, 102], [9935010, 538012.75, -3.5], [9935000, 538010, 100]];
+  const head = T('uji,18-Sep-26,,catatan\r\n0,0.000,0.000,0.000\r\n');
+  const isi = Buffer.concat([...[...Q, Q[0]].map((q, i) => rec(7, ...q, ['BW (4),27', '', 'kr\xe9ta', '', ''][i])), rec(0, 0, 0, 0), rec(12, 9935005, 538005, 99, 'spot'), rec(0, 0, 0, 0)]);
+  const str = Buffer.concat([head, Z(5), isi, Z(28), T('END\0')]);
+  const it = IO.parseSTR(SB.decode(str, 'x.STR'), 'x').layers[0].items;
+  checkTrue('STR biner: string tertutup, nomor string, titik mandiri & deskripsi terbaca', it.length === 2 && it[0].sn === 7 && it[0].closed && it[0].pts.length === 4 && it[1].type === 'points' && it[1].sn === 12 && it[0].pts[0][3] === 'BW (4),27' && it[0].pts[2][3] === 'kr\xe9ta');
+  checkTrue('STR biner: koordinat persis (presisi ganda, tanpa pembulatan), urutan Y-X-Z benar', it[0].pts.every((p, i) => p[1] === Q[i][0] && p[0] === Q[i][1] && p[2] === Q[i][2]));
+  const teks = IO.exportSTR(it, 'uji'); checkTrue('STR teks tetap dibaca seperti semula', JSON.stringify(IO.parseSTR(SB.decode(Buffer.from(teks), 'x.str')).layers[0].items) === JSON.stringify(IO.parseSTR(teks).layers[0].items) && !SB.isBinary(Buffer.from(teks)));
+  const meta = T('neighbours=yes,validated=true,closed=no,algorithm=legacy\0'), tri = (...v) => B('iiiiiiii', 3, ...v), H = T('x.str,0.1;algorithm=standard;fields=x,y\r\n'), F = Buffer.alloc(8, 255);
+  const d1 = Buffer.concat([H, Z(33), T('END\0'), B('iiibi', 1, 1, 0, 2, 1), meta, tri(1, 1, 2, 3, 0, 0, 2), Z(1), tri(2, 1, 3, 4, 1, 0, 0), Z(1), F]);
+  const d2 = Buffer.concat([H, Z(4), ...Q.map(q => B('ibddd', 0, 1, ...q)), Z(58), T('END\0'), B('iiibi', 1, 1, 0, 2, 1), meta, tri(1, 1, 2, 3, 0, 0, 0), B('ibi', 0, 2, 3), meta, tri(1, 1, 3, 4, 0, 0, 0), Z(1), F]);
+  for (const [n, d] of [['permukaan tunggal', d1], ['koordinat tertanam & dua trisolation', d2]]) {
+    const r = IO.parseSurpacDTM(SB.decode(str, 'x.str'), SB.decode(d, 'x.dtm'));
+    checkTrue(`DTM biner (${n}): segitiga merujuk titik STR yang benar`, r.strName === 'x.str' && r.pts.length === 4 && r.tris.join() === '0,1,2,0,2,3' && r.pts[2][0] === 538012.75);
+  }
+  const tolak = (f) => { try { f(); return false; } catch (e) { return /biner Surpac/.test(e.message); } };
+  checkTrue('Biner terpotong / rusak / susunan lain ditolak jelas, tidak menjadi koordinat ngawur', [str.subarray(0, str.length - 1), str.subarray(0, 200), Buffer.concat([head, Z(4), isi, Z(28), T('END\0')]), Buffer.concat([str, Z(3)])].every(b => tolak(() => SB.decode(b, 'x.str'))) && tolak(() => SB.decode(d1.subarray(0, d1.length - 9), 'x.dtm')) && tolak(() => IO.parseSTR(str.toString('utf8'))));
+}
+
 const pass = R.filter(r => r.ok).length;
 const fmtN = (v) => typeof v === 'number' ? (Math.abs(v) >= 1e6 ? v.toFixed(3) : +v.toPrecision(12)).toString() : String(v);
 let md = `# Laporan uji akurasi MineGeo\n\nTanggal: ${new Date().toISOString().slice(0, 10)} • ${pass}/${R.length} uji lulus\n\n`;

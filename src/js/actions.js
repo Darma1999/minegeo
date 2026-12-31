@@ -10,6 +10,7 @@ import { fC, fD, fA } from './prec.js';
 import { buildCDT, filterTris, compact, clipDTMExact } from './cdt.js';
 import { layerSig, markClean, isDirty, dirtyLayers, FORMATS } from './layerfile.js';
 import * as T from './tools.js';
+import SB from '../../surpacbin.js';
 import * as IO from './io.js';
 import * as CAD from './cad.js';
 import * as CV from './convert.js';
@@ -48,12 +49,14 @@ async function saveText(defaultPath, filters, text) {
   }
   return api.saveFile({ defaultPath, filters, text });
 }
+// isi berkas dari peramban / seret-jatuh: STR & DTM biner Surpac ikut diterjemahkan → { text } atau { text:'', err }
+export async function fileText(f) { try { return { text: SB.decode(await f.arrayBuffer(), f.name) }; } catch (e) { return { text: '', err: e.message }; } }
 async function openText(filters, multi = true, title) {
   if (!api) {
     return new Promise(res => {
       const inp = document.createElement('input'); inp.type = 'file'; inp.multiple = multi;
       inp.accept = filters.flatMap(f => f.extensions.map(e => '.' + e)).join(',');
-      inp.onchange = async () => res(await Promise.all([...inp.files].map(async f => ({ name: f.name, path: f.name, text: await f.text() }))));
+      inp.onchange = async () => res(await Promise.all([...inp.files].map(async f => ({ name: f.name, path: f.name, ...await fileText(f) }))));
       inp.click();
     });
   }
@@ -233,7 +236,7 @@ export async function importSTR(given) {
   if (!files.length) return;
   checkpoint();
   let ok = false;
-  for (const f of files) { try { ok = applyImport(IO.parseSTR(f.text, baseName(f.name)), f.name, { path: f.path, format: 'str' }) || ok; } catch (e) { toast(`${f.name}: ${e.message}`, 'error'); } }
+  for (const f of files) { try { if (f.err) throw new Error(f.err); ok = applyImport(IO.parseSTR(f.text, baseName(f.name)), f.name, { path: f.path, format: 'str' }) || ok; } catch (e) { toast(`${f.name}: ${e.message}`, 'error'); } }
   if (ok) emit('imported');
 }
 // ---------- CAD: DXF & DWG (garis, polyline 2D/3D, busur, lingkaran, elips, spline, titik, teks, blok, 3DFACE) ----------
@@ -3162,15 +3165,16 @@ export async function importSurpacDTM(given) {
   let dtmFile = given && given[0];
   if (!dtmFile) { const r = await openText([{ name: 'Surpac DTM', extensions: ['dtm'] }], false, 'Buka DTM Surpac'); dtmFile = r[0]; }
   if (!dtmFile) return;
+  if (dtmFile.err) { toast(`${dtmFile.name}: ${dtmFile.err}`, 'error'); return; }
   const strName = (dtmFile.text.split(/\r?\n/)[0] || '').split(',')[0].trim();
   let strText = null;
   if (api && dtmFile.path) {
     const dir = dtmFile.path.replace(/[^\\/]+$/, '');
-    for (const cand of [dir + strName, dtmFile.path.replace(/\.dtm$/i, '.str'), dtmFile.path.replace(/\.dtm$/i, '.STR')]) { const t = await api.readText(cand); if (t) { strText = t; break; } }
+    for (const cand of [dir + strName, dtmFile.path.replace(/\.dtm$/i, '.str'), dtmFile.path.replace(/\.dtm$/i, '.STR')]) { let t = null; try { t = await api.readText(cand); } catch (e) { toast(`${cand.split(/[\\/]/).pop()}: ${e.message}`, 'error'); return; } if (t) { strText = t; break; } }
   }
   if (!strText) {
     toast(`File string "${strName || '(.str)'}" pasangan DTM tidak ditemukan — pilih manual`, 'warn');
-    const r = await openText([{ name: 'Surpac string', extensions: ['str'] }], false, `Pilih ${strName || 'file .str'} untuk DTM ini`); if (!r[0]) return; strText = r[0].text;
+    const r = await openText([{ name: 'Surpac string', extensions: ['str'] }], false, `Pilih ${strName || 'file .str'} untuk DTM ini`); if (!r[0]) return; if (r[0].err) { toast(`${r[0].name}: ${r[0].err}`, 'error'); return; } strText = r[0].text;
   }
   const res = IO.parseSurpacDTM(strText, dtmFile.text);
   if (!res.tris.length) { toast('Tidak ada segitiga terbaca dari DTM', 'error'); return; }

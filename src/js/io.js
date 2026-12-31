@@ -3,10 +3,12 @@
 //   entity: { type:'line'|'points', sn, closed, pts:[[x,y,z,desc]] }
 //   hasil impor: { layers:[{name, items:[entity]}], dtms:[{name, pts, tris}] }
 
+import SB from '../../surpacbin.js';
 const num = (s) => { const v = parseFloat(String(s).trim()); return isFinite(v) ? v : NaN; };
 
 // ================= Surpac STR =================
 export function parseSTR(text, name = 'STR') {
+  if (text.includes('\0')) throw new Error(SB.MSG); // jangan pernah menafsirkan byte biner sebagai koordinat
   const lines = text.split(/\r?\n/);
   const items = [];
   let cur = null, curSn = null;
@@ -575,6 +577,7 @@ export function exportSurpacDTM(dtm, strName, title = 'MineGeo DTM', strings = n
 }
 // baca pasangan .str + .dtm Surpac -> {pts, tris, strName}
 export function parseSurpacDTM(strText, dtmText) {
+  if (strText.includes('\0') || dtmText.includes('\0')) throw new Error(SB.MSG);
   const lines = strText.split(/\r?\n/);
   const rec = [null]; // index = nomor record (mulai 1)
   for (let i = 2; i < lines.length; i++) {

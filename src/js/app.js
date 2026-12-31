@@ -2010,7 +2010,7 @@ function setupDrop() {
       if (ext === 'shp') { if (fp) await A.importSHP([{ path: fp, name: f.name }]); else toast('Buka Shapefile lewat menu Data → Impor → Shapefile', 'warn'); continue; }
       if (['dbf', 'shx', 'prj', 'cpg'].includes(ext)) continue;
       if (e.altKey && fp && CONVERT_EXT.includes(ext)) { convList.push({ path: fp, name: f.name }); continue; }
-      const obj = { name: f.name, path: fp, text: await f.text() };
+      const obj = { name: f.name, path: fp, ...await A.fileText(f) };
       if (ext === 'mgp') await A.openProject(null, obj);
       else if (ext === 'str') await A.importSTR([obj]);
       else if (ext === 'dxf') await A.importDXF([obj]);
@@ -2020,7 +2020,7 @@ function setupDrop() {
       else if (ext === 'xml' || ext === 'landxml') await A.importLandXML([obj]);
       else if (ext === 'ssi' || ext === 'mgs') await A.importSSI([obj]);
       else if (ext === 'txt') await A.fieldImport([obj]);
-      else if (ext === 'dtm') toast('Buka DTM Surpac lewat menu DTM → Buka DTM Surpac (perlu file .str pasangannya)', 'warn');
+      else if (ext === 'dtm') await A.importSurpacDTM([obj]);
       else if (['csv', 'xyz', 'pts'].includes(ext)) await A.importCSV([obj]);
       else toast(`Format .${ext} belum didukung lewat drag & drop`, 'warn');
     }
