@@ -1,3 +1,17 @@
+## MineGeo 6.15.0
+
+Semua perubahan ada di jendela Pengolah Foto Udara (ODM), kecuali yang disebut lain.
+
+- **Ortofoto selalu tampil,** juga pada proyek *Ortofoto saja*. Sebelumnya tab *Ortho* bisa kosong bila proyek lain terakhir menampilkan DSM, atau bila ODM selesai cepat.
+- **Ortofoto resolusi asli:** saat diperbesar, yang tampil adalah piksel asli berkas, bukan gambar pratinjau. Ukuran piksel berkas tertulis di pojok.
+- **Ortofoto lebih tajam sesudah resolusi diubah:** bila resolusi diperhalus pada proyek yang sudah diproses, foto disiapkan ulang lebih tajam, lalu hanya tekstur dan ortofoto yang dibuat lagi. Awan titik, DSM, dan DTM tidak berubah. Pilihan baru **Sedetail foto** dan tombol **Perjelas ortofoto…**.
+- **Versi utuh & versi potong** (tab *Ortho* → **✂ Potong hasil**) untuk ortofoto, DSM, DTM, dan awan titik. Hasil ODM tidak diubah; versi potong disimpan terpisah. Pilih versinya di atas gambar, saat **Masukkan ke MineGeo**, dan saat **Ekspor hasil** (utuh, terpotong, atau keduanya).
+- **Selaraskan foto dulu, lalu tandai GCP,** seperti di Metashape. Sesudah GCP ditandai di 2 foto, letaknya di foto lain diperkirakan otomatis. Ketik koordinat hasil ukur, lalu klik **Optimalkan dengan GCP…**: posisi kamera dihitung ulang tanpa mengulang pencarian dan pencocokan titik foto.
+- **GCP dengan koordinat perkiraan tidak dipakai ODM** sampai hasil ukurnya diketik, dan ditandai jelas di tab *Referensi*.
+- **Halaman Proyek baru** bisa digulir sampai bawah. Peta dan daftar foto lebih besar dan bisa layar penuh; foto dikeluarkan dengan kotak seleksi, dan foto dari lokasi lain dikenali otomatis.
+- **Jendela utama:** citra GeoTIFF yang berkasnya diproses atau dipotong ulang tampil di posisi yang benar saat proyek dibuka lagi.
+- Catatan: proyek yang ortofotonya sudah dipotong di v6.14.0 dipisah otomatis menjadi dua versi saat dibuka di jendela ODM. Ortofoto yang sudah dimasukkan ke MineGeo dari proyek itu akan tampil utuh; untuk memakai versi potong, klik *Masukkan ke MineGeo* pada baris versi potong. Model 3D (OBJ) belum ikut dipotong.
+
 ## MineGeo 6.14.0
 
 - **ODM tidak lagi gagal karena RAM penuh.** Jumlah thread dihitung ulang di setiap tahap dari RAM yang sedang bebas. Bila RAM tetap habis, tahap itu diulang otomatis dengan beban lebih ringan: lebih lama, tetapi pengolahan berlanjut. Ortofoto besar dibuat dengan cara hemat RAM (tekstur dibaca satu per satu, kanvas di disk).

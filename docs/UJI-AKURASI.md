@@ -1,6 +1,6 @@
 # Laporan uji akurasi MineGeo
 
-Tanggal: 2026-12-31 • 1041/1041 uji lulus
+Tanggal: 2026-12-31 • 1059/1059 uji lulus
 
 Setiap uji membandingkan hasil MineGeo dengan nilai teoretis yang diketahui pasti (rumus geometri, bidang analitik, nilai referensi UTM). Koordinat uji memakai angka UTM besar (E 538.000, N 9.935.000) untuk memastikan tidak ada kehilangan presisi.
 
@@ -48,7 +48,7 @@ Setiap uji membandingkan hasil MineGeo dengan nilai teoretis yang diketahui past
 | Penyederhanaan 5 cm: vertex berkurang, bentuk menyimpang < 5 cm | benar 208 → 64 | benar 208 → 64 | 0.0e+0 | 0 | ✅ lulus |
 | Batas polygon: kontur tertutup terpotong jadi 1 busur di dalam batas | benar 1 | benar 1 | 0.0e+0 | 0 | ✅ lulus |
 | Panjang busur setengah lingkaran r 20 m | 62.8318530718 m | 62.8224029779 m | 9.5e-3 | 0.5 | ✅ lulus |
-| Kontur 500 rb segitiga, 99 level < 4 dtk (0.36 dtk) | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| Kontur 500 rb segitiga, 99 level < 4 dtk (0.35 dtk) | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
 
 ## 4. Volume (metode eksak segitiga TIN)
 
@@ -1284,7 +1284,7 @@ a.jpg 123.210000000 -0.907500000 312.5000 nan nan nan 0.027 0.060
 | … LAS 1.4: terapkan ulang dari cadangan asli; tanpa operasi = awan titik asli kembali (berkas identik) | benar [{"ok":true,"errors":[],"total":6000,"deleted":0,"kept":6000,"classes":{"1":2442,"2":3558},"sec":0},{"ok":true,"errors":[],"total":6000,"deleted":0,"kept":6000,"restored":true,"sec":0}] | benar [{"ok":true,"errors":[],"total":6000,"deleted":0,"kept":6000,"classes":{"1":2442,"2":3558},"sec":0},{"ok":true,"errors":[],"total":6000,"deleted":0,"kept":6000,"restored":true,"sec":0}] | 0.0e+0 | 0 | ✅ lulus |
 | Penipisan grid 10 m, min: 942 titik = pembanding JS | benar {"ok":true,"errors":[],"total":6000,"n":942,"rgb":true,"classes":{"1":370,"2":572},"sec":0} | benar {"ok":true,"errors":[],"total":6000,"n":942,"rgb":true,"classes":{"1":370,"2":572},"sec":0} | 0.0e+0 | 0 | ✅ lulus |
 | Penipisan grid 10 m, max: 942 titik = pembanding JS | benar {"ok":true,"errors":[],"total":6000,"n":942,"rgb":true,"classes":{"1":367,"2":575},"sec":0} | benar {"ok":true,"errors":[],"total":6000,"n":942,"rgb":true,"classes":{"1":367,"2":575},"sec":0} | 0.0e+0 | 0 | ✅ lulus |
-| Penipisan grid 7.5 m, mean: 1608 titik = pembanding JS | benar {"ok":true,"errors":[],"total":6000,"n":1608,"rgb":true,"classes":{"1":655,"2":953},"sec":0} | benar {"ok":true,"errors":[],"total":6000,"n":1608,"rgb":true,"classes":{"1":655,"2":953},"sec":0} | 0.0e+0 | 0 | ✅ lulus |
+| Penipisan grid 7.5 m, mean: 1608 titik = pembanding JS | benar {"ok":true,"errors":[],"total":6000,"n":1608,"rgb":true,"classes":{"1":655,"2":953},"sec":0.01} | benar {"ok":true,"errors":[],"total":6000,"n":1608,"rgb":true,"classes":{"1":655,"2":953},"sec":0.01} | 0.0e+0 | 0 | ✅ lulus |
 | Penipisan grid 10 m, center, tanah saja: 911 titik = pembanding JS | benar {"ok":true,"errors":[],"total":6000,"n":911,"rgb":true,"classes":{"2":911},"sec":0} | benar {"ok":true,"errors":[],"total":6000,"n":911,"rgb":true,"classes":{"2":911},"sec":0} | 0.0e+0 | 0 | ✅ lulus |
 | Ekspor STR Surpac: string titik (nomor string = kelas LAS, Y X Z), terbaca lagi oleh pembaca STR MineGeo | benar 942 / 942 | benar 942 / 942 | 0.0e+0 | 0 | ✅ lulus |
 | Batas jumlah titik untuk jendela utama: ditolak bila lebih (tanpa berkas) | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
@@ -1377,6 +1377,18 @@ a.jpg 123.210000000 -0.907500000 312.5000 nan nan nan 0.027 0.060
 | Tanda tangan batas: sama untuk bentuk sama, beda bila digeser 1 cm / mode diganti, kosong bila tanpa batas | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
 | Menggeser sudut persegi: sudut seberang tetap & bentuk tetap persegi | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
 
+## 67b. ODM: versi utuh & versi potong, penampil resolusi asli
+
+| Uji | Nilai seharusnya | Hasil MineGeo | Deviasi | Toleransi | Status |
+|---|---|---|---|---|---|
+| Pilih hasil: utuh tidak pernah tertukar dengan versi potong | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| Ekspor dua versi sekaligus: nama berkas berbeda, sumber benar | benar ["/x/A_ortofoto.tif","/x/A_ortofoto_potong.tif","/x/A_dsm_potong.tif"] | benar ["/x/A_ortofoto.tif","/x/A_ortofoto_potong.tif","/x/A_dsm_potong.tif"] | 0.0e+0 | 0 | ✅ lulus |
+| Versi potong diminta padahal belum ada → pesan jelas | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| Petak DEM = bagian gambar utuh (tanpa sambungan) | 0 piksel | 0 piksel | 0.0e+0 | 0 | ✅ lulus |
+| Nodata transparan | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| Tingkat overview: 1:1 → berkas asli; 1:4 → overview ¼ | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| Tanpa overview: dibaca berjarak dari berkas asli, tidak pernah lebih kasar dari pratinjau | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+
 ## 68. Urutan citra (paling atas di daftar = paling atas di peta)
 
 | Uji | Nilai seharusnya | Hasil MineGeo | Deviasi | Toleransi | Status |
@@ -1389,3 +1401,19 @@ a.jpg 123.210000000 -0.907500000 312.5000 nan nan nan 0.027 0.060
 | Citra datar di atas citra drape tampil di atasnya; citra datar tanpa drape di bawahnya tetap di bawah DTM | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
 | Satu citra: aturan gambar sama seperti sebelumnya | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
 | Tampilan 3D, citra sebidang: yang lebih atas selalu lebih dekat ke mata, termasuk detailnya | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+
+## 69. ODM: GCP koordinat perkiraan, perkiraan dari penanda, lokasi pemotretan
+
+| Uji | Nilai seharusnya | Hasil MineGeo | Deviasi | Toleransi | Status |
+|---|---|---|---|---|---|
+| GCP perkiraan tidak ditulis ke gcp_list.txt; sesudah lengkap diketik ditulis | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| Pemeriksaan GCP menyebut komponen yang masih perkiraan dan tidak menghitungnya | benar G2: koordinat X, Z masih perkiraan — ketik hasil ukur; titik ini belum dipakai ODM | Hanya 1 GCP dengan ≥ 3 foto — ODM butuh minimal 3 GCP (disarankan ≥ 5, tersebar merata) | benar G2: koordinat X, Z masih perkiraan — ketik hasil ukur; titik ini belum dipakai ODM | Hanya 1 GCP dengan ≥ 3 foto — ODM butuh minimal 3 GCP (disarankan ≥ 5, tersebar merata) | 0.0e+0 | 0 | ✅ lulus |
+| Pengaturan referensi aktif: GCP perkiraan juga tidak ikut ke ODM | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| Titik uji terlihat di banyak foto | benar 12 foto | benar 12 foto | 0.0e+0 | 0 | ✅ lulus |
+| Perkiraan dari 2 penanda: galat terbesar di foto lain | 0 px | 1.45590189218e-12 px | 1.5e-12 | 0.001 | ✅ lulus |
+| 1 penanda sudah memperbaiki perkiraan dari koordinat yang diketik | benar diketik 177 px → 1 penanda 60 px → 2 penanda 0.0000 px | benar diketik 177 px → 1 penanda 60 px → 2 penanda 0.0000 px | 0.0e+0 | 0 | ✅ lulus |
+| Tanpa penanda / foto belum selaras → tidak menebak | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| 5 lokasi terpisah dikenali, terurut dari yang terbanyak, semua foto masuk tepat satu lokasi | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| Satu blok (rapat, renggang 90 m, jalur memanjang) tetap satu lokasi | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| Tanpa GPS / satu foto aman | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| 5.000 foto dikelompokkan di bawah 1 detik | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
