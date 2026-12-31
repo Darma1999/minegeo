@@ -125,6 +125,7 @@ function followClick(sx, sy) {
   V.render(); emitDig();
 }
 export const getCont = () => cont;
+export const isDigitizing = () => !!(tmp.length || SH.shapeCount() || drag || follow || box || fence || lasso || odrag || TE.hasTemp());   // impor dari jendela Survey menunggu gambar yang sedang dibuat selesai
 
 export function initTools(view) {
   V = view;

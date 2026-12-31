@@ -55,6 +55,24 @@ contextBridge.exposeInMainWorld('mg', {
     ack: () => invoke('upd:ack'),
     onStatus: (fn) => { const h = (_e, s) => fn(s); ipcRenderer.on('upd:status', h); return () => ipcRenderer.removeListener('upd:status', h); }
   },
+  // Survey (poligon, resection, waterpass) — jendela terpisah
+  survey: {
+    open: () => invoke('sv:open'),
+    close: () => invoke('sv:close'),
+    pick: (o) => invoke('sv:pick', o),
+    read: (p) => invoke('sv:read', p),
+    autoSave: (t) => invoke('sv:auto-save', t),
+    autoLoad: () => invoke('sv:auto-load'),
+    autoClear: () => invoke('sv:auto-clear'),
+    toMap: (d) => invoke('sv:to-map', d),
+    fromMap: () => invoke('sv:from-map'),
+    reveal: (p) => invoke('sv:reveal', p),
+    done: (r) => ipcRenderer.send('sv:import-done', r),
+    onImport: (fn) => ipcRenderer.on('sv:import', (_e, d) => fn(d)),
+    onAskPoints: (fn) => ipcRenderer.on('sv:ask-points', (_e, d) => fn(d)),
+    onNotice: (fn) => ipcRenderer.on('sv:notice', (_e, d) => fn(d)),
+    onCloseRequest: (fn) => ipcRenderer.on('sv:close-request', () => fn())
+  },
   // Pengolah Foto Udara (ODM) — jendela & proses terpisah
   pg: {
     open: () => invoke('pg:open'),

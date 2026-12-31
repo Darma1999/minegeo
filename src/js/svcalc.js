@@ -1,0 +1,45 @@
+// MineGeo Survey — rangkaian hitungan satu proyek: semua hasil dihitung saat dibutuhkan dan disimpan sampai data berubah. Modul murni.
+import * as C from './svcore.js';
+import * as N from './svnet.js';
+
+export function calc(P) {
+  const m = {}, L = (k, f) => Object.defineProperty(m, k, { configurable: true, enumerable: true, get() { const v = f(); Object.defineProperty(m, k, { value: v, enumerable: true }); return v; } });
+  L('red', () => C.reduce(P, 'K')); L('flags', () => C.flagRaw(P));
+  L('trav', () => trav(P, m.red)); L('ls', () => { const R = C.adjust(P, { red: m.red }); return m.red.length ? R : { ok: false, err: 'Belum ada bidikan kontrol untuk diratakan' }; });
+  L('st', () => (m.ls.ok ? C.pointStatus(P, m.ls).filter(s => !m.ls.B.net.pts[s.name]?.noXY).sort(byName) : [])); L('free', () => (m.red.length ? C.adjust(P, { red: m.red, free: true }) : { ok: false, err: 'Belum ada bidikan kontrol untuk diratakan' }));
+  L('lines', () => C.levelLines(P, m.lev.ok ? Object.fromEntries(Object.entries(m.lev.pts).map(([k, p]) => [k, p.z])) : null)); L('lev', () => (C.levelUse(P).length ? C.levelAdjust(P) : { ok: false, err: 'Belum ada data waterpass' })); L('levSt', () => (m.lev.ok ? C.pointStatus(P, m.lev).sort(byName) : []));
+  L('cmp', () => compare(P, m)); L('res', () => C.resections(P, coords(P, m), m.red)); L('stab', () => (m.ls.ok ? C.stability(P, { red: m.red }) : { list: [], enough: false }));
+  L('fin', () => finals(P, m)); L('det', () => { const R = P.set.final === 'trav' ? null : m.ls.ok ? m.ls : null, d = Object.keys(m.fin.C).length ? C.details(P, m.fin.C, R, m.red) : { pts: [], fail: [] }; if (m.fin.Z) d.pts.push(...C.levelDetails(P, m.fin.Z).map(p => ({ ...p, code: p.note, from: '', lev: true, e: null, n: null, ids: [], sxy: null, sz: null }))); return d; });
+  L('conf', () => (Object.keys(m.fin.C).length ? C.conflicts(P, m.fin.C) : [])); L('snoop', () => (m.ls.ok ? N.snoop(m.ls.B.net, { crit: +P.set.crit || 3.29, max: 8, alpha: (+P.set.alpha || 5) / 100, group: o => o.id }) : { list: [] })); L('robust', () => (m.ls.ok && m.ls.dof > 0 ? N.robustWeights(m.ls.B.net) : null));
+  L('zcmp', () => heightCompare(P, m)); L('verdict', () => verdict(P, m)); return m;
+}
+const coll = new Intl.Collator('id', { numeric: true }), byName = (a, b) => coll.compare(a.name, b.name); export { byName, coll };
+export function travOpt(P, red) {
+  const T = P.trav, a = T.route ? null : C.autoRoute(P, red); return { route: T.route ? C.parseRoute(T.route) : a.route, bs: T.route || T.bs ? T.bs : a.bs, fs: T.route || T.fs ? T.fs : a.fs, ang: T.ang || 'rata', rule: T.rule || 'bowditch', zrule: T.zrule || 'jarak', auto: !T.route, red };
+}
+const trav = (P, red) => { if (!red.length) return { ok: false, err: 'Belum ada bidikan kontrol untuk diratakan' }; const o = travOpt(P, red); return { ...C.traverse(P, o), opt: o }; };
+const coords = (P, m) => { const o = {}; if (m.ls.ok) for (const [k, p] of Object.entries(m.ls.pts)) o[k] = { e: p.e, n: p.n, z: p.z }; else for (const p of P.points) if (C.hasXY(p)) o[p.name] = { e: +p.e, n: +p.n, z: C.hasZ(p) ? +p.z : null }; return o; };
+export const METH = [['bowditch', 'rata', 'Bowditch — koreksi sudut rata'], ['bowditch', 'bobot', 'Bowditch — koreksi sudut berbobot'], ['bowditch', 'tanpa', 'Bowditch — tanpa koreksi sudut'], ['transit', 'rata', 'Transit']];
+function compare(P, m) {
+  const t = m.trav; if (!t.ok) return null; const M = METH.map(([rule, ang, name]) => ({ name, rule, ang, r: C.traverse(P, { ...t.opt, rule, ang }) })).filter(x => x.r.ok), ref = m.ls.ok ? m.ls.pts : null, names = Object.keys(t.pts).filter(k => { const p = C.ptOf(P, k); return !(p && !p.off && String(p.ctl).includes('XY')); });
+  return { M, names, ref };
+}
+function finals(P, m) {   // koordinat akhir menurut metode terpilih; tinggi waterpass didahulukan bila ada
+  const O = {}, Z = m.lev.ok ? Object.fromEntries(Object.entries(m.lev.pts).filter(([, p]) => !p.noZ).map(([k, p]) => [k, p.z])) : null, use = P.set.final === 'trav' && m.trav.ok ? 'trav' : m.ls.ok ? 'ls' : m.trav.ok ? 'trav' : '';
+  if (use === 'ls') for (const s of m.st) O[s.name] = { e: s.e, n: s.n, z: m.ls.B.net.pts[s.name]?.noZ ? null : s.z, src: 'Least square', st: s }; else if (use === 'trav') for (const [k, p] of Object.entries(m.trav.pts)) O[k] = { ...p, src: METH.find(q => q[0] === m.trav.rule && q[1] === m.trav.opt.ang)?.[2] || 'Bowditch' };
+  for (const p of P.points) if (!O[p.name] && C.hasXY(p) && p.ctl) O[p.name] = { e: +p.e, n: +p.n, z: C.hasZ(p) ? +p.z : null, src: 'Titik ikat' };
+  if (Z && P.set.zsrc !== 'gabung') for (const k in Z) if (O[k]) { O[k].z0 = O[k].z; O[k].z = Z[k]; O[k].zl = true; } return { C: O, Z, use };
+}
+function heightCompare(P, m) {   // tinggi trigonometris (tanpa waterpass) vs waterpass
+  if (!m.lev.ok || !m.red.length) return []; const R = C.adjust(P, { red: m.red, level: false }); if (!R.ok) return []; const out = []; for (const [k, p] of Object.entries(R.pts)) { const q = m.lev.pts[k]; if (q && !R.B.net.pts[k].noZ && (p.freeZ || q.freeZ)) out.push({ name: k, trig: p.z, lev: q.z, d: p.z - q.z, s: Math.sqrt(Math.max(0, p.szz) + Math.max(0, q.szz)) }); } return out.sort(byName);
+}
+// kesimpulan: apa yang tidak memenuhi syarat
+function verdict(P, m) {
+  const L = [], add = (lv, t, v) => L.push({ lv, t, v }), t = m.trav, useT = P.set.final === 'trav' || !m.ls.ok;
+  if (t.ok) { const k = useT ? 'bad' : 'warn'; if (t.okA === false) add(k, 'Salah penutup sudut poligon melebihi toleransi'); if (t.okL === false) add(k, 'Ketelitian linier poligon di bawah syarat'); if (t.okZ === false) add(k, 'Salah penutup beda tinggi poligon melebihi toleransi'); if (!t.control) add('warn', 'Poligon terbuka lepas: tidak ada titik akhir yang diketahui, hasil tanpa kontrol'); }
+  if (m.ls.ok) { const x = m.ls.chi; if (x && !x.pass) add(m.ls.s0 > 1 ? 'bad' : 'warn', m.ls.s0 > 1 ? 'Uji chi-square tidak lulus: galat ukuran lebih besar dari ketelitian alat' : 'Chi-square di bawah batas: ketelitian alat di Pengaturan terlalu longgar (hasil tetap aman)'); if (!m.ls.dof) add('warn', 'Tidak ada ukuran lebih, uji chi-square tidak bisa dilakukan'); const b = m.st.filter(s => s.st === 'bad').length, n = m.st.filter(s => s.st === 'no').length; if (b) add('bad', '{n} titik tidak memenuhi syarat', { n: b }); if (n) add('warn', '{n} titik tanpa ukuran pemeriksa', { n }); }
+  for (const l of m.lines) { if (l.ok === false) add('bad', 'Waterpass jalur {l}: salah penutup melebihi toleransi', { l: l.line }); if (l.brk.length) add('bad', 'Waterpass jalur {l}: urutan titik terputus', { l: l.line }); if (l.bad) add('bad', 'Waterpass jalur {l}: ada bacaan yang belum lengkap', { l: l.line }); } if (m.lev.ok && m.lev.chi && !m.lev.chi.pass && m.lev.s0 > 1) add('bad', 'Uji chi-square waterpass tidak lulus');
+  if (m.conf.length) add('warn', '{n} nama titik dipakai di tempat berbeda', { n: m.conf.length }); return { list: L, ok: !L.some(x => x.lv === 'bad'), any: t.ok || m.ls.ok || m.lines.length > 0 };
+}
+// ringkas untuk bilah status & riwayat "sebelum → sesudah"
+export function brief(P, m) { const t = m.trav; return { fb: t.ok ? t.fb : null, tolA: t.ok ? t.tolA : null, okA: t.ok ? t.okA : null, lin: t.ok ? t.lin : null, ratio: t.ok ? t.ratio : null, okL: t.ok ? t.okL : null, fz: t.ok ? t.fz : null, okZ: t.ok ? t.okZ : null, s0: m.ls.ok ? m.ls.s0 : null, dof: m.ls.ok ? m.ls.dof : null, chi: m.ls.ok && m.ls.chi ? m.ls.chi.pass : null }; }

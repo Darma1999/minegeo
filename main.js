@@ -8,6 +8,7 @@ const fs = require('fs');
 const lic = require('./lisensi');
 const updater = require('./updater/updater');
 const photogram = require('./photogram/photogram');
+const survey = require('./survey/surveywin');
 
 let win = null;
 let licWin = null;
@@ -56,8 +57,9 @@ function createWindow() {
         detail: photogram.tx('Tunggu bila sedang menghitung data besar. Tutup paksa: perubahan yang belum disimpan hilang.', 'Wait if a large calculation is running. Force close: unsaved changes are lost.')
       });
       if (r.response !== 1 || closeAck || !win || win.isDestroyed()) return;
+      if (await survey.beforeQuit(win) === 'cancel') return;
       if (await photogram.beforeQuit(win) === 'cancel') return;
-      photogram.closeWindow(); if (overlayWin && !overlayWin.isDestroyed()) overlayWin.destroy();
+      survey.close(); photogram.closeWindow(); if (overlayWin && !overlayWin.isDestroyed()) overlayWin.destroy();
       forceClose = true; win.destroy();
     }, 8000);
   });
@@ -73,7 +75,7 @@ function createWindow() {
     });
     if (w0.isDestroyed()) return;
     if (r.response === 0) w0.webContents.reload();
-    else { if (await photogram.beforeQuit(w0) === 'cancel') return; photogram.closeWindow(); if (overlayWin && !overlayWin.isDestroyed()) overlayWin.destroy(); forceClose = true; w0.close(); }
+    else { if (await survey.beforeQuit(w0) === 'cancel') return; if (await photogram.beforeQuit(w0) === 'cancel') return; survey.close(); photogram.closeWindow(); if (overlayWin && !overlayWin.isDestroyed()) overlayWin.destroy(); forceClose = true; w0.close(); }
   });
 
   win.webContents.setWindowOpenHandler(({ url }) => {
@@ -134,6 +136,7 @@ function mulaiAplikasi() {
   updater.init({ quit: quitForUpdate });
   if (updater.selftestActive) { updater.runSelftest(); return; }
   photogram.init({ getMain: () => win, fileHold, netRequest: updater.netRequest, psEnv: updater.psEnv });
+  survey.init({ getMain: () => win, tx: photogram.tx });
   const s = lic.statusLokal();
   if (!s.ok) { bukaJendelaLisensi(s.pesan); return; }
   createWindow();
@@ -584,8 +587,9 @@ ipcMain.on('overlay:point', (_e, p) => { if (overlayWin && !overlayWin.isDestroy
 ipcMain.on('app:close-ack', () => { closeAck = true; });
 ipcMain.on('app:force-close', async () => {
   // pengolahan foto udara (ODM) masih berjalan? tanya: biarkan di latar belakang / hentikan / batal
+  if (await survey.beforeQuit(win) === 'cancel') return;
   if (await photogram.beforeQuit(win) === 'cancel') return;
-  photogram.closeWindow();
+  survey.close(); photogram.closeWindow();
   if (overlayWin && !overlayWin.isDestroyed()) overlayWin.destroy();
   forceClose = true;
   if (win) win.close();

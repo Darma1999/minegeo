@@ -2967,6 +2967,8 @@ sec('69. ODM: GCP koordinat perkiraan, perkiraan dari penanda, lokasi pemotretan
   checkTrue('5.000 foto dikelompokkan di bawah 1 detik', nb === 1 && dt < 1000);
 }
 
+await (await import('./survey-tests.mjs')).default({ sec, check, checkTrue });
+
 const pass = R.filter(r => r.ok).length;
 const fmtN = (v) => typeof v === 'number' ? (Math.abs(v) >= 1e6 ? v.toFixed(3) : +v.toPrecision(12)).toString() : String(v);
 let md = `# Laporan uji akurasi MineGeo\n\nTanggal: ${new Date().toISOString().slice(0, 10)} • ${pass}/${R.length} uji lulus\n\n`;

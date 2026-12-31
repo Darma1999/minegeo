@@ -31,6 +31,7 @@ import * as LE from './layoutedit.js';
 import * as LT from './layout.js';
 import * as UPD from './updateui.js';
 import * as ODMI from './odmimport.js';
+import * as SVI from './svimport.js';
 import * as UIC from './uicustom.js';
 import * as RUI from './roadui.js';
 
@@ -292,6 +293,18 @@ const MENUS = [
     { h: 'Ukur & periksa' },
     { label: 'Identifikasi titik / objek', cmd: 'tool-identify' }, { label: 'Ukur jarak, azimuth & kemiringan', cmd: 'tool-measure' }, { label: 'Penampang (section)', cmd: 'tool-section' }, { label: 'Penampang dari garis / string di peta', cmd: 'section-pick' }, { label: 'Penampang dari garis terpilih (banyak, berurutan)…', cmd: 'xsec' },
     { label: 'Pergi ke koordinat…', cmd: 'goto', key: 'Ctrl+Shift+G' }] },
+  { label: 'Survey', items: [
+    { h: 'Poligon & titik kontrol' },
+    { label: 'Data mentah lapangan: impor, periksa & sunting (jendela terpisah)…', cmd: 'survey' },
+    { label: 'Perataan poligon — Bowditch, Bowditch berbobot, Transit…', cmd: 'survey-poligon' },
+    { label: 'Least square 3D, resection & underground (X Y Z) + uji chi-square…', cmd: 'survey-ls' },
+    { h: 'Waterpass' },
+    { label: 'Perataan waterpass (sipat datar)…', cmd: 'survey-level' },
+    { h: 'Rencana & laporan' },
+    { label: 'Simulasi ketelitian sebelum mengukur / tembusan (breakthrough)…', cmd: 'survey-sim' },
+    { label: 'Laporan survey: circular error, status titik, PDF / Excel…', cmd: 'survey-report' },
+    { h: 'Formulir Excel untuk lapangan' },
+    { label: 'Buat templat Excel waterpass…', cmd: 'survey-tpl-level' }, { label: 'Buat templat Excel poligon (sudut & jarak)…', cmd: 'survey-tpl-trav' }] },
   { label: 'GIS & Citra', items: [
     { h: 'Foto & citra' },
     { label: 'Foto udara — overlay desain di foto drone (jendela terpisah)', cmd: 'photo' },
@@ -536,6 +549,8 @@ async function run(cmd) {
     case 'hide': return A.hideSel(); case 'unhide': return A.unhideAll(); case 'isolate': return A.isolateSel();
     case 'bnd': return A.autoBoundary();
     case 'photo': if (!api) { toast('Jendela foto udara hanya di aplikasi desktop', 'warn'); return; } await api.overlay.open(); return;
+    case 'survey': case 'survey-poligon': case 'survey-ls': case 'survey-level': case 'survey-sim': case 'survey-report': return SVI.openSurvey(cmd);
+    case 'survey-tpl-level': case 'survey-tpl-trav': return SVI.saveTemplate(cmd === 'survey-tpl-level' ? 'level' : 'trav');
     case 'odm': if (!api?.pg) { toast('Pengolah foto udara hanya di aplikasi desktop', 'warn'); return; } await api.pg.open(); return;
     case 'fit': return V.fit();
     case 'v-plan': return V.setView('plan'); case 'v-n': return V.setView('n'); case 'v-e': return V.setView('e');
@@ -1701,6 +1716,8 @@ const CMDS = [
   [['RASTER', 'IMGEDIT', 'EDITCITRA'], 'imgedit', 'Edit citra / raster: potong (kotak / poligon / tampilan), warna, transparansi, resolusi, gabung (mosaik), ekspor GeoTIFF / PNG / JPEG + world file'],
   [['FOTO', 'PHOTO', 'FU', 'OBLIQUE'], 'photo', 'Jendela foto udara: overlay desain di foto drone sudut bebas'],
   [['ODM', 'FOTOUDARA'], 'odm', 'Pengolah foto udara (ODM): ortofoto, DSM & DTM dari foto drone'],
+  [['SURVEY', 'POLIGON', 'TRAVERSE'], 'survey', 'Survey: perataan poligon, resection, waterpass & laporan ketelitian'],
+  [['WATERPASS', 'LEVELING'], 'survey-level', 'Perataan waterpass (sipat datar)'],
   [['GEOREF', 'GR'], 'georef', 'Georeferensi citra dengan 2 titik'],
   [['SAT', 'SATELIT', 'BASEMAP'], 'sat', 'Citra satelit online'],
   [['CRS', 'UTM'], 'crs', 'Zona UTM proyek'],
@@ -2274,6 +2291,7 @@ function init() {
     api.onCloseRequest(requestClose);
     UPD.initUpdates({ confirmSave: () => A.confirmDiscard() });
     ODMI.initOdmImport();
+    SVI.initSurveyImport();
     api.onOpenProject((p) => A.openProject(p));
     api.startupFile().then(p => { if (p) A.openProject(p); }).catch(() => { });
   } else window.addEventListener('beforeunload', (e) => { if (S.dirty) { e.preventDefault(); e.returnValue = ''; } });

@@ -7,7 +7,7 @@ export const DEF = {
   angFmt: 'dms', sfMode: 'none', sf: 1, zone: 0, south: true, k: 0.13, curv: true,
   sHz: 5, sV: 5, sD: 2, ppm: 2, ci: 1.5, ct: 1.5, sh: 1.5,                                    // ″ ″ mm ppm mm mm mm
   tol: { ang: 10, lin: 5000, h: 25, face: 20, dist: 5, conflict: 0.5 },                      // ″√n · 1:X · mm√km · ″ · mm · m
-  lim: { xy: 30, z: 30 }, alpha: 5, crit: 3.29, patK: '', patS: '',
+  final: 'ls', zsrc: 'level', lim: { xy: 30, z: 30 }, alpha: 5, crit: 3.29, patK: '', patS: '',
   lev: { mode: 'jarak', sKm: 2.5, sSlag: 1, cls: 'LC', kTol: 12, bt: 2, bal: 5, max: 60, dbl: 2, coll: 0, curv: false, scoped: 'TP*,CP*,TB*' }
 };
 export function newProject(name = '') { return { app: 'MineGeo Survey', v: 1, name, date: new Date().toISOString().slice(0, 10), surveyor: '', company: '', location: '', set: JSON.parse(JSON.stringify(DEF)), sources: [], points: [], setups: [], obs: [], azs: [], level: { slags: [] }, trav: { route: '', bs: '', fs: '' }, note: '', over: '', hist: [], nid: 1 }; }
