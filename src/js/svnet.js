@@ -37,31 +37,44 @@ export function circleProb(R, a, b) {
   for (let i = 0; i <= n; i++) { const t = i * h, x = R * Math.sin(t), y = R * Math.cos(t); const f = Math.exp(-0.5 * (x / a) ** 2) * (b > 0 ? erf(y / (b * Math.SQRT2)) : (y > 0 ? 1 : 0)) * y; s += f * (i === 0 || i === n ? 1 : i % 2 ? 4 : 2); }
   return Math.min(1, 2 * s * h / 3 / (a * Math.sqrt(2 * Math.PI)));
 }
-export function circularError(a, b, p) { if (!(a > 0)) return 0; let lo = 0, hi = a * 8; for (let i = 0; i < 60; i++) { const m = (lo + hi) / 2; if (circleProb(m, a, b) < p) lo = m; else hi = m; } return (lo + hi) / 2; }
+const ZN = new Map(), zn = (p) => { if (!ZN.has(p)) ZN.set(p, normInv((1 + p) / 2)); return ZN.get(p); };
+// jari-jari dengan peluang p: selalu di antara kasus satu arah (b = 0) dan lingkaran (b = a), dicari dengan garis potong
+export function circularError(a, b, p) {
+  if (!(a > 0)) return 0; const r = Math.max(0, Math.min(1, b / a)); let x0 = zn(p) - 1e-9, x1 = Math.sqrt(-2 * Math.log(1 - p)) + 1e-9; if (r < 1e-9) return zn(p) * a;
+  let f0 = circleProb(x0, 1, r) - p, f1 = circleProb(x1, 1, r) - p, x = x1, sd = 0;
+  for (let i = 0; i < 60 && x1 - x0 > 1e-10 && f0 !== f1; i++) { x = (x0 * f1 - x1 * f0) / (f1 - f0); if (!(x > x0 && x < x1)) x = (x0 + x1) / 2; const f = circleProb(x, 1, r) - p; if (Math.abs(f) < 1e-11) break; if (f < 0) { x0 = x; f0 = f; if (sd === -1) f1 /= 2; sd = -1; } else { x1 = x; f1 = f; if (sd === 1) f0 /= 2; sd = 1; } }
+  return x * a;
+}
 export const LE90 = 1.6448536269514722, LE95 = 1.959963984540054, K95 = 2.4477468306808166;     // K95: pengali elips 95 % (√χ²₀,₉₅;₂)
 
 // ---------- aljabar ----------
-// pecahkan matriks simetris positif (Cholesky, dinormalkan diagonal). Hasil { inv } atau { bad: indeks tak tertentu }
-export function invSPD(N, n) {
-  const s = new Float64Array(n); for (let i = 0; i < n; i++) { const d = N[i * n + i]; if (!(d > 0)) return { bad: i }; s[i] = 1 / Math.sqrt(d); }
-  const L = new Float64Array(n * n);
-  for (let i = 0; i < n; i++) for (let j = 0; j <= i; j++) {
-    let v = N[i * n + j] * s[i] * s[j]; const a = i * n, b = j * n; for (let k = 0; k < j; k++) v -= L[a + k] * L[b + k];
-    if (i === j) { if (!(v > 1e-11)) return { bad: i }; L[a + i] = Math.sqrt(v); } else L[a + j] = v / L[b + j];
+// Jaringan ukur hampir kosong (titik hanya terhubung ke tetangganya): urutan RCM merapatkan isinya ke diagonal, lalu Cholesky
+// hanya mengerjakan bagian yang berisi. adj[i] = tetangga parameter i.
+export function rcm(adj, n) {
+  const deg = adj.map(a => a.size), seen = new Uint8Array(n), out = [], bfs = (s) => { const L = [s], lv = new Map([[s, 0]]); for (let h = 0; h < L.length; h++) for (const k of [...adj[L[h]]].sort((a, b) => deg[a] - deg[b])) if (!lv.has(k)) { lv.set(k, lv.get(L[h]) + 1); L.push(k); } return { L, d: lv.get(L[L.length - 1]) }; };
+  for (let i = 0; i < n; i++) if (!seen[i]) { let r = bfs(i), e = r.L[r.L.length - 1]; for (let t = 0; t < 4; t++) { const q = bfs(e); if (q.d <= r.d && t) break; r = q; e = q.L[q.L.length - 1]; } for (const k of r.L) { seen[k] = 1; out.push(k); } }
+  return out.reverse();
+}
+// N = L Lᵀ (dinormalkan diagonal, urutan pm). Hasil { solve(b) } atau { bad: indeks tak tertentu }
+export function factor(N, n, pm) {
+  const s = new Float64Array(n), f = new Int32Array(n), L = new Float64Array(n * n); for (let i = 0; i < n; i++) { const d = N[i * n + i]; if (!(d > 0)) return { bad: i }; s[i] = 1 / Math.sqrt(d); }
+  for (let i = 0; i < n; i++) {
+    const pi = pm[i], ri = pi * n, a = i * n; let c = 0; while (c < i && N[ri + pm[c]] === 0) c++; f[i] = c;
+    for (let j = c; j <= i; j++) { const pj = pm[j], b = j * n; let v = N[ri + pj] * s[pi] * s[pj]; for (let k = c > f[j] ? c : f[j]; k < j; k++) v -= L[a + k] * L[b + k]; if (i === j) { if (!(v > 1e-11)) return { bad: pi }; L[a + i] = Math.sqrt(v); } else L[a + j] = v / L[b + j]; }
   }
-  // L⁻¹ lalu N⁻¹ = L⁻ᵀ L⁻¹
-  const M = new Float64Array(n * n);
-  for (let j = 0; j < n; j++) { M[j * n + j] = 1 / L[j * n + j]; for (let i = j + 1; i < n; i++) { let v = 0; const a = i * n; for (let k = j; k < i; k++) v -= L[a + k] * M[k * n + j]; M[a + j] = v / L[a + i]; } }
-  const inv = new Float64Array(n * n);
-  for (let k = 0; k < n; k++) { const r = k * n; for (let i = 0; i <= k; i++) { const m = M[r + i]; if (!m) continue; const a = i * n; for (let j = 0; j <= i; j++) inv[a + j] += m * M[r + j]; } }
-  for (let i = 0; i < n; i++) for (let j = 0; j <= i; j++) { const v = inv[i * n + j] * s[i] * s[j]; inv[i * n + j] = v; inv[j * n + i] = v; }
-  return { inv };
+  const y = new Float64Array(n), run = (z) => {   // z = baris pertama yang berisi
+    for (let i = z; i < n; i++) { const a = i * n; let v = y[i]; for (let k = f[i] > z ? f[i] : z; k < i; k++) v -= L[a + k] * y[k]; y[i] = v / L[a + i]; }
+    for (let i = n - 1; i >= 0; i--) { const a = i * n, v = y[i] / L[a + i]; y[i] = v; if (v) for (let k = f[i]; k < i; k++) y[k] -= L[a + k] * v; }
+  };
+  const back = () => { const x = new Float64Array(n); for (let i = 0; i < n; i++) x[pm[i]] = y[i] * s[pm[i]]; return x; }, at = new Int32Array(n); for (let i = 0; i < n; i++) at[pm[i]] = i;
+  return { solve(b) { for (let i = 0; i < n; i++) y[i] = b[pm[i]] * s[pm[i]]; run(0); return back(); }, col(p) { y.fill(0); y[at[p]] = s[p]; run(at[p]); return back(); } };   // col = kolom ke-p dari N⁻¹
 }
 
 /* ---------- perataan ----------
    net = { pts: { nama: { e, n, z, fixXY, fixZ, noXY, noZ } }, obs: [...], sf: (e, h) => skala, k: koefisien refraksi, curv: bool }
    obs: { t, from, to, set, val, s, hi, ht }  t = dir | sd | hd | zen | dh | az | e | n | z   (sudut radian, jarak m; s = simpangan baku satuan sama)
-   opt = { free, sim, maxIter, alpha, ref } — free: jaringan bebas (batasan dalam); sim: hanya ketelitian (nilai ukur = nilai hitung) */
+   opt = { free, sim, maxIter, alpha, only } — free: jaringan bebas (batasan dalam); sim: hanya ketelitian (nilai ukur = nilai hitung);
+   only: [nama] = kovarians titik itu saja; []: tanpa kovarians (cepat, tanpa redundansi) */
 export function solveNet(net, opt = {}) {
   const pts = {}, names = Object.keys(net.pts), U = [], ix = {}, sets = {}, kr = net.curv === false ? 0 : (1 - (net.k ?? 0.13)) / (2 * R_BUMI);
   for (const nm of names) { const p = net.pts[nm]; pts[nm] = { e: +p.e || 0, n: +p.n || 0, z: +p.z || 0 }; }
@@ -110,38 +123,39 @@ export function solveNet(net, opt = {}) {
     if (zn.length) { const q = 1 / Math.sqrt(zn.length); cols.push(zn.map(k => [ix[k].z, q])); }
     G = cols; ng = cols.length;
   }
-  let N, rhs, Q, iter = 0, last = Infinity, conv = false;
+  let N, rhs, Q, F, pm, iter = 0, last = Infinity, conv = false;
   const maxIt = opt.sim ? 1 : opt.maxIter || 25;
   const W = opt.weights || null;     // pengali bobot (perataan robust)
   const build = () => {
     N = new Float64Array(u * u); rhs = new Float64Array(u);
     for (let i = 0; i < m; i++) { const o = obs[i], q = eq(o); let l = opt.sim ? 0 : o.val - q.c; if (q.ang) l = wrap1(l); o._l = l; o._A = q.A; o._c = q.c; const p = (W ? W[i] : 1) / (o.s * o.s); for (const [a, va] of q.A) { rhs[a] += p * va * l; for (const [b, vb] of q.A) N[a * u + b] += p * va * vb; } }
   };
-  let N0 = null;
+  let cw = 1;
   for (; iter < maxIt; iter++) {
     build();
-    let c = 1;
-    if (ng) { let tr = 0; for (let i = 0; i < u; i++) if (U[i][1] !== 'o') tr = Math.max(tr, N[i * u + i]); c = tr; N0 = N.slice(); for (const g of G) for (const [a, va] of g) for (const [b, vb] of g) N[a * u + b] += c * va * vb; }
-    const r = invSPD(N, u);
-    if (r.bad !== undefined) { const [nm, ax] = U[r.bad]; return { ok: false, err: ax === 'o' ? 'Orientasi alat di {t} tidak bisa ditentukan' : ax === 'z' ? 'Tinggi titik {t} tidak bisa ditentukan dari ukuran yang ada' : 'Posisi titik {t} tidak bisa ditentukan dari ukuran yang ada', vars: { t: ax === 'o' ? (obs.find(o => o.set === nm) || {}).from || nm : nm }, pt: nm }; }
-    Q = r.inv; let mx = 0;
-    for (let i = 0; i < u; i++) { let d = 0; for (let j = 0; j < u; j++) d += Q[i * u + j] * rhs[j]; if (opt.sim) d = 0; const [nm, ax] = U[i]; if (ax === 'o') sets[nm].o += d; else { pts[nm][ax] += d; mx = Math.max(mx, Math.abs(d)); } if (!isFinite(d)) return { ok: false, err: 'Perataan tidak konvergen — periksa koordinat awal dan ukuran yang sangat menyimpang' }; }
+    if (!pm) { if (ng) pm = Array.from({ length: u }, (_, i) => i); else { const adj = Array.from({ length: u }, () => new Set()); for (const o of obs) for (const [a] of o._A) for (const [b] of o._A) if (a !== b) adj[a].add(b); pm = rcm(adj, u); } }
+    if (ng) { let tr = 0; for (let i = 0; i < u; i++) if (U[i][1] !== 'o') tr = Math.max(tr, N[i * u + i]); cw = tr; for (const g of G) for (const [a, va] of g) for (const [b, vb] of g) N[a * u + b] += cw * va * vb; }
+    F = factor(N, u, pm);
+    if (F.bad !== undefined) { const [nm, ax] = U[F.bad]; return { ok: false, err: ax === 'o' ? 'Orientasi alat di {t} tidak bisa ditentukan' : ax === 'z' ? 'Tinggi titik {t} tidak bisa ditentukan dari ukuran yang ada' : 'Posisi titik {t} tidak bisa ditentukan dari ukuran yang ada', vars: { t: ax === 'o' ? (obs.find(o => o.set === nm) || {}).from || nm : nm }, pt: nm }; }
+    const D = opt.sim ? new Float64Array(u) : F.solve(rhs); let mx = 0;
+    for (let i = 0; i < u; i++) { const d = D[i], [nm, ax] = U[i]; if (ax === 'o') sets[nm].o += d; else { pts[nm][ax] += d; mx = Math.max(mx, Math.abs(d)); } if (!isFinite(d)) return { ok: false, err: 'Perataan tidak konvergen — periksa koordinat awal dan ukuran yang sangat menyimpang' }; }
     if (opt.sim || mx < 1e-7) { conv = true; iter++; break; }
     if (iter > 8 && mx > last * 5) return { ok: false, err: 'Perataan tidak konvergen — periksa koordinat awal dan ukuran yang sangat menyimpang' };
     last = mx;
   }
   if (!conv && last > 1e-4) return { ok: false, err: 'Perataan tidak konvergen — periksa koordinat awal dan ukuran yang sangat menyimpang' };
-  build();
-  if (ng) {   // kovarians jaringan bebas: Q = M N M, M = (N + BBᵀ)⁻¹
-    const T = new Float64Array(u * u), Z = new Float64Array(u * u), N1 = N;
-    for (let i = 0; i < u; i++) for (let k = 0; k < u; k++) { const v = N1[k * u + i]; if (v) for (let j = 0; j < u; j++) T[j * u + i] += Q[j * u + k] * v; }
-    for (let i = 0; i < u; i++) for (let k = 0; k < u; k++) { const v = T[i * u + k]; if (v) for (let j = 0; j < u; j++) Z[i * u + j] += v * Q[k * u + j]; }
-    Q = Z;
+  const only = opt.only ? new Set(opt.only) : null; Q = only && !only.size ? null : new Float64Array(u * u);
+  if (Q) {
+    const need = (i) => !only || (U[i][1] !== 'o' && only.has(U[i][0])); for (let i = 0; i < u; i++) if (need(i)) Q.set(F.col(i), i * u);
+    if (ng) for (const g of G) {   // kovarians jaringan bebas: Q = M − c·(M g)(M g)ᵀ, M = (N + c·G Gᵀ)⁻¹
+      const b = new Float64Array(u); for (const [a, va] of g) b[a] = va; const h = F.solve(b); for (let i = 0; i < u; i++) if (need(i) && h[i]) { const c = cw * h[i], r = i * u; for (let j = 0; j < u; j++) Q[r + j] -= c * h[j]; }
+    }
   }
+  build();
   let vtpv = 0; const out = [];
   for (let i = 0; i < m; i++) {
     const o = obs[i], v = opt.sim ? 0 : -o._l, p = 1 / (o.s * o.s); let q = 0;
-    for (const [a, va] of o._A) for (const [b, vb] of o._A) q += va * vb * Q[a * u + b];
+    if (!only) for (const [a, va] of o._A) for (const [b, vb] of o._A) q += va * vb * Q[a * u + b];
     const r = Math.max(0, Math.min(1, 1 - q * p)); vtpv += v * v * p;
     out.push({ o, t: o.t, from: o.from, to: o.to, set: o.set, id: o.id, val: opt.sim ? o._c : o.val, adj: o._c, v, s: o.s, sa: Math.sqrt(Math.max(0, q)), r, w: r > 1e-6 ? v / (o.s * Math.sqrt(r)) : 0, mdb: r > 1e-6 ? 4.132 * o.s / Math.sqrt(r) : Infinity });
   }
@@ -151,10 +165,10 @@ export function solveNet(net, opt = {}) {
   if (chi) { chi.pass = chi.x >= chi.lo && chi.x <= chi.hi; chi.fLo = Math.sqrt(chi.lo / dof); chi.fHi = Math.sqrt(chi.hi / dof); }
   // pengali kovarians: bila uji χ² gagal di sisi atas, ketelitian diperbesar dengan s0 (tidak pernah diperkecil)
   const ks = chi && chi.x > chi.hi ? s0 : 1;
-  const cov = (a, i, b, j) => { const p = ix[a] && ix[a][i], q = ix[b] && ix[b][j]; return p >= 0 && q >= 0 ? Q[p * u + q] * ks * ks : 0; };
+  const cov = (a, i, b, j) => { const p = ix[a] && ix[a][i], q = ix[b] && ix[b][j]; return Q && p >= 0 && q >= 0 ? Q[p * u + q] * ks * ks : 0; };
   const res = {};
   for (const nm of names) { const p = net.pts[nm], q = ix[nm]; if (!usedXY.has(nm) && !usedZ.has(nm)) continue; res[nm] = { ...pts[nm], hasXY: q.e >= 0 || (!!p.fixXY && !p.noXY), hasZ: q.z >= 0 || (!!p.fixZ && !p.noZ), freeXY: q.e >= 0, freeZ: q.z >= 0, see: cov(nm, 'e', nm, 'e'), snn: cov(nm, 'n', nm, 'n'), sen: cov(nm, 'e', nm, 'n'), szz: cov(nm, 'z', nm, 'z') }; }
-  const ori = {}; for (const k in sets) ori[k] = { o: wrap2(sets[k].o), s: Math.sqrt(Math.max(0, Q[sets[k].i * u + sets[k].i])) * ks };
+  const ori = {}; for (const k in sets) ori[k] = { o: wrap2(sets[k].o), s: only ? null : Math.sqrt(Math.max(0, Q[sets[k].i * u + sets[k].i])) * ks };
   return { ok: true, iter, dof, m, u: u - ng, vtpv, s0, chi, ks, pts: res, obs: out, ori, cov, free, sim: !!opt.sim };
 }
 
@@ -168,12 +182,13 @@ export function relative(R, a, b, az) {
 }
 
 // perataan robust (bobot Huber/Danish berulang): bobot kecil = ukuran yang dicurigai. Hanya petunjuk, tidak mengubah hasil akhir
+// redundansi diambil dari perataan awal; tiap ulangan mulai dari koordinat ulangan sebelumnya
 export function robustWeights(net, opt = {}) {
-  let W = null, R = null;
+  let W = null, R = opt.base || solveNet(net, opt); if (!R.ok) return null; const red = R.obs.map(o => o.r); let cur = net;
   for (let it = 0; it < 15; it++) {
-    R = solveNet(net, { ...opt, weights: W || undefined }); if (!R.ok) return null;
-    const med = R.obs.filter(o => o.r > 0.01).map(o => Math.abs(o.v) / (o.s * Math.sqrt(Math.max(o.r, 0.05)))).sort((a, b) => a - b), sc = Math.max(1, (med[Math.floor(med.length / 2)] || 0) / 0.6745);
-    let ch = 0; const N = R.obs.map((o, i) => { const x = o.r > 0.01 ? Math.abs(o.v) / (o.s * Math.sqrt(Math.max(o.r, 0.05))) / sc : 0; const w = x <= 2 ? 1 : it < 3 ? 2 / x : Math.max(1e-6, Math.exp(-((x - 2) ** 1.4) * 0.35)); ch = Math.max(ch, Math.abs(w - (W ? W[i] : 1))); return w; });
+    if (it) { cur = { ...net, pts: Object.fromEntries(Object.entries(net.pts).map(([k, p]) => [k, R.pts[k] ? { ...p, e: R.pts[k].e, n: R.pts[k].n, z: R.pts[k].z } : p])) }; R = solveNet(cur, { ...opt, weights: W, only: [] }); if (!R.ok) return null; }
+    const std = (o, i) => (red[i] > 0.01 ? Math.abs(o.v) / (o.s * Math.sqrt(Math.max(red[i], 0.05))) : null), med = R.obs.map(std).filter(x => x != null).sort((a, b) => a - b), sc = Math.max(1, (med[Math.floor(med.length / 2)] || 0) / 0.6745);
+    let ch = 0; const N = R.obs.map((o, i) => { const x = (std(o, i) || 0) / sc, w = x <= 2 ? 1 : it < 3 ? 2 / x : Math.max(1e-6, Math.exp(-((x - 2) ** 1.4) * 0.35)); ch = Math.max(ch, Math.abs(w - (W ? W[i] : 1))); return w; });
     W = N; if (ch < 0.01) break;
   }
   return R.obs.map((o, i) => ({ id: o.id, t: o.t, from: o.from, to: o.to, w: W[i], v: o.v }));
@@ -181,7 +196,7 @@ export function robustWeights(net, opt = {}) {
 
 // pencarian salah ukur (data snooping): ukuran dengan |w| terbesar di atas batas dikeluarkan satu per satu lalu dihitung ulang
 export function snoop(net, opt = {}) {
-  const crit = opt.crit || 3.29, out = [], group = opt.group || ((o) => o); let N = { ...net, obs: net.obs.slice() }, R = solveNet(N, opt); const first = R;
+  const crit = opt.crit || 3.29, out = [], group = opt.group || ((o) => o); let N = { ...net, obs: net.obs.slice() }, R = opt.base || solveNet(N, opt); const first = R;
   for (let k = 0; k < (opt.max || 10) && R.ok && R.dof > 0; k++) {
     let best = null; for (const o of R.obs) if (o.r > 0.02 && Math.abs(o.w) > crit && (!best || Math.abs(o.w) > Math.abs(best.w))) best = o;
     if (!best) break;

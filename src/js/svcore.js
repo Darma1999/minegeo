@@ -229,11 +229,11 @@ export function datumCheck(P, B) {
 }
 export function adjust(P, o = {}) {
   const B = buildNet(P, o), bad = o.free ? null : datumCheck(P, B), empty = !B.red.length && !levelUse(P).length; if (!empty && bad) return { ok: false, err: bad, B }; if (!B.net.obs.length) return { ok: false, err: empty ? 'Belum ada bidikan kontrol untuk diratakan' : 'Belum ada titik dengan tinggi tetap', B };
-  const R = N.solveNet(B.net, { free: o.free, alpha: (+P.set.alpha || 5) / 100 }); return { ...R, B };
+  const R = N.solveNet(B.net, { free: o.free, only: o.only, alpha: (+P.set.alpha || 5) / 100 }); return { ...R, B };
 }
 
 // ---------- status titik ----------
-export const STAT = { ok: 'Bagus', cek: 'Perlu dicek', bad: 'Tidak memenuhi', no: 'Tanpa kontrol', fix: 'Titik ikat' };
+export const STAT = { ok: 'Bagus', cek: 'Perlu dicek', bad: 'Tidak memenuhi', no: 'Tanpa kontrol', fix: 'Titik ikat (tetap)' };
 export function pointStatus(P, R) {
   const L = P.set.lim, crit = +P.set.crit || 3.29, out = [], by = {};
   for (const o of R.obs) for (const nm of [o.from, o.to]) if (nm) (by[nm] || (by[nm] = [])).push(o);
@@ -301,7 +301,7 @@ export function resections(P, C, red) {
 // tiap titik ikat dilepas bergantian; pergeserannya diuji terhadap ketelitiannya (χ², 99 %)
 export function stability(P, o = {}) {
   const Q = JSON.parse(JSON.stringify(P)), B0 = buildNet(P, o), names = Object.keys(B0.net.pts), C = names.filter(k => ctl(ptOf(P, k), 'XY')), H = names.filter(k => ctl(ptOf(P, k), 'Z')), out = [], test = (nm, ax) => {
-    const S = { ...Q, points: Q.points.map(p => (p.name === nm ? { ...p, ctl: String(p.ctl).replace(ax === 'XY' ? 'XY' : 'Z', '') } : { ...p })) }, R = adjust(S, { approx: B0.approx }); if (!R.ok || !R.pts[nm]) return null; const p = R.pts[nm], k = ptOf(P, nm);
+    const S = { ...Q, points: Q.points.map(p => (p.name === nm ? { ...p, ctl: String(p.ctl).replace(ax === 'XY' ? 'XY' : 'Z', '') } : { ...p })) }, R = adjust(S, { approx: B0.approx, red: B0.red, only: [nm] }); if (!R.ok || !R.pts[nm]) return null; const p = R.pts[nm], k = ptOf(P, nm);
     if (ax === 'Z') { if (!p.freeZ) return null; const d = p.z - k.z, s2 = p.szz + ((+k.sz || 0) / 1000) ** 2; if (!(s2 > 0)) return null; const T = d * d / s2; return { dz: d, Tz: T, movedZ: T > N.chi2inv(0.99, 1) && Math.abs(d) > 0.001 }; }
     if (!p.freeXY) return null; const de = p.e - k.e, dn = p.n - k.n, s = ((+k.sxy || 0) / 1000) ** 2, a = p.see + s, b = p.snn + s, c = p.sen, D = a * b - c * c; if (!(D > 0)) return null; const T = (b * de * de - 2 * c * de * dn + a * dn * dn) / D; return { de, dn, d: Math.hypot(de, dn), T, moved: T > N.chi2inv(0.99, 2) && Math.hypot(de, dn) > 0.001 };
   };

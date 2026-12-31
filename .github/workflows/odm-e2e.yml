@@ -34,6 +34,11 @@ on:
       - 'tests/e2e/awan-titik.mjs'
       - 'tests/e2e/odm-proses.mjs'
       - 'tests/e2e/gcp-optimasi.mjs'
+      - 'tests/e2e/survey.mjs'
+      - 'survey/**'
+      - 'src/js/survey.js'
+      - 'src/js/sv*.js'
+      - 'src/survey.html'
       - 'tests/pc_scene.py'
       - 'tests/e2e/fake-odm/**'
       - 'tests/e2e/make-photos.py'
@@ -74,6 +79,9 @@ jobs:
       - name: Uji urutan citra di jendela utama (piksel tampilan atas, 3D, drape)
         if: ${{ !cancelled() }}
         run: node tests/e2e/citra-urutan.mjs --out e2e-odm
+      - name: Uji jendela Survey (impor alat, sunting data, poligon, least square, waterpass, laporan, kirim ke peta)
+        if: ${{ !cancelled() }}
+        run: node tests/e2e/survey.mjs --out e2e-odm/survey
       - name: Log
         if: always()
         shell: pwsh
