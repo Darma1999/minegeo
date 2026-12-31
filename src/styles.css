@@ -1439,3 +1439,19 @@ td.st-al { color: #60a5fa; } td.st-na { color: #fb7185; }
 .ws-sw { width: 11px; height: 11px; border-radius: 3px; flex: none; border: 1px solid rgba(255,255,255,.25); }
 .ws-sw.big { width: 22px; height: 22px; border-radius: 5px; }
 .ws-pchint { margin-top: 5px; font-size: 10.5px; color: #64748b; line-height: 1.35; }
+
+/* pilihan proses & pilih foto sebelum diproses (v6.14.0) */
+.pg-steps { display: flex; flex-wrap: wrap; gap: 6px 14px; align-items: center; }
+.pg-quick { display: flex; flex-wrap: wrap; gap: 6px; flex-basis: 100%; }
+.pg-pnote { color: var(--muted); margin: 4px 0; }
+.pg-ram { margin: 8px 0 3px; }
+.modal.wide:has(.pg-procdlg) { width: min(720px, calc(100vw - 24px)); }
+.pg-procdlg .pg-form { grid-template-columns: 190px minmax(0, 1fr); }
+.np-tools { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin: 10px 0 4px; }
+.np-grid { max-height: 300px; overflow: auto; border: 1px solid var(--border); border-radius: 8px; }
+.np-grid .ws-tile { content-visibility: auto; contain-intrinsic-size: 98px 94px; }
+.np-grid .ws-tile.off { opacity: .5; }
+.np-ck { position: absolute; right: 3px; top: 3px; width: 18px; height: 18px; line-height: 18px; text-align: center; font-size: 11px; border-radius: 50%; color: #fff; background: #0d9488; }
+.np-grid .ws-tile.off .np-ck { background: #b91c1c; }
+#npMap { cursor: crosshair; }
+.ws-lhead .ib[data-w="undo"]:disabled, .ws-lhead .ib[data-w="redo"]:disabled { opacity: .35; }

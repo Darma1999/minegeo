@@ -38,12 +38,30 @@ export function createWorkspace(host, ctx) {
       f: { kind: 'rgb', rgb: { c: null, tol: 40 }, green: { a: 0.06 }, z: { a: null, b: null }, hag: { a: 0.5, b: null }, int: { a: null, b: null }, plane: { pts: [], a: -0.2, b: 0.2 }, thin: { how: 'vox', s: 0.1 } } }
   };
   let model = null, photoV = null, orthoV = null;
+  // riwayat urung / ulangi SEMUA suntingan proyek: foto (aktif, hapus, tambah), GCP & penanda, referensi, awan titik
+  // tiap langkah { kind, label, undo, redo }; undo / redo mengembalikan false bila gagal (langkah tetap di tempatnya)
+  W.hist = { u: [], r: [], busy: false }; W.gcpSnap = '';
+  function hist(kind, label, undo, redo) { const h = W.hist; h.u.push({ kind, label, undo, redo }); if (h.u.length > 100) h.u.shift(); h.r = []; renderHist(); }
+  async function doHist(redo) {
+    const h = W.hist, a = redo ? h.r : h.u, b = redo ? h.u : h.r;
+    if (h.busy || !a.length) return false;
+    const e = a.pop(); h.busy = true; renderHist();
+    let ok = false;
+    try { ok = (await (redo ? e.redo() : e.undo())) !== false; } catch (x) { toast(trS(String(x && x.message || x)), 'error'); }
+    h.busy = false; (ok ? b : a).push(e); renderHist();
+    if (ok) toast((redo ? tr('Diulangi') : tr('Diurungkan')) + ': ' + trS(e.label), 'ok');
+    return ok;
+  }
+  function renderHist() {
+    const h = W.hist, set = (id, L, t) => { const b = host.querySelector(id); if (b) { b.disabled = h.busy || !L.length; b.title = t + (L.length ? ': ' + trS(L[L.length - 1].label) : ''); } };
+    set('[data-w="undo"]', h.u, tr('Urung (Ctrl+Z)')); set('[data-w="redo"]', h.r, tr('Ulangi (Ctrl+Y)'));
+  }
 
   // ---------------- kerangka ----------------
   host.classList.add('ws-host');
   host.innerHTML = `<div class="ws">
     <aside class="ws-left">
-      <div class="ws-lhead"><button class="ib" data-w="list" title="Daftar proyek">☰</button><b id="wsName" data-noi18n></b><span id="wsBadge" class="pg-badge"></span></div>
+      <div class="ws-lhead"><button class="ib" data-w="list" title="Daftar proyek">☰</button><b id="wsName" data-noi18n></b><button class="ib" data-w="undo" disabled>↶</button><button class="ib" data-w="redo" disabled>↷</button><span id="wsBadge" class="pg-badge"></span></div>
       <div id="wsStatus" class="ws-sec"></div>
       <div class="ws-sec"><h3>Ruang kerja proyek</h3><div id="wsTree" class="ws-tree"></div></div>
       <div id="wsOut"></div>
@@ -80,8 +98,9 @@ export function createWorkspace(host, ctx) {
     const d = await pg.wsGet(id);
     if (!d || d.ok === false) { toast((d && d.error) || tr('Ruang kerja proyek tidak dapat dibaca'), 'error'); return; }
     W.ws = d.ws; W.files = d.files || {}; W.dirty = d.dirty; W.runs = d.runs;
-    W.pc.ops = ((d.ws.pcEdit && d.ws.pcEdit.ops) || []).map(OC.pcOpClean).filter(OC.pcOpOk); W.pc.sel = []; W.pc.undo = []; W.pc.del = W.pc.selM = null;
+    W.pc.ops = ((d.ws.pcEdit && d.ws.pcEdit.ops) || []).map(OC.pcOpClean).filter(OC.pcOpOk); W.pc.sel = []; W.pc.del = W.pc.selM = null;
     pcLoadState();
+    W.hist.u = []; W.hist.r = []; W.gcpSnap = JSON.stringify(W.ws.gcp); W.removed = d.removed || []; renderHist();
     W.photos = d.photos.map(x => ({ ...x, meta: d.ws.meta[x.name] || null }));
     W.by = new Map(W.photos.map(x => [x.name, x]));
     rateAll(); positions();
@@ -600,7 +619,7 @@ export function createWorkspace(host, ctx) {
     pcRefresh();
   }
   function pcOnSelect(sh, e) {
-    if (!W.pc.on) return;
+    if (!W.pc.on) { if (W.phSel) phOnSelect(sh, e); return; }
     if (!sh) { if (!(e && (e.shiftKey || e.ctrlKey || e.altKey || e.metaKey)) && W.pc.sel.length) { W.pc.sel = []; pcRefresh(); } return; }
     pcAdd({ m: sh.m, poly: OC.simplifyPoly(sh.poly) }, sh.mode);
   }
@@ -658,7 +677,7 @@ export function createWorkspace(host, ctx) {
     const P = OC.PC_PRESETS[W.pc.auto.preset] ? W.pc.auto.preset : 'tambang';
     const r = await pcRunTask(tr('Analisa otomatis berjalan…'), () => pg.pcClassify(W.id, { ...pcFrame(), params: { ...W.pc.auto, preset: P } }));
     if (!r) return false;
-    if (dep) { W.pc.ops = W.pc.ops.filter(o => !OC.pcOpNeedsAnal(o)); W.pc.undo = []; pcSave(); }
+    if (dep) { W.pc.ops = W.pc.ops.filter(o => !OC.pcOpNeedsAnal(o)); W.hist.u = W.hist.u.filter(e => e.kind !== 'pc'); W.hist.r = W.hist.r.filter(e => e.kind !== 'pc'); renderHist(); pcSave(); }
     W.pc.sel = []; W.pc.hide.clear(); W.pc.color = 'cls'; pcRefresh(true);
     const c = r.info.classes; toast(tr('Analisa selesai: {n} titik dikelompokkan, {k} titik bukan tanah', { n: nf(r.total), k: nf(r.total - (c[2] || 0)) }), 'ok');
     return r;
@@ -693,9 +712,12 @@ export function createWorkspace(host, ctx) {
   }
   function pcPush(o) {
     const op = OC.pcOpClean(o); if (!OC.pcOpOk(op)) return;
-    W.pc.undo.push(W.pc.ops.slice()); if (W.pc.undo.length > 50) W.pc.undo.shift();
-    W.pc.ops = W.pc.ops.concat([op]); W.pc.sel = [];
-    pcSave(); pcRefresh(true);
+    pcOpsTo(W.pc.ops.concat([op]), { del: 'hapus titik awan', crop: 'potong awan titik', cls: 'ubah kelas titik', thin: 'tipiskan awan titik' }[op.t] || 'sunting awan titik');
+  }
+  // ganti daftar suntingan awan titik sebagai satu langkah riwayat
+  function pcOpsTo(ops, label) {
+    const before = W.pc.ops, set = (L) => { W.pc.ops = L; W.pc.sel = []; pcSave(); pcRefresh(true); };
+    set(ops); hist('pc', label, () => set(before), () => set(ops));
   }
   function pcOp(t) {
     if (!W.pc.sel.length || !W.pc.nSel) { toast(tr('Belum ada titik terpilih — seret persegi / laso di atas awan titik'), 'warn'); return; }
@@ -704,9 +726,9 @@ export function createWorkspace(host, ctx) {
   }
   function pcUndo() {
     if (W.pc.sel.length) { if (W.pc.sel.pop().auto) W.pc.sel.pop(); pcRefresh(); return; }
-    if (!W.pc.ops.length) return;
-    W.pc.ops = W.pc.undo.length ? W.pc.undo.pop() : W.pc.ops.slice(0, -1);
-    pcSave(); pcRefresh(true);
+    const u = W.hist.u;
+    if (u.length && u[u.length - 1].kind === 'pc') return doHist(false);
+    if (W.pc.ops.length) pcOpsTo(W.pc.ops.slice(0, -1), 'batalkan suntingan awan titik terakhir');   // suntingan dari sesi sebelumnya
   }
   function pcSetOn(on) {
     W.pc.on = !!on;
@@ -718,6 +740,7 @@ export function createWorkspace(host, ctx) {
     if (on && W.surf !== 'none' && !W.pc.surfPrev) { W.pc.surfPrev = W.surf; W.surf = 'none'; loadSurface(); }
     if (!on && W.pc.surfPrev) { W.surf = W.pc.surfPrev; W.pc.surfPrev = ''; loadSurface(); }
     W.pc.pick = '';
+    W.phSel = false;
     if (model) model.setSelectTool(on ? W.pc.tool : null);
     if (on) pcLoadState();
     renderCTools(); renderPcBar();
@@ -736,7 +759,7 @@ export function createWorkspace(host, ctx) {
     try {
       const r = await pg.pcApply(W.id, { ops, restore: !!restore, ...pcFrame() });
       if (!r || r.ok === false) throw new Error((r && r.error) || 'gagal');
-      if (restore) { W.pc.undo.push(W.pc.ops.slice()); W.pc.ops = []; W.pc.sel = []; W.pc.hide.clear(); W.pc.color = ''; pcSave(); pcRefresh(true); toast(tr('Awan titik asli dikembalikan'), 'ok'); }
+      if (restore) { W.pc.hide.clear(); W.pc.color = ''; pcOpsTo([], 'kembalikan awan titik asli'); toast(tr('Awan titik asli dikembalikan'), 'ok'); }
       else if (!r.deleted) toast(tr('Kelas titik ditulis ke awan titik LAZ. Bangun ulang DSM/DTM agar DTM memakai kelas tanah yang baru.'), 'ok');
       else toast(tr('{d} dari {n} titik dihapus dari awan titik LAZ. Bangun ulang DSM/DTM agar permukaan ikut bersih.', { d: nf(r.deleted), n: nf(r.total) }), 'ok');
     } catch (e) { toast(tr('Sunting awan titik gagal') + ': ' + (e.message || e), 'error'); }
@@ -1015,7 +1038,16 @@ export function createWorkspace(host, ctx) {
     W.mErr = { key, v };
     return v;
   }
+  // keadaan GCP + penanda (teks JSON) → layar & berkas
+  function setGcpState(js, skipSave) {
+    W.ws.gcp = JSON.parse(js); W.gcpSnap = js;
+    if (W.gcpAct && !gcpList().some(g => g.name === W.gcpAct)) { W.gcpAct = ''; if (W.filter === 'gcp') W.filter = 'all'; }
+    positions(); if (!skipSave) saveGcp(); else { refreshModel(); if (orthoV) orthoV.render(); }
+    if (photoV) photoV.render(); renderBottom(); renderTree(); renderCTools();
+  }
   function saveGcp() {
+    const js = JSON.stringify(W.ws.gcp), old = W.gcpSnap;
+    if (js !== old) { W.gcpSnap = js; if (old) hist('gcp', 'ubah GCP / penanda', () => setGcpState(old), () => setGcpState(js)); }
     clearTimeout(W.gcpSaveT);
     W.gcpSaveT = setTimeout(async () => {
       const r = await pg.wsSave(W.id, { gcp: W.ws.gcp });
@@ -1101,7 +1133,8 @@ export function createWorkspace(host, ctx) {
     const pr = p.progress || {}, done = new Set(pr.done || []), cur = p.status === 'berjalan' ? pr.stage : null;
     const st = (stages, have) => have ? 'done' : stages.includes(cur) ? 'run' : 'wait';
     const nOn = W.photos.filter(x => x.on).length, nAl = W.recon ? W.recon.nShots : 0;
-    const waitT = (stages) => stages.includes(cur) ? esc(tr('sedang dibuat…')) : esc(tr('menunggu'));
+    const off = new Set(OC.stagePlan(p.opts || {}).off);     // tahap yang tidak dipilih pengguna
+    const waitT = (stages) => stages.every(x => off.has(x)) ? esc(tr('tidak dibuat')) : stages.includes(cur) ? esc(tr('sedang dibuat…')) : esc(tr('menunggu'));
     const gc = gcpList(), used = gc.filter(g => g.on !== false && markCount(g) >= 3).length;
     const bad = W.photos.filter(x => x.flags && x.flags.includes('buram')).length;
     const f = W.files;
@@ -1114,7 +1147,7 @@ export function createWorkspace(host, ctx) {
       treeItem('📷', tr('Kamera'), esc(tr('{a}/{b} aktif', { a: nOn, b: W.photos.length })) + (W.recon ? ' · ' + esc(tr('{n} selaras', { n: nAl })) : '') + (bad ? ` · <b class="q-bad">${esc(tr('{n} buram', { n: bad }))}</b>` : ''), 'done', 'cams'),
       treeItem('⚑', tr('Penanda (GCP)'), gc.length ? esc(tr('{a} titik · {b} siap', { a: gc.length, b: used })) : esc(tr('belum ada')), gc.length ? 'done' : 'wait', 'gcp'),
       treeItem('∴', tr('Titik ikat'), W.recon ? esc(tr('{n} titik', { n: nf(W.recon.nPts) })) : waitT(['opensfm']), st(['dataset', 'opensfm'], !!W.recon), 'sparse'),
-      treeItem('⁘', tr('Awan titik rapat'), f.dense ? denseInfo : waitT(['openmvs', 'odm_filterpoints']), st(['openmvs', 'odm_filterpoints'], !!f.dense), 'dense'),
+      treeItem('⁘', tr('Awan titik rapat'), f.dense ? denseInfo : waitT(['openmvs']), st(['openmvs', 'odm_filterpoints'], !!f.dense), 'dense'),
       treeItem('▦', 'DSM', f.dsm ? esc(tr('ada')) : (p.opts && p.opts.dsm === false ? esc(tr('tidak dibuat')) : waitT(['odm_dem'])), st(['odm_dem'], !!f.dsm), 'dsm'),
       treeItem('▦', 'DTM', f.dtm ? esc(tr('ada')) : (p.opts && p.opts.dtm === false ? esc(tr('tidak dibuat')) : waitT(['odm_dem'])), st(['odm_dem'], !!f.dtm), 'dtm'),
       treeItem('🗺', tr('Ortofoto'), f.ortho ? esc(tr('ada')) : waitT(['odm_orthophoto']), st(['odm_orthophoto'], !!f.ortho), 'ortho'),
@@ -1127,7 +1160,7 @@ export function createWorkspace(host, ctx) {
     let h = '';
     if (t === 'model') {
       const so = (k, l) => `<option value="${k}" ${W.surf === k ? 'selected' : ''} ${k !== 'none' && !W.files[k] ? 'disabled' : ''}>${esc(l)}</option>`;
-      h = (W.isCloud ? ck('dense', tr('Awan titik')) : ck('cams', tr('Kamera')) + ck('sparse', tr('Titik ikat')) + ck('dense', tr('Awan rapat')) + ck('gcp', 'GCP') + ck('path', tr('Jalur terbang')))
+      h = (W.isCloud ? ck('dense', tr('Awan titik')) : ck('cams', tr('Kamera')) + ck('sparse', tr('Titik ikat')) + ck('dense', tr('Awan rapat')) + ck('gcp', 'GCP') + ck('path', tr('Jalur terbang')) + `<button class="btn sm ${W.phSel ? 'primary' : ''}" data-w="phsel" title="${esc(tr('Seret kotak di tampilan 3D untuk memilih foto (Shift = tambah, Ctrl = kurangi, klik kanan = putar), lalu Del / Nonaktifkan'))}">▭ ${esc(tr('Pilih foto'))}</button>`)
         + `<span class="ws-sep"></span><select data-w="surf" title="${esc(tr('Permukaan DSM / DTM 3D — klik permukaan / awan titik untuk melihat koordinat & ketinggian'))}">${so('none', tr('Tanpa permukaan'))}${so('dsm', tr('Permukaan DSM'))}${so('dtm', tr('Permukaan DTM'))}</select>`
         + (W.surf !== 'none' ? `<label class="ws-ck"><input type="checkbox" data-w="stex" ${W.surfTex ? 'checked' : ''} ${W.files.ortho ? '' : 'disabled'}> ${esc(tr('Tekstur ortofoto'))}</label>` : '')
         + `<span class="ws-sep"></span><button class="btn sm" data-w="top">${esc(tr('Pandangan atas'))}</button><button class="btn sm" data-w="fit">${esc(tr('Pas layar'))}</button>`
@@ -1165,7 +1198,9 @@ export function createWorkspace(host, ctx) {
         + `<select data-w="sort">${so('name', tr('Urut nama'))}${so('q', tr('Urut kualitas'))}${so('err', tr('Urut galat posisi'))}</select>`
         + `<select data-w="tsize">${z('s', tr('Kecil'))}${z('m', tr('Sedang'))}${z('l', tr('Besar'))}${z('list', tr('Rincian'))}</select>`
         + `<span class="ws-sep"></span><button class="btn sm" data-w="selbad">${esc(tr('Pilih foto buram'))}</button>`
-        + `<button class="btn sm" data-w="off" ${W.sel.size ? '' : 'disabled'}>${esc(tr('Nonaktifkan'))}</button><button class="btn sm" data-w="on" ${W.sel.size ? '' : 'disabled'}>${esc(tr('Aktifkan'))}</button>`
+        + `<button class="btn sm" data-w="off" ${W.sel.size ? '' : 'disabled'}>${esc(tr('Nonaktifkan'))}</button><button class="btn sm" data-w="on" ${W.sel.size ? '' : 'disabled'}>${esc(tr('Aktifkan'))}</button><button class="btn sm danger" data-w="phdel" title="${esc(tr('Hapus foto terpilih dari proyek (Del) — foto asli di folder sumber tidak dihapus'))}" ${W.sel.size ? '' : 'disabled'}>${esc(tr('Hapus foto'))}</button>`
+        + `<span class="ws-sep"></span><button class="btn sm" data-w="phadd">${esc(tr('Tambah foto…'))}</button><button class="btn sm" data-w="phaddd">${esc(tr('Tambah folder…'))}</button>`
+        + (W.removed && W.removed.length ? `<button class="btn sm" data-w="phback">${esc(tr('Kembalikan {n} foto terhapus', { n: W.removed.length }))}</button>` : '')
         + `<span class="muted small">${W.sel.size ? esc(tr('{n} terpilih', { n: W.sel.size })) : ''}${W.analyzing ? ' · ' + esc(tr('menilai kualitas {a}/{b}', { a: W.analyzing.done, b: W.analyzing.total })) : ''}</span>`;
     } else if (t === 'ref') {
       const rf = W.ws.ref && W.ws.ref.on ? W.ws.ref : null;
@@ -1301,12 +1336,19 @@ export function createWorkspace(host, ctx) {
     flushMeta();
     const r = await openRefDialog({ pg, id: W.id, ws: W.ws, center, outputs: !!(W.files.ortho || W.files.dsm || W.files.dtm) });
     if (!r) return;
-    W.ws.ref = r.ref; W.ws.gcp.crs = r.gcpCrs;
-    const res = await pg.wsSave(W.id, { ref: r.ref, gcp: W.ws.gcp });
-    if (res && res.ok === false) { toast(res.error, 'error'); return; }
-    if (res && res.dirty) W.dirty = true;
+    const old = { ref: W.ws.ref ? JSON.parse(JSON.stringify(W.ws.ref)) : { on: false }, crs: W.ws.gcp.crs }, neu = { ref: r.ref, crs: r.gcpCrs };
+    if (!await setRef(neu)) return;
+    hist('ref', 'pengaturan referensi', () => setRef(old), () => setRef(neu));
     toast(r.ref.on ? tr('Pengaturan referensi diterapkan — geo.txt & gcp_list.txt diperbarui') : tr('Pengaturan referensi dimatikan — EXIF & GCP dipakai apa adanya'), 'ok');
+  }
+  async function setRef(o) {
+    clearTimeout(W.gcpSaveT);
+    const gcp = { ...W.ws.gcp, crs: o.crs }, res = await pg.wsSave(W.id, { ref: o.ref, gcp });
+    if (res && res.ok === false) { toast(res.error, 'error'); return false; }
+    W.ws.ref = o.ref; W.ws.gcp = gcp; W.gcpSnap = JSON.stringify(gcp);
+    if (res && res.dirty) W.dirty = true;
     positions(); loadRefRes(); renderBottom(); renderLeft(); renderTree(); refreshViews();
+    return true;
   }
   function renderConsole() {
     const p = W.p; const lines = (p && p.tail) || [];
@@ -1324,13 +1366,89 @@ export function createWorkspace(host, ctx) {
 
   // ---------------- aksi ----------------
   async function enable(names, on) {
-    if (!names.length) return;
+    const ch = names.filter(n => W.by.get(n) && W.by.get(n).on !== on); if (!ch.length) return;
+    if (await applyEnable(ch, on)) hist('photo', on ? `aktifkan ${ch.length} foto` : `nonaktifkan ${ch.length} foto`, () => applyEnable(ch, !on), () => applyEnable(ch, on));
+  }
+  async function applyEnable(names, on) {
     const r = await pg.photoEnable(W.id, names, on);
-    if (!r || r.ok === false) { toast((r && r.error) || tr('Gagal'), 'error'); return; }
+    if (!r || r.ok === false) { toast(trS((r && r.error) || 'Gagal'), 'error'); renderBottom(); renderCTools(); return false; }
     for (const n of names) { const x = W.by.get(n); if (x) x.on = on; }
-    if (r.dirty) W.dirty = true;
+    W.dirty = !!r.dirty;
     refreshViews(); renderBottom(); renderTree(); renderCTools(); renderLeft();
     toast(on ? tr('{n} foto diaktifkan', { n: r.changed }) : tr('{n} foto dinonaktifkan — tidak ikut diproses', { n: r.changed }), 'ok');
+    return true;
+  }
+  // daftar foto dibaca ulang sesudah foto ditambah / dihapus / dikembalikan
+  async function reloadPhotos(r) {
+    const d = await pg.wsGet(W.id); if (!d || d.ok === false || W.closed) return;
+    const old = W.by; W.dirty = !!d.dirty || !!(r && r.dirty); W.removed = d.removed || [];
+    W.photos = d.photos.map(x => { const o = old.get(x.name); return o ? Object.assign(o, x) : { ...x, meta: d.ws.meta[x.name] || null }; });
+    W.by = new Map(W.photos.map(x => [x.name, x]));
+    W.sel = new Set([...W.sel].filter(n => W.by.has(n)));
+    if (W.cur && !W.by.has(W.cur)) { W.cur = null; if (W.ctab === 'photo') setCTab('model'); }
+    rateAll(); positions(); refreshViews(); renderBottom(); renderTree(); renderCTools(); renderLeft(); syncSel();
+    readExifAll().then(() => { if (W.closed) return; positions(); refreshViews(); renderBottom(); analyzeAll(); loadRefRes(); });
+  }
+  const pathsOf = (names) => names.map(n => (W.by.get(n) || {}).path).filter(Boolean);
+  // hapus foto dari proyek (berkas asli di folder sumber tidak disentuh); penanda GCP di foto itu ikut dihapus
+  async function removePhotos(names) {
+    names = names.filter(n => W.by.has(n)); if (!names.length) return;
+    const g0 = JSON.stringify(W.ws.gcp), del = new Set(names), g = JSON.parse(g0);
+    for (const m of Object.values(g.marks || {})) for (const n of del) delete m[n];
+    const g1 = JSON.stringify(g);
+    const run = async () => {
+      const r = await pg.photoRemove(W.id, names);
+      if (!r || r.ok === false) { toast(trS((r && r.error) || 'Gagal'), 'error'); return false; }
+      if (g1 !== g0) setGcpState(g1);
+      await reloadPhotos(r); return true;
+    };
+    const back = async () => {
+      const r = await pg.photoRestore(W.id, names);
+      if (!r || r.ok === false) { toast(trS((r && r.error) || 'Gagal'), 'error'); return false; }
+      if (r.missing && r.missing.length) toast(tr('{n} foto tidak bisa dikembalikan — berkas aslinya sudah tidak ada', { n: r.missing.length }), 'warn');
+      if (g1 !== g0) setGcpState(g0);
+      await reloadPhotos(r); return true;
+    };
+    if (await run()) { hist('photo', `hapus ${names.length} foto`, back, run); toast(tr('{n} foto dihapus dari proyek (foto asli tidak dihapus) — Ctrl+Z untuk mengembalikan', { n: names.length }), 'ok'); }
+  }
+  async function addPhotos(dirMode) {
+    if (W.p && ['berjalan', 'menyiapkan'].includes(W.p.status)) { toast(tr('Tunggu pengolahan selesai'), 'warn'); return; }
+    let files;
+    if (dirMode) { const d = await pg.pickDir(tr('Pilih folder foto drone')); if (!d) return; files = await pg.scan(d); } else files = await pg.pickPhotos(tr('Pilih foto drone (bisa banyak sekaligus)'));
+    if (!Array.isArray(files) || !files.length) { if (files && files.error) toast(trS(files.error), 'error'); else if (dirMode) toast(tr('Tidak ada foto JPG/TIF di folder ini'), 'warn'); return; }
+    return addPaths(files.map(f => f.path));
+  }
+  async function addPaths(paths) {
+    busy(tr('Menambahkan foto…'));
+    let r; try { r = await pg.photoAdd(W.id, paths); } finally { busy(''); }
+    if (!r || r.ok === false) { toast(trS((r && r.error) || 'Gagal'), 'error'); return; }
+    await reloadPhotos(r);
+    if (!r.added.length) { toast(tr('Semua foto itu sudah ada di daftar'), 'ok'); return; }
+    const names = r.added;
+    const rm = async () => { const q = await pg.photoRemove(W.id, names); if (!q || q.ok === false) { toast(trS((q && q.error) || 'Gagal'), 'error'); return false; } await reloadPhotos(q); return true; };
+    const ad = async () => { const q = await pg.photoRestore(W.id, names); if (!q || q.ok === false) { toast(trS((q && q.error) || 'Gagal'), 'error'); return false; } await reloadPhotos(q); return true; };
+    hist('photo', `tambah ${names.length} foto`, rm, ad);
+    toast(tr('{n} foto ditambahkan ke proyek', { n: names.length }), 'ok');
+  }
+  async function restoreAll() {
+    const names = [...(W.removed || [])]; if (!names.length) return;
+    const r = await pg.photoRestore(W.id, names);
+    if (!r || r.ok === false) { toast(trS((r && r.error) || 'Gagal'), 'error'); return; }
+    await reloadPhotos(r);
+    const L = r.restored || [];
+    if (L.length) hist('photo', `kembalikan ${L.length} foto`, async () => { const q = await pg.photoRemove(W.id, L); if (!q || q.ok === false) { toast(trS((q && q.error) || 'Gagal'), 'error'); return false; } await reloadPhotos(q); return true; }, async () => { const q = await pg.photoRestore(W.id, L); if (!q || q.ok === false) return false; await reloadPhotos(q); return true; });
+    toast(r.missing && r.missing.length ? tr('{n} foto tidak bisa dikembalikan — berkas aslinya sudah tidak ada', { n: r.missing.length }) : tr('{n} foto dikembalikan', { n: L.length }), r.missing && r.missing.length ? 'warn' : 'ok');
+  }
+  // seleksi foto dengan kotak / laso di tampilan Model
+  function setPhSel(on) { W.phSel = !!on; if (model && !W.pc.on) model.setSelectTool(on ? 'rect' : null); renderCTools(); }
+  function phOnSelect(sh, e) {
+    if (!sh) { if (!e || !(e.shiftKey || e.ctrlKey || e.metaKey)) { W.sel.clear(); syncSel(); } return; }
+    const L = W.photos.map(x => { const q = W.recon && W.recon.shots[x.name]; return [x.name, q ? q.c : x.enu]; }).filter(q => q[1]);
+    const P = new Float32Array(L.length * 3); L.forEach((q, i) => P.set(q[1], i * 3));
+    const M = OC.pcShapeIn(P, { m: sh.m, poly: OC.simplifyPoly(sh.poly) });
+    if (sh.mode === 'new') W.sel.clear();
+    L.forEach((q, i) => { if (M[i]) { if (sh.mode === 'sub') W.sel.delete(q[0]); else W.sel.add(q[0]); } });
+    syncSel();
   }
   async function exportGcp() {
     const r = await pg.saveText(tr('Simpan gcp_list.txt'), 'gcp_list.txt', OC.writeGcp(W.ws.gcp));
@@ -1374,6 +1492,13 @@ export function createWorkspace(host, ctx) {
       if (a === 'next') return stepPhoto(1);
       if (a === 'unmark') return unmark(W.gcpAct, W.cur);
       if (a === 'selbad') { W.sel = new Set(W.photos.filter(x => x.flags && x.flags.includes('buram')).map(x => x.name)); if (!W.sel.size) toast(tr('Tidak ada foto dengan kualitas < 0,5'), 'ok'); W.filter = W.sel.size ? 'sel' : W.filter; renderBottom(); syncSel(); return; }
+      if (a === 'undo') return doHist(false);
+      if (a === 'redo') return doHist(true);
+      if (a === 'phdel') return removePhotos([...W.sel]);
+      if (a === 'phadd') return addPhotos(false);
+      if (a === 'phaddd') return addPhotos(true);
+      if (a === 'phback') return restoreAll();
+      if (a === 'phsel') return setPhSel(!W.phSel);
       if (a === 'off') return enable([...W.sel], false);
       if (a === 'on') return enable([...W.sel], true);
       if (a === 'gcpimp') return importGcp();
@@ -1442,13 +1567,22 @@ export function createWorkspace(host, ctx) {
       saveGcp(); renderCTools(); return;
     }
   }
+  function onRegion(e) { W.region = el('wsBottom') && el('wsBottom').contains(e.target) ? 'bottom' : host.contains(e.target) ? 'view' : ''; }
   function onKey(e) {
+    const typing = /INPUT|SELECT|TEXTAREA/.test((document.activeElement || {}).tagName || '') && !/checkbox|button/.test((document.activeElement || {}).type || ''), dlg = !!document.querySelector('.modal, .dlg-back'), ctrl = e.ctrlKey || e.metaKey, k = (e.key || '').toLowerCase();
+    if (!typing && !dlg && ctrl && (k === 'y' || (k === 'z' && e.shiftKey))) { e.preventDefault(); doHist(true); return; }
+    if (!typing && !dlg && !W.isCloud) {
+      if (ctrl && k === 'a' && W.region === 'bottom' && W.btab === 'photos') { e.preventDefault(); W.sel = new Set(visiblePhotos().map(x => x.name)); syncSel(); return; }
+      if (e.key === 'Delete' && W.sel.size && ((W.region === 'bottom' && W.btab === 'photos') || (W.region === 'view' && W.ctab !== 'photo' && !W.pc.on))) { e.preventDefault(); removePhotos([...W.sel]); return; }
+      if (e.key === 'Escape' && W.phSel) { e.preventDefault(); setPhSel(false); return; }
+    }
     if (W.pc.on && W.ctab === 'model' && !/INPUT|SELECT|TEXTAREA/.test((document.activeElement || {}).tagName || '') && !document.querySelector('.modal, .dlg-back')) {
       if (e.key === 'Delete') { e.preventDefault(); pcOp('del'); return; }
       if (e.key === 'Escape' && W.pc.pick) { e.preventDefault(); pcSetPick(''); return; }
       if (e.key === 'Escape' && W.pc.sel.length) { e.preventDefault(); W.pc.sel = []; pcRefresh(); return; }
       if ((e.ctrlKey || e.metaKey) && (e.key === 'z' || e.key === 'Z')) { e.preventDefault(); pcUndo(); return; }
     }
+    if (!typing && !dlg && ctrl && k === 'z') { e.preventDefault(); doHist(false); return; }
     if (W.ctab !== 'photo' || /INPUT|SELECT|TEXTAREA/.test((document.activeElement || {}).tagName || '')) return;
     if (e.key === 'ArrowRight') { e.preventDefault(); stepPhoto(1); }
     else if (e.key === 'ArrowLeft') { e.preventDefault(); stepPhoto(-1); }
@@ -1459,7 +1593,7 @@ export function createWorkspace(host, ctx) {
   host.addEventListener('dblclick', onDbl);
   host.addEventListener('change', onChange);
   host.addEventListener('toggle', onToggle, true);
-  document.addEventListener('keydown', onKey);
+  document.addEventListener('keydown', onKey); document.addEventListener('pointerdown', onRegion, true);
   // pemisah panel bawah (seret)
   el('wsSplit').addEventListener('pointerdown', (e) => {
     const b = el('wsBottom'), y0 = e.clientY, h0 = b.getBoundingClientRect().height;
@@ -1471,14 +1605,14 @@ export function createWorkspace(host, ctx) {
   function close() {
     W.closed = true; flushMeta();
     host.removeEventListener('click', onClick); host.removeEventListener('dblclick', onDbl); host.removeEventListener('change', onChange); host.removeEventListener('toggle', onToggle, true);
-    document.removeEventListener('keydown', onKey);
+    document.removeEventListener('keydown', onKey); document.removeEventListener('pointerdown', onRegion, true);
     if (model) model.destroy(); if (photoV) photoV.destroy(); if (orthoV) orthoV.destroy();
     for (const k in W.layers) if (W.layers[k] && W.layers[k].bmp) W.layers[k].bmp.close();
     for (const u of W.thumbs.values()) URL.revokeObjectURL(u);
     host.classList.remove('ws-host'); host.innerHTML = '';
   }
   // untuk uji otomatis
-  const debug = () => ({ id: W.id, photos: W.photos.length, aligned: W.recon ? W.recon.nShots : 0, sparse: W.recon ? W.recon.nPts : 0, dense: W.dense && W.dense.n || 0, denseMean: W.dense && W.dense.n ? [0, 1, 2].map(k => { let a = 0; for (let i = k; i < W.dense.points.length; i += 3) a += W.dense.points[i]; return a / W.dense.n; }) : null, gcpEst: W.cur ? estimates(W.cur) : [], analyzed: W.photos.filter(x => x.meta && x.meta.stats).length, thumbs: W.thumbs.size, gcp: W.ws && W.ws.gcp, layers: Object.fromEntries(Object.entries(W.layers).map(([k, v]) => [k, !!(v && v.bmp)])), ctab: W.ctab, btab: W.btab, cur: W.cur, sel: [...W.sel], est: W.cur ? estimates(W.cur) : [], q: Object.fromEntries(W.photos.map(x => [x.name, x.q])), on: W.photos.filter(x => x.on).length, ref: W.ws && W.ws.ref, pin: W.pin, photoT: photoV ? { ...photoV.pz.T } : null, orthoT: orthoV ? { ...orthoV.pz.T } : null, rot: orthoV ? orthoV.rotation : null, surf: model && model.groups.surf.children.length ? { kind: W.surf, tris: model.groups.surf.children[0].geometry.index.count / 3, tex: !!model._tex } : null, dem: Object.fromEntries(['dsm', 'dtm'].map(k => [k, !!W.demReady[k]])), mErr: W.recon ? Object.fromEntries([...markerErrors()].map(([k, v]) => [k, { d: v.d, tot: v.tot, px: v.px, n: v.n, est: v.est }])) : null, estSrc: W.cur ? estimates(W.cur).map(e => e.src) : [], refRes: W.refRes ? { header: W.refRes.header, warn: W.refRes.warn, g: [...W.refRes.g.values()], p: [...W.refRes.p.values()].slice(0, 3) } : null, pc: { on: W.pc.on, tool: W.pc.tool, sel: W.pc.sel.length, ops: W.pc.ops.length, nSel: W.pc.nSel, nDel: W.pc.nDel, pending: pcPending(), st: W.pc.st, busy: W.pc.busy } });
+  const debug = () => ({ id: W.id, photos: W.photos.length, aligned: W.recon ? W.recon.nShots : 0, sparse: W.recon ? W.recon.nPts : 0, dense: W.dense && W.dense.n || 0, denseMean: W.dense && W.dense.n ? [0, 1, 2].map(k => { let a = 0; for (let i = k; i < W.dense.points.length; i += 3) a += W.dense.points[i]; return a / W.dense.n; }) : null, gcpEst: W.cur ? estimates(W.cur) : [], analyzed: W.photos.filter(x => x.meta && x.meta.stats).length, thumbs: W.thumbs.size, gcp: W.ws && W.ws.gcp, layers: Object.fromEntries(Object.entries(W.layers).map(([k, v]) => [k, !!(v && v.bmp)])), ctab: W.ctab, btab: W.btab, cur: W.cur, sel: [...W.sel], est: W.cur ? estimates(W.cur) : [], q: Object.fromEntries(W.photos.map(x => [x.name, x.q])), on: W.photos.filter(x => x.on).length, ref: W.ws && W.ws.ref, pin: W.pin, photoT: photoV ? { ...photoV.pz.T } : null, orthoT: orthoV ? { ...orthoV.pz.T } : null, rot: orthoV ? orthoV.rotation : null, surf: model && model.groups.surf.children.length ? { kind: W.surf, tris: model.groups.surf.children[0].geometry.index.count / 3, tex: !!model._tex } : null, dem: Object.fromEntries(['dsm', 'dtm'].map(k => [k, !!W.demReady[k]])), mErr: W.recon ? Object.fromEntries([...markerErrors()].map(([k, v]) => [k, { d: v.d, tot: v.tot, px: v.px, n: v.n, est: v.est }])) : null, hist: { u: W.hist.u.map(e => e.label), r: W.hist.r.map(e => e.label) }, removed: (W.removed || []).slice(), estSrc: W.cur ? estimates(W.cur).map(e => e.src) : [], refRes: W.refRes ? { header: W.refRes.header, warn: W.refRes.warn, g: [...W.refRes.g.values()], p: [...W.refRes.p.values()].slice(0, 3) } : null, pc: { on: W.pc.on, tool: W.pc.tool, sel: W.pc.sel.length, ops: W.pc.ops.length, nSel: W.pc.nSel, nDel: W.pc.nDel, pending: pcPending(), st: W.pc.st, busy: W.pc.busy } });
   // proyek awan titik: buka panel sunting di tab Otomatis (atau tab terakhir bila sudah dianalisa)
   const editCloud = () => { setCTab('model'); if (!pcAnal()) W.pc.tab = 'auto'; if (!W.pc.on) pcSetOn(true); else renderPcBar(); };
   return { open, update, close, editCloud, get id() { return W.id; }, debug, refSettings, openPhoto, setCTab, setBTab, setGcpAct, placeMark: (xy) => placeMark(xy), setMark: (g, ph, xy) => setMark(g, ph, xy, true), identify: (o) => identify(o), photoMenu: (xy, hit) => photoMenu(xy, { clientX: 200, clientY: 200 }, hit), newGcpAt: (xy) => newGcpAt(xy), pickPhoto,
@@ -1489,6 +1623,6 @@ export function createWorkspace(host, ctx) {
     pcSelect: (poly, mode = 'new') => { if (!model) return false; pcOnSelect({ poly, m: model.viewProj(), mode }); return W.pc.nSel; },
     pcView: (v) => { if (!model) return; if (v === 'top') model.top(); else model.sideView(v); },
     pcProject: (enu) => { if (!model) return null; const m = model.viewProj(), [x, y, z] = enu, w = m[3] * x + m[7] * y + m[11] * z + m[15]; return [(m[0] * x + m[4] * y + m[8] * z + m[12]) / w, (m[1] * x + m[5] * y + m[9] * z + m[13]) / w]; },
-    removeGcp: (n) => { const i = gcpList().findIndex(g => g.name === n); if (i < 0) return; W.ws.gcp.points.splice(i, 1); delete W.ws.gcp.marks[n]; if (W.gcpAct === n) W.gcpAct = ''; saveGcp(); renderBottom(); renderTree(); renderCTools(); }, enable, loadArtifacts: () => loadArtifacts(false) };
+    removeGcp: (n) => { const i = gcpList().findIndex(g => g.name === n); if (i < 0) return; W.ws.gcp.points.splice(i, 1); delete W.ws.gcp.marks[n]; if (W.gcpAct === n) W.gcpAct = ''; saveGcp(); renderBottom(); renderTree(); renderCTools(); }, enable, removePhotos, addPaths, restoreAll, setPhSel, doHist, select: (L) => { W.sel = new Set(L); syncSel(); }, loadArtifacts: () => loadArtifacts(false) };
 }
 const cssq = (s) => String(s).replace(/["\\]/g, '\\$&');

@@ -132,6 +132,26 @@ export function readExif(buf) {
   if (out.lat === undefined && out.GpsLatitude !== undefined) { out.lat = out.GpsLatitude; out.lon = out.GpsLongitude ?? out.GpsLongtitude; }
   return out;
 }
+// gambar kecil yang tertanam di EXIF (IFD1) dari potongan awal berkas JPEG → byte JPEG atau null
+export function exifThumb(u8) {
+  try {
+    let i = 2;
+    while (i + 4 < u8.length && u8[i] === 0xFF) {
+      const mk = u8[i + 1], len = (u8[i + 2] << 8) | u8[i + 3];
+      if (mk === 0xDA) return null;
+      if (mk === 0xE1 && u8[i + 4] === 0x45 && u8[i + 5] === 0x78 && u8[i + 6] === 0x69 && u8[i + 7] === 0x66) {
+        const t = i + 10, le = u8[t] === 0x49, dv = new DataView(u8.buffer, u8.byteOffset), U16 = (o) => dv.getUint16(t + o, le), U32 = (o) => dv.getUint32(t + o, le);
+        const i0 = U32(4), i1 = U32(i0 + 2 + U16(i0) * 12); if (!i1) return null;
+        let off = 0, n = 0;
+        for (let k = 0, c = U16(i1); k < c; k++) { const e = i1 + 2 + k * 12, tag = U16(e); if (tag === 0x0201) off = U32(e + 8); if (tag === 0x0202) n = U32(e + 8); }
+        const a = t + off; if (!off || n < 100 || a + n > u8.length || u8[a] !== 0xFF || u8[a + 1] !== 0xD8) return null;
+        return u8.slice(a, a + n);
+      }
+      i += 2 + len;
+    }
+  } catch { }
+  return null;
+}
 function parseTiff(u8, t0, out) {
   const le = u8[t0] === 0x49;
   const dv = new DataView(u8.buffer, u8.byteOffset);

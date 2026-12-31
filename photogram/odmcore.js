@@ -33,6 +33,37 @@ const PRESETS = {
   tinggi: { label: 'Tinggi (detail)', fast: false, feature: 'high', pc: 'high', ortho: 2, dem: 3, dsm: true, dtm: true }
 };
 const QUALITY = ['ultra', 'high', 'medium', 'low', 'lowest'];
+// tingkat ketelitian ala Agisoft (Accuracy / Quality) → nilai ODM & skala foto yang dipakai
+const QUALITY_LABEL = { ultra: 'Sangat tinggi', high: 'Tinggi', medium: 'Sedang', low: 'Rendah', lowest: 'Sangat rendah' };
+// beban komputer: bagian CPU & RAM yang boleh dipakai (dihitung ulang per tahap oleh minegeo_odm.py)
+const BEBAN = { hemat: { label: 'Hemat (komputer tetap ringan, paling lama)' }, seimbang: { label: 'Seimbang (disarankan)' }, penuh: { label: 'Penuh (tercepat)' } };
+
+// ---------- pilihan proses (ala Workflow Agisoft) ----------
+// opts: preset + pilihan pengguna → { cloud, dsm, dtm, ortho, model3d, feature, pc, orthoRes, demRes, beban }.
+// Penyelarasan selalu dikerjakan. cloud = awan titik rapat; tanpa itu ortofoto / DEM dibuat dari titik ikat (--fast-orthophoto).
+function procOf(o = {}) {
+  const P = PRESETS[o.preset] || PRESETS.standar;
+  return {
+    cloud: o.cloud ?? !P.fast, dsm: !!(o.dsm ?? P.dsm), dtm: !!(o.dtm ?? P.dtm), ortho: o.ortho ?? true, model3d: !!o.model3d,
+    feature: QUALITY.includes(o.feature) ? o.feature : P.feature, pc: QUALITY.includes(o.pc) ? o.pc : P.pc,
+    orthoRes: num(o.orthoRes, 0.5, 500, P.ortho), demRes: num(o.demRes, 0.5, 500, P.dem), beban: BEBAN[o.beban] ? o.beban : 'seimbang'
+  };
+}
+// tahap ODM yang dikerjakan untuk pilihan itu → { end: '' | tahap terakhir, skip: [dilewati penjalan MineGeo], off: [tidak dikerjakan sama sekali] }
+function stagePlan(o = {}) {
+  const c = procOf(o), off = new Set(['split', 'merge']);
+  const dem = c.dsm || c.dtm, tex = c.ortho || c.model3d;
+  if (!c.cloud) off.add('openmvs');
+  if (!dem) off.add('odm_dem');
+  if (!c.ortho) off.add('odm_orthophoto');
+  const skip = tex ? [] : ['odm_meshing', 'mvs_texturing'];
+  for (const s of skip) off.add(s);
+  let end = '';
+  if (!tex && !dem) end = c.cloud ? 'odm_georeferencing' : 'opensfm';
+  if (end) STAGES.forEach(s => { if (s.i > STAGE_IDX[end]) off.add(s.id); });
+  if (end === 'opensfm') skip.length = 0;
+  return { end, skip, off: [...off] };
+}
 
 // nama proyek ODM = nama folder; hanya huruf/angka/_/- agar aman di semua alat ODM
 function safeName(s) {
@@ -43,20 +74,20 @@ const num = (v, lo, hi, def) => { const x = +v; return isFinite(x) ? Math.min(hi
 
 // o: { name, projectRoot, preset, dsm, dtm, orthoRes, demRes, feature, pc, threads, gcpPath, model3d }
 function buildArgs(o) {
-  const P = PRESETS[o.preset] || PRESETS.standar;
+  const c = procOf(o), plan = stagePlan(o);
   if (!o.projectRoot) throw new Error('Folder proyek belum ditentukan');
   const name = safeName(o.name);
   if (name !== o.name) throw new Error('Nama proyek tidak valid: ' + o.name);
   const a = ['--project-path', String(o.projectRoot).replace(/[\\/]+$/, '')];
-  if (P.fast) a.push('--fast-orthophoto');
-  const fq = QUALITY.includes(o.feature) ? o.feature : P.feature, pq = QUALITY.includes(o.pc) ? o.pc : P.pc;
-  a.push('--feature-quality', fq, '--pc-quality', pq);
-  const dsm = o.dsm ?? P.dsm, dtm = o.dtm ?? P.dtm;
-  if (dsm) a.push('--dsm');
-  if (dtm) a.push('--dtm');
-  if (dsm || dtm) a.push('--dem-resolution', String(num(o.demRes, 0.5, 500, P.dem)));
-  a.push('--orthophoto-resolution', String(num(o.orthoRes, 0.5, 500, P.ortho)));
-  if (!o.model3d && !P.fast) a.push('--skip-3dmodel');   // model 3D bertekstur tidak dipakai MineGeo → lebih cepat
+  if (!c.cloud) a.push('--fast-orthophoto');
+  a.push('--feature-quality', c.feature, '--pc-quality', c.pc);
+  if (c.dsm) a.push('--dsm');
+  if (c.dtm) a.push('--dtm');
+  if (c.dsm || c.dtm) a.push('--dem-resolution', String(c.demRes));
+  a.push('--orthophoto-resolution', String(c.orthoRes));
+  if (!c.ortho) a.push('--skip-orthophoto');
+  if (!c.model3d && c.cloud) a.push('--skip-3dmodel');   // model 3D bertekstur tidak dipakai MineGeo → lebih cepat
+  if (plan.end) a.push('--end-with', plan.end);
   a.push('--cog');                                       // GeoTIFF dengan overview → cepat dibuka di MineGeo
   if (o.threads) a.push('--max-concurrency', String(Math.round(num(o.threads, 1, 256, 1))));
   if (o.gcpPath) a.push('--gcp', String(o.gcpPath));
@@ -82,8 +113,9 @@ const JOB_FILES = { script: 'run-job', log: 'odm.log', exit: 'exitcode.txt', pid
 // Windows: win32env.bat (lingkungan conda ODM) lalu python run.py pada prioritas di bawah normal; keluaran ke odm.log,
 // kode keluar ditulis ke exitcode.txt (lewat berkas sementara + move agar tidak terbaca setengah jadi).
 // run.bat milik ODM sengaja tidak dipakai: dengan ODM_NONINTERACTIVE ia memanggil "exit" yang menutup cmd induk.
-function jobScriptWin({ odmDir, args, pycache }) {
-  const od = String(odmDir).replace(/[\\/]+$/, '');
+// cfg = berkas pengaturan penjalan (run.json) → minegeo_odm.py (di folder job) menjalankan & mengawasi ODM; tanpa cfg: run.py langsung.
+function jobScriptWin({ odmDir, args, pycache, cfg }) {
+  const od = String(odmDir).replace(/[\\/]+$/, ''), prog = cfg ? `"%~dp0minegeo_odm.py" ${batArg(cfg)}` : batArg(od + '\\run.py');
   return [
     '@echo off',
     'setlocal',
@@ -96,7 +128,7 @@ function jobScriptWin({ odmDir, args, pycache }) {
     'if exist "exitcode.tmp" del /q "exitcode.tmp"',
     '>>"odm.log" echo [MineGeo] mulai %DATE% %TIME%',
     `call ${batArg(od + '\\win32env.bat')}`,
-    `start "" /b /wait /belownormal python -X utf8 ${batArg(od + '\\run.py')} ${args.map(batArg).join(' ')} >>"odm.log" 2>&1`,
+    `start "" /b /wait /belownormal python -X utf8 ${prog} ${args.map(batArg).join(' ')} >>"odm.log" 2>&1`,
     'set "RC=%ERRORLEVEL%"',
     '>>"odm.log" echo [MineGeo] selesai kode %RC% %DATE% %TIME%',
     '>"exitcode.tmp" echo %RC%',
@@ -106,15 +138,15 @@ function jobScriptWin({ odmDir, args, pycache }) {
   ].join('\r\n');
 }
 // Linux / macOS (ODM asli dari sumber, juga ODM tiruan untuk uji): python3 run.py, nice 10
-function jobScriptSh({ odmDir, args, python = 'python3' }) {
-  const od = String(odmDir).replace(/\/+$/, '');
+function jobScriptSh({ odmDir, args, python = 'python3', cfg }) {
+  const od = String(odmDir).replace(/\/+$/, ''), prog = cfg ? `-X utf8 ./minegeo_odm.py ${shArg(cfg)}` : shArg(od + '/run.py');
   return [
     '#!/bin/sh',
     'cd "$(dirname "$0")"',
     'rm -f exitcode.tmp',
     'export MPLBACKEND=Agg',
     'echo "[MineGeo] mulai $(date)" >> odm.log',
-    `nice -n 10 ${shArg(python)} ${shArg(od + '/run.py')} ${args.map(shArg).join(' ')} >> odm.log 2>&1`,
+    `nice -n 10 ${shArg(python)} ${prog} ${args.map(shArg).join(' ')} >> odm.log 2>&1`,
     'RC=$?',
     'echo "[MineGeo] selesai kode $RC $(date)" >> odm.log',
     'echo $RC > exitcode.tmp && mv -f exitcode.tmp exitcode.txt',
@@ -125,7 +157,7 @@ function jobScriptSh({ odmDir, args, python = 'python3' }) {
 // ---------- pembaca log ODM (bertahap, per potongan teks) ----------
 const ANSI = /\x1b\[[0-9;]*m/g;
 function createLogParser() {
-  const s = { stage: null, done: new Set(), skipped: new Set(), errors: [], warnings: 0, lines: 0, finished: false, started: false, images: null, rerunFrom: null, tail: [] };
+  const s = { stage: null, done: new Set(), skipped: new Set(), errors: [], warnings: 0, lines: 0, finished: false, started: false, images: null, rerunFrom: null, retry: 0, notes: [], tail: [] };
   let rest = '';
   function line(l) {
     l = l.replace(ANSI, '').replace(/\r$/, '');
@@ -134,9 +166,18 @@ function createLogParser() {
     s.tail.push(l); if (s.tail.length > 400) s.tail.splice(0, s.tail.length - 300);
     let m;
     if ((m = /\[INFO\]\s+Running (\S+) stage/.exec(l))) { s.stage = m[1]; s.started = true; return; }
-    if ((m = /\[INFO\]\s+Finished (\S+) stage/.exec(l))) { s.done.add(m[1]); return; }
+    if ((m = /\[INFO\]\s+Finished (\S+) stage/.exec(l))) { if (!s.skipped.has(m[1])) s.done.add(m[1]); return; }
     if ((m = /\[INFO\]\s+Rerunning from: (\S+)/.exec(l))) { s.rerunFrom = m[1]; return; }
-    if (/\[MineGeo\] mulai/.test(l)) { s.finished = false; s.errors = []; return; }   // lanjutan: galat sebelumnya tidak berlaku
+    if ((m = /\[MineGeo\] (.*)/.exec(l))) {
+      const t = m[1];
+      // proses baru / percobaan ulang otomatis: ODM mencetak lagi semua tahap dari awal → centang & galat lama tidak berlaku
+      if (/^mulai/.test(t)) { s.finished = false; s.errors = []; s.done.clear(); s.skipped.clear(); s.stage = null; s.retry = 0; s.notes = []; }
+      else if (/^RAM habis pada tahap/.test(t)) { s.errors = []; s.done.clear(); s.skipped.clear(); s.retry++; s.notes.push(t); }
+      else if ((m = /^lewati (\S+)/.exec(t))) s.skipped.add(m[1]);
+      else if (/^RAM (tidak cukup|tetap tidak cukup)|setengah resolusi|cara hemat RAM/.test(t)) s.notes.push(t);
+      if (s.notes.length > 20) s.notes.shift();
+      return;
+    }
     if (/\[INFO\]\s+ODM app finished/.test(l)) { s.finished = true; return; }
     if ((m = /\[INFO\]\s+Found (\d+) usable images/.exec(l))) { s.images = +m[1]; return; }
     if (/\[ERROR\]|\[EXCEPTION\]|Traceback \(most recent call last\)|Child returned \d+/.test(l)) { s.errors.push(l.trim()); if (s.errors.length > 30) s.errors.shift(); return; }
@@ -150,7 +191,7 @@ function createLogParser() {
       return this;
     },
     end() { if (rest) { line(rest); rest = ''; } return this; },
-    state() { return progressOf(s); },
+    state(opts) { return progressOf(s, opts); },
     raw: s
   };
 }
@@ -168,7 +209,7 @@ function progressOf(s, opts = {}) {
   const st = s.stage ? STAGES[STAGE_IDX[s.stage]] : null;
   return {
     stage: s.stage, stageLabel: st ? st.label : '', stageIdx: cur, pct: s.finished ? 100 : Math.min(99, Math.round(got / total * 1000) / 10),
-    done: [...s.done], errors: s.errors.slice(-12), warnings: s.warnings, finished: s.finished, started: s.started, images: s.images, lines: s.lines
+    done: [...s.done], retry: s.retry, notes: s.notes.slice(-4), errors: s.errors.slice(-12), warnings: s.warnings, finished: s.finished, started: s.started, images: s.images, lines: s.lines
   };
 }
 
@@ -187,7 +228,7 @@ function resolveStatus(f) {
 // awan titik sudah lengkap ditulis. Contoh nyata (ODM 3.6.2 Windows): odm_report gagal "OpenSfM stats are missing" →
 // AttributeError. Hasil utama tetap sah: status selesai dengan peringatan, bukan gagal.
 function lateStageFailure(s) {
-  if (!s || !s.stage || !s.done || !s.done.has('odm_orthophoto')) return false;
+  if (!s || !s.stage || !s.done || !(s.done.has('odm_orthophoto') || (s.skipped && s.skipped.has('odm_orthophoto')))) return false;
   const i = STAGE_IDX[s.stage];
   return i !== undefined && i > STAGE_IDX.odm_orthophoto && !s.done.has(s.stage);
 }
@@ -197,7 +238,6 @@ function parseExitCode(text) { const m = /-?\d+/.exec(String(text || '')); retur
 
 // ---------- diagnosa galat (saran perbaikan dari ekor log) ----------
 const HINTS = [
-  [/MemoryError|std::bad_alloc|Cannot allocate memory|out of memory|0xC0000017|3221225495/i, 'Memori (RAM) habis — pilih preset lebih rendah, kurangi jumlah thread, atau tutup aplikasi lain.'],
   [/No space left on device|Errno 28|There is not enough space/i, 'Ruang disk habis — kosongkan disk tempat folder proyek lalu Lanjutkan.'],
   [/Not enough supported images|No images found|found 0 usable images|Not enough images/i, 'Foto tidak cukup / tidak didukung — minimal 5 foto JPG/TIF yang saling bertampalan.'],
   [/Reconstruction could not be generated|The program could not process this dataset|not enough overlap|Cannot find any reconstruction/i, 'Foto tidak dapat diselaraskan — periksa tampalan (overlap) foto (disarankan ≥ 70 % depan, ≥ 60 % samping) dan foto buram.'],
@@ -206,6 +246,8 @@ const HINTS = [
   [/Permission denied|Access is denied|PermissionError/i, 'Akses berkas ditolak — pastikan folder proyek tidak terbuka di aplikasi lain / tidak diblokir antivirus.'],
   [/CUDA|cudaError|GPU/i, 'Masalah GPU — ODM otomatis memakai CPU bila GPU tidak tersedia; bila galat berulang, perbarui driver kartu grafis.']
 ];
+const MEM_RE = /MemoryError|bad_alloc|bad allocation|Cannot allocate|Unable to allocate|out ?of ?memory|Insufficient memory|not enough memory|WinError 1455|paging file is too small|0xC0000017|3221225495|3221226505|Child returned 137|\[MineGeo\] RAM tetap tidak cukup/i;
+const MEM_HINT = 'Memori (RAM) tidak cukup walau beban sudah diturunkan otomatis. Tutup aplikasi lain, buka "Atur proses…" lalu pilih beban Hemat, kualitas awan titik lebih rendah atau resolusi lebih kasar, kemudian Lanjutkan — tahap yang sudah selesai tidak diulang.';
 function diagnose(lines) {
   // hanya proses TERAKHIR (log dilanjutkan di berkas yang sama), dan tanpa baris informasi: ODM selalu mencetak
   // semua opsinya ("[INFO] gcp: None", "[INFO] no_gpu: False") — itu bukan galat
@@ -213,6 +255,8 @@ function diagnose(lines) {
   let from = 0; all.forEach((l, i) => { if (/\[MineGeo\] mulai/.test(l)) from = i; });
   const txt = all.slice(from).filter(l => !/^\s*\[INFO\]|\s(INFO|DEBUG): /.test(l)).join('\n');
   const out = [];
+  // RAM habis menimbulkan galat ikutan (mis. "periksa tampalan foto" karena fitur sebagian foto hilang) → hanya sebab aslinya yang ditampilkan
+  if (MEM_RE.test(txt)) return [MEM_HINT];
   for (const [re, msg] of HINTS) if (re.test(txt) && !out.includes(msg)) out.push(msg);
   return out;
 }
@@ -295,8 +339,18 @@ function summarizePhotos(list, toUTM) {
   if (n < 5) out.warnings.push('Minimal 5 foto; disarankan puluhan foto yang saling bertampalan.');
   if (gps.length === 0 && n) out.warnings.push('Foto tidak memiliki koordinat GPS — hasil tidak bergeoreferensi kecuali memakai berkas GCP.');
   else if (gps.length < n) out.warnings.push(`${n - gps.length} foto tanpa GPS.`);
+  out.far = farPhotos(out.pts);
+  if (out.far.length) out.warnings.push(`${out.far.length} foto berada jauh dari yang lain (mis. ${out.far.slice(0, 3).join(', ')}) — sebaiknya tidak diikutkan: area hasil dan kebutuhan RAM membengkak.`);
   if (Object.keys(cams).length > 1) out.warnings.push('Foto dari lebih dari satu kamera — hasil bisa kurang baik.');
   return out;
+}
+// foto yang posisinya terpencil jauh dari kumpulan foto (salah folder / GPS ngawur): jarak ke tetangga ke-3 terdekat jauh di atas yang lazim
+function farPhotos(pts) {
+  const n = pts.length; if (n < 8) return [];
+  const mx = [...pts].map(p => p[0]).sort((a, b) => a - b)[n >> 1], my = [...pts].map(p => p[1]).sort((a, b) => a - b)[n >> 1];
+  const d = pts.map(p => Math.hypot(p[0] - mx, p[1] - my)), q = [...d].sort((a, b) => a - b)[Math.floor(n * 0.75)];
+  const lim = Math.max(500, 5 * q);
+  return pts.filter((_, i) => d[i] > lim).map(p => p[2]);
 }
 function hullArea(P) {
   const p = P.map(q => [q[0], q[1]]).sort((a, b) => a[0] - b[0] || a[1] - b[1]);
@@ -312,9 +366,9 @@ function hullArea(P) {
 
 // ---------- perkiraan kebutuhan ----------
 // kasar (pengalaman ODM): RAM tumbuh dengan jumlah foto × megapiksel × kualitas awan titik
-function estimateNeeds({ n, megapixels = 20, bytes = 0, preset = 'standar' }) {
-  const P = PRESETS[preset] || PRESETS.standar;
-  const q = { lowest: 0.25, low: 0.5, medium: 1, high: 2, ultra: 4 }[P.pc] || 1;
+function estimateNeeds({ n, megapixels = 20, bytes = 0, preset = 'standar', ...o }) {
+  const c = procOf({ preset, ...o }), P = { fast: !c.cloud };
+  const q = { lowest: 0.25, low: 0.5, medium: 1, high: 2, ultra: 4 }[c.pc] || 1;
   const ram = Math.round((3 + n * (megapixels / 20) * 0.035 * q * (P.fast ? 0.4 : 1)) * 10) / 10;   // GB
   const disk = bytes * (P.fast ? 2.5 : 5) + 1.5e9;                                                // byte
   return { ramGB: ram, diskBytes: Math.round(disk) };
@@ -1097,7 +1151,7 @@ function rtkGeoTxt(list) {
 
 module.exports = {
   photoGeo, rtkGeoTxt,
-  ODM_PKG, STAGES, PRESETS, QUALITY, safeName, buildArgs, batArg, shArg, JOB_FILES, jobScriptWin, jobScriptSh,
+  ODM_PKG, STAGES, PRESETS, QUALITY, QUALITY_LABEL, BEBAN, procOf, stagePlan, farPhotos, safeName, buildArgs, batArg, shArg, JOB_FILES, jobScriptWin, jobScriptSh,
   createLogParser, progressOf, resolveStatus, lateStageFailure, LATE_FAIL_NOTE, STATUS_LABEL, parseExitCode, diagnose, OUTPUTS, findOutputs,
   parseSrsHeader, utmFromEpsg, parseGcp, summarizePhotos, hullArea, estimateNeeds, demToTin, demStep,
   llaToEcef, ecefToLla, llaToEnu, enuToLla, rotVec, shotCenter, parseReconstruction, projectPoint, distortN, undistortN, pixelRay, triangulateRays, markerSolve, exifCamera, parsePlyHeader, plyPoints, pcShapeIn, pcSelMask, pcDelMask, simplifyPoly, pcOpClean, pcOpsSig, pcOpOk, pcCritIn, pcSelect, pcThin, pcEval, pcOpNeedsAnal, planeOf3, PC_CLASSES, pcClassInfo, PC_PRESETS, pcViewParse, pcCounts, lasInfo, wktEpsg,

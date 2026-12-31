@@ -14,6 +14,7 @@ const { app, BrowserWindow, ipcMain, dialog, shell, Notification } = require('el
 const fs = require('fs');
 const fsp = fs.promises;
 const os = require('os');
+const crypto = require('crypto');
 const path = require('path');
 const { spawn, execFile } = require('child_process');
 const OC = require('./odmcore');
@@ -203,7 +204,27 @@ function diskFree(p) {
   try { let d = p; while (d && !fs.existsSync(d)) d = path.dirname(d); const st = fs.statfsSync(d); return st.bavail * st.bsize; } catch { return null; }
 }
 
-// o: { name, root, photosDir, photos: [nama], gcp, opts: { preset, dsm, dtm, orthoRes, demRes, threads, model3d } }
+// lokasi asli sebuah foto: job.src[nama] (foto dari beberapa folder / dipilih satu per satu) atau folder foto proyek
+const srcOf = (job, n) => (job.src && job.src[n]) || path.join(job.photosDir || '', n);
+const samePath = (a, b) => path.resolve(a).toLowerCase() === path.resolve(b).toLowerCase();
+// daftar berkas → { nama unik di proyek: lokasi asli }. Nama yang sama dari folder lain (DJI_0001.JPG) diberi awalan nama foldernya.
+async function photoSources(files, used = new Set(), skipSrc = new Set()) {
+  const out = [], seen = new Set(skipSrc), low = new Set([...used].map(n => n.toLowerCase()));
+  for (const f of files || []) {
+    const full = path.resolve(String(f)), key = full.toLowerCase();
+    if (seen.has(key) || !PHOTO_EXT.test(full)) continue;
+    const st = await exists(full); if (!st || !st.isFile()) continue;
+    seen.add(key);
+    // spasi pada nama foto memutus kolom gcp_list.txt / geo.txt ODM
+    const base = path.basename(full).replace(/\s+/g, '_'), dir = OC.safeName(path.basename(path.dirname(full)));
+    let n = base; for (let k = 1; low.has(n.toLowerCase()); k++) n = k === 1 ? `${dir}_${base}` : `${dir}_${k}_${base}`;
+    low.add(n.toLowerCase());
+    out.push({ name: n, src: full, size: st.size });
+  }
+  return out;
+}
+
+// o: { name, root, photosDir, photos: [nama], files: [lokasi foto, boleh dari beberapa folder], gcp, opts: { preset, dsm, dtm, orthoRes, demRes, threads, model3d, … } }
 async function createProject(o) {
   const name = OC.safeName(o.name);
   if (!o.root) throw new Error('Folder proyek belum dipilih');
@@ -211,19 +232,27 @@ async function createProject(o) {
   if (projects.some(p => path.resolve(p.dir).toLowerCase() === path.resolve(dir).toLowerCase())) throw new Error('Proyek dengan folder ini sudah ada di daftar');
   const st = await exists(dir);
   if (st && (await fsp.readdir(dir)).length) throw new Error(`Folder ${dir} sudah berisi data — pilih nama proyek lain`);
-  const all = await scanPhotos(o.photosDir);
-  const pick = o.photos && o.photos.length ? all.filter(f => o.photos.includes(f.name)) : all;
+  let pick, src = null, photosDir = o.photosDir || '';
+  if (o.files && o.files.length) {
+    pick = await photoSources(o.files);
+    if (pick.length) photosDir = path.dirname(pick[0].src);
+    src = {}; for (const f of pick) if (f.src !== path.join(photosDir, f.name)) src[f.name] = f.src;
+    if (!Object.keys(src).length) src = null;
+  } else {
+    const all = await scanPhotos(photosDir);
+    pick = o.photos && o.photos.length ? all.filter(f => o.photos.includes(f.name)) : all;
+  }
   if (pick.length < 2) throw new Error('Foto di folder tersebut kurang (minimal 2, disarankan puluhan)');
-  if (path.resolve(o.photosDir).toLowerCase() === path.resolve(dir, 'images').toLowerCase()) throw new Error('Folder foto tidak boleh sama dengan folder hasil');
+  if (samePath(photosDir, path.join(dir, 'images'))) throw new Error('Folder foto tidak boleh sama dengan folder hasil');
   await fsp.mkdir(path.join(dir, JOBDIR), { recursive: true });
   await fsp.mkdir(path.join(dir, 'images'), { recursive: true });
   let gcpPath = null;
   if (o.gcp) { gcpPath = path.join(dir, 'gcp_list.txt'); await fsp.copyFile(o.gcp, gcpPath); }
-  const threads = Math.max(1, Math.min(os.cpus().length, +(o.opts && o.opts.threads) || Math.max(1, os.cpus().length - 1)));
+  const threads = Math.max(0, Math.min(os.cpus().length, Math.round(+(o.opts && o.opts.threads) || 0)));      // 0 = otomatis (dihitung per tahap dari RAM)
   const opts = { ...(o.opts || {}), threads };
   const args = OC.buildArgs({ ...opts, name, projectRoot: o.root, gcpPath });
   const id = Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
-  const job = { id, name, root: o.root, dir, created: new Date().toISOString(), photosDir: o.photosDir, photos: pick.map(f => f.name), bytes: pick.reduce((a, f) => a + f.size, 0), gcp: gcpPath, opts, args, prepared: false, runs: [] };
+  const job = { id, name, root: o.root, dir, created: new Date().toISOString(), photosDir, ...(src ? { src } : {}), photos: pick.map(f => f.name), bytes: pick.reduce((a, f) => a + f.size, 0), gcp: gcpPath, opts, args, prepared: false, runs: [] };
   UC.writeJsonAtomic(jobPath(job, OC.JOB_FILES.job), job);
   projects.unshift({ id, name, root: o.root, dir, created: job.created });
   saveProjects();
@@ -313,8 +342,9 @@ async function prepare(id, { autostart = true } = {}) {
     for (const n of job.photos) {
       if (off.has(n)) continue;
       if (r.prep.cancel) throw new Error('Persiapan dibatalkan');
-      const src = path.join(job.photosDir, n), dst = path.join(p.dir, 'images', n);
-      const s = await exists(src); if (!s) throw new Error('Foto tidak ditemukan: ' + src);
+      const src = srcOf(job, n), dst = path.join(p.dir, 'images', n);
+      const s = await exists(src); if (!s && await exists(dst)) { r.prep.done++; continue; }   // sudah disalin; folder sumber boleh sudah dipindah
+      if (!s) throw new Error('Foto tidak ditemukan: ' + src);
       const d = await exists(dst);
       if (!(d && d.size === s.size)) {
         if (d) await fsp.unlink(dst);
@@ -355,6 +385,7 @@ function psRun(script, timeout = 30000) {
 
 function anyRunning() { for (const p of projects) { const r = rt.get(p.id); if (r && (r.last === 'berjalan' || (r.prep && r.prep.active))) return true; } return false; }
 
+const RERUN_FROM = ['opensfm', 'openmvs', 'odm_filterpoints', 'odm_meshing', 'odm_georeferencing', 'odm_dem', 'odm_orthophoto'];
 async function startJob(id, o = {}) {
   let fresh = !!o.fresh;
   const p = projects.find(x => x.id === id); if (!p) throw new Error('Proyek tidak ditemukan');
@@ -377,20 +408,26 @@ async function startJob(id, o = {}) {
   } else if (!job.runs.length || fresh || job.dirty || job.rtkGeo) await applyReference(p, job, ws0, { geoOnly: true, fresh });
   // foto dinonaktifkan / GCP diubah sesudah pernah diproses → ODM harus mengulang dari awal agar perubahan dipakai
   if (job.dirty && job.runs.length) fresh = true;
-  job.dirty = false;
+  job.dirty = job.dirtyRef = false; job.ranPhotos = activeSig(job);
   // hasil proyeksi ulang lama tidak berlaku lagi untuk hasil yang akan dibuat
   postRun.delete(id); job.post = null;
   await fsp.rm(path.join(p.dir, POST_DIR, 'info.json'), { force: true }).catch(() => { });
   // bangun ulang DSM / DTM dari awan titik yang sudah disunting: ODM mengulang mulai tahap odm_dem (LAZ dipakai apa adanya)
-  const from = !fresh && o.from === 'odm_dem' ? 'odm_dem' : '';
-  if (from) { if (!(await exists(path.join(p.dir, ...PC_LAZ.split('/'))))) throw new Error(tx('Awan titik LAZ belum ada', 'The LAZ point cloud does not exist yet')); }
+  const from = !fresh && RERUN_FROM.includes(o.from) ? o.from : '';
+  if (from === 'odm_dem' && !o.manual) { if (!(await exists(path.join(p.dir, ...PC_LAZ.split('/'))))) throw new Error(tx('Awan titik LAZ belum ada', 'The LAZ point cloud does not exist yet')); }
   const args = fresh ? [...job.args.slice(0, -1), '--rerun-all', job.args[job.args.length - 1]] : from ? [...job.args.slice(0, -1), '--rerun-from', from, job.args[job.args.length - 1]] : job.args;
   const jd = path.join(p.dir, JOBDIR);
   for (const f of [OC.JOB_FILES.exit, OC.JOB_FILES.cancel, 'exitcode.tmp']) { try { await fsp.unlink(path.join(jd, f)); } catch { } }
+  // penjalan ODM (thread per tahap dari RAM, ulang otomatis bila RAM habis, perbaikan data setengah jadi): disalin ke folder job
+  // karena Python tidak bisa membaca isi app.asar
+  for (const f of ['minegeo_odm.py', 'minegeo_orto.py']) await fsp.writeFile(path.join(jd, f), await fsp.readFile(path.join(__dirname, f)));
+  const cfg = path.join(jd, 'run.json'), pc = OC.procOf(job.opts);
+  UC.writeJsonAtomic(cfg, { odmDir: S.odm.dir, jobDir: jd, log: jobPath(p, OC.JOB_FILES.log), beban: pc.beban, threads: +(job.opts || {}).threads || 0, skip: OC.stagePlan(job.opts).skip });
+  await fsp.rm(path.join(jd, 'ram.json'), { force: true }).catch(() => { });
   let info;
   if (IS_WIN) {
     const script = path.join(jd, 'run-job.cmd');
-    await fsp.writeFile(script, OC.jobScriptWin({ odmDir: S.odm.dir, args, pycache: F.pycache }), 'utf8');
+    await fsp.writeFile(script, OC.jobScriptWin({ odmDir: S.odm.dir, args, cfg, pycache: F.pycache }), 'utf8');
     // PowerShell (anak biasa, di dalam job object MineGeo) → Start-Process cmd.exe: cucu proses lepas otomatis dari
     // job object (silent breakaway) sehingga ODM tetap berjalan walau MineGeo ditutup / crash.
     const psq = (s) => "'" + String(s).replace(/'/g, "''") + "'";
@@ -399,7 +436,7 @@ async function startJob(id, o = {}) {
     if (!info || !info.pid) throw new Error('ODM tidak dapat dijalankan (PowerShell diblokir kebijakan / antivirus?)');
   } else {
     const script = path.join(jd, 'run-job.sh');
-    await fsp.writeFile(script, OC.jobScriptSh({ odmDir: S.odm.dir, args }), { mode: 0o755 });
+    await fsp.writeFile(script, OC.jobScriptSh({ odmDir: S.odm.dir, args, cfg }), { mode: 0o755 });
     const ch = spawn('/bin/sh', [script], { cwd: jd, detached: true, stdio: 'ignore' });   // sesi sendiri (setsid)
     await new Promise((res, rej) => { ch.once('spawn', res); ch.once('error', rej); });
     ch.unref();
@@ -408,7 +445,7 @@ async function startJob(id, o = {}) {
   info.at = new Date().toISOString(); info.platform = process.platform; info.fresh = fresh;
   UC.writeJsonAtomic(path.join(jd, OC.JOB_FILES.pid), info);
   job.runs.push({ start: info.at, pid: info.pid, fresh, ...(from ? { from } : {}) });
-  if (from && job.pc) job.pc.demRun = job.runs.length;
+  if (from === 'odm_dem' && job.pc) job.pc.demRun = job.runs.length;
   UC.writeJsonAtomic(jobPath(p, OC.JOB_FILES.job), job);
   const r = R(id); r.verified = true; r.notified = false; r.startError = '';
   log(`mulai ODM ${p.name} pid ${info.pid}${fresh ? ' (ulang dari awal)' : ''}`);
@@ -505,7 +542,9 @@ async function refresh(p) {
   const late = code !== null && code !== 0 && OC.lateStageFailure(r.parser.raw);
   let status = OC.resolveStatus({ exitCode: code, late, cancelled, pid: info, alive, preparing: !!(r.prep && r.prep.active) });
   if (status === 'siap' && !job.prepared) status = 'belumsiap';
-  const prog = r.parser.state();
+  const prog = r.parser.state({ skip: OC.stagePlan(job.opts).off });
+  // RAM & thread yang sedang dipakai (ditulis penjalan tiap ± 2 dtk)
+  const ram = status === 'berjalan' ? UC.readJson(jobPath(p, 'ram.json')) : null;
   if (late) { prog.pct = 100; prog.finished = true; }
   const prev = r.last; r.last = status;
   const outputs = (status === 'selesai' || status === 'gagal' || status === 'dibatalkan' || status === 'terputus') ? await listOutputs(p) : [];
@@ -517,6 +556,7 @@ async function refresh(p) {
     photos: job.photos.length - (job.off || []).length, photosAll: job.photos.length, dirty: !!job.dirty, bytes: job.bytes, opts: job.opts, gcp: !!job.gcp, prep: r.prep ? { done: r.prep.done, total: r.prep.total, error: r.prep.error, active: r.prep.active, linked: r.prep.linked } : null,
     startError: r.startError || '', pid: info && info.pid, startedAt: lastRun && lastRun.start, runs: job.runs.length,
     ref: job.ref || null, post: postRun.get(p.id) || (job.post ? { state: 'selesai', ...job.post } : null), pcRun: pcRun.get(p.id) || null, pc: job.pc || null, outHeight: outputs.height || '',
+    ram: ram && ram.total ? { total: ram.total, avail: ram.avail, threads: ram.threads } : null, removed: (job.removed || []).length,
     progress: prog, warn: late ? OC.LATE_FAIL_NOTE : '', hints: status === 'gagal' || status === 'terputus' ? OC.diagnose(r.parser.raw.tail) : [], tail: r.parser.raw.tail.slice(-80), outputs
   };
 }
@@ -609,10 +649,10 @@ async function wsGet(id) {
   for (const n of job.photos) {
     const on = !off.has(n);
     let f = path.join(p.dir, on ? 'images' : OFF_DIR, n);
-    if (!(await exists(f))) f = path.join(job.photosDir, n);   // belum disiapkan → baca dari folder sumber
+    if (!(await exists(f))) f = srcOf(job, n);   // belum disiapkan → baca dari folder sumber
     photos.push({ name: n, path: f, on });
   }
-  return { id, name: p.name, dir: p.dir, photos, ws: await wsRead(p, job), files: await artifacts(p), dirty: !!job.dirty, runs: job.runs.length, opts: job.opts };
+  return { id, name: p.name, dir: p.dir, photos, ws: await wsRead(p, job), files: await artifacts(p), dirty: !!job.dirty, runs: job.runs.length, opts: job.opts, removed: (job.removed || []).map(x => x.name) };
 }
 // simpan bagian ruang kerja: meta (EXIF + kualitas, cache), gcp (titik + penanda), ref (pengaturan referensi)
 // → gcp_list.txt / geo.txt + argumen ODM
@@ -714,7 +754,7 @@ async function photoGeos(p, job) {
       const n = names[k++], key = p.dir + '|' + n;
       if (!rtkCache.has(key)) {
         let g = null;
-        for (const f of [path.join(p.dir, 'images', n), path.join(job.photosDir, n)]) { try { g = OC.photoGeo(await readHead(f, 196608)); break; } catch { } }
+        for (const f of [path.join(p.dir, 'images', n), srcOf(job, n)]) { try { g = OC.photoGeo(await readHead(f, 196608)); break; } catch { } }
         if (!g) continue;                                          // foto tidak terbaca sekarang → dicoba lagi nanti
         rtkCache.set(key, g);
       }
@@ -800,7 +840,7 @@ async function applyReference(p, job, ws, o = {}) {
   const prevArgs = JSON.stringify(job.args);
   job.args = OC.buildArgs({ ...job.opts, name: job.name, projectRoot: job.root, gcpPath: job.gcp, geoPath: geo, forceGps: !!(job.ref && job.ref.forceGps) });
   if (JSON.stringify(job.args) !== prevArgs) changed = true;
-  if (changed && job.runs.length) job.dirty = true;
+  if (changed && job.runs.length) job.dirty = job.dirtyRef = true;
   if (changed) log(`referensi ${p.name}: ${job.ref ? `${job.ref.header}, tinggi ${job.ref.outHeight}${job.ref.geoidName ? ' (' + job.ref.geoidName + ')' : ''}${job.ref.outCrs ? ', keluaran ' + job.ref.outCrs.name : ''}` : 'bawaan'}; GCP ${job.gcp ? 'ya' : 'tidak'}, geo.txt ${geo ? 'ya' : 'tidak'}`);
   return { changed, res };
 }
@@ -1069,13 +1109,94 @@ async function photoEnable(id, names, on) {
     n++;
   }
   job.off = [...off];
-  if (n && job.runs.length) job.dirty = true;
+  if (n) markPhotos(job);
   // foto yang diaktifkan lagi tetapi belum pernah disalin → persiapan dilanjutkan
   if (on && n) { for (const name of want) if (!(await exists(path.join(p.dir, 'images', name)))) { job.prepared = false; break; } }
   UC.writeJsonAtomic(jobPath(p, OC.JOB_FILES.job), job);
   log(`${p.name}: ${n} foto ${on ? 'diaktifkan' : 'dinonaktifkan'}`);
   push();
   return { ok: true, changed: n, dirty: !!job.dirty };
+}
+// ---------- tambah / hapus foto proyek (foto asli di folder sumber tidak pernah disentuh) ----------
+// foto aktif berubah dibanding proses terakhir → perlu diproses ulang; kembali sama (mis. sesudah diurungkan) → tidak perlu lagi
+const activeSig = (job) => { const off = new Set(job.off || []); return crypto.createHash('sha1').update(job.photos.filter(n => !off.has(n)).sort().join('\n')).digest('hex'); };
+const markPhotos = (job) => { if (job.runs.length) job.dirty = !!job.dirtyRef || (job.ranPhotos ? activeSig(job) !== job.ranPhotos : true); };
+const DEL_DIR = 'images-terhapus';
+const photoGuard = async (id) => {
+  const p = proj(id); if (busyNow(id)) throw new Error('Foto tidak dapat diubah saat ODM berjalan / foto sedang disiapkan');
+  const job = await readJob(p); if (!job) throw new Error('job.json proyek tidak ditemukan');
+  if (isCloud(job)) throw new Error('Proyek awan titik tidak memakai foto');
+  return { p, job };
+};
+async function photoAdd(id, files) {
+  const { p, job } = await photoGuard(id);
+  const add = await photoSources(files, new Set([...job.photos, ...(job.removed || []).map(x => x.name)]), new Set(job.photos.map(n => path.resolve(srcOf(job, n)).toLowerCase())));
+  // foto yang tadinya dihapus lalu ditambahkan lagi → dikembalikan dengan nama lamanya
+  const back = [], neu = [];
+  for (const f of add) { const x = (job.removed || []).find(q => samePath(q.src, f.src)); if (x) back.push(x.name); else neu.push(f); }
+  if (neu.length) {
+    job.src = job.src || {};
+    for (const f of neu) { job.photos.push(f.name); job.src[f.name] = f.src; job.bytes = (job.bytes || 0) + f.size; }
+    job.prepared = false; markPhotos(job);
+    UC.writeJsonAtomic(jobPath(p, OC.JOB_FILES.job), job);
+    log(`${p.name}: ${neu.length} foto ditambahkan`);
+  }
+  if (back.length) await photoRestore(id, back);
+  else if (neu.length) await prepare(id, { autostart: false });
+  push();
+  return { ok: true, added: [...neu.map(f => f.name), ...back], dirty: !!(await readJob(p)).dirty };
+}
+async function photoRemove(id, names) {
+  const { p, job } = await photoGuard(id);
+  const del = new Set((names || []).filter(n => job.photos.includes(n))), off = new Set(job.off || []);
+  if (job.photos.filter(n => !del.has(n) && !off.has(n)).length < 3) throw new Error('Minimal 3 foto harus tetap aktif');
+  job.removed = job.removed || [];
+  for (const n of del) {
+    const src = srcOf(job, n), s = await exists(src), was = off.has(n), f = path.join(p.dir, was ? OFF_DIR : 'images', n), c = await exists(f);
+    // salinan proyek dibuang bila aslinya masih ada; kalau tidak, disimpan supaya bisa dikembalikan
+    if (c) { if (s && s.size === c.size) await fsp.unlink(f); else { await fsp.mkdir(path.join(p.dir, DEL_DIR), { recursive: true }); await fsp.rename(f, path.join(p.dir, DEL_DIR, n)); } }
+    job.removed.push({ name: n, src, off: was, size: (c || s || {}).size || 0 });
+    job.bytes = Math.max(0, (job.bytes || 0) - ((c || s || {}).size || 0));
+    off.delete(n); if (job.src) delete job.src[n];
+  }
+  job.photos = job.photos.filter(n => !del.has(n)); job.off = [...off]; markPhotos(job);
+  UC.writeJsonAtomic(jobPath(p, OC.JOB_FILES.job), job);
+  log(`${p.name}: ${del.size} foto dihapus dari proyek`); push();
+  return { ok: true, removed: [...del], dirty: !!job.dirty };
+}
+async function photoRestore(id, names) {
+  const { p, job } = await photoGuard(id);
+  const want = new Set(names || (job.removed || []).map(x => x.name)), off = new Set(job.off || []), done = [], miss = [];
+  job.src = job.src || {};
+  for (const x of (job.removed || []).filter(q => want.has(q.name))) {
+    const d = path.join(p.dir, DEL_DIR, x.name), kept = await exists(d), dst = path.join(p.dir, x.off ? OFF_DIR : 'images', x.name);
+    if (!kept && !(await exists(x.src))) { miss.push(x.name); continue; }
+    if (kept) { await fsp.mkdir(path.dirname(dst), { recursive: true }); await fsp.rename(d, dst); }
+    else if (!x.off) job.prepared = false;
+    job.photos.push(x.name); if (x.src !== path.join(job.photosDir || '', x.name)) job.src[x.name] = x.src;
+    if (x.off) off.add(x.name);
+    job.bytes = (job.bytes || 0) + (x.size || 0); done.push(x.name);
+  }
+  const back = new Set(done);
+  job.removed = (job.removed || []).filter(x => !back.has(x.name)); job.off = [...off];
+  job.photos.sort((a, b) => a.localeCompare(b, undefined, { numeric: true })); markPhotos(job);
+  UC.writeJsonAtomic(jobPath(p, OC.JOB_FILES.job), job);
+  if (!job.prepared) await prepare(id, { autostart: false });
+  log(`${p.name}: ${done.length} foto dikembalikan`); push();
+  return { ok: true, restored: done, missing: miss, dirty: !!job.dirty };
+}
+// pilihan proses diubah (kualitas, hasil yang dibuat, beban): dipakai pada proses berikutnya. ODM membandingkan dengan opsi
+// proses sebelumnya dan hanya mengulang mulai dari tahap yang terpengaruh.
+async function setOpts(id, opts) {
+  const p = proj(id); if (busyNow(id)) throw new Error('Hentikan pengolahan proyek ini terlebih dahulu');
+  const job = await readJob(p); if (!job) throw new Error('job.json proyek tidak ditemukan');
+  if (isCloud(job)) throw new Error('Proyek awan titik tidak diproses dengan ODM');
+  const inP = async (n) => { const f = path.join(p.dir, n); return (await exists(f)) ? f : null; };
+  job.opts = { ...job.opts, ...(opts || {}) };
+  job.opts.threads = Math.max(0, Math.min(os.cpus().length, Math.round(+job.opts.threads || 0)));
+  job.args = OC.buildArgs({ ...job.opts, name: job.name, projectRoot: job.root, gcpPath: job.gcp, geoPath: await inP('geo.txt'), forceGps: !!(job.ref && job.ref.forceGps) });
+  UC.writeJsonAtomic(jobPath(p, OC.JOB_FILES.job), job); push();
+  return { ok: true, opts: job.opts };
 }
 // cache gambar kecil (thumbnail) per proyek: minegeo-job/thumbs/<nama>.jpg
 const thumbFile = (p, name) => path.join(p.dir, JOBDIR, 'thumbs', name.replace(/[\\/:*?"<>|]/g, '_') + '.jpg');
@@ -1342,6 +1463,17 @@ function init(o = {}) {
   H('pg:ws-save', (_e, id, patch) => wsSave(id, patch));
   H('pg:files', async (_e, id) => artifacts(proj(id)));
   H('pg:photo-enable', (_e, id, names, on) => photoEnable(id, names, !!on));
+  H('pg:photo-add', (_e, id, files) => photoAdd(id, files));
+  H('pg:photo-remove', (_e, id, names) => photoRemove(id, names));
+  H('pg:photo-restore', (_e, id, names) => photoRestore(id, names));
+  H('pg:opts', (_e, id, o) => setOpts(id, o));
+  H('pg:pick-photos', async (e, title) => {
+    const r = await dialog.showOpenDialog(BrowserWindow.fromWebContents(e.sender), { title: title || tx('Pilih foto', 'Choose photos'), defaultPath: S.lastPhotos || undefined, filters: [{ name: tx('Foto', 'Photos'), extensions: ['jpg', 'jpeg', 'tif', 'tiff'] }], properties: ['openFile', 'multiSelections'] });
+    if (r.canceled || !r.filePaths.length) return [];
+    S.lastPhotos = path.dirname(r.filePaths[0]); saveState();
+    const out = []; for (const f of r.filePaths) { const st = await exists(f); if (st && st.isFile() && PHOTO_EXT.test(f)) out.push({ name: path.basename(f), path: f, size: st.size }); }
+    return out;
+  });
   H('pg:thumb-get', (_e, id, name) => thumbGet(id, name));
   H('pg:thumb-put', (_e, id, name, bytes) => thumbPut(id, name, bytes));
   // sistem koordinat & geoid

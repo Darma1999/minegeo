@@ -2849,6 +2849,35 @@ sec('65. Berkas Surpac biner (.str / .dtm)');
   checkTrue('Biner terpotong / rusak / susunan lain ditolak jelas, tidak menjadi koordinat ngawur', [str.subarray(0, str.length - 1), str.subarray(0, 200), Buffer.concat([head, Z(4), isi, Z(28), T('END\0')]), Buffer.concat([str, Z(3)])].every(b => tolak(() => SB.decode(b, 'x.str'))) && tolak(() => SB.decode(d1.subarray(0, d1.length - 9), 'x.dtm')) && tolak(() => IO.parseSTR(str.toString('utf8'))));
 }
 
+sec('66. ODM: pilihan proses, kualitas per tahap & hemat RAM');
+{
+  const OC = createRequire(import.meta.url)('../photogram/odmcore.js');
+  const arg = (o) => OC.buildArgs({ name: 'uji', projectRoot: '/r', ...o }), has = (a, k, v) => { const i = a.indexOf(k); return i >= 0 && (v === undefined || a[i + 1] === v); };
+  const lama = arg({ preset: 'standar', dsm: true, dtm: true });
+  checkTrue('Preset Standar: argumen sama dengan versi sebelumnya (semua hasil dibuat)', has(lama, '--pc-quality', 'medium') && has(lama, '--feature-quality', 'high') && has(lama, '--dsm') && has(lama, '--dtm') && has(lama, '--dem-resolution', '5') && !has(lama, '--end-with') && !has(lama, '--skip-orthophoto') && !has(lama, '--fast-orthophoto'));
+  const cepat = arg({ preset: 'cepat' }); checkTrue('Preset Cepat: tanpa awan titik rapat, hanya ortofoto', has(cepat, '--fast-orthophoto') && !has(cepat, '--dsm') && !has(cepat, '--end-with'));
+  const awan = { dsm: false, dtm: false, ortho: false }, selar = { ...awan, cloud: false };
+  checkTrue('Sampai awan titik: berhenti di georeferensi, mesh & tekstur dilewati', has(arg(awan), '--end-with', 'odm_georeferencing') && OC.stagePlan(awan).skip.join() === 'odm_meshing,mvs_texturing' && ['odm_dem', 'odm_orthophoto', 'odm_report'].every(x => OC.stagePlan(awan).off.includes(x)));
+  checkTrue('Penyelarasan saja: berhenti sesudah OpenSfM', has(arg(selar), '--end-with', 'opensfm') && has(arg(selar), '--fast-orthophoto') && OC.stagePlan(selar).off.includes('openmvs'));
+  checkTrue('DSM / DTM tanpa ortofoto: DEM tetap dibuat, mesh & tekstur dilewati', has(arg({ ortho: false }), '--skip-orthophoto') && has(arg({ ortho: false }), '--dsm') && !has(arg({ ortho: false }), '--end-with') && OC.stagePlan({ ortho: false }).skip.length === 2 && !OC.stagePlan({ ortho: false }).off.includes('odm_dem'));
+  checkTrue('Kualitas per tahap mengalahkan preset; nilai asing diabaikan', has(arg({ preset: 'tinggi', pc: 'lowest', feature: 'ultra' }), '--pc-quality', 'lowest') && has(arg({ preset: 'tinggi', pc: 'lowest', feature: 'ultra' }), '--feature-quality', 'ultra') && has(arg({ pc: 'x; rm' }), '--pc-quality', 'medium'));
+  checkTrue('Thread otomatis (0) tidak mengunci --max-concurrency', !has(arg({ threads: 0 }), '--max-concurrency') && has(arg({ threads: 6 }), '--max-concurrency', '6'));
+  const w = OC.jobScriptWin({ odmDir: 'C:\\MineGeo-ODM', args: lama, cfg: 'D:\\Proyek 1\\minegeo-job\\run.json', pycache: 'C:\\p' });
+  checkTrue('Skrip Windows menjalankan penjalan MineGeo dengan prioritas rendah', /belownormal/i.test(w) && w.includes('"%~dp0minegeo_odm.py" "D:\\Proyek 1\\minegeo-job\\run.json"') && !/python[^\r\n]*run\.py/.test(w));
+  // log: tahap awan titik kehabisan RAM sekali lalu diulang dan selesai
+  const run = (L, st) => { return OC.createLogParser().push(L.join('\n') + '\n').end().state(st); };
+  const awal = ['[MineGeo] mulai', '[INFO]    Running dataset stage', '[INFO]    Finished dataset stage', '[INFO]    Running opensfm stage', '[INFO]    Finished opensfm stage', '[INFO]    Running openmvs stage', 'numpy.core._exceptions._ArrayMemoryError: Unable to allocate 4.0 GiB', '[ERROR]   The program could not process this dataset using the current settings. Check that the images have enough overlap'];
+  const ulang = '[MineGeo] RAM habis pada tahap openmvs — tahap ini diulang otomatis dengan beban lebih ringan (percobaan 2)';
+  const a = run([...awal, ulang, '[INFO]    Running openmvs stage']); checkTrue('Diulang otomatis: galat lama dibuang, jumlah ulangan & catatan tersedia', a.retry === 1 && a.errors.length === 0 && a.notes.length === 1 && a.stage === 'openmvs' && !a.finished);
+  const h = OC.diagnose([...awal, '[MineGeo] RAM tetap tidak cukup untuk tahap openmvs walau dengan beban paling ringan']);
+  checkTrue('Gagal karena RAM: sebab yang ditampilkan hanya RAM, bukan "pertampalan foto"', h.length === 1 && /RAM/.test(h[0]) && !/tampal/i.test(h[0]));
+  const off = OC.stagePlan(awan).off, ps = (skip) => run(['[MineGeo] mulai', ...['dataset', 'opensfm', 'openmvs', 'odm_filterpoints'].flatMap(x => [`[INFO]    Running ${x} stage`, `[INFO]    Finished ${x} stage`]), '[INFO]    Running odm_georeferencing stage'], { skip }).pct;
+  checkTrue('Persen kemajuan hanya menghitung tahap yang dipilih', ps(off) > 90 && ps(off) < 100 && ps([]) < 80, `${ps(off)} vs ${ps([])}`);
+  // foto yang jauh dari blok (mis. foto uji di kantor) ditemukan, blok panjang biasa tidak
+  const blok = []; for (let i = 0; i < 10; i++) for (let j = 0; j < 40; j++) blok.push([500000 + j * 30, 9900000 + i * 40, `f${i}_${j}`]);
+  checkTrue('Foto jauh dari blok ditemukan; jalur terbang memanjang tidak dianggap jauh', OC.farPhotos([...blok, [507000, 9900000, 'kantor']]).join() === 'kantor' && OC.farPhotos(blok).length === 0);
+}
+
 const pass = R.filter(r => r.ok).length;
 const fmtN = (v) => typeof v === 'number' ? (Math.abs(v) >= 1e6 ? v.toFixed(3) : +v.toPrecision(12)).toString() : String(v);
 let md = `# Laporan uji akurasi MineGeo\n\nTanggal: ${new Date().toISOString().slice(0, 10)} • ${pass}/${R.length} uji lulus\n\n`;

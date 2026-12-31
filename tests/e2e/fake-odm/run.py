@@ -159,7 +159,7 @@ def read_las(proj):
         out.append((xi * s[0] + o[0], yi * s[1] + o[1], zi * s[2] + o[2]))
     return out
 
-def outputs(proj, args):
+def outputs(proj, args, orto=True):
     W, H, px = 240, 180, 0.5
     x0, y0 = X0, Y0
     nd = -9999.0
@@ -175,6 +175,7 @@ def outputs(proj, args):
         if 0 <= c < W and 0 <= r < H and dsm[r * W + c] != nd and z > zf(x, y) + 5: dsm[r * W + c] = max(dsm[r * W + c], z)
     if '--dsm' in args: tiff(os.path.join(proj, 'odm_dem', 'dsm.tif'), W, H, 1, 'f', dsm, (x0, px, y0, -px), nd)
     if '--dtm' in args: tiff(os.path.join(proj, 'odm_dem', 'dtm.tif'), W, H, 1, 'f', dtm, (x0, px, y0, -px), nd)
+    if not orto: coords(proj); return
     rgba = []
     for r in range(H):
         for c in range(W): rgba += list(ground(-30 + (c + 0.5) * px, 65 - (r + 0.5) * px, r * W + c)) + [255]
@@ -202,6 +203,7 @@ def main():
             try: os.remove(os.path.join(proj, '.%s.done' % s))
             except OSError: pass
     stages = [s for s in STAGES if not (s == 'openmvs' and '--fast-orthophoto' in a)]
+    if '--end-with' in a: stages = [s for s in stages if STAGES.index(s) <= STAGES.index(a[a.index('--end-with') + 1])]
     for s in stages:
         done = os.path.join(proj, '.%s.done' % s)
         running = os.path.join(proj, '.%s.running' % s)
@@ -220,6 +222,15 @@ def main():
             print('MemoryError', flush=True)
             log('ERROR', 'Child returned 1')
             return 1
+        # mem_fail: { tahap, kali } → tahap itu kehabisan RAM sebanyak "kali" lalu berhasil (seperti ODM asli dengan RAM penuh)
+        mf = cfg.get('mem_fail') or {}
+        if mf.get('tahap') == s:
+            cnt = os.path.join(proj, '.mem_fail'); k = int(open(cnt).read()) if os.path.exists(cnt) else 0
+            if k < int(mf.get('kali', 1)):
+                open(cnt, 'w').write(str(k + 1))
+                print('numpy.core._exceptions._ArrayMemoryError: Unable to allocate 4.0 GiB', flush=True)
+                log('ERROR', 'The program could not process this dataset using the current settings. Check that the images have enough overlap')
+                return 1
         if cfg.get('crash_at') == s:
             os._exit(139)
         # seperti ODM asli: DEM & ortofoto ditulis sebelum tahap laporan; report.pdf di tahap odm_report
@@ -235,7 +246,8 @@ def main():
         if s == 'opensfm': opensfm(proj)
         if s == 'odm_filterpoints': dense(proj)
         if s == 'odm_georeferencing': write_las(proj)
-        if s == 'odm_orthophoto': outputs(proj, a)
+        if s == 'odm_dem' and '--skip-orthophoto' in a: outputs(proj, a, False)
+        if s == 'odm_orthophoto' and '--skip-orthophoto' not in a: outputs(proj, a)
         if s == 'odm_report':
             os.makedirs(os.path.join(proj, 'odm_report'), exist_ok=True)
             with open(os.path.join(proj, 'odm_report', 'report.pdf'), 'wb') as f: f.write(b'%PDF-1.4\n%fake\n')

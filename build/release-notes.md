@@ -1,3 +1,15 @@
+## MineGeo 6.14.0
+
+- **ODM tidak lagi gagal karena RAM penuh.** Jumlah thread dihitung ulang di setiap tahap dari RAM yang sedang bebas. Bila RAM tetap habis, tahap itu diulang otomatis dengan beban lebih ringan: lebih lama, tetapi pengolahan berlanjut. Ortofoto besar dibuat dengan cara hemat RAM (tekstur dibaca satu per satu, kanvas di disk).
+- **Lanjutkan sesudah gagal** kini meneruskan data yang setengah jadi. Sebelumnya hal ini berujung pesan keliru "pertampalan foto kurang".
+- **Sebab gagal jelas:** bila RAM yang kurang, pesannya menyebut RAM. RAM dan thread yang dipakai tampil selama proses.
+- **Pilih proses seperti Agisoft:** penyelarasan saja, sampai awan titik, ortofoto saja, atau pilihan sendiri (awan titik, DSM, DTM, ortofoto, model 3D). Untuk proyek lama lewat tombol **Atur proses…**, termasuk mengulang mulai dari tahap tertentu.
+- **Ketelitian per tahap:** penyelarasan dan awan titik masing-masing dari *Sangat rendah / Rendah* sampai *Sangat tinggi*, ditambah **Beban komputer** (Hemat / Seimbang / Penuh) dan batas thread.
+- **Impor per foto:** *Tambah foto…* atau *Tambah folder…*, boleh dari beberapa folder. Pilih foto yang diproses lewat gambar kecil atau peta sebelum proyek dibuat.
+- **Hapus, tambah, dan kembalikan foto** di proyek yang sudah ada (tombol atau **Del**). Foto asli di folder sumber tidak pernah disentuh.
+- **Urung / Ulangi (Ctrl+Z / Ctrl+Y)** untuk semua suntingan proyek ODM: foto, GCP dan penanda, pengaturan referensi, dan awan titik.
+- **STR & DTM biner Surpac** terbaca benar; susunan yang belum dikenal ditolak dengan pesan jelas, tidak lagi tampil kotak-kotak.
+
 ## MineGeo 6.13.0
 
 - **Filter awan titik otomatis (seperti RiSCAN PRO), di jendela Pengolah Foto Udara (ODM).** *✂ Sunting awan titik* → tab **Otomatis** → **Analisa otomatis**: setiap titik diberi kelas — **Tanah** (termasuk bench, stockpile, tanggul), **Alat & bangunan**, **Vegetasi**, **Di bawah permukaan**, **Jauh / melayang**, atau **Belum pasti**. Preset *Tambang / bench terjal*, *Landai*, *Vegetasi rapat*; batasnya bisa diatur. Tidak ada titik yang dihapus sebelum Anda memilihnya.
