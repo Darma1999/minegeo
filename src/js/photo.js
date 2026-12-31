@@ -361,7 +361,8 @@ function cloudStatusHTML(p) {
     <div class="btnrow wrap">${actions}<span class="ds-flex"></span>${p.status !== 'menyiapkan' ? '<button class="btn danger" data-a="remove">Hapus…</button>' : ''}</div>`;
 }
 // tindakan otomatis penjalan ODM karena RAM (diulang dengan thread lebih sedikit, cara hemat RAM, …)
-const notesHTML = (pr) => pr.notes && pr.notes.length ? `<div class="pg-warn">${pr.notes.slice(-3).map(x => `<div>⚠ ${esc(trS(x))}</div>`).join('')}</div>` : '';
+const stageName = (x) => String(x).replace(/(tahap )([a-z_]+)(?= (?:—|walau))/, (m, a, id) => { const s = OC.STAGES.find(q => q.id === id); return s ? a + tr(s.label) : m; });
+const notesHTML = (pr) => pr.notes && pr.notes.length ? `<div class="pg-warn">${pr.notes.slice(-3).map(x => `<div>⚠ ${esc(trS(stageName(x)))}</div>`).join('')}</div>` : '';
 function statusHTML(p) {
   if (p.kind === 'awan') return cloudStatusHTML(p);
   const pr = p.progress || {};
@@ -379,10 +380,12 @@ function statusHTML(p) {
     actions = `<button class="btn danger" data-a="cancel">Hentikan</button>`;
   } else if (['gagal', 'terputus', 'dibatalkan'].includes(p.status)) {
     const why = p.status === 'terputus' ? tr('Proses ODM berhenti tanpa laporan (komputer dimatikan / proses dihentikan paksa).') : p.status === 'dibatalkan' ? tr('Pengolahan dihentikan.') : tr('ODM berhenti dengan galat.');
+    // bila sebabnya RAM, kalimat umum ODM ("Check that the images have enough overlap") menyesatkan → tidak ditampilkan (tetap ada di Konsol)
+    const errs = (pr.errors || []).filter(x => !(/enough overlap/i.test(x) && (p.hints || []).includes(OC.MEM_HINT)));
     info = `<p class="${p.status === 'gagal' ? 'pg-err' : ''}">${esc(why)}${pr.stageLabel ? ` <span class="muted">— ${esc(tr('tahap'))}: ${esc(pr.stageLabel)}</span>` : ''}</p>
       ${p.hints && p.hints.length ? `<div class="pg-warn">${p.hints.map(h => `<div>💡 ${esc(h)}</div>`).join('')}</div>` : ''}
       ${p.status !== 'gagal' ? '' : notesHTML(pr)}
-      ${pr.errors && pr.errors.length && p.status === 'gagal' ? `<pre class="pg-errlog" data-noi18n>${esc(pr.errors.slice(-6).join('\n'))}</pre>` : ''}`;
+      ${errs.length && p.status === 'gagal' ? `<pre class="pg-errlog" data-noi18n>${esc(errs.slice(-6).join('\n'))}</pre>` : ''}`;
     actions = `<button class="btn primary" data-a="start">Lanjutkan dari tahap terakhir</button><button class="btn" data-a="proc">${esc(tr('Atur proses…'))}</button><button class="btn" data-a="fresh">Ulang dari awal</button>`;
   } else if (p.status === 'selesai') {
     info = `<p class="pg-ok">✓ ${esc(p.progress && p.progress.images ? tr('Selesai — {n} foto terpakai.', { n: nf(p.progress.images) }) : tr('Selesai.'))}</p>${p.warn ? `<div class="pg-warn"><div>⚠ ${esc(tr(p.warn))}</div></div>` : ''}`;
@@ -632,7 +635,7 @@ async function boot() {
   if (!D.odm || !D.odm.installed) view = 'odm';
   else if (run) { sel = run.id; view = 'proj'; }
   renderList(); renderDetail();
-  window.__pg = { act, addFiles, npPick, np: () => NP, state: () => D, view: () => view, sel: (id) => { sel = id; view = 'proj'; renderProj(true); }, get ws() { return WS; } };   // untuk uji otomatis
+  window.__pg = { act, addFiles, npPick, np: () => NP, state: () => D, view: () => view, sel: async (id) => { if (!(D.projects || []).some(p => p.id === id)) await refreshAll(); sel = id; view = 'proj'; renderProj(true); }, get ws() { return WS; } };   // untuk uji otomatis
 }
 installErrorToast();
 startAutoTranslate(document.body);

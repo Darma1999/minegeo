@@ -1152,7 +1152,7 @@ function rtkGeoTxt(list) {
 module.exports = {
   photoGeo, rtkGeoTxt,
   ODM_PKG, STAGES, PRESETS, QUALITY, QUALITY_LABEL, BEBAN, procOf, stagePlan, farPhotos, safeName, buildArgs, batArg, shArg, JOB_FILES, jobScriptWin, jobScriptSh,
-  createLogParser, progressOf, resolveStatus, lateStageFailure, LATE_FAIL_NOTE, STATUS_LABEL, parseExitCode, diagnose, OUTPUTS, findOutputs,
+  createLogParser, progressOf, resolveStatus, lateStageFailure, LATE_FAIL_NOTE, STATUS_LABEL, parseExitCode, diagnose, MEM_HINT, OUTPUTS, findOutputs,
   parseSrsHeader, utmFromEpsg, parseGcp, summarizePhotos, hullArea, estimateNeeds, demToTin, demStep,
   llaToEcef, ecefToLla, llaToEnu, enuToLla, rotVec, shotCenter, parseReconstruction, projectPoint, distortN, undistortN, pixelRay, triangulateRays, markerSolve, exifCamera, parsePlyHeader, plyPoints, pcShapeIn, pcSelMask, pcDelMask, simplifyPoly, pcOpClean, pcOpsSig, pcOpOk, pcCritIn, pcSelect, pcThin, pcEval, pcOpNeedsAnal, planeOf3, PC_CLASSES, pcClassInfo, PC_PRESETS, pcViewParse, pcCounts, lasInfo, wktEpsg,
   imageQuality, rateQuality, QUALITY_MIN, photoFlags, parseGcpCoords, gcpFromList, writeGcp, gcpCheck, gcpCandidates,

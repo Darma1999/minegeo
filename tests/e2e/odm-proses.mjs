@@ -231,7 +231,7 @@ try {
   fakeCfg({ stage_sec: 0.1, mem_fail: { tahap: 'opensfm', kali: 99 } });
   const m2 = await mk('RAM_Gagal'); await sel(m2); p = await waitStatus(pw, m2, 'gagal', 90000);
   await sleep(1200); const txt = await pw.evaluate(() => document.body.innerText); await shot('8-ram-gagal');
-  ok('RAM tetap habis → sebabnya disebut RAM, bukan pertampalan foto', /Memori \(RAM\) tidak cukup/.test(txt) && !/pertampalan|bertampalan lebih/i.test(txt));
+  ok('RAM tetap habis → sebabnya disebut RAM, bukan pertampalan foto', /Memori \(RAM\) tidak cukup/.test(txt) && !/pertampalan|bertampalan lebih|enough overlap/i.test(txt) && /tahap Penyelarasan foto/.test(txt));
   fakeCfg({ stage_sec: 0.1 });
   await pgCall(`window.mg.pg.start(${JSON.stringify(m2)})`); p = await waitStatus(pw, m2, ['selesai', 'gagal']); ok('Lanjutkan sesudah RAM lega → selesai', p.status === 'selesai', p.status);
 
