@@ -1,3 +1,18 @@
+## MineGeo 6.16.0
+
+Menu baru **Survey** membuka jendela terpisah untuk menghitung hasil ukur lapangan. Gambar dan hitungan di jendela utama tidak tersentuh sampai Anda menekan *Kirim ke peta…*.
+
+- **Data mentah dari alat:** Leica GSI, Trimble JobXML (.jxl), DiNi, CSV, Excel, atau diketik manual. Bidikan kontrol dan situasi dipilah otomatis. Setiap bidikan bisa diubah atau dimatikan dengan alasan; nilai aslinya tetap tersimpan.
+- **Poligon tertutup, terikat, dan terbuka:** Bowditch, Bowditch dengan koreksi sudut berbobot, atau Transit. Elevasi ikut diratakan.
+- **Kontrol 4 BM** (BM1 → BM2 … BM3 → BM4) dan **poligon pergi–pulang** ke BM awal. Jarak dan beda tinggi antar-BM dicocokkan dengan koordinatnya; ukuran pergi dan pulang dibandingkan per titik. Saat pulang, alat harus didirikan dan dibidik ulang; tanpa itu hasilnya tidak dianggap terkontrol.
+- **Least square 3D,** termasuk alat bebas / resection ke prisma dinding untuk underground, azimut gyro, dan pencarian ukuran yang salah.
+- **Waterpass** menurut jarak atau jumlah slag.
+- **Kalibrasi titik:** data yang hanya berupa koordinat (Excel, CSV, TXT, STR) disesuaikan ke BM yang benar sebelum masuk ke MineGeo. BM yang salah ditunjuk bila ada 3 BM atau lebih. Data asli tidak diubah.
+- **Simulasi ketelitian** sebelum mengukur, dan **laporan** PDF, Excel, serta CSV: formulir hitungan, circular error, elips galat, dan status tiap titik.
+- **Format Excel bisa diunduh** dari menu **Survey** (waterpass, poligon, kalibrasi titik) untuk alat yang tidak menyimpan data.
+- **Kirim ke peta** selalu membuat layer baru dan bisa dibatalkan dengan satu Ctrl+Z.
+- **Citra dan ortofoto tidak dimuat ulang terus saat di-zoom atau digeser.** Bagian yang sudah pernah tampil pada resolusi tinggi disimpan di memori, di jendela utama dan di tab *Ortho* jendela ODM.
+
 ## MineGeo 6.15.0
 
 Semua perubahan ada di jendela Pengolah Foto Udara (ODM), kecuali yang disebut lain.
