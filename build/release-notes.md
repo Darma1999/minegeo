@@ -1,3 +1,18 @@
+## MineGeo 6.18.0
+
+Semua perubahan ada di jendela **Survey**.
+
+- **Diperbaiki: skala UTM otomatis pada poligon.** Sebelumnya semua sisi memakai skala dan tinggi titik awal, sehingga poligon panjang atau decline yang jauh turun bisa meleset beberapa sentimeter (76 mm pada 3.2 km dalam uji). Sekarang tiap sisi memakai skalanya sendiri, dengan koreksi arah t − T dan isian undulasi geoid di Pengaturan. Proyek lama yang memakai **Otomatis UTM** akan menampilkan koordinat yang sedikit berbeda saat dibuka. Proyek **Tanpa skala** praktis tidak berubah.
+- **Jarak datar pada bidikan curam** ikut koreksi kelengkungan bumi dan refraksi.
+- **Kembali ke 2 BM awal:** kartu baru untuk poligon yang mulai dengan BM1 ← BM2 → P1 dan ditutup lagi di BM2 → BM1.
+- **Poligon tertutup dengan 2 BM:** pilih **Tahan kedua BM** atau **Untuk azimut saja**. Proyek lama yang poligonnya melewati BM kedua sekarang memakai *Tahan kedua BM*; ubah pilihannya bila BM kedua hanya untuk azimut.
+- **Pemeriksaan BM dua tahap:** ukurannya diuji dulu dengan satu BM, lalu semua BM dipakai. Hasilnya menyebut apakah BM cocok, perlu diberi ketelitian (σ), atau koordinatnya perlu diperiksa. σ BM yang diisi ikut melonggarkan batas selisih BM.
+- **Sudut atau jarak yang salah ditunjuk** dari salah penutup poligon, sebelum hasilnya dipakai.
+- **Koreksi sudut menurut jarak** tersedia sebagai pilihan, selain dibagi rata dan berbobot.
+- **Poligon bercabang:** rute utama tidak lagi tersesat ke cabang, dan urutan titik mengikuti rute.
+- **Tiga Excel contoh baru** yang hitungannya berupa rumus.
+- Hitungannya diuji dengan contoh soal dari buku geodesi (Ghilani, Wolf, Niemeier, Baumann, dan lain-lain) dan dengan geometri bumi tanpa pendekatan.
+
 ## MineGeo 6.17.0
 
 - **Survey lebih sederhana, 4 langkah:** Data mentah → Titik ikat → Hitung & periksa → Laporan. Satu data mentah untuk semua jenis pengukuran; jenisnya tinggal dipilih. Tab rinci tetap ada di **Lanjutan**.

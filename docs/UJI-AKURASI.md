@@ -1,6 +1,6 @@
 # Laporan uji akurasi MineGeo
 
-Tanggal: 2027-01-01 • 1365/1365 uji lulus
+Tanggal: 2027-01-01 • 1513/1513 uji lulus
 
 Setiap uji membandingkan hasil MineGeo dengan nilai teoretis yang diketahui pasti (rumus geometri, bidang analitik, nilai referensi UTM). Koordinat uji memakai angka UTM besar (E 538.000, N 9.935.000) untuk memastikan tidak ada kehilangan presisi.
 
@@ -48,7 +48,7 @@ Setiap uji membandingkan hasil MineGeo dengan nilai teoretis yang diketahui past
 | Penyederhanaan 5 cm: vertex berkurang, bentuk menyimpang < 5 cm | benar 208 → 64 | benar 208 → 64 | 0.0e+0 | 0 | ✅ lulus |
 | Batas polygon: kontur tertutup terpotong jadi 1 busur di dalam batas | benar 1 | benar 1 | 0.0e+0 | 0 | ✅ lulus |
 | Panjang busur setengah lingkaran r 20 m | 62.8318530718 m | 62.8224029779 m | 9.5e-3 | 0.5 | ✅ lulus |
-| Kontur 500 rb segitiga, 99 level < 4 dtk (0.42 dtk) | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| Kontur 500 rb segitiga, 99 level < 4 dtk (0.41 dtk) | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
 
 ## 4. Volume (metode eksak segitiga TIN)
 
@@ -1278,10 +1278,10 @@ a.jpg 123.210000000 -0.907500000 312.5000 nan nan nan 0.027 0.060
 | Operasi rusak (matriks bukan 16 angka / poligon < 3 titik) dibuang | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
 | LAS 1.2 format 3: minegeo_pc.py menghapus titik yang sama persis dengan rumus JS (789 dari 6000 dihapus) | benar {"ok":true,"errors":[],"total":6000,"deleted":789,"kept":5211,"classes":{"1":2123,"2":3088},"sec":0.01} | benar {"ok":true,"errors":[],"total":6000,"deleted":789,"kept":5211,"classes":{"1":2123,"2":3088},"sec":0.01} | 0.0e+0 | 0 | ✅ lulus |
 | … LAS 1.2: jumlah & batas header diperbarui, VLR dan isi rekaman (kelas, warna) utuh, cadangan asli tersimpan | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
-| … LAS 1.2: terapkan ulang dari cadangan asli; tanpa operasi = awan titik asli kembali (berkas identik) | benar [{"ok":true,"errors":[],"total":6000,"deleted":0,"kept":6000,"classes":{"1":2442,"2":3558},"sec":0.01},{"ok":true,"errors":[],"total":6000,"deleted":0,"kept":6000,"restored":true,"sec":0.01}] | benar [{"ok":true,"errors":[],"total":6000,"deleted":0,"kept":6000,"classes":{"1":2442,"2":3558},"sec":0.01},{"ok":true,"errors":[],"total":6000,"deleted":0,"kept":6000,"restored":true,"sec":0.01}] | 0.0e+0 | 0 | ✅ lulus |
-| LAS 1.4 format 7: minegeo_pc.py menghapus titik yang sama persis dengan rumus JS (789 dari 6000 dihapus) | benar {"ok":true,"errors":[],"total":6000,"deleted":789,"kept":5211,"classes":{"1":2123,"2":3088},"sec":0.01} | benar {"ok":true,"errors":[],"total":6000,"deleted":789,"kept":5211,"classes":{"1":2123,"2":3088},"sec":0.01} | 0.0e+0 | 0 | ✅ lulus |
+| … LAS 1.2: terapkan ulang dari cadangan asli; tanpa operasi = awan titik asli kembali (berkas identik) | benar [{"ok":true,"errors":[],"total":6000,"deleted":0,"kept":6000,"classes":{"1":2442,"2":3558},"sec":0},{"ok":true,"errors":[],"total":6000,"deleted":0,"kept":6000,"restored":true,"sec":0}] | benar [{"ok":true,"errors":[],"total":6000,"deleted":0,"kept":6000,"classes":{"1":2442,"2":3558},"sec":0},{"ok":true,"errors":[],"total":6000,"deleted":0,"kept":6000,"restored":true,"sec":0}] | 0.0e+0 | 0 | ✅ lulus |
+| LAS 1.4 format 7: minegeo_pc.py menghapus titik yang sama persis dengan rumus JS (789 dari 6000 dihapus) | benar {"ok":true,"errors":[],"total":6000,"deleted":789,"kept":5211,"classes":{"1":2123,"2":3088},"sec":0} | benar {"ok":true,"errors":[],"total":6000,"deleted":789,"kept":5211,"classes":{"1":2123,"2":3088},"sec":0} | 0.0e+0 | 0 | ✅ lulus |
 | … LAS 1.4: jumlah & batas header diperbarui, VLR + EVLR dan isi rekaman (kelas, warna) utuh, cadangan asli tersimpan | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
-| … LAS 1.4: terapkan ulang dari cadangan asli; tanpa operasi = awan titik asli kembali (berkas identik) | benar [{"ok":true,"errors":[],"total":6000,"deleted":0,"kept":6000,"classes":{"1":2442,"2":3558},"sec":0.01},{"ok":true,"errors":[],"total":6000,"deleted":0,"kept":6000,"restored":true,"sec":0}] | benar [{"ok":true,"errors":[],"total":6000,"deleted":0,"kept":6000,"classes":{"1":2442,"2":3558},"sec":0.01},{"ok":true,"errors":[],"total":6000,"deleted":0,"kept":6000,"restored":true,"sec":0}] | 0.0e+0 | 0 | ✅ lulus |
+| … LAS 1.4: terapkan ulang dari cadangan asli; tanpa operasi = awan titik asli kembali (berkas identik) | benar [{"ok":true,"errors":[],"total":6000,"deleted":0,"kept":6000,"classes":{"1":2442,"2":3558},"sec":0},{"ok":true,"errors":[],"total":6000,"deleted":0,"kept":6000,"restored":true,"sec":0}] | benar [{"ok":true,"errors":[],"total":6000,"deleted":0,"kept":6000,"classes":{"1":2442,"2":3558},"sec":0},{"ok":true,"errors":[],"total":6000,"deleted":0,"kept":6000,"restored":true,"sec":0}] | 0.0e+0 | 0 | ✅ lulus |
 | Penipisan grid 10 m, min: 942 titik = pembanding JS | benar {"ok":true,"errors":[],"total":6000,"n":942,"rgb":true,"classes":{"1":370,"2":572},"sec":0} | benar {"ok":true,"errors":[],"total":6000,"n":942,"rgb":true,"classes":{"1":370,"2":572},"sec":0} | 0.0e+0 | 0 | ✅ lulus |
 | Penipisan grid 10 m, max: 942 titik = pembanding JS | benar {"ok":true,"errors":[],"total":6000,"n":942,"rgb":true,"classes":{"1":367,"2":575},"sec":0} | benar {"ok":true,"errors":[],"total":6000,"n":942,"rgb":true,"classes":{"1":367,"2":575},"sec":0} | 0.0e+0 | 0 | ✅ lulus |
 | Penipisan grid 7.5 m, mean: 1608 titik = pembanding JS | benar {"ok":true,"errors":[],"total":6000,"n":1608,"rgb":true,"classes":{"1":655,"2":953},"sec":0.01} | benar {"ok":true,"errors":[],"total":6000,"n":1608,"rgb":true,"classes":{"1":655,"2":953},"sec":0.01} | 0.0e+0 | 0 | ✅ lulus |
@@ -1444,15 +1444,15 @@ a.jpg 123.210000000 -0.907500000 312.5000 nan nan nan 0.027 0.060
 
 | Uji | Nilai seharusnya | Hasil MineGeo | Deviasi | Toleransi | Status |
 |---|---|---|---|---|---|
-| Kring tanpa galat, bowditch rata: koordinat = kebenaran | 0 m | 2.84217094304e-14 m | 2.8e-14 | 0.000001 | ✅ lulus |
-| Kring tanpa galat, bowditch bobot: koordinat = kebenaran | 0 m | 2.84217094304e-14 m | 2.8e-14 | 0.000001 | ✅ lulus |
-| Kring tanpa galat, transit rata: koordinat = kebenaran | 0 m | 2.84217094304e-14 m | 2.8e-14 | 0.000001 | ✅ lulus |
+| Kring tanpa galat, bowditch rata: koordinat = kebenaran | 0 m | 1.05374682796e-8 m | 1.1e-8 | 0.000001 | ✅ lulus |
+| Kring tanpa galat, bowditch bobot: koordinat = kebenaran | 0 m | 1.05374682796e-8 m | 1.1e-8 | 0.000001 | ✅ lulus |
+| Kring tanpa galat, transit rata: koordinat = kebenaran | 0 m | 1.05787044393e-8 m | 1.1e-8 | 0.000001 | ✅ lulus |
 | Terikat sempurna dikenali | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
-| Terikat sempurna: koordinat = kebenaran | 0 m | 0 m | 0.0e+0 | 0.000001 | ✅ lulus |
+| Terikat sempurna: koordinat = kebenaran | 0 m | 7.78491368979e-9 m | 7.8e-9 | 0.000001 | ✅ lulus |
 | Dua koordinat ujung tanpa azimut | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
-| Dua koordinat: koordinat = kebenaran | 0 m | 0 m | 0.0e+0 | 0.000001 | ✅ lulus |
+| Dua koordinat: koordinat = kebenaran | 0 m | 8.28092791451e-9 m | 8.3e-9 | 0.000001 | ✅ lulus |
 | Terbuka lepas: ditandai tanpa kontrol | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
-| Terbuka lepas: koordinat = kebenaran | 0 m | 4.26325641456e-14 m | 4.3e-14 | 0.000001 | ✅ lulus |
+| Terbuka lepas: koordinat = kebenaran | 0 m | 1.50996311877e-8 m | 1.5e-8 | 0.000001 | ✅ lulus |
 | Hitungan tangan: fβ (″) | 24  | 24  | 2.2e-11 | 0.000001 | ✅ lulus |
 | Hitungan tangan: koreksi tiap sudut (″) | -6  | -5.99999999999  | 5.5e-12 | 0.000001 | ✅ lulus |
 | Hitungan tangan: salah penutup jarak (m) | 0.04  | 0.04  | 2.0e-14 | 1e-9 | ✅ lulus |
@@ -1461,9 +1461,9 @@ a.jpg 123.210000000 -0.907500000 312.5000 nan nan nan 0.027 0.060
 | Bowditch: koreksi sisi tegak lurus galat ikut mendapat bagian | 0.00999900009999  | 0.0099990001  | 5.1e-15 | 1e-9 | ✅ lulus |
 | Transit: sisi tanpa komponen galat tidak dikoreksi | 0  | 0  | 0.0e+0 | 1e-9 | ✅ lulus |
 | Transit: Σ koreksi = −f | 0.04  | 0.04  | 2.0e-14 | 1e-9 | ✅ lulus |
-| Berbobot: Σ koreksi = −fβ | -30 ″ | -30 ″ | 3.6e-15 | 1e-9 | ✅ lulus |
+| Berbobot: Σ koreksi = −fβ | -30 ″ | -30 ″ | 7.1e-15 | 1e-9 | ✅ lulus |
 | fβ = salah yang dimasukkan | 30 ″ | 30 ″ | 2.7e-11 | 0.001 | ✅ lulus |
-| Koreksi sebanding σ² | 20.3666704692  | 20.3666704692  | 7.1e-15 | 1e-9 | ✅ lulus |
+| Koreksi sebanding σ² | 20.3666704696  | 20.3666704696  | 0.0e+0 | 1e-9 | ✅ lulus |
 | Sudut dengan sisi pendek menerima koreksi terbesar | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
 | Bowditch standar: rata | 7.49999999999  | 7.49999999999  | 0.0e+0 | 1e-9 | ✅ lulus |
 | Salah sudut di sisi pendek: hasil berbobot lebih dekat ke kebenaran | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
@@ -1476,29 +1476,29 @@ a.jpg 123.210000000 -0.907500000 312.5000 nan nan nan 0.027 0.060
 | Uji | Nilai seharusnya | Hasil MineGeo | Deviasi | Toleransi | Status |
 |---|---|---|---|---|---|
 | Kring: ukuran lebih | 16  | 16  | 0.0e+0 | 0 | ✅ lulus |
-| Kring: koordinat = kebenaran | 0 m | 2.84217094304e-14 m | 2.8e-14 | 0.000001 | ✅ lulus |
-| Titik situasi dihitung ulang = kebenaran | 0 m | 7.1054273576e-14 m | 7.1e-14 | 0.000001 | ✅ lulus |
+| Kring: koordinat = kebenaran | 0 m | 5.68434188608e-14 m | 5.7e-14 | 0.000001 | ✅ lulus |
+| Titik situasi dihitung ulang = kebenaran | 0 m | 1.99747153536e-9 m | 2.0e-9 | 0.000001 | ✅ lulus |
 | Underground 11 alat bebas: ukuran lebih | 88  | 88  | 0.0e+0 | 0 | ✅ lulus |
-| Underground: X Y Z = kebenaran | 0 m | 7.1054273576e-15 m | 7.1e-15 | 0.000001 | ✅ lulus |
-| 40 simulasi: σ0² rata-rata ≈ 1 | 1  | 1.03016061745  | 3.0e-2 | 0.1 | ✅ lulus |
+| Underground: X Y Z = kebenaran | 0 m | 1.06581410364e-14 m | 1.1e-14 | 0.000001 | ✅ lulus |
+| 40 simulasi: σ0² rata-rata ≈ 1 | 1  | 1.03016061701  | 3.0e-2 | 0.1 | ✅ lulus |
 | 40 simulasi: uji chi-square 95 % lulus pada ≥ 35 | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
 | Titik dalam CE95 (%) | 95  | 92.803030303  | 2.2e+0 | 6 | ✅ lulus |
 | Titik dalam CEP50 (%) | 50  | 45.1515151515  | 4.8e+0 | 12 | ✅ lulus |
 | Tinggi dalam LE95 (%) | 95  | 98.4090909091  | 3.4e+0 | 6 | ✅ lulus |
 | Salah jarak 0,1 m: chi-square gagal | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
 | Ukuran yang salah ditunjuk tepat | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
-| Perkiraan besar salahnya (mm) | 100  | 99.4991821939  | 5.0e-1 | 8 | ✅ lulus |
+| Perkiraan besar salahnya (mm) | 100  | 99.4991990992  | 5.0e-1 | 8 | ✅ lulus |
 | Pencari robust menunjuk ukuran yang sama | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
 | Titik ikat stabil: tidak ada peringatan | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
 | Titik ikat bergeser 40 mm: yang ditunjuk CP saja | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
-| Besar pergeseran (mm) | 40  | 36.7813436425  | 3.2e+0 | 8 | ✅ lulus |
+| Besar pergeseran (mm) | 40  | 36.7813441076  | 3.2e+0 | 8 | ✅ lulus |
 | Jaringan bebas tetap lulus: ukuran baik, titik ikat yang salah | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
 | Tanpa titik ikat: kesimpulan "belum dihitung", bukan "memenuhi syarat" | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
 | Satu koordinat dari alat tanpa titik ikat: semua titik tetap tergambar pada bentuknya | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
 | Titik tanpa ukuran pemeriksa: kesimpulan "belum bisa dipastikan" | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
 | Poligon tertutup yang baik: memenuhi syarat | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
 | Jaringan besar (39 alat bebas, 1 km) selesai di bawah 6 detik | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
-| Kovarians satu titik saja = kovarians lengkap | 10522.941642 mm² | 10522.941642 mm² | 0.0e+0 | 0.000001 | ✅ lulus |
+| Kovarians satu titik saja = kovarians lengkap | 10522.940437 mm² | 10522.940437 mm² | 0.0e+0 | 0.000001 | ✅ lulus |
 | Tanpa titik ikat: ditolak dengan alasan | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
 | Simulasi: gyro memperkecil simpangan lateral, terowongan lebih panjang memperbesar | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
 | Resection hanya 2 prisma: diberi peringatan | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
@@ -1520,14 +1520,14 @@ a.jpg 123.210000000 -0.907500000 312.5000 nan nan nan 0.027 0.060
 | 5 mm masih masuk LC (6,1 mm), tidak masuk LB (4,1 mm) | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
 | BA + BB ≠ 2 BT dan jarak tidak seimbang ditandai | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
 | Tinggi waterpass didahulukan | 99.42 m | 99.42 m | 0.0e+0 | 0.000001 | ✅ lulus |
-| Selisih ke tinggi trigonometris ditampilkan (mm) | 20  | 21.4558555475  | 1.5e+0 | 8 | ✅ lulus |
+| Selisih ke tinggi trigonometris ditampilkan (mm) | 20  | 21.4558336006  | 1.5e+0 | 8 | ✅ lulus |
 
 ## 74. Survey: berkas alat, Excel, laporan
 
 | Uji | Nilai seharusnya | Hasil MineGeo | Deviasi | Toleransi | Status |
 |---|---|---|---|---|---|
 | Leica GSI: bidikan | 24  | 24  | 0.0e+0 | 0 | ✅ lulus |
-| Leica GSI: koordinat hasil | 0 m | 0.00031926882899 m | 3.2e-4 | 0.002 | ✅ lulus |
+| Leica GSI: koordinat hasil | 0 m | 0.000444824115253 m | 4.4e-4 | 0.002 | ✅ lulus |
 | Trimble JobXML: bidikan | 24  | 24  | 0.0e+0 | 0 | ✅ lulus |
 | Trimble JobXML: koordinat hasil (konstanta prisma ikut) | 0 m | 7.1054273576e-14 m | 7.1e-14 | 0.000001 | ✅ lulus |
 | Berkas sama ditolak, bisa dipaksa | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
@@ -1562,32 +1562,32 @@ a.jpg 123.210000000 -0.907500000 312.5000 nan nan nan 0.027 0.060
 | Uji | Nilai seharusnya | Hasil MineGeo | Deviasi | Toleransi | Status |
 |---|---|---|---|---|---|
 | 4 BM: rute BM2 → BM3, diikat BM1 dan BM4 | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
-| 4 BM: koordinat = kebenaran | 0 m | 0 m | 0.0e+0 | 0.000001 | ✅ lulus |
+| 4 BM: koordinat = kebenaran | 0 m | 7.78491368979e-9 m | 7.8e-9 | 0.000001 | ✅ lulus |
 | 4 BM: kedua pasangan BM diperiksa jarak dan tingginya | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
-| BM1 digeser 50 mm: selisih jarak BM1–BM2 (mm) | 40  | 40.0044981913  | 4.5e-3 | 0.2 | ✅ lulus |
-| BM4 tinggi salah 80 mm: selisih beda tinggi (mm) | 80  | 80.0000000001  | 5.0e-11 | 0.01 | ✅ lulus |
+| BM1 digeser 50 mm: selisih jarak BM1–BM2 (mm) | 40  | 40.0044958611  | 4.5e-3 | 0.2 | ✅ lulus |
+| BM4 tinggi salah 80 mm: selisih beda tinggi (mm) | 80  | 79.9999995983  | 4.0e-7 | 0.01 | ✅ lulus |
 | Kontrol 4 BM: BM yang salah membuat hasil tidak memenuhi syarat | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
 | Mode otomatis: cukup peringatan | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
 | 4 BM tanpa bidikan ke BM4: disebut belum lengkap | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
 | Pergi–pulang: rute bolak-balik disusun sendiri | benar P1>P2>P3>P4>P3>P2>P1 | benar P1>P2>P3>P4>P3>P2>P1 | 0.0e+0 | 0 | ✅ lulus |
-| Pergi–pulang: koordinat = kebenaran | 0 m | 2.84217094304e-14 m | 2.8e-14 | 0.000001 | ✅ lulus |
-| Salah penutup nol tanpa galat | 0  | 5.26400181995e-10  | 5.3e-10 | 0.00001 | ✅ lulus |
+| Pergi–pulang: koordinat = kebenaran | 0 m | 1.02538763949e-8 m | 1.0e-8 | 0.000001 | ✅ lulus |
+| Salah penutup nol tanpa galat | 0  | 5.07335185011e-10  | 5.1e-10 | 0.00001 | ✅ lulus |
 | Mode otomatis mengenali pergi–pulang | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
 | Rute diketik sampai titik terjauh: jalan pulang dilengkapi | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
 | Alat juga berdiri di titik terjauh | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
-| … koordinat = kebenaran | 0 m | 4.26325641456e-14 m | 4.3e-14 | 0.000001 | ✅ lulus |
+| … koordinat = kebenaran | 0 m | 1.02538761749e-8 m | 1.0e-8 | 0.000001 | ✅ lulus |
 | Alat tidak didirikan lagi di BM awal: koordinat tertutup, sudut tidak | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
 | Sudut P2 pergi salah 40″: salah penutup sudut | 40 ″ | 40 ″ | 3.2e-11 | 0.001 | ✅ lulus |
 | Titik yang sudutnya berbeda ditunjuk: P2 | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
 | Selisih sudut P2 pergi − pulang | 40 ″ | 40.0000000002 ″ | 2.0e-10 | 0.001 | ✅ lulus |
 | … dan hasilnya tidak memenuhi syarat | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
 | Jarak P2–P1 pulang salah: sisi itu saja yang ditandai | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
-| Jarak pergi tidak tercampur ukuran pulang (mm) | 25  | 24.9927979916  | 7.2e-3 | 0.5 | ✅ lulus |
+| Jarak pergi tidak tercampur ukuran pulang (mm) | 25  | 24.9928082331  | 7.2e-3 | 0.5 | ✅ lulus |
 | Tanpa ukuran pulang: ditolak, tidak mengaku terkontrol | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
 | Rute bolak-balik dari satu kali ukur tidak menghasilkan penutup palsu | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
 | Kolom Arah menentukan pergi / pulang walau urutan berkas terbalik | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
 | Pulang lewat titik lain: ditutup ke BM awal | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
-| … koordinat = kebenaran | 0 m | 2.84217094304e-14 m | 2.8e-14 | 0.000001 | ✅ lulus |
+| … koordinat = kebenaran | 0 m | 1.05374682796e-8 m | 1.1e-8 | 0.000001 | ✅ lulus |
 | Koordinat akhir = rata-rata pergi dan pulang | 512180.007284 m | 512180.007284 m | 0.0e+0 | 1e-9 | ✅ lulus |
 | Elevasi menutup ke BM awal | 100 m | 100 m | 1.4e-14 | 1e-9 | ✅ lulus |
 | Laporan memuat pemeriksaan BM, koordinat, sudut, dan jarak pergi–pulang | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
@@ -1649,20 +1649,178 @@ a.jpg 123.210000000 -0.907500000 312.5000 nan nan nan 0.027 0.060
 | Jarak maju–balik berbeda dilaporkan | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
 | Tinggi alat kosong dilaporkan | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
 | Terikat di awal: rute, backsight, dan titik terakhir tanpa alat | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
-| … P1 dekat koordinat sebenarnya | 0 m | 0.000548459540981 m | 5.5e-4 | 0.015 | ✅ lulus |
-| … P4 dekat koordinat sebenarnya | 0 m | 0.00278852483625 m | 2.8e-3 | 0.015 | ✅ lulus |
+| … P1 dekat koordinat sebenarnya | 0 m | 0.000549012721888 m | 5.5e-4 | 0.015 | ✅ lulus |
+| … P4 dekat koordinat sebenarnya | 0 m | 0.00279599502899 m | 2.8e-3 | 0.015 | ✅ lulus |
 | … ketelitian membesar menjauhi titik awal | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
 | … laporan menyebut tanpa koreksi, bukan memenuhi syarat | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
 | Data kring dihitung sebagai terbuka: berhenti di titik baru terakhir | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
 | Kring dipilih: kembali ke titik awal | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
 | Jenis pengukuran dikenali dari data: awal | benar awal | benar awal | 0.0e+0 | 0 | ✅ lulus |
 | Jenis pengukuran dikenali dari data: kring | benar kring | benar kring | 0.0e+0 | 0 | ✅ lulus |
+| Jenis pengukuran dikenali dari data: kring2 | benar kring | benar kring | 0.0e+0 | 0 | ✅ lulus |
+| Jenis pengukuran dikenali dari data: kringaz | benar kring | benar kring | 0.0e+0 | 0 | ✅ lulus |
+| Jenis pengukuran dikenali dari data: 2bm | benar 2bm | benar 2bm | 0.0e+0 | 0 | ✅ lulus |
 | Jenis pengukuran dikenali dari data: 4bm | benar 4bm | benar 4bm | 0.0e+0 | 0 | ✅ lulus |
 | Jenis pengukuran dikenali dari data: pp | benar pp | benar pp | 0.0e+0 | 0 | ✅ lulus |
 | Jenis pengukuran dikenali dari data: ls | benar ls | benar ls | 0.0e+0 | 0 | ✅ lulus |
 | Excel contoh terbaca kembali (id) | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
 | Excel contoh terbaca kembali (en) | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
 | Excel contoh: hitungannya rumus, bukan angka mati | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+
+## 87. Survey: BM kedua ditahan / azimut saja, koreksi menurut jarak, pencari ukuran yang salah
+
+| Uji | Nilai seharusnya | Hasil MineGeo | Deviasi | Toleransi | Status |
+|---|---|---|---|---|---|
+| Kedua BM ditahan (rata): rute berakhir di BM kedua | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| … fβ = hitungan mandiri | -3.49999999962 ″ | -3.49999999892 ″ | 7.0e-10 | 0.00001 | ✅ lulus |
+| … koordinat = hitungan mandiri | 0 m | 0 m | 0.0e+0 | 1e-7 | ✅ lulus |
+| Azimut saja (rata): poligon ditutup di titik awalnya sendiri | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| … fβ = hitungan mandiri | -3.49999999962 ″ | -3.49999999928 ″ | 3.4e-10 | 0.00001 | ✅ lulus |
+| … koordinat = hitungan mandiri | 0 m | 0 m | 0.0e+0 | 1e-7 | ✅ lulus |
+| Kedua BM ditahan (jarak): rute berakhir di BM kedua | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| … fβ = hitungan mandiri | -3.49999999962 ″ | -3.49999999892 ″ | 7.0e-10 | 0.00001 | ✅ lulus |
+| … koordinat = hitungan mandiri | 0 m | 0 m | 0.0e+0 | 1e-7 | ✅ lulus |
+| Azimut saja (jarak): poligon ditutup di titik awalnya sendiri | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| … fβ = hitungan mandiri | -3.49999999962 ″ | -3.49999999928 ″ | 3.4e-10 | 0.00001 | ✅ lulus |
+| … koordinat = hitungan mandiri | 0 m | 0 m | 0.0e+0 | 1e-7 | ✅ lulus |
+| 4 BM, koreksi sudut menurut jarak = hitungan mandiri | 0 m | 0 m | 0.0e+0 | 1e-7 | ✅ lulus |
+| … sudut penutup tidak dikoreksi, sisi terpendek paling besar | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| Azimut saja (trav): BM1 meleset 60 mm, titik poligon tidak bergeser | 0 mm | 0.00000226037668052 mm | 2.3e-6 | 0.01 | ✅ lulus |
+| … tetap memenuhi syarat, selisihnya hanya dicatat | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| … koordinat BM1 tetap seperti yang diberikan | 0 m | 0 m | 0.0e+0 | 1e-9 | ✅ lulus |
+| Azimut saja (ls): BM1 meleset 60 mm, titik poligon tidak bergeser | 0 mm | 0.00000251373542492 mm | 2.5e-6 | 0.01 | ✅ lulus |
+| … tetap memenuhi syarat, selisihnya hanya dicatat | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| … koordinat BM1 tetap seperti yang diberikan | 0 m | 0 m | 0.0e+0 | 1e-9 | ✅ lulus |
+| Kedua BM ditahan: selisih 60 mm dinyatakan gagal dan pilihan azimut saja ditawarkan | benar 37.2 | benar 37.2 | 0.0e+0 | 0 | ✅ lulus |
+| … satu klik menyelesaikannya | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| Azimut saja tanpa jarak antar-BM: hanya sudut yang menutup, dan dikatakan | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| … kedua BM ditahan tetap bisa dihitung | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| Titik awal dibalik: lewat BM kedua dulu, rute tetap memakai semua sisi | benar BM2>P1>P2>P3>P4>BM1 | benar BM2>P1>P2>P3>P4>BM1 | 0.0e+0 | 0 | ✅ lulus |
+| Kring biasa (BM kedua hanya dibidik): hasil kedua pilihan sama | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| Kembali ke 2 BM awal: rute, backsight, dan foresight | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| … fβ = hitungan mandiri | 3.50000000044 ″ | 3.50000000044 ″ | 4.4e-16 | 0.00001 | ✅ lulus |
+| … salah penutup jarak = hitungan mandiri | 0.00185837085259 m | 0.00185837085257 m | 1.6e-14 | 1e-7 | ✅ lulus |
+| … koordinat = hitungan mandiri | 0 m | 0 m | 0.0e+0 | 1e-7 | ✅ lulus |
+| … koordinat BM1 tetap | 0 m | 0 m | 0.0e+0 | 1e-9 | ✅ lulus |
+| … koordinat BM2 tetap | 0 m | 0 m | 0.0e+0 | 1e-9 | ✅ lulus |
+| Terikat sempurna dengan BM3 = BM2 dan BM4 = BM1: hasil sama | 0 m | 0 m | 0.0e+0 | 1e-9 | ✅ lulus |
+| … dan memenuhi syarat | benar Jarak {a} – {b}: menurut TS {x} m, menurut koordinat {y} m, berbeda {d} mm. Hanya dicatat; {k} dipakai untuk azimut saja.,Chi-square di bawah batas: ketelitian alat di Pengaturan terlalu longgar (hasil tetap aman) | benar Jarak {a} – {b}: menurut TS {x} m, menurut koordinat {y} m, berbeda {d} mm. Hanya dicatat; {k} dipakai untuk azimut saja.,Chi-square di bawah batas: ketelitian alat di Pengaturan terlalu longgar (hasil tetap aman) | 0.0e+0 | 0 | ✅ lulus |
+| … BM1 meleset 50 mm searah garis (trav): titik tidak bergeser | 0 mm | 6.40284270048e-7 mm | 6.4e-7 | 0.01 | ✅ lulus |
+| … tetap memenuhi syarat | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| … BM1 meleset 50 mm searah garis (ls): titik tidak bergeser | 0 mm | 0.00000190668964691 mm | 1.9e-6 | 0.01 | ✅ lulus |
+| … tetap memenuhi syarat | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| … tanpa bidikan akhir ke BM1: dinyatakan belum lengkap | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| … BM1 meleset 1 m: diperingatkan, mungkin salah nama BM | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| … sudut di P2 salah 5′: ditunjuk | benar Kemungkinan besar sudut di {s} salah sekitar {d}{"s":"P2","t":"P3","d":"0°05'04\"","x":"P1","y":"P3","a":122,"b":1} | benar Kemungkinan besar sudut di {s} salah sekitar {d}{"s":"P2","t":"P3","d":"0°05'04\"","x":"P1","y":"P3","a":122,"b":1} | 0.0e+0 | 0 | ✅ lulus |
+| … sudut di BM2 salah 5′: ditunjuk | benar Kemungkinan besar sudut di {s} salah sekitar {d}{"s":"BM2","t":"P1","d":"0°05'04\"","x":"P4","y":"BM1","a":134,"b":3} | benar Kemungkinan besar sudut di {s} salah sekitar {d}{"s":"BM2","t":"P1","d":"0°05'04\"","x":"P4","y":"BM1","a":134,"b":3} | 0.0e+0 | 0 | ✅ lulus |
+| Jaringan bercabang (2bm ): rute utama tidak tersesat ke cabang | benar BM2,P1,P2,P3,P4,BM2 | benar BM2,P1,P2,P3,P4,BM2 | 0.0e+0 | 0 | ✅ lulus |
+| … least square menghitung semua titik, termasuk cabang | 0 m | 2.21980646868e-13 m | 2.2e-13 | 0.0001 | ✅ lulus |
+| … cabang gantung ditandai tanpa pemeriksa, cabang tertutup tidak | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| Jaringan bercabang (kring dua): rute utama tidak tersesat ke cabang | benar BM2,P1,P2,P3,P4,BM1 | benar BM2,P1,P2,P3,P4,BM1 | 0.0e+0 | 0 | ✅ lulus |
+| … least square menghitung semua titik, termasuk cabang | 0 m | 2.41166201654e-13 m | 2.4e-13 | 0.0001 | ✅ lulus |
+| … cabang gantung ditandai tanpa pemeriksa, cabang tertutup tidak | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| Jaringan bercabang (kring az): rute utama tidak tersesat ke cabang | benar BM2,P1,P2,P3,P4,BM1,BM2 | benar BM2,P1,P2,P3,P4,BM1,BM2 | 0.0e+0 | 0 | ✅ lulus |
+| … least square menghitung semua titik, termasuk cabang | 0 m | 8.98773367956e-14 m | 9.0e-14 | 0.0001 | ✅ lulus |
+| … cabang gantung ditandai tanpa pemeriksa, cabang tertutup tidak | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| Jaringan bercabang (4bm ): rute utama tidak tersesat ke cabang | benar BM2,P1,P2,P3,P4,BM1 | benar BM2,P1,P2,P3,P4,BM1 | 0.0e+0 | 0 | ✅ lulus |
+| … least square menghitung semua titik, termasuk cabang | 0 m | 2.41166201654e-13 m | 2.4e-13 | 0.0001 | ✅ lulus |
+| … cabang gantung ditandai tanpa pemeriksa, cabang tertutup tidak | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| Pemeriksaan BM: BM benar dinyatakan cocok | benar [{"lv":"ok","t":"BM cocok dengan ukurannya, jadi aman ditahan tetap."},{"lv":"info","t":"Arah {a} – {b} tidak bisa diperiksa dengan 2 BM: bila salah 10 mm menyamping, titik terjauh ikut bergeser {y} mm.","v":{"a":"BM1","b":"BM2","y":26}}] | benar [{"lv":"ok","t":"BM cocok dengan ukurannya, jadi aman ditahan tetap."},{"lv":"info","t":"Arah {a} – {b} tidak bisa diperiksa dengan 2 BM: bila salah 10 mm menyamping, titik terjauh ikut bergeser {y} mm.","v":{"a":"BM1","b":"BM2","y":26}}] | 0.0e+0 | 0 | ✅ lulus |
+| … selisih tahap 1 = selisih jarak BM dari ukuran, setelah penutup dibagi | 1.81969144819 mm | 1.17263804697 mm | 6.5e-1 | 3 | ✅ lulus |
+| … BM1 meleset 40 mm: ukuran baik, BM berbeda, tidak menunjuk BM mana | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| … besarnya selisih | -38.827361953 mm | -38.8273613905 mm | 5.6e-7 | 0.01 | ✅ lulus |
+| … nilai uji tahap 1 tidak berubah | 0.360861361866  | 0.360861361847  | 1.9e-11 | 0.000001 | ✅ lulus |
+| … BM1 meleset menyamping: tidak terlihat dari 2 BM, dan itu diberitahukan | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| … σ BM diisi 25 mm + least square: selisih diterima, peringatan jarak BM hilang | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| … BM1 ikut terkoreksi, BM2 tetap | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| … σ diisi tetapi Bowditch: disarankan least square | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| … sudut P2 salah 5′: ukuran yang disalahkan, bukan BM | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| … 4 BM, BM3 meleset 200 mm: ketahuan, tetapi sudut belum terperiksa di tahap 1 | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| … 4 BM benar: cocok | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| … 4 BM, pasangan akhir meleset 40 mm: masih masuk syarat poligon, tetapi diberitahukan | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| … BM1 dan BM4 hanya dibidik sudutnya: tetap diperiksa | benar [3,[{"name":"BM3","e":512021.36417733005,"n":9912214.907965042,"de":0.00017733004642650485,"dn":0.0009650420397520065,"d":0.0009811993089349075,"along":0.0009778506039034472,"sx":0}]] | benar [3,[{"name":"BM3","e":512021.36417733005,"n":9912214.907965042,"de":0.00017733004642650485,"dn":0.0009650420397520065,"d":0.0009811993089349075,"along":0.0009778506039034472,"sx":0}]] | 0.0e+0 | 0 | ✅ lulus |
+| … dan BM3 yang meleset tetap ketahuan | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| … 2bm : selisih BM hanya dicatat | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| … kring az: selisih BM hanya dicatat | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| … BM1 meleset 0.9 m: diminta periksa nama / koordinat | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| … poligon terikat di awal: tidak diuji | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| … laporan memuat bagian Pemeriksaan BM | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| Urutan titik 4bm (trav) | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| Urutan titik 4bm (ls) | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| Urutan titik kring2 (trav) | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| Urutan titik kring2 (ls) | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| Urutan titik 2bm (trav) | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| Urutan titik 2bm (ls) | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| Urutan titik pp (trav) | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| Urutan titik pp (ls) | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| Sudut di P3 salah 5′ (kring2): ditunjuk tepat, dengan barisnya | benar Kemungkinan besar sudut di {s} salah sekitar {d}{"s":"P3","t":"P2","d":"0°04'57\"","x":"P2","y":"P4","a":181,"b":6} | benar Kemungkinan besar sudut di {s} salah sekitar {d}{"s":"P3","t":"P2","d":"0°04'57\"","x":"P2","y":"P4","a":181,"b":6} | 0.0e+0 | 0 | ✅ lulus |
+| … data tidak diubah sendiri | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| Sudut di P1 salah 5′ (4bm): ditunjuk tepat, dengan barisnya | benar Kemungkinan besar sudut di {s} salah sekitar {d}{"s":"P1","t":"BM2","d":"0°05'05\"","x":"BM2","y":"P2","a":99,"b":4} | benar Kemungkinan besar sudut di {s} salah sekitar {d}{"s":"P1","t":"BM2","d":"0°05'05\"","x":"BM2","y":"P2","a":99,"b":4} | 0.0e+0 | 0 | ✅ lulus |
+| … data tidak diubah sendiri | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| Sudut di P2 salah 5′ (kring): ditunjuk tepat, dengan barisnya | benar Kemungkinan besar sudut di {s} salah sekitar {d}{"s":"P2","t":"P3","d":"0°05'00\"","x":"P1","y":"P3","a":101,"b":2} | benar Kemungkinan besar sudut di {s} salah sekitar {d}{"s":"P2","t":"P3","d":"0°05'00\"","x":"P1","y":"P3","a":101,"b":2} | 0.0e+0 | 0 | ✅ lulus |
+| … data tidak diubah sendiri | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| Dua sudut salah sekaligus: tidak menunjuk satu titik dengan yakin | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| Jarak P2–P3 salah 1 m, diukur satu arah: ditunjuk tepat | benar {"s":"P2 – P3","d":1004,"l":1004,"x":"86.536","y":"85.532"} | benar {"s":"P2 – P3","d":1004,"l":1004,"x":"86.536","y":"85.532"} | 0.0e+0 | 0 | ✅ lulus |
+| Jarak maju–balik berbeda: penutup menunjukkan arah mana yang salah | benar {"x":"P2","y":"P3"} | benar {"x":"P2","y":"P3"} | 0.0e+0 | 0 | ✅ lulus |
+| Pergi–pulang: sudut yang berbeda ditunjuk beserta barisnya | benar Sudut di {s} ({a} → {b}) pergi dan pulang berbeda {d}|Pergi {x}, pulang {y}. Periksa kedua berdiri alat ini dengan buku ukur, atau ukur ulang di titik ini saja. | benar Sudut di {s} ({a} → {b}) pergi dan pulang berbeda {d}|Pergi {x}, pulang {y}. Periksa kedua berdiri alat ini dengan buku ukur, atau ukur ulang di titik ini saja. | 0.0e+0 | 0 | ✅ lulus |
+| Dua seri yang cocok: tanpa temuan | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| Seri kedua dengan lingkaran digeser 1°: tanpa temuan | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| Satu bacaan di seri kedua salah 6′: ditunjuk | benar {"q":"Hz","a":"P2","b":"P3","n":2,"d":"0°06'00\""} | benar {"q":"Hz","a":"P2","b":"P3","n":2,"d":"0°06'00\""} | 0.0e+0 | 0 | ✅ lulus |
+| Alat didirikan dua kali dan cocok: tanpa temuan | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| Bidikan BM1 di akhir berbeda dari di awal: ketahuan | benar {"s":"BM2","a":"P4","b":"BM1","d":"0°12'00\""} | benar {"s":"BM2","a":"P4","b":"BM1","d":"0°12'00\""} | 0.0e+0 | 0 | ✅ lulus |
+| Pasangan BM terlalu dekat diberi peringatan | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| Laporan menyebut kedua BM ditahan dan koreksi menurut jarak | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| Laporan menyebut BM kedua untuk azimut saja dan koreksi menurut jarak | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+
+## 88. Survey: contoh soal dari buku geodesi & geometri bumi tanpa pendekatan
+
+| Uji | Nilai seharusnya | Hasil MineGeo | Deviasi | Toleransi | Status |
+|---|---|---|---|---|---|
+| Buku: Ghilani12 6 Height: koordinat sama dengan jawaban (mm) | 0.0000313361283588  | 0  | 3.1e-5 | 0.002 | ✅ lulus |
+| … simpangan baku, σ0, dan derajat kebebasan sama | benar 0.0000019193697999853043 0.6511842618398985 0.65118426 3 | benar 0.0000019193697999853043 0.6511842618398985 0.65118426 3 | 0.0e+0 | 0 | ✅ lulus |
+| Buku: Niemeier Height: koordinat sama dengan jawaban (mm) | 0.0000497387944165  | 0  | 5.0e-5 | 0.002 | ✅ lulus |
+| … simpangan baku, σ0, dan derajat kebebasan sama | benar 0.0000024922072896504943 3.394176294407217 3.3941763 4 | benar 0.0000024922072896504943 3.394176294407217 3.3941763 4 | 0.0e+0 | 0 | ✅ lulus |
+| Buku: Ghilani14 5 Distance: koordinat sama dengan jawaban (mm) | 0.0000339932739735  | 0  | 3.4e-5 | 0.002 | ✅ lulus |
+| … simpangan baku, σ0, dan derajat kebebasan sama | benar 2.0081592388976333e-8 13.590535813593553 13.590536 1 | benar 2.0081592388976333e-8 13.590535813593553 13.590536 1 | 0.0e+0 | 0 | ✅ lulus |
+| Buku: Ghilani15 5 Angle: koordinat sama dengan jawaban (mm) | 0.00000491968421557  | 0  | 4.9e-6 | 0.002 | ✅ lulus |
+| … simpangan baku, σ0, dan derajat kebebasan sama | benar 2.4687070465656547e-7 0.6029976991941123 0.6029977 1 | benar 2.4687070465656547e-7 0.6029976991941123 0.6029977 1 | 0.0e+0 | 0 | ✅ lulus |
+| Buku: Ghilani16 1 Traverse: koordinat sama dengan jawaban (mm) | 0.0000334082415065  | 0  | 3.3e-5 | 0.002 | ✅ lulus |
+| … simpangan baku, σ0, dan derajat kebebasan sama | benar 5.002453644653571e-7 1.8187137802262467 1.8187138 3 | benar 5.002453644653571e-7 1.8187137802262467 1.8187138 3 | 0.0e+0 | 0 | ✅ lulus |
+| Buku: Ghilani16 2 DistanceAngleAzimuth: koordinat sama dengan jawaban (mm) | 0.000104962964542  | 0  | 1.0e-4 | 0.002 | ✅ lulus |
+| … simpangan baku, σ0, dan derajat kebebasan sama | benar 0.000005008943896434026 0.3526156593503689 0.35261578 12 | benar 0.000005008943896434026 0.3526156593503689 0.35261578 12 | 0.0e+0 | 0 | ✅ lulus |
+| Buku: Niemeier DistanceDirection: koordinat sama dengan jawaban (mm) | 0.0000334293872584  | 0  | 3.3e-5 | 0.002 | ✅ lulus |
+| … simpangan baku, σ0, dan derajat kebebasan sama | benar 0.0000014603877313001945 0.9664031716094746 0.96640317 8 | benar 0.0000014603877313001945 0.9664031716094746 0.96640317 8 | 0.0e+0 | 0 | ✅ lulus |
+| Buku: Benning83 DistanceDirection: koordinat sama dengan jawaban (mm) | 0.0000340959039995  | 0  | 3.4e-5 | 0.002 | ✅ lulus |
+| … simpangan baku, σ0, dan derajat kebebasan sama | benar 6.55813733430044e-7 0.4574579076942682 0.45745791 5 | benar 6.55813733430044e-7 0.4574579076942682 0.45745791 5 | 0.0e+0 | 0 | ✅ lulus |
+| Buku: Grossmann Direction: koordinat sama dengan jawaban (mm) | 0.000487591023557  | 0  | 4.9e-4 | 0.002 | ✅ lulus |
+| … simpangan baku, σ0, dan derajat kebebasan sama | benar 0.000002421813645625548 1.5389257138684156 1.53892584 8 | benar 0.000002421813645625548 1.5389257138684156 1.53892584 8 | 0.0e+0 | 0 | ✅ lulus |
+| Buku: Wolf DistanceDirectionAngle: koordinat sama dengan jawaban (mm) | 0.0000446452759206  | 0  | 4.5e-5 | 0.002 | ✅ lulus |
+| … simpangan baku, σ0, dan derajat kebebasan sama | benar 0.00002569442040301073 0.40808384703469475 0.40808384000000003 14 | benar 0.00002569442040301073 0.40808384703469475 0.40808384000000003 14 | 0.0e+0 | 0 | ✅ lulus |
+| Buku: Baumann23 3 4: koordinat sama dengan jawaban (mm) | 0.000544580430528  | 0  | 5.4e-4 | 0.002 | ✅ lulus |
+| … simpangan baku, σ0, dan derajat kebebasan sama | benar 7.747223274012782e-7 1.1395619519894966 1.13956065 5 | benar 7.747223274012782e-7 1.1395619519894966 1.13956065 5 | 0.0e+0 | 0 | ✅ lulus |
+| Buku: Wolf 3D DistanceVerticalAngle: koordinat sama dengan jawaban (mm) | 0.0000422853645432  | 0  | 4.2e-5 | 0.002 | ✅ lulus |
+| … simpangan baku, σ0, dan derajat kebebasan sama | benar 0.0000015715398667959235 0.46507231726264403 0.46507232 5 | benar 0.0000015715398667959235 0.46507231726264403 0.46507232 5 | 0.0e+0 | 0 | ✅ lulus |
+| Bumi eksak, pit 150 km dari meridian tengah, maju–balik: poligon = kebenaran (mm) | 0.703224727468  | 0  | 7.0e-1 | 2 | ✅ lulus |
+| … least square = kebenaran (mm) | 0.702622694874  | 0  | 7.0e-1 | 2 | ✅ lulus |
+| Bumi eksak, pit 150 km dari meridian tengah, satu arah: poligon = kebenaran (mm) | 0.704245840846  | 0  | 7.0e-1 | 2 | ✅ lulus |
+| … least square = kebenaran (mm) | 0.703486205756  | 0  | 7.0e-1 | 2 | ✅ lulus |
+| Bumi eksak, decline 1 : 7 turun 265 m, maju–balik: poligon = kebenaran (mm) | 0.321813789479  | 0  | 3.2e-1 | 2 | ✅ lulus |
+| … least square = kebenaran (mm) | 0.321740158223  | 0  | 3.2e-1 | 2 | ✅ lulus |
+| Bumi eksak, decline 1 : 7 turun 265 m, satu arah: poligon = kebenaran (mm) | 0.321139578312  | 0  | 3.2e-1 | 2 | ✅ lulus |
+| … least square = kebenaran (mm) | 0.321064107272  | 0  | 3.2e-1 | 2 | ✅ lulus |
+| Bumi eksak, ramp 30°, maju–balik: poligon = kebenaran (mm) | 1.33338524665  | 0  | 1.3e+0 | 2 | ✅ lulus |
+| … least square = kebenaran (mm) | 1.33343241132  | 0  | 1.3e+0 | 2 | ✅ lulus |
+| Bumi eksak, ramp 30°, satu arah: poligon = kebenaran (mm) | 1.34285487235  | 0  | 1.3e+0 | 2 | ✅ lulus |
+| … least square = kebenaran (mm) | 1.34292033752  | 0  | 1.3e+0 | 2 | ✅ lulus |
+| Bumi eksak, 5 km di tepi zona, maju–balik: poligon = kebenaran (mm) | 1.45075250287  | 0  | 1.5e+0 | 2.5 | ✅ lulus |
+| … least square = kebenaran (mm) | 1.44755281714  | 0  | 1.4e+0 | 2.5 | ✅ lulus |
+| Bumi eksak, 5 km di tepi zona, satu arah: poligon = kebenaran (mm) | 1.53904738265  | 0  | 1.5e+0 | 2.5 | ✅ lulus |
+| … least square = kebenaran (mm) | 1.53588445062  | 0  | 1.5e+0 | 2.5 | ✅ lulus |
+| Bumi eksak, pegunungan 2500 m, maju–balik: poligon = kebenaran (mm) | 5.96562361365  | 0  | 6.0e+0 | 8 | ✅ lulus |
+| … least square = kebenaran (mm) | 5.97297343069  | 0  | 6.0e+0 | 8 | ✅ lulus |
+| Bumi eksak, pegunungan 2500 m, satu arah: poligon = kebenaran (mm) | 5.97250584119  | 0  | 6.0e+0 | 8 | ✅ lulus |
+| … least square = kebenaran (mm) | 5.98006007316  | 0  | 6.0e+0 | 8 | ✅ lulus |
+| Undulasi geoid 50 m: jarak berubah (ppm) | 7.84793834652  | 7.8480615288  | 1.2e-4 | 0.01 | ✅ lulus |
 
 ## 76. Citra & ortofoto: petak yang sudah dimuat tidak dibaca ulang
 
