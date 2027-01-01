@@ -121,7 +121,7 @@ export function merge(list) { const R = blank(''); for (const x of list) if (x) 
 export function parseText(name, text, fmt = 'dms') {
   const ext = (/\.(\w+)$/.exec(name || '') || [])[1]?.toLowerCase(); let R = null;
   if (/<JOBFile/i.test(text.slice(0, 4000))) R = parseJXL(text); else if (/^For\s+\w+\|/m.test(text.slice(0, 4000))) R = parseDiNi(text); else if (/^\s*\*?(11|41)\d{4}[+\-?]/.test(text)) R = parseGSI(text);
-  if (!R) R = tableRows(splitCSV(text), fmt); if (!R) throw new Error(ext === 'job' ? 'Berkas .job Trimble tertutup — ekspor dulu ke JobXML (.jxl) dari Trimble Access' : 'Isi berkas tidak dikenali. Yang bisa dibaca: Leica GSI, Trimble JobXML (.jxl), Trimble DiNi (.dat), CSV/TXT berkepala kolom, dan templat Excel MineGeo'); return R;
+  if (!R) R = tableRows(splitCSV(text), fmt); if (!R) throw new Error(ext === 'job' ? 'Berkas .job Trimble tertutup — ekspor dulu ke JobXML (.jxl) dari Trimble Access' : 'Isi berkas tidak dikenali. Yang bisa dibaca: Leica GSI, Trimble JobXML (.jxl), Trimble DiNi (.dat), CSV/TXT berkepala kolom, dan format Excel MineGeo'); return R;
 }
 export function parseSheets(sheets, fmt = 'dms') { const L = sheets.map(s => (/petunjuk|contoh|instructions|example/i.test(s.name) ? null : tableRows(s.rows, fmt))).filter(Boolean); if (!L.length) throw new Error('Tabel di berkas Excel tidak dikenali — pakai templat dari MineGeo atau beri nama kolomnya'); return merge(L); }
 

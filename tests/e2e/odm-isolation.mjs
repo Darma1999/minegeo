@@ -17,7 +17,8 @@ const HERE = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.resolve(HERE, '..', '..');
 const arg = (k, d) => { const i = process.argv.indexOf(k); return i > 0 ? process.argv[i + 1] : d; };
 const IS_WIN = process.platform === 'win32';
-const FAKE = path.join(HERE, 'fake-odm');
+const FAKE = path.join(fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'mg-fakeodm-'))), 'fake-odm'); fs.cpSync(path.join(HERE, 'fake-odm'), FAKE, { recursive: true }); fs.rmSync(path.join(FAKE, 'fake-config.json'), { force: true });      // salinan sendiri: uji boleh berjalan bersamaan
+process.on('exit', () => { try { fs.rmSync(path.dirname(FAKE), { recursive: true, force: true }); } catch { } });
 const ODM = arg('--odm', FAKE);
 const isFake = path.resolve(ODM) === path.resolve(FAKE);
 const REAL_FULL = process.argv.includes('--full');   // ODM asli: jalankan setiap skenario sampai selesai (lama)

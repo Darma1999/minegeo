@@ -14,10 +14,10 @@ export async function openSurvey(cmd) {
   await api.survey.open();
 }
 export async function saveTemplate(kind) {
-  if (!api?.saveFile) { toast('Templat Excel hanya di aplikasi desktop', 'warn'); return; }
+  if (!api?.saveFile) { toast('Format Excel hanya di aplikasi desktop', 'warn'); return; }
   const b = writeXlsx(kind === 'level' ? levelTemplate(200, tr) : traverseTemplate(200, tr)); let s = ''; for (let i = 0; i < b.length; i += 32768) s += String.fromCharCode.apply(null, b.subarray(i, i + 32768));
-  const p = await api.saveFile({ title: tr('Simpan templat Excel'), defaultPath: kind === 'level' ? 'Formulir Waterpass MineGeo.xlsx' : 'Formulir Poligon MineGeo.xlsx', filters: [{ name: 'Excel', extensions: ['xlsx'] }], base64: btoa(s) });
-  if (p) toast(tr('Templat disimpan: {p}', { p }), 'ok');
+  const p = await api.saveFile({ title: tr('Simpan format Excel'), defaultPath: kind === 'level' ? 'Formulir Waterpass MineGeo.xlsx' : 'Formulir Poligon MineGeo.xlsx', filters: [{ name: 'Excel', extensions: ['xlsx'] }], base64: btoa(s) });
+  if (p) { toast(tr('Format Excel tersimpan: {p}', { p }), 'ok'); api.revealFile?.(p); }
 }
 export function addSurveyLayers(d) {   // dipisah supaya bisa diuji tanpa Electron
   const act = S.activeLayerId, sel = S.sel, used = new Set(S.project.layers.map(l => l.name)), made = []; let n = 0; checkpoint();

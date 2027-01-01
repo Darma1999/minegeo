@@ -14,7 +14,8 @@ const HERE = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.resolve(HERE, '..', '..');
 const arg = (k, d) => { const i = process.argv.indexOf(k); return i > 0 ? process.argv[i + 1] : d; };
 const IS_WIN = process.platform === 'win32';
-const FAKE = path.join(HERE, 'fake-odm');
+const FAKE = path.join(fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'mg-fakeodm-'))), 'fake-odm'); fs.cpSync(path.join(HERE, 'fake-odm'), FAKE, { recursive: true }); fs.rmSync(path.join(FAKE, 'fake-config.json'), { force: true });      // salinan sendiri: uji boleh berjalan bersamaan
+process.on('exit', () => { try { fs.rmSync(path.dirname(FAKE), { recursive: true, force: true }); } catch { } });
 const ODM = arg('--odm', FAKE);
 const isFake = path.resolve(ODM) === path.resolve(FAKE);
 if (IS_WIN && isFake) {
@@ -360,7 +361,11 @@ try {
     };
     await pw.evaluate(() => { for (const k of ['oPhotos', 'oGcp']) { const e = document.querySelector(`[data-w="show"][data-k="${k}"]`); if (e && e.checked) e.click(); } });
     for (const z of [1, 4]) { const d = await zoomed(z); let bad = 0; d.forEach((q, i) => { const p = pix(1500 + i % 100, 1200 + Math.floor(i / 100)); if (Math.abs(q[0] - p[0]) + Math.abs(q[1] - p[1]) + Math.abs(q[2] - p[2]) > 3) bad++; }); ok(`Diperbesar ${z}×: yang tampil = piksel asli berkas (bukan pratinjau)`, bad === 0, `beda ${bad} dari 10000 piksel`); }
-    await shot('9h-resolusi-asli'); await pw.evaluate(() => window.__pg.ws.ortho().fit());
+    await shot('9h-resolusi-asli');
+    // yang sudah dimuat tidak dimuat ulang: zoom out → zoom in, geser → kembali, ganti lapisan → kembali
+    { const rd = () => pw.evaluate(() => window.__pg.ws.ortho().o.getLayer().tiles.reads), ke = async (z, dx = 0) => { await pw.evaluate(([z, px, x, y]) => { const v = window.__pg.ws.ortho().pz, s = z / px; v.T = { s, ox: -x * s, oy: y * s, r: 0 }; v.render(); }, [z, px2, F.x + (1500 + dx) * px2, F.y - 1200 * px2]); const seketika = await pw.evaluate(() => window.__pg.ws.ortho().sharp); await until(() => pw.evaluate(() => window.__pg.ws.ortho().sharp), 20000, 'detail'); await sleep(150); return seketika; };
+      await ke(1); await ke(1, 1400); const n0 = await rd(), T = []; await pw.evaluate(() => window.__pg.ws.ortho().fit()); await sleep(200); T.push(await ke(1)); T.push(await ke(4)); T.push(await ke(1, 1400)); T.push(await ke(1)); ok('Zoom out lalu zoom in / digeser lalu kembali: langsung tajam, tidak dimuat ulang', n0 > 0 && await rd() === n0 && T.every(Boolean), `${n0} petak dibaca, lalu ${await rd() - n0}`); }
+    await pw.evaluate(() => window.__pg.ws.ortho().fit());
     // berkas sedang ditulis (terpotong) lalu selesai → muncul sendiri
     const muat = () => pw.evaluate(() => window.__pg.ws.loadArtifacts()), lay3 = () => pw.evaluate(() => { const L = window.__pg.ws.ortho().o.getLayer(); if (!L || L.kind !== 'ortho') return null; const c = document.createElement('canvas'); c.width = L.bmp.width; c.height = L.bmp.height; const x = c.getContext('2d'); x.drawImage(L.bmp, 0, 0); const d = x.getImageData(0, c.height - 1, c.width, 1).data; let n = 0; for (let i = 3; i < d.length; i += 4) n += d[i] === 255; return [c.width, n]; });
     fs.writeFileSync(tif, Buffer.alloc(asli.length, 120)); await muat(); await sleep(700); const kosong = await lay3();

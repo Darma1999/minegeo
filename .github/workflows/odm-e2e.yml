@@ -38,6 +38,9 @@ on:
       - 'tests/e2e/awan-titik.mjs'
       - 'tests/e2e/odm-proses.mjs'
       - 'tests/e2e/gcp-optimasi.mjs'
+      - 'tests/e2e/citra-simpan.mjs'
+      - 'src/js/imgtiles.js'
+      - 'src/js/imagery.js'
       - 'tests/e2e/survey.mjs'
       - 'survey/**'
       - 'src/js/survey.js'
@@ -107,6 +110,9 @@ jobs:
       - name: Uji urutan citra di jendela utama (piksel tampilan atas, 3D, drape)
         if: ${{ !cancelled() }}
         run: node tests/e2e/citra-urutan.mjs --out e2e-odm
+      - name: Uji citra resolusi tinggi tidak dimuat ulang saat zoom / geser (GeoTIFF, strip, drape, satelit)
+        if: ${{ !cancelled() }}
+        run: node tests/e2e/citra-simpan.mjs --out e2e-odm
       - name: Log
         if: always()
         shell: pwsh
