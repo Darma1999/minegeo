@@ -23,8 +23,9 @@ const near = (a, b, pct) => Math.abs(a - b) <= Math.abs(b) * pct / 100;
 const O = [512000, 9912000, -250], A = (L) => L.map(q => q.map((v, k) => v + O[k])), AX = A([[0, 0, 0], [0, 40, 2], [30, 70, 4]]), REAL = U.tunnelAlong(AX, U.profile('rect', 5.4, 5.2)), XC = A([[-20, 20, 1], [20, 20, 1]]), scanPts = onMesh(REAL, 90000, rng(9), { noise: 0.006 });
 const las = path.join(T, 'scan drift.las'); { const b = Buffer.alloc(227 + 20 * scanPts.length); b.write('LASF', 0); b[24] = 1; b[25] = 2; b.writeUInt16LE(227, 94); b.writeUInt32LE(227, 96); b[104] = 0; b.writeUInt16LE(20, 105); b.writeUInt32LE(scanPts.length, 107); [0.001, 0.001, 0.001, ...O].forEach((v, i) => b.writeDoubleLE(v, 131 + 8 * i)); scanPts.forEach((p, i) => p.forEach((v, k) => b.writeInt32LE(Math.round((v - O[k]) / 0.001), 227 + 20 * i + 4 * k))); fs.writeFileSync(las, b); }
 
-const errs = []; let app = null;   // MineGeo hanya boleh berjalan satu: bila uji sebelumnya belum selesai menutup, yang baru langsung keluar
-for (let k = 0; !app; k++) { try { app = await electron.launch({ executablePath: require(path.join(ROOT, 'node_modules', 'electron')), args: [...(IS_WIN ? [] : ['--no-sandbox']), ROOT], cwd: ROOT, env, timeout: 60000 }); } catch (e) { if (k >= 4) throw e; console.log('menunggu MineGeo sebelumnya tertutup…'); await sleep(4000); } }
+// profil sendiri: di Windows %APPDATA% buatan tidak dipakai Electron, jadi tanpa ini uji berbagi kunci "satu aplikasi" dengan uji lain
+const PROF = path.join(T, 'profil'); fs.mkdirSync(PROF, { recursive: true }); fs.writeFileSync(path.join(PROF, 'license.json'), lic);
+const errs = [], app = await electron.launch({ executablePath: require(path.join(ROOT, 'node_modules', 'electron')), args: [...(IS_WIN ? [] : ['--no-sandbox']), '--user-data-dir=' + PROF, ROOT], cwd: ROOT, env, timeout: 60000 });
 const hard = setTimeout(() => { console.log('GAGAL  batas waktu uji'); app.process().kill('SIGKILL'); process.exit(1); }, 240000);
 let code = 1, w; try {
   w = await until(() => app.windows().find(x => /index\.html/.test(x.url())), 60000, 'jendela utama'); await w.waitForFunction(() => window.__mg, null, { timeout: 60000 }); w.on('pageerror', e => errs.push(String(e)));
