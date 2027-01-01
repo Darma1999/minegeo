@@ -4,9 +4,18 @@ import { RHO, R_BUMI, D2R } from '../src/js/svnet.js';
 export function rng(seed = 7) { let q = seed; const u = () => { q = (q * 16807) % 2147483647; return q / 2147483647; }; return { u, g: () => Math.sqrt(-2 * Math.log(u() || 1e-9)) * Math.cos(2 * Math.PI * u()) }; }
 // bidikan dari titik i ke j: { hz, v, sd } persis (kelengkungan bumi & refraksi ikut), + galat acak bila diminta
 export function shot(T, i, j, o = {}) {
-  const a = T[i], b = T[j], de = b[0] - a[0], dn = b[1] - a[1], h = Math.hypot(de, dn) / (o.sf || 1), kr = (1 - 0.13) / (2 * R_BUMI), w = b[2] + (o.ht || 0) - a[2] - (o.hi || 0) - kr * h * h, r = o.rnd, k = o.noise || 0;
-  const n = (s) => (r ? k * s * r.g() : 0); let hz = Math.atan2(de, dn) / D2R - (o.ori || 0) + n((o.sHz || 5) * Math.SQRT2) / 3600, v = Math.atan2(h, w) / D2R + n((o.sV || 5) * Math.SQRT2) / 3600; const sd = Math.hypot(h, w) + (o.dn || 0);
+  const a = T[i], b = T[j], de = b[0] - a[0], dn = b[1] - a[1], h = Math.hypot(de, dn) / (o.sf || 1), kr = (1 - 0.13) / (2 * R_BUMI), w = b[2] + (o.ht || 0) - a[2] - (o.hi || 0), r = o.rnd, k = o.noise || 0;
+  const n = (s) => (r ? k * s * r.g() : 0); let hz = Math.atan2(de, dn) / D2R - (o.ori || 0) + n((o.sHz || 5) * Math.SQRT2) / 3600, v = (Math.atan2(h, w) + kr * h) / D2R + n((o.sV || 5) * Math.SQRT2) / 3600; const sd = Math.hypot(h, w) + (o.dn || 0);
   if (o.face === 2) { hz += 180; v = 360 - v; } return { hz: ((hz % 360) + 360) % 360, v, sd };
+}
+// geometri bumi tanpa pendekatan: ellipsoid WGS84, UTM deret Krüger orde 4, bidikan dari vektor ruang; refraksi = k·θ/2
+const EA = 6378137, EF = 1 / 298.257223563, EE = EF * (2 - EF), EN = EF / (2 - EF), EK = 0.9996, RA = EA / (1 + EN) * (1 + EN ** 2 / 4 + EN ** 4 / 64);
+const AL = [EN / 2 - 2 / 3 * EN ** 2 + 5 / 16 * EN ** 3 + 41 / 180 * EN ** 4, 13 / 48 * EN ** 2 - 3 / 5 * EN ** 3 + 557 / 1440 * EN ** 4, 61 / 240 * EN ** 3 - 103 / 140 * EN ** 4, 49561 / 161280 * EN ** 4];
+const utmOf = (la, dl) => { const e = Math.sqrt(EE), s = Math.sin(la), t = Math.sinh(Math.atanh(s) - e * Math.atanh(e * s)), xi = Math.atan2(t, Math.cos(dl)), et = Math.asinh(Math.sin(dl) / Math.hypot(t, Math.cos(dl))); let x = xi, y = et; AL.forEach((c, j) => { const q = 2 * (j + 1); x += c * Math.sin(q * xi) * Math.cosh(q * et); y += c * Math.cos(q * xi) * Math.sinh(q * et); }); return [500000 + EK * RA * y, EK * RA * x + 1e7]; };
+export function exactShot(A, B, hi, ht, k = 0.13) {   // A, B = [E, N, h ellipsoid] UTM selatan → { hz = azimut sebenarnya, v, sd }
+  const geo = (p) => { let la = (p[1] - 1e7) / EK / 6367449, dl = (p[0] - 500000) / EK / (EA * Math.cos(la)); for (let i = 0; i < 30; i++) { const q = utmOf(la, dl); la += (p[1] - q[1]) / EK / 6367449; dl += (p[0] - q[0]) / EK / (EA * Math.cos(la)); } return [la, dl]; };
+  const xyz = ([la, lo], h) => { const n = EA / Math.sqrt(1 - EE * Math.sin(la) ** 2); return [(n + h) * Math.cos(la) * Math.cos(lo), (n + h) * Math.cos(la) * Math.sin(lo), (n * (1 - EE) + h) * Math.sin(la)]; }, ga = geo(A), [la, lo] = ga, p = xyz(ga, A[2] + hi), q = xyz(geo(B), B[2] + ht), d = q.map((x, i) => x - p[i]), dot = (u) => d[0] * u[0] + d[1] * u[1] + d[2] * u[2];
+  const e = dot([-Math.sin(lo), Math.cos(lo), 0]), n = dot([-Math.sin(la) * Math.cos(lo), -Math.sin(la) * Math.sin(lo), Math.cos(la)]), u = dot([Math.cos(la) * Math.cos(lo), Math.cos(la) * Math.sin(lo), Math.sin(la)]), h = Math.hypot(e, n); return { hz: (Math.atan2(e, n) / D2R + 360) % 360, v: (Math.atan2(h, u) - k * h / 2 / R_BUMI) / D2R, sd: Math.hypot(...d) };
 }
 export function project(T, sets, o = {}) {   // sets: [[titik alat, [sasaran…], { free, hi, ht }]]
   const P = C.newProject(o.name || 'uji'); P.set.ci = P.set.ct = P.set.cw = P.set.sh = o.cent ?? 0; P.sources.push({ id: C.nid(P), name: 'uji', kind: 'ts' }); const src = P.sources[0].id;

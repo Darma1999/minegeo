@@ -1,4 +1,5 @@
 // Uji hitungan Survey: poligon, least square 3D, resection, waterpass, pembaca berkas alat, templat Excel, laporan, kirim ke peta.
+import fs from 'fs';
 import * as L from './survey-lib.mjs';
 import * as C from '../src/js/svcore.js';
 import * as N from '../src/js/svnet.js';
@@ -178,4 +179,22 @@ export default async function ({ sec: section, check, checkTrue }) {
     { const P = proj('kring2', 'kring'), a = P.points.find(p => p.name === 'BM1'); a.e = 512000 - 18; a.n = 9912000 - 14; checkTrue('Pasangan BM terlalu dekat diberi peringatan', calc(P).verdict.list.some(x => /hanya \{c\} m/.test(x.t) && x.v.c === '22.8')); }
     setLang('id'); for (const [h, w] of [['dua', 'kedua BM ditahan'], ['az', 'BM kedua untuk azimut saja']]) { const P = proj('kring2', 'kring', h); P.trav.ang = 'jarak'; const s = JSON.stringify(RP.buildReport(P, calc(P), ['ringkas', 'poligon', 'banding'])); checkTrue(`Laporan menyebut ${w} dan koreksi menurut jarak`, s.includes(w) && s.includes('koreksi sudut menurut jarak')); }
   }
+
+  section('88. Survey: contoh soal dari buku geodesi & geometri bumi tanpa pendekatan');
+  /* Contoh jaringan dari buku teks (dikumpulkan F. Krumm, Geodetic Network Adjustment Examples, Univ. Stuttgart); jawabannya dari GNU Gama.
+     Sudut tunggal ditulis sebagai dua arah dengan σ/√2, setara dengan satu sudut ber-σ. */
+  for (const q of JSON.parse(fs.readFileSync(new URL('./buku-geodesi.json', import.meta.url), 'utf8'))) {
+    const pts = Object.fromEntries(Object.entries(q.pts).map(([k, p]) => [k, { e: p[0], n: p[1], z: p[2], fixXY: !!p[3], fixZ: !!p[4] }])), R = N.solveNet({ pts, curv: false, obs: q.obs.map(([t, from, to, val, s, set, hi, ht]) => ({ t, from, to, val, s, set, hi, ht })) }, { free: q.free, maxIter: 60 }), nm = q.name.replace(/_(fix|free)\d?$/, '').replace(/_/g, ' ');
+    let d = 0, sd = 0; for (const [k, L] of Object.entries(q.ref)) for (const [a, v, s] of L) { const w = { x: 'e', y: 'n', z: 'z' }[a]; d = Math.max(d, Math.abs(R.pts[k][w] - v)); if (s > 0.05) sd = Math.max(sd, Math.abs(Math.sqrt(R.cov(k, w, k, w)) / R.ks * R.s0 * 1000 / s - 1)); }
+    check(`Buku: ${nm}: koordinat sama dengan jawaban (mm)`, d * 1000, 0, 2e-3); checkTrue(`… simpangan baku, σ0, dan derajat kebebasan sama`, sd < 2e-3 && Math.abs(R.s0 / q.s0 - 1) < 1e-4 && R.dof === q.dof, `${sd} ${R.s0} ${q.s0} ${R.dof}`);
+  }
+  // poligon panjang di UTM: ukuran dihitung dari vektor ruang di atas ellipsoid, jadi skala, t − T, kelengkungan, dan refraksi semuanya ikut
+  for (const [nm, E, No, H, c, len, az, g, lim] of [['pit 150 km dari meridian tengah', 650000, 9.9e6, 300, 12, 250, 20, -0.08, 2], ['decline 1 : 7 turun 265 m', 650000, 9.75e6, 200, 30, 60, 40, -1 / 7, 2], ['ramp 30°', 520000, 9.9e6, 500, 10, 200, 35, 0.577, 2], ['5 km di tepi zona', 820000, 9.9e6, 100, 12, 420, 10, 0.02, 2.5], ['pegunungan 2500 m', 700000, 9.2e6, 2500, 12, 300, 60, 0.05, 8]]) for (const two of [true, false]) {
+    const T = {}, rt = []; let x = E, y = No, z = H; for (let i = 0; i < c + 3; i++) { T['T' + i] = [x, y, z]; rt.push('T' + i); const t = (az + (i % 2 ? 18 : -18) + 4 * i) * N.D2R; x += len * Math.sin(t); y += len * Math.cos(t); z += len * g; }
+    const P = C.newProject('bumi'); Object.assign(P.set, { sfMode: 'utm', ci: 0, ct: 0, cw: 0, sh: 0 }); P.sources.push({ id: C.nid(P), name: 'a', kind: 'ts' }); const src = P.sources[0].id;
+    for (let i = 1; i < c + 2; i++) { const id = C.nid(P); P.setups.push({ id, src, stn: 'T' + i, hi: 1.5, free: false, date: '' }); for (const j of [i - 1, i + 1]) { const s = L.exactShot(T['T' + i], T['T' + j], 1.5, 1.6), full = two || j > i; P.obs.push({ id: C.nid(P), src, set: id, to: 'T' + j, hz: s.hz, v: full ? s.v : null, sd: full ? s.sd : null, hd: null, dh: null, ht: 1.6, pc: 0, ppm: 0, code: '', face: null, role: 'K' }); } }
+    for (const k of ['T0', 'T1']) P.points.push({ name: k, e: T[k][0], n: T[k][1], z: T[k][2], ctl: 'XYZ', sxy: 0, sz: 0, note: '' });
+    check(`Bumi eksak, ${nm}, ${two ? 'maju–balik' : 'satu arah'}: poligon = kebenaran (mm)`, dev(T, C.traverse(P, { route: rt.slice(1), bs: 'T0' }).pts) * 1000, 0, lim); check(`… least square = kebenaran (mm)`, dev(T, C.adjust(P).pts) * 1000, 0, lim);
+  }
+  { const k = C.scaleOf({ sfMode: 'utm', geoid: 50 }), k0 = C.scaleOf({ sfMode: 'utm' }); check('Undulasi geoid 50 m: jarak berubah (ppm)', (k0(500000, 100) / k(500000, 100) - 1) * 1e6, 50 / 6.371, 0.01); }
 }

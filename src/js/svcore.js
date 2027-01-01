@@ -4,7 +4,7 @@ import * as N from './svnet.js';
 const { RHO, D2R, R_BUMI, wrap1, wrap2 } = N;
 
 export const DEF = {
-  angFmt: 'dms', sfMode: 'none', sf: 1, zone: 0, south: true, k: 0.13, curv: true,
+  angFmt: 'dms', sfMode: 'none', sf: 1, geoid: 0, zone: 0, south: true, k: 0.13, curv: true,
   sHz: 5, sV: 5, sD: 2, ppm: 2, ci: 1.5, ct: 1.5, sh: 1.5, cw: 0.5,                                    // ″ ″ mm ppm mm mm mm
   tol: { ang: 10, lin: 5000, h: 25, face: 20, dist: 5, conflict: 0.5 },                      // ″√n · 1:X · mm√km · ″ · mm · m
   final: 'ls', zsrc: 'level', lim: { xy: 30, z: 30 }, alpha: 5, crit: 3.29, patK: '', patS: '',
@@ -41,9 +41,15 @@ export function dms(deg, dec = 1) {
 export const showAng = (deg, fmt, dec = 1) => deg == null || !isFinite(deg) ? '' : fmt === 'deg' ? deg.toFixed(5) : fmt === 'gon' ? (deg / 0.9).toFixed(5) : dms(deg, dec);
 
 // ---------- skala jarak lapangan → grid ----------
-export function scaleOf(set) {
+// UTM: k = k0·(1 + x²/2R²k0² + x⁴/24R⁴k0⁴) × R/(R + h), R = jari-jari Gauss di lintang pekerjaan, h = tinggi ortometrik + undulasi geoid
+const E2 = 0.00669437999014, K0 = 0.9996;
+export function radiusOf(P) {
+  const L = (P.points || []).filter(p => !p.off && hasXY(p)); if (!L.length) return R_BUMI; const n = mean(L.map(p => +p.n)) - (P.set.south ? 1e7 : 0);
+  if (Math.abs(n) > 9.4e6) return R_BUMI; const s = Math.sin(n / K0 / 6367449.1458); return 6378137 * Math.sqrt(1 - E2) / (1 - E2 * s * s);
+}
+export function scaleOf(set, P = null) {
   if (set.sfMode === 'manual') { const f = +set.sf || 1; return () => f; }
-  if (set.sfMode === 'utm') return (e, h) => 0.9996 * (1 + (e - 500000) ** 2 / (2 * (R_BUMI * 0.9996) ** 2)) * R_BUMI / (R_BUMI + (h || 0));
+  if (set.sfMode === 'utm') { const R = P ? radiusOf(P) : R_BUMI, N = +set.geoid || 0; return (e, h) => { const q = ((e - 500000) / (R * K0)) ** 2; return K0 * (1 + q / 2 + q * q / 24) * R / (R + (h || 0) + N); }; }
   return () => 1;
 }
 
@@ -101,7 +107,7 @@ export function reduce(P, roles = 'K') {
   for (const g of G.values()) {
     const L = g.L, hz = angMean(L.map(x => x.hz)), V = L.filter(x => x.v != null), D = L.filter(x => x.d != null && x.d > 0), one = (q, f) => q.filter(x => x.f === f);
     const F1 = one(L, 1), F2 = one(L, 2), r = { ...g, hz, v: V.length ? mean(V.map(x => x.v)) : null, n: L.length, n1: F1.length, n2: F2.length, ids: L.map(x => x.b.id) };
-    const md = D.length ? mean(D.map(x => x.d)) : null; if (md != null) { if (r.v != null && !D[0].flat) { r.sd = md; r.hd = md * Math.sin(r.v * D2R); } else r.hd = md; }
+    const md = D.length ? mean(D.map(x => x.d)) : null; if (md != null) { if (r.v != null && !D[0].flat) { r.sd = md; r.hd = flatOf(P, md, r.v); } else r.hd = md; }
     const H = L.filter(x => x.b.dh != null && isFinite(x.b.dh)); if (H.length) r.dhObs = mean(H.map(x => x.b.dh));
     if (F1.length && F2.length) { r.dHz = wrap1((angMean(F2.map(x => x.hz)) - angMean(F1.map(x => x.hz))) * D2R) * RHO; const a = one(V, 1), c = one(V, 2); if (a.length && c.length) r.dV = (mean(a.map(x => x.v)) - mean(c.map(x => x.v))) * 3600; }
     if (D.length > 1) r.dD = (Math.max(...D.map(x => x.d)) - Math.min(...D.map(x => x.d))) * 1000;
@@ -112,7 +118,17 @@ export function reduce(P, roles = 'K') {
   // Terlalu sedikit untuk itu: hanya selisih di atas 60″ yang dianggap salah, karena kolimasi alat yang wajar tidak sebesar itu.
   const by = (f) => { const o = {}; for (const g of out) (o[g[f]] || (o[g[f]] = [])).push(g); return o; }, med = (L, k) => { const s = L.map(g => g[k]).filter(x => x != null).sort((a, b) => a - b); return s.length > 2 ? s[s.length >> 1] : null; }, bySrc = by('src');
   for (const L of Object.values(by('set'))) for (const k of ['dHz', 'dV']) for (const g of L) if (g[k] != null) { const md = med(L, k) ?? med(bySrc[g.src], k); g[k + 'x'] = md != null && Math.abs(md) <= 120 ? g[k] - md : Math.abs(g[k]) > 60 ? g[k] : 0; }
-  return out;
+  return roles === 'K' ? toGrid(P, out) : out;
+}
+
+// jarak miring → jarak datar pada tinggi rata-rata sisi (kelengkungan & refraksi ikut; 200 m dengan kemiringan 30° ≈ 1 mm)
+export const krOf = (P) => (P.set.curv === false ? 0 : (1 - P.set.k) / (2 * R_BUMI));
+export const flatOf = (P, sd, v) => { const h = sd * Math.sin(v * D2R); return h * (1 - krOf(P) * sd * Math.cos(v * D2R)); };
+// skala UTM: tiap sisi memakai skala di tengah sisinya sendiri, dan arah diberi koreksi t − T (garis bidik di peta melengkung)
+function toGrid(P, red) {
+  if (P.set.sfMode !== 'utm' || !red.length) return red; const ap = approx(P, red, { az: P.azs.filter(a => a.on !== false && a.az != null), lev: levelObs(P) }), R = radiusOf(P) * K0;
+  for (const g of red) { const a = ap.xy[g.from], b = ap.xy[g.to]; if (!a || !b) continue; const z = [ap.z[g.from], ap.z[g.to]].filter(x => x != null); g.me = (a[0] + b[0]) / 2; if (z.length) g.mz = mean(z); g.tT = -(b[1] - a[1]) * (2 * (a[0] - 500000) + (b[0] - 500000)) / (6 * R * R) * RHO; if (Math.abs(g.tT) < 60) g.hz = ((g.hz + g.tT / 3600) % 360 + 360) % 360; else g.tT = 0; }
+  return red;
 }
 
 // tanda "perlu diperiksa" tiap bidikan mentah
@@ -147,7 +163,7 @@ function helmert(A, B) {   // putar + geser tanpa skala: A lokal → B
   let e = 0; for (let i = 0; i < n; i++) { const q = f(A[i]); e = Math.max(e, Math.hypot(q[0] - B[i][0], q[1] - B[i][1])); } return { f, t, e };
 }
 export function approx(P, red, extra = {}) {
-  const sf = scaleOf(P.set), known = {}, hint = {}, bySet = {}, sc = (e, z) => sf(e || 500000, z || 0);
+  const sf = scaleOf(P.set, P), known = {}, hint = {}, bySet = {}, sc = (e, z) => sf(e || 500000, z || 0);
   for (const p of P.points) if (!p.off && hasXY(p)) { if (ctl(p, 'XY')) known[p.name] = [+p.e, +p.n]; else hint[p.name] = [+p.e, +p.n]; }
   const e0 = Object.values(known)[0] || Object.values(hint)[0] || [500000, 0], k0 = sc(e0[0], 0);
   for (const g of red) { const s = bySet[g.set] || (bySet[g.set] = { from: g.from, L: {} }); (s.L[g.to] || (s.L[g.to] = [])).push(g); }
@@ -190,7 +206,7 @@ export function approx(P, red, extra = {}) {
 }
 export function dzOf(P, g) {   // beda tinggi titik ke titik (kelengkungan & refraksi ikut)
   if (g.dhObs != null) return g.dhObs; if (g.sd == null || g.v == null) return null;
-  const h = g.sd * Math.sin(g.v * D2R), kr = P.set.curv === false ? 0 : (1 - P.set.k) / (2 * R_BUMI); return g.sd * Math.cos(g.v * D2R) + kr * h * h + g.hi - g.ht;
+  const h = g.sd * Math.sin(g.v * D2R), kr = krOf(P); return g.sd * Math.cos(g.v * D2R) + kr * h * h + g.hi - g.ht;
 }
 
 // ---------- jaringan least square ----------
@@ -205,7 +221,7 @@ export function buildNet(P, o = {}) {
   const red = o.red || reduce(P, 'K'), az = P.azs.filter(a => a.on !== false && a.az != null), lev = o.level === false ? [] : levelObs(P), stN = new Set(red.flatMap(g => [g.from, g.to]));
   // hanya beda tinggi waterpass yang menyambung ke jaringan ini
   let use = lev; if (red.length) { const on = new Set(stN); for (let ch = true; ch;) { ch = false; for (const l of lev) if (on.has(l.from) !== on.has(l.to)) { on.add(l.from); on.add(l.to); ch = true; } } use = lev.filter(l => on.has(l.from) && on.has(l.to)); if (!use.some(l => stN.has(l.from) || stN.has(l.to))) use = []; }
-  const ap = o.approx || approx(P, red, { az, lev: use, local: o.free }), pts = {}, miss = new Set(), sf = scaleOf(P.set), obs = [], noOri = [];
+  const ap = o.approx || approx(P, red, { az, lev: use, local: o.free }), pts = {}, miss = new Set(), sf = scaleOf(P.set, P), obs = [], noOri = [];
   const need = new Set(red.flatMap(g => [g.from, g.to])); for (const l of use) { need.add(l.from); need.add(l.to); }
   for (const nm of need) {
     const p = ptOf(P, nm), xy = ap.xy[nm], z = ap.z[nm], q = pts[nm] = { e: xy ? xy[0] : 0, n: xy ? xy[1] : 0, z: z ?? 0, noXY: !xy, noZ: z == null };
@@ -262,7 +278,7 @@ export function pointStatus(P, R) {
 // ---------- titik detail (situasi) dari kontrol yang sudah diratakan ----------
 // C = { nama: { e, n, z|null } }; orientasi dari R.ori bila ada, selain itu dari bidikan ke titik berkoordinat
 export function details(P, C, R = null, red = null) {
-  const K = red || reduce(P, 'K'), S = reduce(P, 'S'), sf = scaleOf(P.set), out = [], fail = [], ori = {}, KS = K.concat(S.filter(g => C[g.to]));
+  const K = red || reduce(P, 'K'), S = reduce(P, 'S'), sf = scaleOf(P.set, P), out = [], fail = [], ori = {}, KS = K.concat(S.filter(g => C[g.to]));
   const orient = (set, from) => {
     if (ori[set] !== undefined) return ori[set]; if (R && R.ori && R.ori[set]) return ori[set] = { o: R.ori[set].o, s: R.ori[set].s };
     let x = 0, y = 0, n = 0; const O = C[from]; if (O) for (const g of KS) if (g.set === set && C[g.to]) { const T = C[g.to], d = Math.hypot(T.e - O.e, T.n - O.n); if (d < 0.05) continue; const a = Math.atan2(T.e - O.e, T.n - O.n) - g.hz * D2R; x += d * Math.cos(a); y += d * Math.sin(a); n++; }
@@ -270,8 +286,8 @@ export function details(P, C, R = null, red = null) {
   };
   for (const g of S) {
     const O = C[g.from], q = orient(g.set, g.from); if (!O || !q || g.hd == null) { fail.push({ ...g, why: !O ? 'Titik berdiri alat belum berkoordinat' : !q ? 'Berdiri alat tanpa backsight' : 'Jarak kosong' }); continue; }
-    const a = q.o + g.hz * D2R, h = g.hd * sf(O.e, O.z || 0), dz = dzOf(P, g), z = O.z != null && dz != null ? O.z + dz : null, s = sigmaOf(P, g), rp = R && R.pts[g.from];
-    const v = rp ? (rp.see + rp.snn) / 2 : 0; out.push({ name: g.to, code: g.code, from: g.from, set: g.set, ids: g.ids, e: O.e + h * Math.sin(a), n: O.n + h * Math.cos(a), z, sxy: Math.sqrt(v + (h * Math.hypot(s.hz, q.s)) ** 2 + s.sd ** 2), sz: z == null ? null : Math.sqrt((rp ? rp.szz : 0) + (h * s.v) ** 2) });
+    const a = q.o + g.hz * D2R, dz = dzOf(P, g), h = g.hd * sf(O.e + g.hd * Math.sin(a) / 2, (O.z || 0) + (dz || 0) / 2), z = O.z != null && dz != null ? O.z + dz : null, s = sigmaOf(P, g), rp = R && R.pts[g.from];
+    const v = rp ? rp.see + rp.snn : 0; out.push({ name: g.to, code: g.code, from: g.from, set: g.set, ids: g.ids, e: O.e + h * Math.sin(a), n: O.n + h * Math.cos(a), z, sxy: Math.sqrt((v + (h * Math.hypot(s.hz, q.s)) ** 2 + s.sd ** 2) / 2), sz: z == null ? null : Math.sqrt((rp ? rp.szz : 0) + (h * s.v) ** 2) });
   }
   return { pts: out, fail };
 }
@@ -285,9 +301,9 @@ export function conflicts(P, C, tol) {
 
 // ---------- pemeriksaan tiap resection ----------
 export function resections(P, C, red) {
-  const out = [], by = {}, sf = scaleOf(P.set); for (const g of red || reduce(P, 'K')) (by[g.set] || (by[g.set] = [])).push(g);
+  const out = [], by = {}, sf = scaleOf(P.set, P); for (const g of red || reduce(P, 'K')) (by[g.set] || (by[g.set] = [])).push(g);
   for (const s of P.setups) {
-    const L = (by[s.id] || []).filter(g => C[g.to] && g.hd != null); if (!L.length) continue; const from = by[s.id][0].from, A = [], B = []; for (const g of L) { const h = g.hd * sf(C[g.to].e, C[g.to].z || 0); A.push([h * Math.sin(g.hz * D2R), h * Math.cos(g.hz * D2R)]); B.push([C[g.to].e, C[g.to].n]); }
+    const L = (by[s.id] || []).filter(g => C[g.to] && g.hd != null); if (!L.length) continue; const from = by[s.id][0].from, A = [], B = []; for (const g of L) { const h = g.hd * sf(g.me ?? C[g.to].e, g.mz ?? C[g.to].z ?? 0); A.push([h * Math.sin(g.hz * D2R), h * Math.cos(g.hz * D2R)]); B.push([C[g.to].e, C[g.to].n]); }
     const T = L.length >= 2 ? helmert(A, B) : null, r = { set: s.id, stn: from, free: !!s.free, n: L.length, to: L.map(g => g.to), warn: [] };
     if (T) {
       r.res = L.map((g, i) => { const q = T.f(A[i]); return { to: g.to, de: q[0] - B[i][0], dn: q[1] - B[i][1] }; }); r.max = T.e;
@@ -319,10 +335,10 @@ export function stability(P, o = {}) {
 // ---------- poligon klasik ----------
 export const angleTol = (P, n) => P.set.tol.ang * Math.sqrt(n);
 export function legsOf(P, red) {
-  const m = {}, sf = scaleOf(P.set); for (const g of red) { const k = g.from + '|' + g.to; (m[k] || (m[k] = [])).push(g); }
+  const m = {}, sf = scaleOf(P.set, P); for (const g of red) { const k = g.from + '|' + g.to; (m[k] || (m[k] = [])).push(g); }
   const get = (a, b) => m[a + '|' + b] || [];
   return {
-    get, dist: (a, b, e = 500000, z = 0) => { const F = get(a, b).filter(g => g.hd != null).map(g => g.hd), B = get(b, a).filter(g => g.hd != null).map(g => g.hd), all = F.concat(B); return all.length ? { d: mean([F, B].filter(x => x.length).map(mean)) * sf(e, z), diff: F.length && B.length ? mean(F) - mean(B) : null } : null; },
+    get, dist: (a, b, e = 500000, z = 0) => { const A = get(a, b).concat(get(b, a)).find(g => g.me != null) || {}, F = get(a, b).filter(g => g.hd != null).map(g => g.hd), B = get(b, a).filter(g => g.hd != null).map(g => g.hd), all = F.concat(B); return all.length ? { d: mean([F, B].filter(x => x.length).map(mean)) * sf(A.me ?? e, A.mz ?? z), diff: F.length && B.length ? mean(F) - mean(B) : null } : null; },
     dz: (a, b) => { const F = get(a, b).map(g => dzOf(P, g)).filter(x => x != null), B = get(b, a).map(g => dzOf(P, g)).filter(x => x != null).map(x => -x); return F.length || B.length ? { d: mean([F, B].filter(x => x.length).map(mean)), diff: F.length && B.length ? mean(F) - mean(B) : null } : null; },
     ang: (a, s, b) => { const F = get(s, a), T = get(s, b), out = []; let n = 0, src = null, fr = false; for (const f of F) for (const t of T) if (f.set === t.set) { out.push(((t.hz - f.hz) % 360 + 360) % 360); n += Math.min(f.n, t.n); src = f.src; fr = f.free; } if (!out.length) return null; const A = angMean(out); return { a: A, n, src, free: fr, k: out.length, sp: out.length > 1 ? 2 * Math.max(...out.map(x => Math.abs(wrap1((x - A) * D2R)))) * RHO : 0 }; }
   };

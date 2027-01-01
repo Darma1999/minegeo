@@ -1,6 +1,7 @@
 // MineGeo Survey — inti perataan kuadrat terkecil (least square) jaringan 1D / 2D / 3D dan statistiknya. Modul murni, tanpa DOM.
 // Model: arah + orientasi per berdiri alat, jarak miring / datar, zenit, beda tinggi, azimut, koordinat berbobot.
-// Jarak datar grid = jarak datar lapangan × faktor skala; kelengkungan bumi & refraksi ikut di sudut zenit.
+// Jarak datar grid = jarak datar lapangan × faktor skala; kelengkungan bumi & refraksi ikut di sudut zenit: garis bidik terputar
+// (1 − k)·D/2R terhadap bidang datar di tengah sisi, jadi jarak miringnya sendiri tidak berubah.
 export const RHO = 206264.80624709636;            // detik busur per radian
 export const R_BUMI = 6371000;
 export const D2R = Math.PI / 180;
@@ -105,10 +106,10 @@ export function solveNet(net, opt = {}) {
     if (o.t === 'dh') { put(ib.z, 1); put(ia.z, -1); return { c: dz, A }; }
     const f = scale((P.e + B.e) / 2, (P.z + B.z) / 2) || 1, h = g / f, ue = de / g, un = dn / g;
     if (o.t === 'hd') { put(ib.e, ue / f); put(ib.n, un / f); put(ia.e, -ue / f); put(ia.n, -un / f); return { c: h, A }; }
-    const w = dz - kr * h * h, s = Math.hypot(h, w) || 1e-9;
-    if (o.t === 'sd') { const fh = (h - 2 * kr * h * w) / s / f, fz = w / s; put(ib.e, ue * fh); put(ib.n, un * fh); put(ia.e, -ue * fh); put(ia.n, -un * fh); put(ib.z, fz); put(ia.z, -fz); return { c: s, A }; }
-    const fh = (w + 2 * kr * h * h) / (s * s) / f, fz = -h / (s * s);   // zenit
-    put(ib.e, ue * fh); put(ib.n, un * fh); put(ia.e, -ue * fh); put(ia.n, -un * fh); put(ib.z, fz); put(ia.z, -fz); return { c: Math.atan2(h, w), A, ang: true };
+    const s = Math.hypot(h, dz) || 1e-9;
+    if (o.t === 'sd') { const fh = h / s / f, fz = dz / s; put(ib.e, ue * fh); put(ib.n, un * fh); put(ia.e, -ue * fh); put(ia.n, -un * fh); put(ib.z, fz); put(ia.z, -fz); return { c: s, A }; }
+    const fh = (dz / (s * s) + kr) / f, fz = -h / (s * s);   // zenit
+    put(ib.e, ue * fh); put(ib.n, un * fh); put(ia.e, -ue * fh); put(ia.n, -un * fh); put(ib.z, fz); put(ia.z, -fz); return { c: Math.atan2(h, dz) + kr * h, A, ang: true };
   };
   // batasan dalam (jaringan bebas): pergeseran E, N, Z dan putaran — hanya yang memang tidak ditentukan ukuran
   let G = null, ng = 0;
