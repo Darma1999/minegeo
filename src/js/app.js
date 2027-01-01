@@ -297,10 +297,12 @@ const MENUS = [
     { h: 'Unduh format Excel untuk data lapangan' },
     { label: 'Unduh format Excel waterpass…', cmd: 'survey-tpl-level' },
     { label: 'Unduh format Excel poligon (sudut & jarak)…', cmd: 'survey-tpl-trav' },
+    { label: 'Unduh format Excel kalibrasi titik (koordinat)…', cmd: 'survey-tpl-kal' },
     { h: 'Poligon & titik kontrol' },
     { label: 'Data mentah lapangan: impor, periksa & sunting (jendela terpisah)…', cmd: 'survey' },
     { label: 'Perataan poligon — Bowditch, Bowditch berbobot, Transit…', cmd: 'survey-poligon' },
     { label: 'Least square 3D, resection & underground (X Y Z) + uji chi-square…', cmd: 'survey-ls' },
+    { label: 'Kalibrasi titik koordinat (X Y Z) ke BM yang benar…', cmd: 'survey-kal' },
     { h: 'Waterpass' },
     { label: 'Perataan waterpass (sipat datar)…', cmd: 'survey-level' },
     { h: 'Rencana & laporan' },
@@ -550,8 +552,8 @@ async function run(cmd) {
     case 'hide': return A.hideSel(); case 'unhide': return A.unhideAll(); case 'isolate': return A.isolateSel();
     case 'bnd': return A.autoBoundary();
     case 'photo': if (!api) { toast('Jendela foto udara hanya di aplikasi desktop', 'warn'); return; } await api.overlay.open(); return;
-    case 'survey': case 'survey-poligon': case 'survey-ls': case 'survey-level': case 'survey-sim': case 'survey-report': return SVI.openSurvey(cmd);
-    case 'survey-tpl-level': case 'survey-tpl-trav': return SVI.saveTemplate(cmd === 'survey-tpl-level' ? 'level' : 'trav');
+    case 'survey': case 'survey-poligon': case 'survey-ls': case 'survey-level': case 'survey-sim': case 'survey-kal': case 'survey-report': return SVI.openSurvey(cmd);
+    case 'survey-tpl-level': case 'survey-tpl-trav': case 'survey-tpl-kal': return SVI.saveTemplate(cmd.slice(11));
     case 'odm': if (!api?.pg) { toast('Pengolah foto udara hanya di aplikasi desktop', 'warn'); return; } await api.pg.open(); return;
     case 'fit': return V.fit();
     case 'v-plan': return V.setView('plan'); case 'v-n': return V.setView('n'); case 'v-e': return V.setView('e');
@@ -1720,6 +1722,8 @@ const CMDS = [
   [['SURVEY', 'POLIGON', 'TRAVERSE'], 'survey', 'Survey: perataan poligon, resection, waterpass & laporan ketelitian'],
   [['FORMATWATERPASS', 'FORMATLEVEL'], 'survey-tpl-level', 'Unduh format Excel waterpass'],
   [['FORMATPOLIGON', 'FORMATTRAVERSE'], 'survey-tpl-trav', 'Unduh format Excel poligon (sudut & jarak)'],
+  [['FORMATKALIBRASI'], 'survey-tpl-kal', 'Unduh format Excel kalibrasi titik'],
+  [['KALIBRASITITIK', 'KALTITIK'], 'survey-kal', 'Kalibrasi titik koordinat ke BM'],
   [['WATERPASS', 'LEVELING'], 'survey-level', 'Perataan waterpass (sipat datar)'],
   [['GEOREF', 'GR'], 'georef', 'Georeferensi citra dengan 2 titik'],
   [['SAT', 'SATELIT', 'BASEMAP'], 'sat', 'Citra satelit online'],

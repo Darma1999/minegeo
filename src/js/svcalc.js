@@ -14,8 +14,12 @@ export function calc(P) {
   L('zcmp', () => heightCompare(P, m)); L('verdict', () => verdict(P, m)); return m;
 }
 const coll = new Intl.Collator('id', { numeric: true }), byName = (a, b) => coll.compare(a.name, b.name); export { byName, coll };
+// ctl: 'auto' | '4bm' (BM1 backsight · BM2 awal · BM3 akhir · BM4 foresight) | 'pp' (pergi–pulang ke BM awal)
 export function travOpt(P, red) {
-  const T = P.trav, a = T.route ? null : C.autoRoute(P, red); return { route: T.route ? C.parseRoute(T.route) : a.route, bs: T.route || T.bs ? T.bs : a.bs, fs: T.route || T.fs ? T.fs : a.fs, ang: T.ang || 'rata', rule: T.rule || 'bowditch', zrule: T.zrule || 'jarak', auto: !T.route, red };
+  const T = P.trav, ctl = T.ctl || 'auto', b = T.bm || {}, com = { ang: T.ang || 'rata', rule: T.rule || 'bowditch', zrule: T.zrule || 'jarak', red, ctl }, rt = T.route ? C.parseRoute(T.route) : null;
+  if (ctl === '4bm') { const a = C.autoRoute(P, red, { start: b.b2, end: b.b3, bs: b.b1, fs: b.b4 }), route = rt || a.route; return { ...com, route, bs: b.b1 || a.bs, fs: b.b4 || a.fs, auto: !rt }; }
+  if (ctl === 'pp') { const a = C.autoRoute(P, red, { start: b.b2, bs: b.b1, fs: b.b4, pp: true }); let route = rt || a.route; if (rt && rt.length > 1 && rt[0] !== rt[rt.length - 1]) route = rt.concat(rt.slice(0, -1).reverse()); const bs = b.b1 || a.bs; return { ...com, route, bs, fs: b.b4 || bs, auto: !rt }; }
+  const a = rt ? null : C.autoRoute(P, red); return { ...com, route: rt || a.route, bs: rt || T.bs ? T.bs : a.bs, fs: rt || T.fs ? T.fs : a.fs, auto: !rt };
 }
 const trav = (P, red) => { if (!red.length) return { ok: false, err: 'Belum ada bidikan kontrol untuk diratakan' }; const o = travOpt(P, red); return { ...C.traverse(P, o), opt: o }; };
 const coords = (P, m) => { const o = {}; if (m.ls.ok) for (const [k, p] of Object.entries(m.ls.pts)) o[k] = { e: p.e, n: p.n, z: p.z }; else for (const p of P.points) if (C.hasXY(p)) o[p.name] = { e: +p.e, n: +p.n, z: C.hasZ(p) ? +p.z : null }; return o; };
@@ -36,12 +40,18 @@ function heightCompare(P, m) {   // tinggi trigonometris (tanpa waterpass) vs wa
 // kesimpulan: apa yang tidak memenuhi syarat
 function verdict(P, m) {
   const L = [], add = (lv, t, v) => L.push({ lv, t, v }), t = m.trav, useT = P.set.final === 'trav' || !m.ls.ok;
-  if (t.ok) { const k = useT ? 'bad' : 'warn'; if (t.okA === false) add(k, 'Salah penutup sudut poligon melebihi toleransi'); if (t.okL === false) add(k, 'Ketelitian linier poligon di bawah syarat'); if (t.okZ === false) add(k, 'Salah penutup beda tinggi poligon melebihi toleransi'); if (!t.control) add('warn', 'Poligon terbuka lepas: tidak ada titik akhir yang diketahui, hasil tanpa kontrol'); }
+  const cm = P.trav.ctl || 'auto', CT = cm !== 'auto';
+  if (CT && m.red.length && !t.ok) add('bad', t.err, t.vars); else if (t.noBack) add('warn', t.err, t.vars);
+  if (t.ok && cm === '4bm' && t.type !== 'terikat') add('bad', 'Kontrol 4 BM belum lengkap: perlu azimut awal (BM1–BM2), koordinat BM3, dan bidikan dari BM3 ke BM4');
+  if (t.ok && cm === 'pp' && t.fb == null) add('warn', 'Pergi–pulang tanpa sudut penutup: saat kembali, dirikan alat di {t} dan bidik lagi backsight-nya', { t: t.route[0] });
+  if (t.ok) for (const b of t.bm) { const mm = (v) => Math.round(Math.abs(v) * 1000); if (b.ok === false) add(CT ? 'bad' : 'warn', 'Jarak {a} – {b} di lapangan berbeda {d} mm dari koordinatnya: periksa nama BM, koordinatnya, atau konstanta prisma', { a: b.a, b: b.b, d: mm(b.dd) }); if (b.okZ === false) add(CT ? 'bad' : 'warn', 'Beda tinggi {a} – {b} di lapangan berbeda {d} mm dari koordinatnya: periksa tinggi BM, tinggi alat, atau tinggi prisma', { a: b.a, b: b.b, d: mm(b.ddz) }); }
+  if (t.ok && t.pp) { for (const a of t.pp.ang) if (!a.ok) add('warn', 'Sudut di {s} pergi dan pulang berbeda {d}″', { s: a.st, d: Math.round(Math.abs(a.d)) }); for (const l of t.pp.leg) { if (!l.ok) add('warn', 'Jarak {a} – {b} pergi dan pulang berbeda {d} mm', { a: l.a, b: l.b, d: Math.round(Math.abs(l.d) * 1000) }); if (l.okZ === false) add('warn', 'Beda tinggi {a} – {b} pergi dan pulang berbeda {d} mm', { a: l.a, b: l.b, d: Math.round(Math.abs(l.dz) * 1000) }); } }
+  if (t.ok) { const k = useT || CT ? 'bad' : 'warn'; if (t.okA === false) add(k, 'Salah penutup sudut poligon melebihi toleransi'); if (t.okL === false) add(k, 'Ketelitian linier poligon di bawah syarat'); if (t.okZ === false) add(k, 'Salah penutup beda tinggi poligon melebihi toleransi'); if (!t.control) add('warn', 'Poligon terbuka lepas: tidak ada titik akhir yang diketahui, hasil tanpa kontrol'); }
   if (m.ls.ok) { const x = m.ls.chi; if (x && !x.pass) add(m.ls.s0 > 1 ? 'bad' : 'warn', m.ls.s0 > 1 ? 'Uji chi-square tidak lulus: galat ukuran lebih besar dari ketelitian alat' : 'Chi-square di bawah batas: ketelitian alat di Pengaturan terlalu longgar (hasil tetap aman)'); if (!m.ls.dof) add('warn', 'Tidak ada ukuran lebih, uji chi-square tidak bisa dilakukan'); const b = m.st.filter(s => s.st === 'bad').length, n = m.st.filter(s => s.st === 'no').length; if (b) add('bad', '{n} titik tidak memenuhi syarat', { n: b }); if (n) add('warn', '{n} titik tanpa ukuran pemeriksa', { n }); }
   for (const l of m.lines) { if (l.ok === false) add('bad', 'Waterpass jalur {l}: salah penutup melebihi toleransi', { l: l.line }); if (l.brk.length) add('bad', 'Waterpass jalur {l}: urutan titik terputus', { l: l.line }); if (l.bad) add('bad', 'Waterpass jalur {l}: ada bacaan yang belum lengkap', { l: l.line }); } if (m.lev.ok && m.lev.chi && !m.lev.chi.pass && m.lev.s0 > 1) add('bad', 'Uji chi-square waterpass tidak lulus');
   if (m.conf.length) add('warn', '{n} nama titik dipakai di tempat berbeda', { n: m.conf.length });
   // data ada tetapi tidak terhitung: tidak pernah disebut memenuhi syarat
-  if (m.red.length && !m.ls.ok && !t.ok) add('bad', m.ls.err, m.ls.vars); if (m.lines.length && !m.lev.ok) add('bad', m.lev.err, m.lev.vars);
+  if (m.red.length && !m.ls.ok && !t.ok && !CT) add('bad', m.ls.err, m.ls.vars); if (m.lines.length && !m.lev.ok) add('bad', m.lev.err, m.lev.vars);
   const any = !!(t.ok || m.ls.ok || m.lev.ok || m.lines.some(l => l.ok != null)), chk = !!((t.ok && t.control) || (m.ls.ok && m.st.some(s => s.st !== 'fix' && s.st !== 'no')) || m.lines.some(l => l.ok != null) || (m.lev.ok && m.lev.dof > 0));
   if (any && !chk) add('warn', 'Tidak ada ukuran pemeriksa: benar atau salahnya hasil tidak bisa dibuktikan'); const ok = !L.some(x => x.lv === 'bad');
   return { list: L, ok, any, st: !any ? 'none' : !ok ? 'bad' : chk ? 'ok' : 'free' };

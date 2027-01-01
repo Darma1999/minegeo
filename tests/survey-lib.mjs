@@ -17,6 +17,7 @@ export const E0 = 512000, N0 = 9912000;
 export const LOOP = { BM: [E0 - 80, N0 - 60, 101.2], P1: [E0, N0, 100], P2: [E0 + 120, N0 + 35, 103.1], P3: [E0 + 180, N0 + 160, 99.4], P4: [E0 + 60, N0 + 210, 96.2], P5: [E0 - 40, N0 + 110, 98.3], CP: [E0 + 300, N0 + 40, 104.4], CQ: [E0 + 420, N0 + 90, 107.7], D1: [E0 + 90, N0 + 120, 95.5] };
 export const loopSets = [['P1', ['BM', 'P5', 'P2']], ['P2', ['P1', 'P3', 'D1'], { S: ['D1'] }], ['P3', ['P2', 'P4']], ['P4', ['P3', 'P5']], ['P5', ['P4', 'P1']]];
 export const linkSets = [['P1', ['BM', 'P2']], ['P2', ['P1', 'P3']], ['P3', ['P2', 'CP']], ['CP', ['P3', 'CQ']]];
+export const ppSets = [['P1', ['BM', 'P2']], ['P2', ['P1', 'P3']], ['P3', ['P2', 'P4']], ['P3', ['P4', 'P2']], ['P2', ['P3', 'P1']], ['P1', ['P2', 'BM']]];   // pergi–pulang: P4 titik terjauh, alat didirikan ulang saat pulang
 // decline underground: pasangan prisma dinding tiap 25 m, alat bebas di tengah
 export function decline(n = 10) { const T = {}, sets = [], at = (x, off, dz) => [E0 + x * Math.sin(0.6) + off * Math.cos(0.6), N0 + x * Math.cos(0.6) - off * Math.sin(0.6), 50 - x / 7 + dz]; for (let k = 0; k <= n; k++) { T['L' + k] = at(k * 25, -2.3, 1.5); T['R' + k] = at(k * 25, 2.4, 1.4); } for (let i = 1; i < n; i++) { T['FS' + i] = at((i + 0.5) * 25 - 12.5 + 11, i % 2 ? 0.7 : -0.6, 1.6); sets.push(['FS' + i, [i - 1, i, i + 1].flatMap(k => ['L' + k, 'R' + k]), { free: true }]); } return { T, sets }; }
 // ---------- penulis berkas alat tiruan (format mengikuti dokumentasi umum masing-masing alat) ----------

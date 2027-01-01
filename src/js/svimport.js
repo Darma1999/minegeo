@@ -5,18 +5,19 @@ import { isDigitizing } from './tools.js';
 import { toast } from './ui.js';
 import { numLoc, t as tr } from './i18n.js';
 import { levelTemplate, traverseTemplate } from './svio.js';
+import { calTemplate } from './svcal.js';
 import { writeXlsx } from './xlsx.js';
 
 const api = typeof window !== 'undefined' ? window.mg : null;
 export async function openSurvey(cmd) {
   if (!api?.survey) { toast('Jendela Survey hanya di aplikasi desktop', 'warn'); return; }
-  try { localStorage.setItem('mg-survey-tab', JSON.stringify({ tab: { survey: 'data', 'survey-poligon': 'poligon', 'survey-ls': 'ls', 'survey-level': 'level', 'survey-sim': 'sim', 'survey-report': 'report' }[cmd], t: Date.now() })); } catch { }
+  try { localStorage.setItem('mg-survey-tab', JSON.stringify({ tab: { survey: 'data', 'survey-poligon': 'poligon', 'survey-ls': 'ls', 'survey-level': 'level', 'survey-sim': 'sim', 'survey-kal': 'kal', 'survey-report': 'report' }[cmd], t: Date.now() })); } catch { }
   await api.survey.open();
 }
 export async function saveTemplate(kind) {
   if (!api?.saveFile) { toast('Format Excel hanya di aplikasi desktop', 'warn'); return; }
-  const b = writeXlsx(kind === 'level' ? levelTemplate(200, tr) : traverseTemplate(200, tr)); let s = ''; for (let i = 0; i < b.length; i += 32768) s += String.fromCharCode.apply(null, b.subarray(i, i + 32768));
-  const p = await api.saveFile({ title: tr('Simpan format Excel'), defaultPath: kind === 'level' ? 'Formulir Waterpass MineGeo.xlsx' : 'Formulir Poligon MineGeo.xlsx', filters: [{ name: 'Excel', extensions: ['xlsx'] }], base64: btoa(s) });
+  const b = writeXlsx(kind === 'level' ? levelTemplate(200, tr) : kind === 'kal' ? calTemplate(500, tr) : traverseTemplate(200, tr)); let s = ''; for (let i = 0; i < b.length; i += 32768) s += String.fromCharCode.apply(null, b.subarray(i, i + 32768));
+  const p = await api.saveFile({ title: tr('Simpan format Excel'), defaultPath: kind === 'level' ? 'Formulir Waterpass MineGeo.xlsx' : kind === 'kal' ? 'Formulir Kalibrasi Titik MineGeo.xlsx' : 'Formulir Poligon MineGeo.xlsx', filters: [{ name: 'Excel', extensions: ['xlsx'] }], base64: btoa(s) });
   if (p) { toast(tr('Format Excel tersimpan: {p}', { p }), 'ok'); api.revealFile?.(p); }
 }
 export function addSurveyLayers(d) {   // dipisah supaya bisa diuji tanpa Electron
