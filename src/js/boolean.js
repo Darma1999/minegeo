@@ -162,3 +162,40 @@ export async function splitByDTM(A, dtm) {
   const dn = await solidBoolean(A, cut, 'subtract', { check: false, nameB: 'pemotong DTM' });
   return { above: up.tris.length ? up : null, below: dn.tris.length ? dn : null, outside };
 }
+
+// ================= BUKAAN TAMBANG BAWAH TANAH =================
+const ready = (s, nm) => { const p = prepareMesh(s.pts, s.tris); if (!p.closed) throw new Error(`Solid ${nm || ''} belum tertutup rapat (${p.badEdges} sisi bermasalah) — jalankan Perbaiki solid dulu`.replace('  ', ' ')); return p; };
+const pack = (man, org) => { const r = fromManifold(man, org); return { ...r, stats: solidStats(r.pts, r.tris) }; };
+// gabungkan banyak bukaan (persimpangan): bagian yang tumpang tindih dihitung sekali
+export async function uniteSolids(list) {
+  if (list.length < 2) throw new Error('Butuh minimal 2 solid');
+  const m = await manifold(), P = list.map(s => ready(s, s.name ? `"${s.name}"` : '')), org = originOf(...P), M = []; let U = null;
+  try { for (const p of P) M.push(toManifold(m, p, org)); const sum = M.reduce((s, x) => s + Math.abs(x.volume()), 0); U = m.Manifold.union(M); const r = pack(U, org); return { ...r, sum, overlap: sum - r.stats.volume, parts: list.length }; } finally { M.forEach(x => x.delete()); if (U) U.delete(); }
+}
+// kurangi jumlah segitiga tanpa menggeser permukaan lebih dari tol meter
+export async function simplifySolid(S, tol = 0.01) {
+  const m = await manifold(); let p = S, org = originOf(S), a, b = null; try { a = toManifold(m, p, org); } catch { p = ready(S); a = toManifold(m, p, org); }
+  try { b = a.simplify(tol); const r = pack(b, org); return r.tris.length && r.stats.watertight ? r : { pts: p.pts, tris: p.tris, stats: solidStats(p.pts, p.tris) }; } finally { a.delete(); if (b) b.delete(); }
+}
+// Bandingkan solid desain (D) dan aktual (A): overbreak = A − D, underbreak = D − A; bila `st` (bidang stasiun dari ug.stations) diberikan,
+// volumenya juga dibagi per ruas. Ruas = balok selebar 2w di antara dua bidang stasiun
+// (di belokan: bidang bagi sudut, jadi balok bertetangga bertemu tepat); `rest` = volume yang tidak masuk ruas mana pun.
+export async function compareSolids(D, A, st = null, w = 20) {
+  const m = await manifold(), pd = ready(D, 'desain'), pa = ready(A, 'aktual'), org = originOf(pd, pa), del = [], keep = (x) => { del.push(x); return x; };
+  try {
+    const d = keep(toManifold(m, pd, org)), a = keep(toManifold(m, pa, org)), over = keep(a.subtract(d)), under = keep(d.subtract(a)), both = keep(a.intersect(d)), vol = (x) => Math.abs(x.volume());
+    const out = { over: pack(over, org), under: pack(under, org), vD: vol(d), vA: vol(a), vOver: vol(over), vUnder: vol(under), vBoth: vol(both), rows: [] };
+    if (st && st.length > 1) {
+      const S = { d: 0, a: 0, o: 0, u: 0 }, rows = new Map();
+      for (let i = 0; i + 1 < st.length; i++) {
+        const c = []; for (const q of [st[i], st[i + 1]]) for (const [x, y] of [[-1, -1], [1, -1], [1, 1], [-1, 1]]) c.push([0, 1, 2].map(k => q.p[k] + (q.r[k] * x * (q.k || 1) + q.u[k] * y) * w - org[k]));
+        const box = m.Manifold.hull(c), key = st[i].row ?? i; let R = rows.get(key); if (!R) rows.set(key, R = { from: st[i].s, to: 0, design: 0, actual: 0, over: 0, under: 0 }); R.to = st[i + 1].s;
+        for (const [k, s, f] of [['a', a, 'actual'], ['d', d, 'design'], ['o', over, 'over'], ['u', under, 'under']]) { const x = s.intersect(box), v = vol(x); R[f] += v; S[k] += v; x.delete(); }
+        box.delete();
+      }
+      out.rows = [...rows.values()];
+      out.rest = { design: out.vD - S.d, actual: out.vA - S.a, over: out.vOver - S.o, under: out.vUnder - S.u };
+    }
+    return out;
+  } finally { for (const x of new Set(del)) x.delete(); }
+}

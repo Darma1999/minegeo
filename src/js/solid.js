@@ -37,7 +37,7 @@ function densify(R, step) {
   return out;
 }
 // ear clipping berbasis indeks (polygon CCW) → [i,j,k,…]
-function earIdx(P) {
+export function earIdx(P) {
   const idx = P.map((_, i) => i), out = []; let guard = 0;
   const cr = (a, b, c) => (P[b][0] - P[a][0]) * (P[c][1] - P[a][1]) - (P[c][0] - P[a][0]) * (P[b][1] - P[a][1]);
   const inside = (a, b, c, k) => cr(a, b, k) >= 0 && cr(b, c, k) >= 0 && cr(c, a, k) >= 0;
