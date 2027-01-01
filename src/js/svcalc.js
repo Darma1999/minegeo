@@ -24,6 +24,7 @@ const given = (P, s) => { const p = C.ptOf(P, s.name); return { ...s, e: +p.e, n
 // ctl: 'auto' | 'awal' (terbuka, terikat di awal saja) | 'kring' (kembali ke titik awal) | '4bm' (BM1 backsight · BM2 awal · BM3 akhir · BM4 foresight) | 'pp' (pergi–pulang ke BM awal)
 export function travOpt(P, red) {
   const T = P.trav, ctl = T.ctl || 'auto', b = T.bm || {}, com = { ang: T.ang || 'rata', rule: T.rule || 'bowditch', zrule: T.zrule || 'jarak', red, ctl }, rt = T.route ? C.parseRoute(T.route) : null;
+  if (ctl === '2bm' || (ctl === '4bm' && b.b3 && b.b3 === b.b2)) return backOpt(P, red, com, rt, b);
   if (ctl === '4bm') { const a = C.autoRoute(P, red, { start: b.b2, end: b.b3, bs: b.b1, fs: b.b4 }), route = rt || a.route; return { ...com, route, bs: b.b1 || a.bs, fs: b.b4 || a.fs, auto: !rt }; }
   if (ctl === 'pp') { const a = C.autoRoute(P, red, { start: b.b2, bs: b.b1, fs: b.b4, pp: true }); let route = rt || a.route; if (rt && rt.length > 1 && rt[0] !== rt[rt.length - 1]) route = rt.concat(rt.slice(0, -1).reverse()); const bs = b.b1 || a.bs; return { ...com, route, bs, fs: b.b4 || bs, auto: !rt }; }
   if (ctl === 'kring') return ringOpt(P, red, com, rt, b);
@@ -43,9 +44,14 @@ function ringOpt(P, red, com, rt, b) {
   if (hold === 'dua') return out({ route: core, fs: s, two: true });
   return L.dist(bs, s) ? out({ route: core.concat(s), two: true }) : out({ route: core, fs: s, two: true, endFree: true });   // jarak antar-BM tidak diukur: hanya azimutnya yang menutup
 }
+/* kembali ke 2 BM awal: BM1 ← BM2 → P1 … Pn → BM2 → BM1. Alat berdiri dua kali di BM2; posisi ditutup di BM2, azimut ditutup ke BM1.
+   Koordinat kedua BM tetap, selisih jarak BM1–BM2 terhadap ukuran hanya dicatat */
+function backOpt(P, red, com, rt, b) {
+  const a = C.autoRoute(P, red, { start: b.b2, bs: b.b1, ring: true }); let route = rt || a.route; if (rt && rt.length > 2 && rt[0] !== rt[rt.length - 1]) route = rt.concat(rt[0]); const bs = b.b1 || (rt && P.trav.bs) || a.bs; return { ...com, route, bs, fs: b.b4 || bs, viaBm: true, back: true, hold: 'az', auto: !rt };
+}
 // 'azimut saja' untuk least square: BM kedua dilepas koordinatnya, diganti azimut dari pasangan BM
 export function azPair(P, red) {
-  if (P.trav.ctl !== 'kring' || P.trav.hold !== 'az' || !red.length) return null; const o = travOpt(P, red), a = C.ptOf(P, o.route[0]), b = C.ptOf(P, o.bs), ok = (p) => p && !p.off && String(p.ctl || '').includes('XY'); if (!ok(a) || !ok(b) || a === b) return null;
+  if (!red.length || !(P.trav.ctl === '2bm' || P.trav.ctl === '4bm' || (P.trav.ctl === 'kring' && P.trav.hold === 'az'))) return null; const o = travOpt(P, red); if (o.hold !== 'az') return null; const a = C.ptOf(P, o.route[0]), b = C.ptOf(P, o.bs), ok = (p) => p && !p.off && String(p.ctl || '').includes('XY'); if (!ok(a) || !ok(b) || a === b) return null;
   const az = (Math.atan2(b.e - a.e, b.n - a.n) * 180 / Math.PI + 360) % 360; return { a: a.name, b: b.name, P: { ...P, points: P.points.map(p => (p === b ? { ...p, ctl: '' } : p)), azs: P.azs.concat({ id: -1, from: a.name, to: b.name, az, s: 0.5, on: true, note: '' }) } };
 }
 const trav = (P, red) => { if (!red.length) return { ok: false, err: 'Belum ada bidikan kontrol untuk diratakan' }; const o = travOpt(P, red); return { ...C.traverse(P, o), opt: o }; };
@@ -74,10 +80,11 @@ function verdict(P, m) {
   const L = [], add = (lv, t, v) => L.push({ lv, t, v }), t = m.trav, useT = P.set.final === 'trav' || !m.ls.ok;
   const cm = P.trav.ctl || 'auto', CT = cm !== 'auto', open = cm === 'awal';
   if (CT && m.red.length && !t.ok) add('bad', t.err, t.vars); else if (t.noBack) add('warn', t.err, t.vars);
-  if (t.ok && cm === '4bm' && t.type !== 'terikat') add('bad', 'Kontrol 4 BM belum lengkap: perlu azimut awal (BM1–BM2), koordinat BM3, dan bidikan dari BM3 ke BM4');
-  const two = cm === 'kring' && t.ok && t.opt.two, azo = cm === 'kring' && P.trav.hold === 'az'; if (t.ok && cm === 'kring' && (two ? t.fb == null : t.type !== 'kring')) add('bad', 'Rute belum kembali ke titik awal: untuk poligon tertutup, titik terakhir harus membidik {t}', { t: t.route[0] });
+  const back = t.ok && !!t.opt.back; if (back && (t.type !== 'kring' || t.fb == null)) add('bad', 'Penutup di BM belum ada: saat kembali, dirikan alat lagi di {t}, bidik titik terakhir, lalu bidik {b}', { t: t.route[0], b: t.opt.bs || 'BM1' }); else if (back && m.red.length && new Set(m.red.filter(g => g.from === t.route[0]).map(g => g.set)).size < 2) add('info', 'Alat di {t} tercatat berdiri satu kali. Sudut penutupnya lebih terpercaya bila alat didirikan ulang saat kembali.', { t: t.route[0] });
+  if (t.ok && cm === '4bm' && !back && t.type !== 'terikat') add('bad', 'Kontrol 4 BM belum lengkap: perlu azimut awal (BM1–BM2), koordinat BM3, dan bidikan dari BM3 ke BM4');
+  const two = cm === 'kring' && t.ok && t.opt.two, azo = back || (cm === 'kring' && P.trav.hold === 'az'); if (t.ok && cm === 'kring' && (two ? t.fb == null : t.type !== 'kring')) add('bad', 'Rute belum kembali ke titik awal: untuk poligon tertutup, titik terakhir harus membidik {t}', { t: t.route[0] });
   if (t.ok && cm === 'pp' && t.fb == null) add('warn', 'Pergi–pulang tanpa sudut penutup: saat kembali, dirikan alat di {t} dan bidik lagi backsight-nya', { t: t.route[0] });
-  if (t.ok) for (const b of t.bm) { const mm = (v) => Math.round(Math.abs(v) * 1000); if (azo && b.dd != null) { add('info', 'Jarak {a} – {b}: menurut TS {x} m, menurut koordinat {y} m, berbeda {d} mm. Hanya dicatat; {k} dipakai untuk azimut saja.', { a: b.a, b: b.b, x: b.meas.toFixed(3), y: b.coord.toFixed(3), d: mm(b.dd), k: t.opt.bs }); continue; } if (b.ok === false) add(CT ? 'bad' : 'warn', 'Jarak {a} – {b} di lapangan berbeda {d} mm dari koordinatnya: periksa nama BM, koordinatnya, atau konstanta prisma', { a: b.a, b: b.b, d: mm(b.dd) }); if (b.okZ === false) add(CT && !open ? 'bad' : 'warn', 'Beda tinggi {a} – {b} di lapangan berbeda {d} mm dari koordinatnya: periksa tinggi BM, tinggi alat, atau tinggi prisma', { a: b.a, b: b.b, d: mm(b.ddz) }); }
+  if (t.ok) for (const b of t.bm) { const mm = (v) => Math.round(Math.abs(v) * 1000); if (azo && Math.abs(b.dd) > Math.max(0.1, 10 * b.tol)) { add('warn', 'Jarak {a} – {b} berbeda {d} mm dari koordinatnya, terlalu besar untuk selisih GNSS biasa: periksa nama BM yang dibidik dan koordinatnya', { a: b.a, b: b.b, d: mm(b.dd) }); continue; } if (azo && b.dd != null) { add('info', 'Jarak {a} – {b}: menurut TS {x} m, menurut koordinat {y} m, berbeda {d} mm. Hanya dicatat; {k} dipakai untuk azimut saja.', { a: b.a, b: b.b, x: b.meas.toFixed(3), y: b.coord.toFixed(3), d: mm(b.dd), k: t.opt.bs }); continue; } if (b.ok === false) add(CT ? 'bad' : 'warn', 'Jarak {a} – {b} di lapangan berbeda {d} mm dari koordinatnya: periksa nama BM, koordinatnya, atau konstanta prisma', { a: b.a, b: b.b, d: mm(b.dd) }); if (b.okZ === false) add(CT && !open ? 'bad' : 'warn', 'Beda tinggi {a} – {b} di lapangan berbeda {d} mm dari koordinatnya: periksa tinggi BM, tinggi alat, atau tinggi prisma', { a: b.a, b: b.b, d: mm(b.ddz) }); }
   if (t.ok && t.type === 'azimut') add('warn', 'Jarak {a} – {b} belum diukur, jadi hanya sudut yang diperiksa. Ukur jaraknya saat alat berdiri di {a}.', { a: t.opt.bs, b: t.route[0] });
   // azimut awal yang tidak ikut diperiksa oleh penutup, dan pasangan BM yang terlalu dekat
   if (t.ok && cm === 'kring' && t.ring && t.bs && t.startAng && !(t.bm[0]?.ok) && m.red.filter(g => g.to === t.bs || g.from === t.bs).length < 2) add('info', 'Bidikan ke {b} hanya sekali dan tidak ikut diperiksa: bila salah bidik, semua titik berputar. Bidik {b} lagi sebelum alat dipindah.', { b: t.bs });
