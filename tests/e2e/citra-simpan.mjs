@@ -26,7 +26,9 @@ const crc = (b) => { let c = ~0; for (const v of b) { c ^= v; for (let k = 0; k 
 const png = (c) => { const h = Buffer.alloc(13); h.writeUInt32BE(256, 0); h.writeUInt32BE(256, 4); h[8] = 8; h[9] = 2; const row = Buffer.concat([Buffer.from([0]), Buffer.concat(Array(256).fill(Buffer.from(c)))]); return Buffer.concat([Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]), chunk('IHDR', h), chunk('IDAT', zlib.deflateSync(Buffer.concat(Array(256).fill(row)))), chunk('IEND', Buffer.alloc(0))]); };
 let hits = 0; const srv = http.createServer((q, r) => { hits++; const [z, x, y] = q.url.split('/').slice(1).map(Number); r.setHeader('content-type', 'image/png'); r.end(png([z * 12, (x * 40) & 255, (y * 40) & 255])); }); await new Promise(r => srv.listen(0, '127.0.0.1', r)); const URL0 = `http://127.0.0.1:${srv.address().port}/{z}/{x}/{y}`;
 
-const app = await electron.launch({ executablePath: require(path.join(ROOT, 'node_modules', 'electron')), args: [...(IS_WIN ? [] : ['--no-sandbox']), ROOT], cwd: ROOT, env, timeout: 60000 }), errs = [];
+// profil sendiri: tidak bentrok dengan MineGeo lain yang belum tertutup (kunci satu jendela)
+const PROF = path.join(T, 'profil'); fs.mkdirSync(PROF, { recursive: true }); fs.writeFileSync(path.join(PROF, 'license.json'), lic);
+const app = await electron.launch({ executablePath: require(path.join(ROOT, 'node_modules', 'electron')), args: [...(IS_WIN ? [] : ['--no-sandbox']), '--user-data-dir=' + PROF, ROOT], cwd: ROOT, env, timeout: 60000 }), errs = [];
 const hard = setTimeout(() => { console.log('GAGAL  batas waktu uji'); app.process().kill('SIGKILL'); process.exit(1); }, 200000);
 try {
   let w = null; for (let i = 0; i < 200 && !w; i++) { w = app.windows().find(x => /index\.html/.test(x.url())); if (!w) await sleep(200); } w.on('pageerror', e => errs.push(String(e))); w.on('console', m => { if (m.type() === 'error' || m.type() === 'warning') errs.push(m.text().slice(0, 200)); });

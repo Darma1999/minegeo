@@ -237,8 +237,9 @@ try {
   ok('Tidak ada pesan galat palsu sesudah berhasil', !(p.progress.errors || []).length && !(p.hints || []).length, JSON.stringify([p.progress.errors, p.hints]));
   fakeCfg({ stage_sec: 0.1, mem_fail: { tahap: 'opensfm', kali: 99 } });
   const m2 = await mk('RAM_Gagal'); await sel(m2); p = await waitStatus(pw, m2, 'gagal', 90000);
-  await sleep(1200); const txt = await pw.evaluate(() => document.body.innerText); await shot('8-ram-gagal');
-  ok('RAM tetap habis → sebabnya disebut RAM, bukan pertampalan foto', /Memori \(RAM\) tidak cukup/.test(txt) && !/pertampalan|bertampalan lebih|enough overlap/i.test(txt) && /tahap Penyelarasan foto/.test(txt));
+  const nilai = (t) => [/Memori \(RAM\) tidak cukup/.test(t), !/pertampalan|bertampalan lebih|enough overlap/i.test(t), /tahap Penyelarasan foto/.test(t)]; let txt = '', N = [];      // tampilan menyusul status (diperbarui berkala): ditunggu, bukan jeda tetap
+  await until(async () => (N = nilai(txt = await pw.evaluate(() => document.body.innerText))).every(Boolean), 15000, 'sebab RAM').catch(() => {}); await sleep(1200); N = nilai(txt = await pw.evaluate(() => document.body.innerText)); await shot('8-ram-gagal');
+  ok('RAM tetap habis → sebabnya disebut RAM, bukan pertampalan foto', N.every(Boolean), JSON.stringify(N) + (N.every(Boolean) ? '' : ' ' + JSON.stringify([p.hints, p.progress.errors, p.progress.stage])));
   fakeCfg({ stage_sec: 0.1 });
   await pgCall(`window.mg.pg.start(${JSON.stringify(m2)})`); p = await waitStatus(pw, m2, ['selesai', 'gagal']); ok('Lanjutkan sesudah RAM lega → selesai', p.status === 'selesai', p.status);
 
