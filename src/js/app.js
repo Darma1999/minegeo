@@ -2156,8 +2156,7 @@ function init() {
     resetLayout: () => { LY = LAYOUT0(); applyLayout(); },
     saveText: async (name, filters, text) => { if (api) return api.saveFile({ defaultPath: name, filters, text }); const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([text])); a.download = name; a.click(); return name; }
   });
-  let imgBusy = 0;
-  V.onSettled = () => IMG.refreshDetails(V, api, (id) => V.updateImageDetail(id), (b) => { imgBusy = Math.max(0, imgBusy + (b ? 1 : -1)); const el = $('#stImg'); if (el) el.textContent = imgBusy ? 'Memuat detail citra…' : ''; });
+  V.onSettled = () => IMG.refreshDetails(V, api, () => V.render(), (b) => { const el = $('#stImg'), t = b ? 'Memuat detail citra…' : ''; if (el && el.textContent !== t) el.textContent = t; });
   buildToolbar();
   $('#btnTheme').onclick = () => run('theme');
   $('#btnTheme').oncontextmenu = (e) => { e.preventDefault(); run('appearance'); };

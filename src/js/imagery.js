@@ -2,16 +2,15 @@
 import { S, newId, extent } from './state.js';
 import { utmToLatLon, latLonToUTM } from './io.js';
 import { fromArrayBuffer, fromCustomClient, BaseClient, BaseResponse } from 'geotiff';
+import { T as TS, TilePool, tileBudget, tiffPyramid, xyzPyramid, cellsIn, cover, canMake, kids, halve } from './imgtiles.js';
 
 const canvases = new Map();          // id -> canvas tekstur dasar (dengan border transparan 1 px)
 const tiffs = new Map();             // id -> GeoTIFF terbuka (dibaca per tile langsung dari disk)
-const details = new Map();           // id -> tekstur detail untuk area yang sedang dilihat
 let MAXTEX = 8192;                   // disesuaikan dengan batas GPU (setMaxTexture)
 const BASE_TIFF = 4096;              // tekstur dasar GeoTIFF; detail diambil sesuai zoom
 export const getCanvas = (id) => canvases.get(id) || null;
-export const getDetail = (id) => details.get(id) || null;
 export const hasPixels = (id) => canvases.has(id);
-export function setMaxTexture(n) { if (n > 0) MAXTEX = Math.max(2048, Math.min(8192, n)); }
+export function setMaxTexture(n) { if (n > 0) MAXTEX = Math.max(2048, Math.min(8192, n - 2)); }
 
 export const PRESETS = {
   esri: { label: 'Esri World Imagery (satelit, gratis dengan atribusi)', url: 'https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}', max: 19 },
@@ -260,7 +259,7 @@ export async function loadImageFile(file, api, onProgress) {
   }
   const img = { id: newId(), name: file.name, path: file.path || null, kind: 'file', w: dec.w, h: dec.h, affine: dec.affine, georef, visible: true, opacity: 1, mode: 'plane', dtmId: null, z: null };
   if (!img.affine) fitToExtent(img);
-  if (bordered) canvases.set(img.id, dec.src); else putCanvas(img.id, dec.src, dec.w, dec.h);
+  if (bordered) canvases.set(img.id, dec.src); else if (tinfo) canvases.set(img.id, withBorder(dec.src)); else putCanvas(img.id, dec.src, dec.w, dec.h);      // GeoTIFF: ukuran apa adanya — direntangkan membuat gambar buram dikira sudah tajam
   if (tinfo) tiffs.set(img.id, tinfo);
   S.images.push(img);
   return img;
@@ -367,7 +366,7 @@ export async function reloadImage(img, api, onProgress) {
     const ext = img.path.split('.').pop().toLowerCase();
     if (ext === 'tif' || ext === 'tiff') {
       const r = await loadTiffPath(img.path, api, onProgress);
-      if (r.bordered) canvases.set(img.id, r.cv); else putCanvas(img.id, r.cv, r.t.W, r.t.H);
+      canvases.set(img.id, r.bordered ? r.cv : withBorder(r.cv));
       tiffs.set(img.id, r.t);
       // berkasnya diganti di luar (ortofoto diproses / dipotong ulang): ukuran & posisi ikut berkas yang sekarang, bukan yang tersimpan —
       // kalau tidak, gambar baru direntangkan ke kotak lama dan letaknya salah. Citra yang digeoreferensi tangan tidak disentuh.
@@ -394,11 +393,20 @@ export const isLargeTiff = (id) => tiffs.has(id);
 export const tiffLevels = (id) => (tiffs.get(id)?.levels || []).map(L => [L.w, L.h, L.tiled]);
 
 // ---------- detail sesuai tampilan ----------
-// Saat memperbesar, bagian citra yang terlihat dibaca ulang pada resolusi layar:
-// GeoTIFF dari level overview yang paling cocok, satelit dari level zoom tile yang lebih tinggi.
-function dropDetail(id) { const d = details.get(id); if (d) { d.ac?.abort(); details.delete(id); } const p = pending.get(id); if (p) { p.abort(); pending.delete(id); } }
-const pending = new Map();   // id -> AbortController untuk pembacaan yang sedang berjalan
-const pendingPlan = new Map();
+// Saat diperbesar, bagian citra yang terlihat dibaca per petak 512 piksel pada resolusi layar: GeoTIFF dari level overview yang
+// paling cocok, satelit dari zoom yang lebih tinggi. Petak yang sudah dibaca disimpan (imgtiles.js) dan dipakai lagi saat zoom out,
+// zoom in, digeser, atau citra disembunyikan sebentar — tidak dibaca / diunduh ulang selama jatah memori cukup.
+const POOL = new TilePool(tileBudget(typeof window !== 'undefined' && window.mg ? window.mg.ramGB : 0));
+const pyrs = new Map(), badT = new Map(), flying = new Set(), stats = { read: 0, make: 0 }; let gen = 0;
+function dropDetail(id) { const E = pyrs.get(id); if (E) { E.dead = true; POOL.drop(E.pre); for (const k of [...badT.keys()]) if (k.startsWith(E.pre)) badT.delete(k); pyrs.delete(id); } }
+function pyrOf(img) {
+  const cv = canvases.get(img.id), t = tiffs.get(img.id); if (!cv || (img.kind === 'xyz' ? !img.xyz : !t)) { if (pyrs.has(img.id)) dropDetail(img.id); return null; }
+  const q = img.xyz, sig = img.kind === 'xyz' ? [q.z, q.x0, q.y0, q.url, q.preset, img.w, img.h].join('|') : [img.w, img.h, cv.width].join('|'), E = pyrs.get(img.id);
+  if (E && E.sig === sig && E.t === t) return E; if (E) dropDetail(img.id);
+  const P = img.kind === 'xyz' ? xyzPyramid(q, img.w, img.h, Math.min((PRESETS[q.preset] || {}).max || 20, 21)) : tiffPyramid(img.w, img.h, t.levels, img.w / (cv.width - 2)), N = { sig, t, P, pre: `${img.id}#${++gen}|` }; pyrs.set(img.id, N); return N;
+}
+export function setTileLimit(mb) { POOL.limit = mb * 1048576; POOL.trim(); }      // untuk uji
+export const tileStats = () => ({ ...stats, tiles: POOL.m.size, mb: Math.round(POOL.bytes / 1048576), limitMB: Math.round(POOL.limit / 1048576), busy: flying.size });
 function bboxOf(pts) { const xs = pts.map(p => p[0]), ys = pts.map(p => p[1]); return [Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys)]; }
 const dtmZ = new WeakMap();
 function zMidOf(img) {
@@ -420,120 +428,81 @@ export function visibleBox(view, z) {
   return bboxOf(pts);
 }
 function inter(a, b) { const r = [Math.max(a[0], b[0]), Math.max(a[1], b[1]), Math.min(a[2], b[2]), Math.min(a[3], b[3])]; return r[2] > r[0] && r[3] > r[1] ? r : null; }
-function grow(b, f) { const dx = (b[2] - b[0]) * f, dy = (b[3] - b[1]) * f; return [b[0] - dx, b[1] - dy, b[2] + dx, b[3] + dy]; }
 
-// rencana detail untuk satu citra (tanpa membaca data) — diekspor untuk pengujian
-export function planDetail(img, vb, upp, dpr = 1) {
-  const fpb = bboxOf(footprint(img));
-  const want = inter(grow(vb, 0.25), fpb); if (!want) return null;
-  if (img.kind === 'file') {
-    const t = tiffs.get(img.id); const cv = canvases.get(img.id); if (!t || !cv) return null;
-    const px = [[want[0], want[1]], [want[2], want[1]], [want[2], want[3]], [want[0], want[3]]].map(([x, y]) => pixelOf(img, x, y));
-    const c0 = Math.max(0, Math.floor(Math.min(...px.map(p => p[0])))), c1 = Math.min(img.w, Math.ceil(Math.max(...px.map(p => p[0]))));
-    const r0 = Math.max(0, Math.floor(Math.min(...px.map(p => p[1])))), r1 = Math.min(img.h, Math.ceil(Math.max(...px.map(p => p[1]))));
-    if (c1 - c0 < 2 || r1 - r0 < 2) return null;
-    const a = img.affine, pxw = Math.hypot(a[1], a[4]) || 1;
-    const need = Math.min(1, pxw / (upp / dpr));                 // texel citra-penuh per piksel layar
-    const base = (cv.width - 2) / img.w;
-    if (base >= need * 0.85) return { none: true };              // tekstur dasar sudah cukup tajam
-    let tw = Math.max(1, Math.round((c1 - c0) * need)), th = Math.max(1, Math.round((r1 - r0) * need));
-    const cap = 4096 / Math.max(tw, th); if (cap < 1) { tw = Math.max(1, Math.round(tw * cap)); th = Math.max(1, Math.round(th * cap)); }
-    const s = tw / (c1 - c0);
-    const L = pickLevel(t, s), k = L.w / t.W, kh = L.h / t.H;
-    const win = [Math.floor(c0 * k), Math.floor(r0 * kh), Math.min(L.w, Math.ceil(c1 * k)), Math.min(L.h, Math.ceil(r1 * kh))];
-    const cost = L.tiled ? (win[2] - win[0]) * (win[3] - win[1]) : L.w * (win[3] - win[1]);
-    return { kind: 'file', win: [c0, r0, c1, r1], lwin: win, level: t.levels.indexOf(L), tw, th, scale: s, cost, key: `f${t.levels.indexOf(L)}:${win.join(',')}:${tw}x${th}` };
-  }
-  if (img.kind === 'xyz') {
-    const q = img.xyz, P = PRESETS[q.preset] || { max: 20 };
-    const cx = (want[0] + want[2]) / 2, cy = (want[1] + want[3]) / 2;
-    const lat = utmToLatLon(cx, cy, q.zone, q.south)[0];
-    let zd = Math.ceil(Math.log2(156543.034 * Math.cos(lat * Math.PI / 180) / (upp / dpr)));
-    zd = Math.min(zd, P.max || 20, 21);
-    const cs = [[want[0], want[1]], [want[2], want[1]], [want[2], want[3]], [want[0], want[3]]].map(([x, y]) => utmToLatLon(x, y, q.zone, q.south));
-    let x0, x1, y0, y1;
-    for (; zd > q.z; zd--) {
-      const lats = cs.map(c => c[0]), lons = cs.map(c => c[1]);
-      x0 = Math.floor(lon2x(Math.min(...lons), zd)); x1 = Math.floor(lon2x(Math.max(...lons), zd));
-      y0 = Math.floor(lat2y(Math.max(...lats), zd)); y1 = Math.floor(lat2y(Math.min(...lats), zd));
-      if ((x1 - x0 + 1) * (y1 - y0 + 1) <= 64) break;
+// tingkat & petak yang dibutuhkan tampilan sekarang; null bila tekstur dasar sudah cukup / citra tidak terlihat
+const MAXCELL = { file: 140, xyz: 48 };
+function viewOf(img, view) {
+  const E = pyrOf(img); if (!E || E.P.max < E.P.min) return null;
+  const vb = visibleBox(view, zMidOf(img)), want = vb && inter(vb, bboxOf(footprint(img))); if (!want) return null;
+  const [x0, y0, x1, y1] = want, xm = (x0 + x1) / 2, ym = (y0 + y1) / 2, b = bboxOf([[x0, y0], [xm, y0], [x1, y0], [x1, ym], [x1, y1], [xm, y1], [x0, y1], [x0, ym]].map(([x, y]) => pixelOf(img, x, y)));
+  const box = [Math.max(0, b[0]), Math.max(0, b[1]), Math.min(img.w, b[2]), Math.min(img.h, b[3])]; if (box[2] <= box[0] || box[3] <= box[1]) return null;
+  const c = pixelOf(img, xm, ym), g0 = worldOfPixel(img, c[0], c[1]), g1 = worldOfPixel(img, c[0] + 1, c[1]), gs = Math.hypot(g1[0] - g0[0], g1[1] - g0[1]) || 1;      // m per piksel citra
+  let l = E.P.level(view.upp / (window.devicePixelRatio || 1) / gs);
+  for (; l <= E.P.max; l++) { const r = E.P.range(l, box); if ((r[2] - r[0] + 1) * (r[3] - r[1] + 1) <= MAXCELL[img.kind === 'xyz' ? 'xyz' : 'file']) break; }
+  return l > E.P.max ? null : { E, l, box };
+}
+// yang digambar sekarang (dipanggil tiap bingkai): hanya dari memori. → { list: [{ key, tile, t, c }], full }
+export function tileCover(img, view) {
+  const V = viewOf(img, view); if (!V) return null; const { E, l, box } = V, r = cover(E.P, cellsIn(E.P, l, box), (k) => POOL.has(E.pre + k));
+  return { full: r.full, list: r.list.map(q => ({ ...q, key: E.pre + q.t.key + '@' + q.c.key, tkey: E.pre + q.t.key, tile: POOL.get(E.pre + q.t.key) })) };
+}
+export const tilesTick = () => POOL.tick();
+const save = (E, c, data, w, h, x = {}) => { if (!E.dead) POOL.set(E.pre + c.key, { bytes: data.byteLength, data, w, h, ...x, free() { this.gone = true; } }); };
+function make(E, c) {      // susun dari petak yang lebih tajam di memori
+  const has = POOL.peek(E.pre + c.key); if (has) return has; const K = [];
+  for (const [n, [i, j]] of kids(c).entries()) { const k = E.P.cell(c.l - 1, i, j), v = k && make(E, k); if (v) K.push({ dx: (n & 1) * TS, dy: (n >> 1) * TS, w: v.w, h: v.h, data: v.data }); }
+  stats.make++; save(E, c, halve(K, c.tw, c.th), c.tw, c.th); return POOL.peek(E.pre + c.key);
+}
+async function readTiff(E, cells) {      // satu petak, atau sebaris petak bersebelahan (berkas berbentuk strip)
+  const v = E.P.V[cells[0].l], a = cells[0], z = cells[cells.length - 1], win = [a.win[0], a.win[1], z.win[2], a.win[3]], tw = cells.reduce((s, c) => s + c.tw, 0), D = await readScaled(E.t, v.L, win, tw, a.th); let x = 0; stats.read += cells.length;
+  for (const c of cells) { let o; if (cells.length === 1) o = new Uint8Array(D.buffer, D.byteOffset, D.byteLength); else { o = new Uint8Array(c.tw * c.th * 4); for (let y = 0; y < c.th; y++) o.set(D.subarray((y * tw + x) * 4, (y * tw + x + c.tw) * 4), y * c.tw * 4); } x += c.tw; save(E, c, o, c.tw, c.th); }
+}
+async function readXYZ(E, img, c, api) {
+  const q = img.xyz, P = PRESETS[q.preset] || {}, z = -c.l, g = new OffscreenCanvas(TS, TS).getContext('2d', { willReadFrequently: true }), s = c.w / 2; let good = 0, all = 0; stats.read++;
+  await Promise.all([0, 1, 2, 3].map(async (n) => {
+    const ox = n & 1, oy = n >> 1, x = c.x + ox * s, y = c.y + oy * s; if (x >= img.w || y >= img.h || x + s <= 1e-6 || y + s <= 1e-6) return; all++;
+    const r = await api.netGet(tileUrl(q.url || P.url, P.subs, z, c.i * 2 + ox, c.j * 2 + oy)).catch(() => null); if (!r || !r.ok) return;
+    try { const b = await createImageBitmap(new Blob([r.data])); g.drawImage(b, ox * 256, oy * 256, 256, 256); b.close(); good++; } catch { }
+  }));
+  if (good < all) badT.set(E.pre + c.key, Date.now() + 30000); if (good) save(E, c, new Uint8Array(g.getImageData(0, 0, TS, TS).data.buffer), TS, TS, { part: good < all });
+}
+let want = [], active = 0, CX = null;
+const isBad = (k) => { const t = badT.get(k); if (t && Date.now() > t) { badT.delete(k); return false; } return !!t; };
+// dipanggil setelah tampilan berhenti bergerak: daftar petak yang belum ada di memori (tengah dulu, tepi belakangan). onUpdate() = gambar ulang.
+export function refreshDetails(view, api, onUpdate, onBusy) {
+  CX = { api, onUpdate, onBusy }; want = [];
+  for (const img of S.images) {
+    if (!img.visible) continue; const V = viewOf(img, view); if (!V) continue; const { E, l, box } = V, P = E.P, miss = new Map(), cl = P.cost(l), seen = [];
+    for (let c of cellsIn(P, l, box, 1)) {
+      const edge = c.edge, d = c.d; while (c && isBad(E.pre + c.key) && !POOL.has(E.pre + c.key)) c = c.l < P.max ? P.cell(c.l + 1, c.i >> 1, c.j >> 1) : null;      // gagal dibaca: pakai tingkat di atasnya
+      const v = c && POOL.peek(E.pre + c.key); if (!c || miss.has(c.key) || (v && !(v.part && !badT.has(E.pre + c.key)))) continue; miss.set(c.key, { ...c, edge, d }); seen.push(miss.get(c.key));
     }
-    if (zd <= q.z) return { none: true };
-    return { kind: 'xyz', z: zd, x0, y0, nx: x1 - x0 + 1, ny: y1 - y0 + 1, key: `x${zd}:${x0},${y0},${x1},${y1}` };
+    const see = seen.filter(c => !c.edge), rim = seen.filter(c => c.edge), dear = (L) => cl * L.filter(c => !canMake(P, c, k => POOL.has(E.pre + k))).length;
+    if (dear(see) > 160e6) continue; const take = dear(rim) > 24e6 ? see : seen, strip = img.kind !== 'xyz' && (P.V[l].L.tiled === false || P.V[l].L.bh > 1024);
+    if (!strip) { for (const c of take) want.push({ img, E, cells: [c], edge: c.edge, d: c.d }); continue; }
+    const row = new Map(); for (const c of take) { const k = c.l + '/' + c.j; row.has(k) ? row.get(k).push(c) : row.set(k, [c]); }
+    for (const L of row.values()) { L.sort((a, b) => a.i - b.i); let g = null; for (const c of L) { if (g && g.cells[g.cells.length - 1].i === c.i - 1) { g.cells.push(c); g.edge = g.edge && c.edge; g.d = Math.min(g.d, c.d); } else want.push(g = { img, E, cells: [c], edge: c.edge, d: c.d }); } }
   }
-  return null;
+  want.sort((a, b) => a.edge - b.edge || a.d - b.d); pump();
 }
-// apakah detail yang ada sudah menutup rencana baru dengan resolusi cukup
-function covers(cur, pl) {
-  if (!cur || !pl || cur.kind !== pl.kind) return false;
-  if (pl.kind === 'file') { const a = cur.win, b = pl.win; return cur.scale >= pl.scale * 0.85 && a[0] <= b[0] && a[1] <= b[1] && a[2] >= b[2] && a[3] >= b[3]; }
-  return cur.z === pl.z && cur.x0 <= pl.x0 && cur.y0 <= pl.y0 && cur.x0 + cur.nx >= pl.x0 + pl.nx && cur.y0 + cur.ny >= pl.y0 + pl.ny;
-}
-function makeDetail(img, pl, cv) {
-  const cw = cv.width - 2, ch = cv.height - 2;
-  if (pl.kind === 'file') {
-    const [c0, r0, c1, r1] = pl.win;
-    return { ...pl, cv,
-      uv: (x, y) => { const p = pixelOf(img, x, y); return [((p[0] - c0) / (c1 - c0) * cw + 1) / cv.width, 1 - ((p[1] - r0) / (r1 - r0) * ch + 1) / cv.height]; },
-      world: (u, v) => worldOfPixel(img, c0 + u * (c1 - c0), r0 + v * (r1 - r0)), grid: 1 };
+function busyNow() { if (CX && CX.onBusy) CX.onBusy(want.some(j => !j.edge) || [...flying].some(j => !j.edge)); }
+let drawT = 0; const draw = () => { if (!drawT) drawT = setTimeout(() => { drawT = 0; if (CX && CX.onUpdate) CX.onUpdate(); }, active ? 60 : 0); };      // beberapa petak sekaligus per gambar ulang
+function pump() {
+  while (active < 4 && want.length) {
+    const j = want.shift(), { E, img } = j, fly = new Set([...flying].flatMap(f => (f.E === E ? f.cells.map(c => c.key) : []))); j.cells = j.cells.filter(c => !fly.has(c.key)); if (!j.cells.length || E.dead) continue;
+    active++; flying.add(j);
+    (async () => {
+      const has = (k) => POOL.has(E.pre + k), rest = []; let old = j.cells.length === 1 && POOL.peek(E.pre + j.cells[0].key);
+      for (const c of j.cells) if (!old && canMake(E.P, c, has)) { make(E, c); await yieldUI(); } else rest.push(c);
+      if (!rest.length || E.dead) return; if (img.kind === 'xyz') { for (const c of rest) await readXYZ(E, img, c, CX.api); return; }
+      let g = []; for (const c of rest) { if (g.length && g[g.length - 1].i !== c.i - 1) { await readTiff(E, g); g = []; } g.push(c); } if (g.length) await readTiff(E, g);
+    })().catch(e => { console.warn('detail citra', e); for (const c of j.cells) if (!E.dead) badT.set(E.pre + c.key, Date.now() + 10000); })
+      .finally(() => { active--; flying.delete(j); draw(); pump(); });
   }
-  const q = { z: pl.z, x0: pl.x0, y0: pl.y0, zone: img.xyz.zone, south: img.xyz.south };
-  return { ...pl, cv,
-    uv: (x, y) => { const p = xyzPixel(q, x, y); return [(p[0] + 1) / cv.width, 1 - (p[1] + 1) / cv.height]; },
-    world: (u, v) => xyzWorld(q, u * cw, v * ch), grid: 16 };
-}
-let running = false, again = false;
-// dipanggil setelah tampilan berhenti bergerak; onUpdate(id) membangun ulang mesh detail citra tsb.
-export async function refreshDetails(view, api, onUpdate, onBusy) {
-  if (running) {
-    again = true;
-    // batalkan pembacaan yang sudah tidak sesuai tampilan baru (mis. digeser jauh / zoom berubah)
-    for (const [id, ac] of pending) {
-      const img = S.images.find(i => i.id === id); const pp = pendingPlan.get(id);
-      const vb = img && visibleBox(view, zMidOf(img));
-      const pl = vb ? planDetail(img, vb, view.upp, window.devicePixelRatio || 1) : null;
-      if (!pl || pl.none || !covers(pp, pl)) ac.abort();
-    }
-    return;
-  }
-  running = true;
-  try {
-    do {
-      again = false;
-      const dpr = window.devicePixelRatio || 1;
-      for (const img of S.images.slice()) {
-        if (!img.visible || !canvases.has(img.id) || (img.kind !== 'xyz' && !tiffs.has(img.id))) { if (details.has(img.id)) { dropDetail(img.id); onUpdate(img.id); } continue; }
-        const vb = visibleBox(view, zMidOf(img));
-        const pl = vb ? planDetail(img, vb, view.upp, dpr) : null;
-        const cur = details.get(img.id);
-        if (!pl || pl.none) { if (cur) { dropDetail(img.id); onUpdate(img.id); } continue; }
-        if (covers(cur, pl) || (pl.kind === 'file' && pl.cost > 160e6)) continue;
-        pending.get(img.id)?.abort();
-        const ac = new AbortController(); pending.set(img.id, ac); pendingPlan.set(img.id, pl);
-        onBusy && onBusy(true, img);
-        try {
-          let cv;
-          if (pl.kind === 'file') {
-            const t = tiffs.get(img.id), L = t.levels[pl.level];
-            const data = await readScaled(t, L, pl.lwin, pl.tw, pl.th, { signal: ac.signal });
-            cv = rgbaCanvas(data, pl.tw, pl.th, 1);
-          } else {
-            const P = PRESETS[img.xyz.preset] || {};
-            cv = document.createElement('canvas'); cv.width = pl.nx * 256 + 2; cv.height = pl.ny * 256 + 2;
-            const r = await fetchTiles({ tpl: img.xyz.url || P.url, subs: P.subs, z: pl.z, x0: pl.x0, y0: pl.y0, nx: pl.nx, ny: pl.ny, api, ctx: cv.getContext('2d'), ox: 1, oy: 1, signal: ac.signal });
-            if (r.fail === r.total) cv = null;
-          }
-          if (ac.signal.aborted || !S.images.includes(img)) continue;
-          if (cv) { details.set(img.id, makeDetail(img, pl, cv)); onUpdate(img.id); }
-        } catch (e) { if (e?.name !== 'AbortError') console.warn('detail citra', e); }
-        finally { if (pending.get(img.id) === ac) pending.delete(img.id); onBusy && onBusy(false, img); }
-      }
-    } while (again);
-  } finally { running = false; }
+  busyNow();
 }
 // buang data citra yang tidak lagi ada di proyek (mis. setelah membuka proyek lain)
-export function pruneImages() { const ids = new Set(S.images.map(i => i.id)); for (const M of [canvases, tiffs]) for (const id of [...M.keys()]) if (!ids.has(id)) M.delete(id); for (const id of [...details.keys()]) if (!ids.has(id)) dropDetail(id); }
-export function clearDetails() { for (const id of [...details.keys()]) dropDetail(id); }
+export function pruneImages() { const ids = new Set(S.images.map(i => i.id)); for (const M of [canvases, tiffs]) for (const id of [...M.keys()]) if (!ids.has(id)) M.delete(id); for (const id of [...pyrs.keys()]) if (!ids.has(id)) dropDetail(id); }
 
 // ---------- untuk EDIT RASTER (rasteredit.js / rastereditui.js) ----------
 // piksel RGBA jendela [c0, r0, c1, r1] (piksel citra penuh) dalam ukuran tw × th: GeoTIFF dibaca langsung dari file pada

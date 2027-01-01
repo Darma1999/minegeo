@@ -2,6 +2,7 @@
 // Pratinjau (maks. ±2048 piksel) hanya alas; begitu diperbesar, petak 512 piksel dibaca langsung dari GeoTIFF pada tingkat resolusi
 // yang sesuai layar sampai piksel ASLI berkas — jadi yang terlihat sama dengan hasil ODM, bukan gambar yang dikecilkan.
 import { t as tr } from './i18n.js';
+import { TilePool, tileBudget } from './imgtiles.js';
 
 const T = 512, MAXLOAD = 4;
 const RAMP = [[0, [43, 131, 186]], [0.25, [128, 191, 172]], [0.5, [199, 233, 173]], [0.75, [253, 174, 97]], [1, [215, 25, 28]]];
@@ -32,10 +33,13 @@ export function rgbaOf(rs, n, spp) {
   return D;
 }
 
+// simpanan bersama semua lapisan (ortofoto, DSM, DTM, versi potong): yang sudah dibaca tidak dibaca lagi selama jatah memori cukup
+const POOL = new TilePool(tileBudget(typeof window !== 'undefined' && window.mg ? window.mg.ramGB : 0)); let NO = 0;
+export const poolInfo = () => ({ tiles: POOL.m.size, mb: Math.round(POOL.bytes / 1048576), limitMB: Math.round(POOL.limit / 1048576) });
 // I: demInfo · baseK: piksel asli per piksel pratinjau · zr: rentang Z (DEM) · onTile(): gambar ulang
 export class RasterTiles {
   constructor(I, kind, { baseK, zr = null } = {}) {
-    Object.assign(this, { I, kind, baseK, zr, onTile: null, cache: new Map(), want: [], load: new Set(), bad: new Set(), closed: false, levels: null, tick: 0, k: -1 });
+    Object.assign(this, { I, kind, baseK, zr, onTile: null, pre: `${++NO}|`, reads: 0, mine: new Map(), want: [], load: new Set(), bad: new Set(), closed: false, levels: null, tick: 0, k: -1 });
     this.ready = this._levels().catch(e => { console.warn('petak ortho', e); this.levels = []; }).then(() => { if (this.onTile) this.onTile(); });
   }
   async _levels() {
@@ -57,7 +61,7 @@ export class RasterTiles {
   }
   // nps: piksel asli per piksel layar · box: [x0, y0, x1, y1] piksel asli yang terlihat → true bila semua petaknya sudah ada
   draw(ctx, nps, box) {
-    const { W, H } = this.I; this.tick++; this.want = [];
+    const { W, H } = this.I; this.tick++; POOL.tick(); this.want = [];
     const k = Math.max(0, Math.floor(Math.log2(Math.max(1e-6, nps)) + 0.05)); this.k = k;
     if (this.closed || !this.levels || 2 ** k >= this.baseK * 0.99) return true;
     const V = this._level(k); if (!V) return true;
@@ -65,27 +69,25 @@ export class RasterTiles {
     const i0 = Math.max(0, Math.floor(box[0] / sx)), i1 = Math.min(nx - 1, Math.floor(box[2] / sx)), j0 = Math.max(0, Math.floor(box[1] / sy)), j1 = Math.min(ny - 1, Math.floor(box[3] / sy));
     if (i1 < i0 || j1 < j0 || box[2] < 0 || box[3] < 0 || box[0] > W || box[1] > H) return true;
     // petak dari tingkat lain (lebih kasar dulu) mengisi yang belum terbaca
-    const seen = [...this.cache.values()].filter(q => q.k !== k && q.x < box[2] && q.y < box[3] && q.x + q.w > box[0] && q.y + q.h > box[1]).sort((a, b) => b.k - a.k);
+    const seen = [...this.mine.values()].filter(q => q.k !== k && q.x < box[2] && q.y < box[3] && q.x + q.w > box[0] && q.y + q.h > box[1]).sort((a, b) => b.k - a.k);
     const now = [], cx = (box[0] + box[2]) / 2 / sx - 0.5, cy = (box[1] + box[3]) / 2 / sy - 0.5;
     for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) {
-      const key = `${k}/${i}/${j}`, q = this.cache.get(key);
-      if (q) { q.t = this.tick; now.push(q); } else if (!this.bad.has(key)) this.want.push({ key, k, i, j, V, d: Math.hypot(i - cx, j - cy) });
+      const key = `${k}/${i}/${j}`, q = POOL.get(this.pre + key);
+      if (q) now.push(q); else if (!this.bad.has(key)) this.want.push({ key, k, i, j, V, d: Math.hypot(i - cx, j - cy) });
     }
-    if (this.want.length) for (const q of seen) if (q.k > k) { q.t = this.tick; ctx.drawImage(q.bmp, q.x, q.y, q.w, q.h); }
+    if (this.want.length) { for (const q of seen) if (q.k > k) ctx.drawImage(POOL.get(this.pre + q.key).bmp, q.x, q.y, q.w, q.h); for (const q of seen.reverse()) if (q.k < k && k - q.k <= 2) ctx.drawImage(POOL.get(this.pre + q.key).bmp, q.x, q.y, q.w, q.h); }      // zoom out: petak yang lebih tajam
     ctx.imageSmoothingEnabled = nps > 0.5 * 2 ** k;       // diperbesar ≥ 2×: piksel asli apa adanya, tidak dihaluskan
     for (const q of now) ctx.drawImage(q.bmp, q.x, q.y, q.w, q.h);
-    this.max = Math.max(96, 2 * (i1 - i0 + 1) * (j1 - j0 + 1));
     this.want.sort((a, b) => a.d - b.d); this._pump();
     return !this.want.length;
   }
   _pump() {
     while (!this.closed && this.load.size < MAXLOAD) {
-      const t = this.want.find(q => !this.load.has(q.key) && !this.cache.has(q.key) && !this.bad.has(q.key)); if (!t) return;
+      const t = this.want.find(q => !this.load.has(q.key) && !this.mine.has(q.key) && !this.bad.has(q.key)); if (!t) return;
       this.load.add(t.key);
       this._read(t).then(q => {
         if (this.closed) { q.bmp.close(); return; }
-        q.t = this.tick; this.cache.set(t.key, q);
-        if (this.cache.size > this.max) for (const [key, o] of [...this.cache].sort((a, b) => a[1].t - b[1].t).slice(0, this.cache.size - this.max)) { if (o.t >= this.tick) break; o.bmp.close(); this.cache.delete(key); }
+        this.reads++; this.mine.set(t.key, q); POOL.set(this.pre + t.key, Object.assign(q, { key: t.key, bytes: q.bmp.width * q.bmp.height * 4, free: () => { q.bmp.close(); this.mine.delete(t.key); } }));
       }, (e) => { if (!this.closed) { this.bad.add(t.key); console.warn('petak ortho', t.key, e); } })
         .finally(() => { this.load.delete(t.key); if (this.closed) return; if (this.onTile) this.onTile(); this._pump(); });
     }
@@ -101,6 +103,6 @@ export class RasterTiles {
     const bmp = await createImageBitmap(new ImageData(D, ow, oh), { premultiplyAlpha: 'default' });
     return { bmp, k, x: x0 * fx, y: y0 * fy, w: ow * r * fx, h: oh * r * fy };
   }
-  close() { this.closed = true; this.want = []; for (const q of this.cache.values()) q.bmp.close(); this.cache.clear(); }
+  close() { this.closed = true; this.want = []; POOL.drop(this.pre); }
 }
 export const resText = (gsd, nf) => gsd >= 1 ? tr('{a} m/piksel', { a: nf(gsd, 2) }) : tr('{a} cm/piksel', { a: nf(gsd * 100, gsd < 0.1 ? 1 : 0) });

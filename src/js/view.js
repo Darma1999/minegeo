@@ -8,7 +8,8 @@ import { LineSegments2 } from 'three/examples/jsm/lines/LineSegments2.js';
 import { LineSegmentsGeometry } from 'three/examples/jsm/lines/LineSegmentsGeometry.js';
 import { LineMaterial } from 'three/examples/jsm/lines/LineMaterial.js';
 import { dtmStyle, paletteColor, slopeDeg, faceColor, hexToRgb } from './dtmstyle.js';
-import { getCanvas, getDetail, uvOf, footprint } from './imagery.js';
+import { getCanvas, uvOf, footprint, tileCover, tilesTick, pixelOf } from './imagery.js';
+import { TriBins } from './imgtiles.js';
 const fmtN = (v) => (+v.toFixed(3)).toLocaleString(numLoc());
 const pct = (deg) => Math.round(Math.tan(deg * Math.PI / 180) * 100) + '%';
 
@@ -57,7 +58,7 @@ export class GView {
     this.fill = new THREE.DirectionalLight(0xffffff, 0.25); this.scene.add(this.fill); this.scene.add(this.fill.target);
     this.data = new THREE.Group(); this.scene.add(this.data);
     this.dtmG = new THREE.Group(); this.strG = new THREE.Group(); this.imgG = new THREE.Group(); this.data.add(this.imgG, this.dtmG, this.strG);
-    this.imgTex = new Map(); this.detTex = new Map(); this._viewSig = ''; this._settleT = 0; this.onSettled = null;
+    this.imgTex = new Map(); this.tileM = new Map(); this.tileT = new Map(); this.tileSig = new Map(); this.triB = new WeakMap(); this._viewSig = ''; this._settleT = 0; this.onSettled = null;
     this.frameId = 0; this.needsRebuild = false; this.needsStrings = false;
     this.O = null; this.C = [0, 0, 0]; this.az = 0; this.el = 90; this.upp = 1; this.pivot = null;
     this.dashMats = []; this.dtmMeshes = []; this.fatMats = []; this.legends = [];
@@ -463,7 +464,8 @@ export class GView {
   // citra: bidang datar (pada Z) atau drape mengikuti DTM
   buildImages() {
     this.clearGroup(this.imgG);
-    for (const M of [this.imgTex, this.detTex]) for (const [id, t] of M) if (!S.images.some(i => i.id === id)) { t.dispose(); M.delete(id); }
+    for (const [id, t] of this.imgTex) if (!S.images.some(i => i.id === id)) { t.dispose(); this.imgTex.delete(id); }
+    this.tileM.clear(); this.tileSig.clear();      // petak dipasang lagi dari memori pada gambar berikutnya (tidak dibaca ulang)
     const ext = extent(true);
     for (const img of S.images) {
       if (!img.visible) continue;
@@ -496,58 +498,46 @@ export class GView {
       }
       const mesh = new THREE.Mesh(geo, mat); mesh.userData.imgId = img.id; mesh.userData.drape = !!dtm;   // urutan gambar: orderImages()
       this.imgG.add(mesh);
-      this.addDetailMesh(img);
     }
   }
-  // detail citra (resolusi layar) untuk area yang sedang dilihat — dibangun ulang tanpa rebuild penuh
-  updateImageDetail(id) {
-    for (const m of this.imgG.children.slice()) if (m.userData.detailOf === id) { m.geometry.dispose(); m.material.dispose(); this.imgG.remove(m); }
-    const img = S.images.find(i => i.id === id);
-    if (img && img.visible && getCanvas(id)) this.addDetailMesh(img);
-    else { this.detTex.get(id)?.dispose(); this.detTex.delete(id); }
-    this.render();
+  // petak resolusi tinggi untuk area yang sedang dilihat (imagery.js tileCover): dipasang langsung dari memori tiap bingkai
+  updateTiles() {
+    tilesTick(); let ch = false; const live = new Set();
+    for (const img of S.images) {
+      const base = img.visible && getCanvas(img.id) ? this.imgG.children.find(m => m.userData.imgId === img.id && !m.userData.detailOf) : null; if (!base) { if (this.tileSig.delete(img.id)) ch = true; continue; }
+      const R = tileCover(img, this), L = R ? R.list : [], sig = L.map(q => q.key).join(), hide = base.material.opacity < 1 && this.isPlan() && !!R && R.full; live.add(img.id);
+      base.visible = !hide;      // tembus pandang: dasar tidak ikut terlihat di bawah petak yang sudah lengkap
+      if (this.tileSig.get(img.id) === sig) continue; this.tileSig.set(img.id, sig); ch = true; const need = new Set(L.map(q => q.key));
+      for (const [k, m] of this.tileM) if (m.userData.detailOf === img.id && m.visible && !need.has(k)) m.visible = false;
+      for (const q of L) { let m = this.tileM.get(q.key); if (m) { this.tileM.delete(q.key); m.visible = true; } else { m = this.tileMesh(img, q); if (!m) continue; this.imgG.add(m); } this.tileM.set(q.key, m); }
+    }
+    if (!ch) return; for (const m of this.tileM.values()) if (!live.has(m.userData.detailOf)) m.visible = false;
+    // yang tidak terlihat dilepas dari GPU bila sudah banyak (terlama dulu); datanya tetap di memori
+    const used = new Set(); for (const m of this.tileM.values()) if (m.visible) used.add(m.userData.tkey); let n = this.tileM.size;
+    for (const [k, m] of this.tileM) { if (m.visible || (n <= 400 && !m.userData.tile.gone)) continue; this.tileM.delete(k); this.imgG.remove(m); m.geometry.dispose(); m.material.dispose(); n--; }
+    let g = this.tileT.size; for (const [k, t] of this.tileT) if (!used.has(k) && (g > 256 || t.userData.tile.gone)) { t.dispose(); this.tileT.delete(k); g--; for (const [q, m] of this.tileM) if (m.userData.tkey === k) { this.tileM.delete(q); this.imgG.remove(m); m.geometry.dispose(); m.material.dispose(); } }
   }
-  addDetailMesh(img) {
-    const dt = getDetail(img.id);
-    let tex = this.detTex.get(img.id);
-    if (!dt) { if (tex) { tex.dispose(); this.detTex.delete(img.id); } return; }
-    if (!tex || tex.image !== dt.cv) { tex?.dispose(); tex = new THREE.CanvasTexture(dt.cv); tex.colorSpace = THREE.SRGBColorSpace; tex.anisotropy = 8; tex.wrapS = tex.wrapT = THREE.ClampToEdgeWrapping; this.detTex.set(img.id, tex); }
-    const op = Math.max(0.05, Math.min(1, img.opacity ?? 1));
-    const drape = img.mode === 'drape';
-    const mat = new THREE.MeshBasicMaterial({ map: tex, transparent: true, opacity: op, alphaTest: 0.02, side: THREE.DoubleSide, depthWrite: op >= 1, polygonOffset: true, polygonOffsetFactor: drape ? -3 : 1, polygonOffsetUnits: drape ? -6 : 2 });
-    const dtm = drape ? S.project.dtms.find(d => d.id === img.dtmId && d.visible) : null;
-    let geo;
+  tileMesh(img, { tkey, tile, t, c }) {
+    let tex = this.tileT.get(tkey);
+    if (tex) this.tileT.delete(tkey); else { tex = new THREE.DataTexture(tile.data, tile.w, tile.h, THREE.RGBAFormat, THREE.UnsignedByteType); tex.colorSpace = THREE.SRGBColorSpace; tex.anisotropy = 8; tex.generateMipmaps = true; tex.minFilter = THREE.LinearMipmapLinearFilter; tex.magFilter = THREE.LinearFilter; tex.userData = { tile }; tex.needsUpdate = true; }
+    this.tileT.set(tkey, tex);
+    const op = Math.max(0.05, Math.min(1, img.opacity ?? 1)), dtm = img.mode === 'drape' ? S.project.dtms.find(d => d.id === img.dtmId && d.visible) : null, [x0, y0, x1, y1] = c.r;
+    const mat = new THREE.MeshBasicMaterial({ map: tex, transparent: true, opacity: op, alphaTest: 0.02, side: THREE.DoubleSide, depthWrite: op >= 1, polygonOffset: true }), pos = [], uv = [], idx = [], U = (px) => uv.push((px[0] - t.x) / t.w, (px[1] - t.y) / t.h);
     if (dtm) {
-      // hanya segitiga DTM yang berada di dalam jendela detail
-      const c = [[0, 0], [1, 0], [1, 1], [0, 1]].map(([u, v]) => dt.world(u, v));
-      const bx = [Math.min(...c.map(p => p[0])), Math.min(...c.map(p => p[1])), Math.max(...c.map(p => p[0])), Math.max(...c.map(p => p[1]))];
-      const P = dtm.pts, T = dtm.tris, inside = (p) => p[0] >= bx[0] && p[0] <= bx[2] && p[1] >= bx[1] && p[1] <= bx[3];
-      const map = new Map(), pos = [], uv = [], idx = [];
-      const vid = (i) => { let k = map.get(i); if (k === undefined) { k = map.size; map.set(i, k); const p = P[i]; pos.push(...this.toLocal(p)); const t = dt.uv(p[0], p[1]); uv.push(t[0], t[1]); } return k; };
-      for (let t = 0; t < T.length; t += 3) {
-        const a = P[T[t]], b = P[T[t + 1]], d = P[T[t + 2]];
-        if (!(inside(a) || inside(b) || inside(d))) {
-          const mx = Math.min(a[0], b[0], d[0]), Mx = Math.max(a[0], b[0], d[0]), my = Math.min(a[1], b[1], d[1]), My = Math.max(a[1], b[1], d[1]);
-          if (Mx < bx[0] || mx > bx[2] || My < bx[1] || my > bx[3]) continue;
-        }
-        idx.push(vid(T[t]), vid(T[t + 1]), vid(T[t + 2]));
-      }
-      if (!idx.length) return;
-      geo = new THREE.BufferGeometry(); geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); geo.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2)); geo.setIndex(idx);
+      // segitiga DTM yang menyentuh petak; bagian di luar petak dibuang di shader supaya petak tidak saling menimpa
+      let B = this.triB.get(dtm); if (!B || B.dtm.tris !== dtm.tris || B.dtm.pts !== dtm.pts || B.nT !== (dtm.tris.length / 3 | 0)) { B = new TriBins({ pts: dtm.pts, tris: dtm.tris }); this.triB.set(dtm, B); }
+      const W = [[x0, y0], [x1, y0], [x1, y1], [x0, y1], [(x0 + x1) / 2, y0], [(x0 + x1) / 2, y1], [x0, (y0 + y1) / 2], [x1, (y0 + y1) / 2]].map(p => worldOfPixelSafe(img, p[0], p[1])), X = W.map(p => p[0]), Y = W.map(p => p[1]), map = new Map();
+      const vid = (i) => { let k = map.get(i); if (k === undefined) { k = map.size; map.set(i, k); const p = dtm.pts[i]; pos.push(...this.toLocal(p)); U(pixelOf(img, p[0], p[1])); } return k; };
+      for (const k of B.query([Math.min(...X), Math.min(...Y), Math.max(...X), Math.max(...Y)])) idx.push(vid(dtm.tris[3 * k]), vid(dtm.tris[3 * k + 1]), vid(dtm.tris[3 * k + 2]));
+      if (!idx.length) return null; const clip = new THREE.Vector4((x0 - t.x) / t.w, (y0 - t.y) / t.h, (x1 - t.x) / t.w, (y1 - t.y) / t.h);
+      mat.onBeforeCompile = (s) => { s.uniforms.uClip = { value: clip }; s.fragmentShader = 'uniform vec4 uClip;\n' + s.fragmentShader.replace('#include <map_fragment>', 'if (vMapUv.x < uClip.x || vMapUv.y < uClip.y || vMapUv.x > uClip.z || vMapUv.y > uClip.w) discard;\n#include <map_fragment>'); }; mat.customProgramCacheKey = () => 'petak-drape';
     } else {
-      const ext = extent(true), z = img.z ?? (ext ? ext[4] : 0), N = dt.grid || 1;
-      const pos = [], uv = [], idx = [];
-      const cw = dt.cv.width, ch = dt.cv.height;
-      for (let j = 0; j <= N; j++) for (let i = 0; i <= N; i++) {
-        const [x, y] = dt.world(i / N, j / N);
-        pos.push(...this.toLocal([x, y, z]));
-        uv.push((i / N * (cw - 2) + 1) / cw, 1 - (j / N * (ch - 2) + 1) / ch);
-      }
+      const ext = extent(true), z = img.z ?? (ext ? ext[4] : 0), N = img.kind === 'xyz' ? 4 : 1;
+      for (let j = 0; j <= N; j++) for (let i = 0; i <= N; i++) { const px = [x0 + (x1 - x0) * i / N, y0 + (y1 - y0) * j / N], [x, y] = worldOfPixelSafe(img, px[0], px[1]); pos.push(...this.toLocal([x, y, z])); U(px); }
       for (let j = 0; j < N; j++) for (let i = 0; i < N; i++) { const a = j * (N + 1) + i; idx.push(a, a + 1, a + N + 2, a, a + N + 2, a + N + 1); }
-      geo = new THREE.BufferGeometry(); geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); geo.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2)); geo.setIndex(idx);
     }
-    const mesh = new THREE.Mesh(geo, mat); mesh.userData.imgId = img.id; mesh.userData.drape = !!dtm; mesh.userData.detailOf = img.id;
-    this.imgG.add(mesh);
+    const geo = new THREE.BufferGeometry(); geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); geo.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2)); geo.setIndex(idx);
+    const mesh = new THREE.Mesh(geo, mat); Object.assign(mesh.userData, { imgId: img.id, drape: !!dtm, detailOf: img.id, tkey, tile }); return mesh;
   }
   buildStrings() {
     this.needsStrings = false;
@@ -636,12 +626,12 @@ export class GView {
       m.dashSize = p[0] * this.upp; m.gapSize = (p[1] + (p[3] ? p[2] + p[3] : 0)) * this.upp;
     }
     for (const m of (this.fatMats || [])) m.resolution.set(this.W, this.H);
-    this.orderImages();
+    this.updateTiles(); this.orderImages();
     this.renderer.render(this.scene, this.camera);
     this.drawOverlay();
     // beri tahu (sekali, setelah tampilan diam) agar detail citra bisa dimuat untuk area yang terlihat
     const sig = `${this.C.map(v => v.toFixed(3))}|${this.upp.toPrecision(5)}|${this.az.toFixed(2)}|${this.el.toFixed(2)}|${this.W}x${this.H}|${this.ex}`;
-    if (sig !== this._viewSig) { this._viewSig = sig; clearTimeout(this._settleT); this._settleT = setTimeout(() => this.onSettled && this.onSettled(), 350); }
+    if (sig !== this._viewSig) { this._viewSig = sig; clearTimeout(this._settleT); this._settleT = setTimeout(() => this.onSettled && this.onSettled(), 160); }
   }
 
   drawOverlay() {

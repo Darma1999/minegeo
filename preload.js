@@ -10,6 +10,7 @@ contextBridge.exposeInMainWorld('mg', {
   revealFile: (p) => invoke('file:reveal', p),
   openBinary: (opts) => invoke('file:openBinary', opts),
   readBinary: (p) => invoke('file:readBinary', p),
+  ramGB: (() => { try { return process.getSystemMemoryInfo().total / 1048576; } catch { return 0; } })(),   // jatah simpanan petak citra
   readText: (p) => invoke('file:readText', p),
   exists: (p) => invoke('file:exists', p),
   pickFile: (opts) => invoke('file:pick', opts),
