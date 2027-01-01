@@ -33,6 +33,7 @@ const hard = setTimeout(() => { console.log('GAGAL  batas waktu uji'); app.proce
 try {
   let w = null; for (let i = 0; i < 200 && !w; i++) { w = app.windows().find(x => /index\.html/.test(x.url())); if (!w) await sleep(200); } w.on('pageerror', e => errs.push(String(e))); w.on('console', m => { if (m.type() === 'error' || m.type() === 'warning') errs.push(m.text().slice(0, 200)); });
   await w.waitForFunction(() => window.__mg && window.__mg.IMG, null, { timeout: 60000 }); await sleep(600);
+  const SIZE = arg('--size', ''); if (SIZE) { await app.evaluate(({ BrowserWindow }, z) => { const q = BrowserWindow.getAllWindows()[0]; q.unmaximize(); q.setMinimumSize(400, 300); q.setSize(...z); }, SIZE.split('x').map(Number)); await sleep(600); }      // mis. 1024x768 = mesin uji Windows
   await app.evaluate(() => { const fs = process.getBuiltinModule('fs'), rd = fs.read; globalThis.__rb = 0; fs.read = function (fd, buf, off, len, ...a) { globalThis.__rb += len; return rd.call(this, fd, buf, off, len, ...a); }; });
   const bytes = () => app.evaluate(() => globalThis.__rb), busy = () => w.evaluate(() => (document.querySelector('#stImg') || {}).textContent || '');
   // lama tulisan "Memuat detail citra…" tampil (yang dirasakan pengguna sebagai loading)
@@ -57,8 +58,10 @@ try {
   ok('zoom out lalu zoom in lagi: tidak ada yang dimuat ulang', nol(r.keluar) && nol(r.masuk2) && nol(r.masuk3), J([r.keluar, r.masuk2, r.masuk3]));
   ok('digeser lalu kembali: bagian yang sudah dimuat tidak dimuat ulang', nol(r.balik), J(r.balik));
   let q = await benar(G, A, 22); ok('warna di peta sama dengan berkas (resolusi asli)', q.ok, J(q.S)); await w.screenshot({ path: path.join(OUT, '1-dekat.png') });
-  // langsung tajam pada bingkai pertama sesudah zoom in, sebelum pembacaan apa pun dimulai
-  await view(...C, 420); await settle(); const t0 = await st(); await view(...A, 22); q = await benar(G, A, 22); const tajam = await w.evaluate(() => { const V = window.__mg.V, L = [...V.tileM.values()].filter(m => m.visible); return L.length > 0 && L.every(m => m.userData.tkey.includes('|0/')) && L.length; }); ok('zoom in lagi: resolusi asli tampil seketika', q.ok && tajam > 0, `${tajam} petak`);
+  // langsung tajam pada bingkai pertama sesudah zoom in, sebelum pembacaan apa pun dimulai. Tingkat yang benar tergantung layar (nps = piksel berkas per piksel layar)
+  const lihat = () => w.evaluate(() => { const V = window.__mg.V, L = [...V.tileM.values()].filter(m => m.visible), nps = V.upp / (window.devicePixelRatio || 1) / 0.05; return { n: L.length, lv: [...new Set(L.map(m => +m.userData.tkey.split('|')[1].split('/')[0]))].join(), perlu: String(Math.max(0, Math.floor(Math.log2(nps) + 0.05))), nps: +nps.toFixed(2) }; });
+  await view(...A, 8); await settle(); await view(...C, 420); await settle(); const t0 = await st();
+  for (const m of [22, 8]) { await view(...A, m); q = await benar(G, A, m); const z = await lihat(); ok(m === 8 ? 'zoom in lagi sampai piksel asli: tampil seketika' : 'zoom in lagi: resolusi layar tampil seketika', q.ok && z.n > 0 && z.lv === z.perlu && (m !== 8 || z.lv === '0'), JSON.stringify(z)); } await settle(); await view(...A, 22);
   // bangun ulang tampilan (menggambar objek) dan sembunyi → tampil
   r.a = await run(() => w.evaluate(() => { const V = window.__mg.V; V.needsRebuild = true; V.render(); })); r.b = await run(() => w.evaluate(async (id) => { const M = window.__mg, i = M.S.images.find(q => q.id === id); i.visible = false; M.emit('images'); M.V.render(); await new Promise(r => setTimeout(r, 400)); i.visible = true; M.emit('images'); M.V.render(); }, img)); q = await benar(G, A, 22);
   ok('menggambar objek atau menyembunyikan citra sebentar tidak memuat ulang', nol(r.a) && nol(r.b) && q.ok && (await st()).read === t0.read, J([r.a, r.b]));
