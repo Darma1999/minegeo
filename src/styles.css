@@ -1565,5 +1565,5 @@ td.st-al { color: #60a5fa; } td.st-na { color: #fb7185; }
 .ug-rep .hb { width: 110px; } .ug-rep .hb span { display: block; height: 5px; border-radius: 2px; margin: 1px 0; }
 .ug-sec { display: grid; grid-template-columns: repeat(auto-fill, minmax(165px, 1fr)); gap: 8px; }
 .ug-sec figure { margin: 0; border: 1px solid var(--border); border-radius: 8px; overflow: hidden; background: #fff; }
-.ug-sec svg { display: block; width: 100%; } .ug-sec figcaption { padding: 4px 8px; font-size: 11px; color: #334155; background: #f8fafc; }
+.ug-sec { flex: none; } .ug-sec svg { display: block; width: 100%; height: auto; aspect-ratio: 1; min-height: 150px; } .ug-sec figcaption { padding: 4px 8px; font-size: 11px; color: #334155; background: #f8fafc; }
 .ug-rep .rbtns { display: flex; gap: 8px; margin-top: 12px; }

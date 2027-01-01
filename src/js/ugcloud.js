@@ -133,6 +133,7 @@ export async function solidFromCloud(C, o = {}) {
     for (let v = 0; v < nv; v++) {
       if (v % 20000 === 19999) await tick(null);
       const px = A[3 * v], py = A[3 * v + 1], pz = A[3 * v + 2], a = Nn[3 * v], e = Nn[3 * v + 1], c = Nn[3 * v + 2];
+      if (!(a * a + e * e + c * c > 0.5)) { hit[v] = 0; continue; }   // sudut lipatan: arah kulitnya tidak tentu, cukup mengikuti tetangganya
       let tx1, ty1, tz1; if (Math.abs(c) < 0.9) { const l = Math.hypot(a, e); tx1 = -e / l; ty1 = a / l; tz1 = 0; } else { const l = Math.hypot(c, a); tx1 = c / l; ty1 = 0; tz1 = -a / l; } const ux = e * tz1 - c * ty1, uy = c * tx1 - a * tz1, uz = a * ty1 - e * tx1;
       const gx = Math.floor((px - x0) / h), gy = Math.floor((py - y0) / h), gz = Math.floor((pz - z0) / h);
       let S = 0, Su = 0, Sv = 0, Suu = 0, Suv = 0, Svv = 0, Sd = 0, Sud = 0, Svd = 0, Sdd = 0, m = 0;

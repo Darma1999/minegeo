@@ -58,7 +58,7 @@ export function tunnelAlong(path, prof, o = {}) {
   const L = cleanPath(path); if (L.length < 2) throw new Error('Centerline perlu minimal 2 titik');
   const D = []; for (let i = 0; i + 1 < L.length; i++) D.push(unit(sub(L[i + 1], L[i])));
   const mode = o.plane && o.plane !== 'auto' ? o.plane : (Math.max(...D.map(d => Math.abs(d[2]))) > Math.sin(Math.PI / 3) ? 'perp' : 'vert');
-  const ring2 = area2(prof) < 0 ? prof.slice().reverse() : prof, n = ring2.length, rings = []; let sharp = 0;
+  const ring2 = area2(prof) < 0 ? prof.slice().reverse() : prof, n = ring2.length, rings = []; let sharp = 0, used = 0;
   const wmax = Math.max(...ring2.map(p => Math.abs(p[0])));
   const cut = (R, d, c, nn) => R.map(p => { const k = dot(d, nn); return add(p, d, dot(sub(c, p), nn) / k); });
   const H = D.map(d => mode === 'vert' ? unit([d[0], d[1], 0]) : d);
@@ -71,10 +71,16 @@ export function tunnelAlong(path, prof, o = {}) {
     const last = i === L.length - 1, a = H[i - 1], b = last ? a : H[i], m = add(a, b); let nn = len(m) < 1e-6 ? a : unit(m);
     const c = dot(a, nn); if (c < 0.35) throw Object.assign(new Error('Belokan centerline di titik {n} terlalu tajam (lebih dari 139°)'), { v: { n: i + 1 } });
     const t = wmax * Math.sqrt(1 - c * c) / c; if (t > Math.min(dist(L[i - 1], L[i]), last ? Infinity : dist(L[i], L[i + 1]))) sharp++;
-    cur = cut(cur, D[i - 1], L[i], nn); rings.push(cur);
+    if (mode !== 'vert') { cur = cut(cur, D[i - 1], L[i], nn); rings.push(cur); continue; }
+    // tegak: lantai selalu datar ke samping. Sisi dalam tikungan lebih pendek, jadi puntiran lantainya dibatasi di tikungan saja:
+    // ditambahkan cincin sedikit sebelum dan sesudah tikungan tajam pada jalur yang menanjak.
+    const at = (p, h, k) => ring2.map(q => add(add(p, [h[1], -h[0], 0], q[0] / k), [0, 0, 1], q[1])), horiz = (d) => 2 * t / Math.hypot(d[0], d[1]), l0 = dist(L[i - 1], L[i]), bend = !last && c < 0.9962 && (Math.abs(D[i - 1][2]) > 1e-4 || Math.abs(D[i][2]) > 1e-4);
+    if (bend && horiz(D[i - 1]) + used + 0.01 < l0) rings.push(at(add(L[i], D[i - 1], -horiz(D[i - 1])), a, 1));
+    rings.push(at(L[i], nn, c)); used = 0;
+    if (bend) { const n2 = i + 2 < L.length ? add(b, H[i + 1]) : null, c2 = n2 && len(n2) > 1e-6 ? dot(b, unit(n2)) : 1, t2 = c2 > 0.35 ? wmax * Math.sqrt(Math.max(0, 1 - c2 * c2)) / c2 : 0, h = horiz(D[i]); if (h + t2 * h / (t || 1) + 0.02 < dist(L[i], L[i + 1])) { rings.push(at(add(L[i], D[i], h), b, 1)); used = h; } }
   }
   const pts = rings.flat(), tris = [], cap = earIdx(ring2), off = (rings.length - 1) * n;
-  for (let i = 0; i + 1 < rings.length; i++) for (let k = 0; k < n; k++) { const q = (k + 1) % n, A = i * n + k, B = i * n + q, C = A + n, E = B + n; tris.push(A, B, E, A, E, C); }
+  for (let i = 0; i + 1 < rings.length; i++) for (let k = 0; k < n; k++) { const q = (k + 1) % n, A = i * n + k, B = i * n + q, C = A + n, E = B + n; if (ring2[q][0] >= ring2[k][0]) tris.push(A, B, E, A, E, C); else tris.push(A, B, C, B, E, C); }   // diagonal lantai & atap searah, jadi tingginya sama di mana pun
   for (let i = 0; i < cap.length; i += 3) tris.push(cap[i], cap[i + 2], cap[i + 1], off + cap[i], off + cap[i + 1], off + cap[i + 2]);
   const r = outward(pts, tris); return { ...r, info: { length: pathLength(L), area: Math.abs(area2(ring2)) / 2, mode, sharp, sections: rings.length } };
 }

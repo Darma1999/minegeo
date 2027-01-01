@@ -7999,5 +7999,7 @@ export default {
   "E57 dengan pemampatan khusus belum didukung. Ekspor ulang sebagai E57 standar atau LAS.": "E57 with special compression is not supported. Export it again as standard E57 or LAS.",
   // ---------- Underground ----------
   "Berkas {f} rusak atau terpotong": "The {f} file is damaged or truncated",
-  "Berkasnya terpotong: {n} titik yang seharusnya ada tidak ditemukan. Salin ulang dari scanner bila perlu.": "The file is truncated: {n} expected points are missing. Copy it again from the scanner if needed."
+  "Berkasnya terpotong: {n} titik yang seharusnya ada tidak ditemukan. Salin ulang dari scanner bila perlu.": "The file is truncated: {n} expected points are missing. Copy it again from the scanner if needed.",
+  // ---------- Underground ----------
+  "kotak": "grid"
 };
