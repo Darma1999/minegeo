@@ -108,8 +108,10 @@ export function reduce(P, roles = 'K') {
     const spread = Math.max(...L.map(x => Math.abs(wrap1((x.hz - hz) * D2R)))) * RHO; r.spread = spread; delete r.L; out.push(r);
   }
   // selisih biasa–luar biasa (2C) dinilai terhadap rata-rata satu berdiri alat: kolimasi tetap tidak dianggap salah
-  const bySet = {}; for (const g of out) (bySet[g.set] || (bySet[g.set] = [])).push(g);
-  for (const L of Object.values(bySet)) for (const k of ['dHz', 'dV']) { const q = L.filter(g => g[k] != null); if (!q.length) continue; const s = q.map(g => g[k]).sort((a, b) => a - b), md = s[s.length >> 1]; for (const g of q) g[k + 'x'] = q.length > 2 ? g[k] - md : 0; }
+  // poligon biasa hanya 1–2 sasaran per alat: kolimasinya diambil dari seluruh bidikan alat (sumber) yang sama.
+  // Terlalu sedikit untuk itu: hanya selisih di atas 60″ yang dianggap salah, karena kolimasi alat yang wajar tidak sebesar itu.
+  const by = (f) => { const o = {}; for (const g of out) (o[g[f]] || (o[g[f]] = [])).push(g); return o; }, med = (L, k) => { const s = L.map(g => g[k]).filter(x => x != null).sort((a, b) => a - b); return s.length > 2 ? s[s.length >> 1] : null; }, bySrc = by('src');
+  for (const L of Object.values(by('set'))) for (const k of ['dHz', 'dV']) for (const g of L) if (g[k] != null) { const md = med(L, k) ?? med(bySrc[g.src], k); g[k + 'x'] = md != null && Math.abs(md) <= 120 ? g[k] - md : Math.abs(g[k]) > 60 ? g[k] : 0; }
   return out;
 }
 
@@ -325,12 +327,16 @@ export function legsOf(P, red) {
     ang: (a, s, b) => { const F = get(s, a), T = get(s, b), out = []; let n = 0, src = null, fr = false; for (const f of F) for (const t of T) if (f.set === t.set) { out.push(((t.hz - f.hz) % 360 + 360) % 360); n += Math.min(f.n, t.n); src = f.src; fr = f.free; } return out.length ? { a: angMean(out), n, src, free: fr } : null; }
   };
 }
-// o = { start, end, bs, fs } bila BM dipilih pengguna; o.pp = paksa pergi–pulang
+const azOf = (P, k) => P.azs.some(q => q.on !== false && q.az != null && (q.from === k || q.to === k));
+// o = { start, end, bs, fs } bila BM dipilih pengguna; o.pp = paksa pergi–pulang; o.open = terbuka terikat awal; o.ring = kembali ke titik awal
 export function autoRoute(P, red, o = {}) {
   red = red || reduce(P, 'K'); const L = legsOf(P, red), stn = setupNames(P), seq = [], occ = []; for (const s of P.setups) if (!s.free && red.some(g => g.set === s.id)) { occ.push(stn[s.id]); if (!seq.includes(stn[s.id])) seq.push(stn[s.id]); }
   if (!seq.length) return { route: [], bs: '', fs: '' }; const link = (a, b) => L.dist(a, b), known = (k) => ctl(ptOf(P, k), 'XY'), tgOf = (k) => [...new Set(red.filter(g => g.from === k).map(g => g.to))], ends = [o.bs, o.fs].filter(Boolean);
-  let start = o.start && seq.includes(o.start) ? o.start : seq.find(known) || seq[0]; const route = [start], used = new Set(route), end = o.end && o.end !== start ? o.end : '';
-  for (; ;) { const c = route[route.length - 1]; if (end && c === end) break; const i = seq.indexOf(c), order = seq.slice(i + 1).concat(seq.slice(0, Math.max(0, i))), nx = order.find(k => !used.has(k) && link(c, k) && (k === end || !ends.includes(k))); if (!nx) break; route.push(nx); used.add(nx); }
+  let start = o.start && seq.includes(o.start) ? o.start : seq.find(known) || seq[0]; if (o.open && !o.bs && !azOf(P, start)) { const k = tgOf(start).find(known); if (k) ends.push(k); } const route = [start], used = new Set(route), end = o.end && o.end !== start ? o.end : '';
+  for (; ;) { const c = route[route.length - 1]; if (end && c === end) break; const i = seq.indexOf(c), order = seq.slice(i + 1).concat(seq.slice(0, Math.max(0, i))), nx = order.find(k => !used.has(k) && link(c, k) && (k === end || o.ring || !ends.includes(k))); if (!nx) break; route.push(nx); used.add(nx); }
+  // terbuka, terikat di awal saja: berhenti di titik baru terakhir; ukuran ke titik yang sudah diketahui tidak dipakai
+  if (o.open) { while (route.length > 1 && known(route[route.length - 1])) route.pop(); const l = route[route.length - 1], e = tgOf(l).find(k => !known(k) && !used.has(k) && link(l, k)); if (e) route.push(e); return { route, bs: o.bs || ends[0] || '', fs: '' }; }
+  if (o.ring && route.length > 2 && link(route[route.length - 1], start)) { const p = route[route.length - 1], k = tgOf(start).filter(q => known(q) && q !== route[1]); return { route: route.concat(start), bs: o.bs || k.find(q => q !== p) || k[0] || '', fs: '' }; }
   const last = route[route.length - 1], tg = tgOf(last), n2 = (k) => occ.filter(x => x === k).length;
   const cand = (s, no) => tgOf(s).find(k => known(k) && !no.includes(k)) || '';
   // pergi–pulang: titik yang sama didirikan alat dua kali, urutannya berbalik

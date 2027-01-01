@@ -15,7 +15,7 @@ export function autoEll(s, ppm) { const mx = s.pts.reduce((m, p) => Math.max(m, 
 export function createMap(host, o) {
   const cv = document.createElement('canvas'), tip = document.createElement('div'); tip.className = 'sv-tip'; host.append(cv, tip); const g = cv.getContext('2d'); let s = { pts: [], lines: [] }, k = 1, cx = 0, cy = 0, sel = new Set(), fitted = '', drag = null; const opt = { name: true, ell: true, S: true, X: true };
   const X = (x) => cv.clientWidth / 2 + (x - cx) * k, Y = (y) => cv.clientHeight / 2 - (y - cy) * k;
-  const fit = () => { const b = bounds(s); if (!b || !cv.clientWidth) return; cx = (b[0] + b[2]) / 2; cy = (b[1] + b[3]) / 2; k = Math.min((cv.clientWidth - 90) / Math.max(1, b[2] - b[0]), (cv.clientHeight - 90) / Math.max(1, b[3] - b[1])); draw(); };
+  const fit = () => { const b = bounds(s); if (!b || !cv.clientWidth) return; cx = (b[0] + b[2]) / 2; cy = (b[1] + b[3]) / 2; k = Math.min((cv.clientWidth - 150) / Math.max(1, b[2] - b[0]), (cv.clientHeight - 90) / Math.max(1, b[3] - b[1])); draw(); };
   function draw() {
     const w = cv.clientWidth, h = cv.clientHeight, dpr = window.devicePixelRatio || 1; if (cv.width !== Math.round(w * dpr) || cv.height !== Math.round(h * dpr)) { cv.width = Math.round(w * dpr); cv.height = Math.round(h * dpr); } g.setTransform(dpr, 0, 0, dpr, 0, 0); g.clearRect(0, 0, w, h); const css = getComputedStyle(document.documentElement), txt = css.getPropertyValue('--text').trim() || '#e2e8f0', mut = css.getPropertyValue('--muted').trim() || '#8a9bb8'; g.font = '11px "Segoe UI",sans-serif';
     if (!s.pts.length) { g.fillStyle = mut; g.textAlign = 'center'; g.fillText(tr('Peta jaringan tampil setelah ada data dan titik ikat'), w / 2, h / 2); g.textAlign = 'left'; return; }
