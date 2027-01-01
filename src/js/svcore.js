@@ -95,6 +95,8 @@ export function distOf(P, b) {   // jarak terkoreksi konstanta prisma + ppm (m)
   const s = P.sources.find(x => x.id === b.src) || {}, d = b.sd != null ? b.sd : b.hd; if (d == null) return null;
   return d * (1 + ((+b.ppm || 0) + (+s.ppmAdd || 0)) * 1e-6) + ((+b.pc || 0) + (+s.pcAdd || 0)) / 1000;
 }
+// bacaan yang ditolak sebagian: b.cut berisi h (arah Hz), v (zenit), d (jarak), z (beda tinggi saja). Bacaan lain di baris itu tetap dipakai
+export const cutOf = (b, c) => !!b.cut && b.cut.includes(c);
 export function reduce(P, roles = 'K') {
   const stn = setupNames(P), G = new Map();
   for (const b of P.obs) {
@@ -105,19 +107,23 @@ export function reduce(P, roles = 'K') {
   }
   const out = [];
   for (const g of G.values()) {
-    const L = g.L, hz = angMean(L.map(x => x.hz)), V = L.filter(x => x.v != null), D = L.filter(x => x.d != null && x.d > 0), one = (q, f) => q.filter(x => x.f === f);
-    const F1 = one(L, 1), F2 = one(L, 2), r = { ...g, hz, v: V.length ? mean(V.map(x => x.v)) : null, n: L.length, n1: F1.length, n2: F2.length, ids: L.map(x => x.b.id) };
+    const L = g.L, Lh = L.filter(x => !cutOf(x.b, 'h')), hz = Lh.length ? angMean(Lh.map(x => x.hz)) : null, V = L.filter(x => x.v != null && !cutOf(x.b, 'v')), noV = !V.length && L.some(x => x.v != null), D = L.filter(x => x.d != null && x.d > 0 && !cutOf(x.b, 'd') && (x.flat || !noV)),   // tanpa zenit, jarak miring tidak bisa didatarkan
+       one = (q, f) => q.filter(x => x.f === f);
+    const F1 = one(Lh, 1), F2 = one(Lh, 2), r = { ...g, hz, v: V.length ? mean(V.map(x => x.v)) : null, n: Lh.length || L.length, n1: one(L, 1).length, n2: one(L, 2).length, ids: L.map(x => x.b.id) };
     const md = D.length ? mean(D.map(x => x.d)) : null; if (md != null) { if (r.v != null && !D[0].flat) { r.sd = md; r.hd = flatOf(P, md, r.v); } else r.hd = md; }
+    if (L.every(x => cutOf(x.b, 'z'))) r.noZ = true; if (L.some(x => x.b.cut)) { const f1 = one(V, 1).length, f2 = one(V, 2).length; if (Lh.length < L.length && Lh.length && !(F1.length && F2.length)) r.h1 = F1.length ? 1 : -1; if (V.length < L.length && V.length && !(f1 && f2)) r.v1 = f1 ? 1 : -1; }
     const H = L.filter(x => x.b.dh != null && isFinite(x.b.dh)); if (H.length) r.dhObs = mean(H.map(x => x.b.dh));
-    if (F1.length && F2.length) { r.dHz = wrap1((angMean(F2.map(x => x.hz)) - angMean(F1.map(x => x.hz))) * D2R) * RHO; const a = one(V, 1), c = one(V, 2); if (a.length && c.length) r.dV = (mean(a.map(x => x.v)) - mean(c.map(x => x.v))) * 3600; }
+    if (F1.length && F2.length) r.dHz = wrap1((angMean(F2.map(x => x.hz)) - angMean(F1.map(x => x.hz))) * D2R) * RHO; { const a = one(V, 1), c = one(V, 2); if (a.length && c.length) r.dV = (mean(a.map(x => x.v)) - mean(c.map(x => x.v))) * 3600; }
     if (D.length > 1) r.dD = (Math.max(...D.map(x => x.d)) - Math.min(...D.map(x => x.d))) * 1000;
-    const spread = Math.max(...L.map(x => Math.abs(wrap1((x.hz - hz) * D2R)))) * RHO; r.spread = spread; delete r.L; out.push(r);
+    const spread = Lh.length ? Math.max(...Lh.map(x => Math.abs(wrap1((x.hz - hz) * D2R)))) * RHO : 0; r.spread = spread; delete r.L; out.push(r);
   }
   // selisih biasa–luar biasa (2C) dinilai terhadap rata-rata satu berdiri alat: kolimasi tetap tidak dianggap salah
   // poligon biasa hanya 1–2 sasaran per alat: kolimasinya diambil dari seluruh bidikan alat (sumber) yang sama.
   // Terlalu sedikit untuk itu: hanya selisih di atas 60″ yang dianggap salah, karena kolimasi alat yang wajar tidak sebesar itu.
   const by = (f) => { const o = {}; for (const g of out) (o[g[f]] || (o[g[f]] = [])).push(g); return o; }, med = (L, k) => { const s = L.map(g => g[k]).filter(x => x != null).sort((a, b) => a - b); return s.length > 2 ? s[s.length >> 1] : null; }, bySrc = by('src');
   for (const L of Object.values(by('set'))) for (const k of ['dHz', 'dV']) for (const g of L) if (g[k] != null) { const md = med(L, k) ?? med(bySrc[g.src], k); g[k + 'x'] = md != null && Math.abs(md) <= 120 ? g[k] - md : Math.abs(g[k]) > 60 ? g[k] : 0; }
+  // tinggal satu kedudukan karena pasangannya ditolak: kolimasi dan kesalahan indeks diambil dari bidikan lain alat yang sama
+  for (const g of out) if (g.h1 || g.v1) { const md = (k) => { const x = med(by('set')[g.set], k) ?? med(bySrc[g.src], k); return x != null && Math.abs(x) <= 120 ? x : 0; }; if (g.h1) g.hz = ((g.hz + g.h1 * md('dHz') / 7200) % 360 + 360) % 360; if (g.v1) { g.v -= g.v1 * md('dV') / 7200; if (g.sd != null) g.hd = flatOf(P, g.sd, g.v); } }
   return roles === 'K' ? toGrid(P, out) : out;
 }
 
@@ -127,7 +133,7 @@ export const flatOf = (P, sd, v) => { const h = sd * Math.sin(v * D2R); return h
 // skala UTM: tiap sisi memakai skala di tengah sisinya sendiri, dan arah diberi koreksi t − T (garis bidik di peta melengkung)
 function toGrid(P, red) {
   if (P.set.sfMode !== 'utm' || !red.length) return red; const ap = approx(P, red, { az: P.azs.filter(a => a.on !== false && a.az != null), lev: levelObs(P) }), R = radiusOf(P) * K0;
-  for (const g of red) { const a = ap.xy[g.from], b = ap.xy[g.to]; if (!a || !b) continue; const z = [ap.z[g.from], ap.z[g.to]].filter(x => x != null); g.me = (a[0] + b[0]) / 2; if (z.length) g.mz = mean(z); g.tT = -(b[1] - a[1]) * (2 * (a[0] - 500000) + (b[0] - 500000)) / (6 * R * R) * RHO; if (Math.abs(g.tT) < 60) g.hz = ((g.hz + g.tT / 3600) % 360 + 360) % 360; else g.tT = 0; }
+  for (const g of red) { const a = ap.xy[g.from], b = ap.xy[g.to]; if (!a || !b) continue; const z = [ap.z[g.from], ap.z[g.to]].filter(x => x != null); g.me = (a[0] + b[0]) / 2; if (z.length) g.mz = mean(z); g.tT = -(b[1] - a[1]) * (2 * (a[0] - 500000) + (b[0] - 500000)) / (6 * R * R) * RHO; if (Math.abs(g.tT) < 60 && g.hz != null) g.hz = ((g.hz + g.tT / 3600) % 360 + 360) % 360; else g.tT = 0; }
   return red;
 }
 
@@ -167,7 +173,7 @@ export function approx(P, red, extra = {}) {
   for (const p of P.points) if (!p.off && hasXY(p)) { if (ctl(p, 'XY')) known[p.name] = [+p.e, +p.n]; else hint[p.name] = [+p.e, +p.n]; }
   const e0 = Object.values(known)[0] || Object.values(hint)[0] || [500000, 0], k0 = sc(e0[0], 0);
   for (const g of red) { const s = bySet[g.set] || (bySet[g.set] = { from: g.from, L: {} }); (s.L[g.to] || (s.L[g.to] = [])).push(g); }
-  const Sx = Object.values(bySet).map(s => { const loc = { [s.from]: [0, 0] }, dir = {}; for (const [to, L] of Object.entries(s.L)) { const a = angMean(L.map(g => g.hz)) * D2R, D = L.filter(g => g.hd != null); dir[to] = a; if (D.length) { const h = mean(D.map(g => g.hd)) * k0; loc[to] = [h * Math.sin(a), h * Math.cos(a)]; } } return { from: s.from, loc, dir }; });
+  const Sx = Object.values(bySet).map(s => { const loc = { [s.from]: [0, 0] }, dir = {}; for (const [to, L0] of Object.entries(s.L)) { const L = L0.filter(g => g.hz != null); if (!L.length) continue; const a = angMean(L.map(g => g.hz)) * D2R, D = L.filter(g => g.hd != null); dir[to] = a; if (D.length) { const h = mean(D.map(g => g.hd)) * k0; loc[to] = [h * Math.sin(a), h * Math.cos(a)]; } } return { from: s.from, loc, dir }; });
   // arah saja: jarak dari berdiri alat balik (poligon yang backsight-nya hanya sudut)
   const grow = (K, list) => {
     const done = new Set();
@@ -205,7 +211,7 @@ export function approx(P, red, extra = {}) {
   return { xy: K, z: Z };
 }
 export function dzOf(P, g) {   // beda tinggi titik ke titik (kelengkungan & refraksi ikut)
-  if (g.dhObs != null) return g.dhObs; if (g.sd == null || g.v == null) return null;
+  if (g.noZ) return null; if (g.dhObs != null) return g.dhObs; if (g.sd == null || g.v == null) return null;
   const h = g.sd * Math.sin(g.v * D2R), kr = krOf(P); return g.sd * Math.cos(g.v * D2R) + kr * h * h + g.hi - g.ht;
 }
 
@@ -232,10 +238,10 @@ export function buildNet(P, o = {}) {
   const cnt = {}; for (const g of red) if (!miss.has(g.from) && !miss.has(g.to)) (cnt[g.set] || (cnt[g.set] = new Set())).add(g.to);
   for (const g of red) {
     if (miss.has(g.from) || miss.has(g.to)) continue; const s = sigmaOf(P, g), b = { from: g.from, to: g.to, id: g.key, g };
-    obs.push({ ...b, t: 'dir', set: String(g.set), val: g.hz * D2R, s: s.hz });
+    if (g.hz != null) obs.push({ ...b, t: 'dir', set: String(g.set), val: g.hz * D2R, s: s.hz });
     const zz = ap.z[g.from] != null && ap.z[g.to] != null;
-    if (g.sd != null && zz) { obs.push({ ...b, t: 'sd', val: g.sd, s: s.sd, hi: g.hi, ht: g.ht }, { ...b, t: 'zen', val: g.v * D2R, s: s.v, hi: g.hi, ht: g.ht }); }
-    else { if (g.hd != null) obs.push({ ...b, t: 'hd', val: g.hd, s: s.sd }); if (g.dhObs != null && zz) obs.push({ ...b, t: 'dh', val: g.dhObs, s: s.dh }); }
+    if (g.sd != null && zz && !g.noZ) { obs.push({ ...b, t: 'sd', val: g.sd, s: s.sd, hi: g.hi, ht: g.ht }, { ...b, t: 'zen', val: g.v * D2R, s: s.v, hi: g.hi, ht: g.ht }); }
+    else { if (g.hd != null) obs.push({ ...b, t: 'hd', val: g.hd, s: s.sd }); if (g.dhObs != null && zz && !g.noZ) obs.push({ ...b, t: 'dh', val: g.dhObs, s: s.dh }); }
   }
   for (const a of az) if (pts[a.from] && pts[a.to] && !miss.has(a.from) && !miss.has(a.to)) obs.push({ t: 'az', from: a.from, to: a.to, val: a.az * D2R, s: Math.max(0.1, +a.s || 10) / RHO, id: 'A' + a.id });
   for (const l of use) if (!pts[l.from].noZ && !pts[l.to].noZ) obs.push(l);
@@ -281,11 +287,11 @@ export function details(P, C, R = null, red = null) {
   const K = red || reduce(P, 'K'), S = reduce(P, 'S'), sf = scaleOf(P.set, P), out = [], fail = [], ori = {}, KS = K.concat(S.filter(g => C[g.to]));
   const orient = (set, from) => {
     if (ori[set] !== undefined) return ori[set]; if (R && R.ori && R.ori[set]) return ori[set] = { o: R.ori[set].o, s: R.ori[set].s };
-    let x = 0, y = 0, n = 0; const O = C[from]; if (O) for (const g of KS) if (g.set === set && C[g.to]) { const T = C[g.to], d = Math.hypot(T.e - O.e, T.n - O.n); if (d < 0.05) continue; const a = Math.atan2(T.e - O.e, T.n - O.n) - g.hz * D2R; x += d * Math.cos(a); y += d * Math.sin(a); n++; }
+    let x = 0, y = 0, n = 0; const O = C[from]; if (O) for (const g of KS) if (g.set === set && g.hz != null && C[g.to]) { const T = C[g.to], d = Math.hypot(T.e - O.e, T.n - O.n); if (d < 0.05) continue; const a = Math.atan2(T.e - O.e, T.n - O.n) - g.hz * D2R; x += d * Math.cos(a); y += d * Math.sin(a); n++; }
     return ori[set] = n ? { o: Math.atan2(y, x), s: 0 } : null;
   };
   for (const g of S) {
-    const O = C[g.from], q = orient(g.set, g.from); if (!O || !q || g.hd == null) { fail.push({ ...g, why: !O ? 'Titik berdiri alat belum berkoordinat' : !q ? 'Berdiri alat tanpa backsight' : 'Jarak kosong' }); continue; }
+    const O = C[g.from], q = orient(g.set, g.from); if (!O || !q || g.hd == null || g.hz == null) { fail.push({ ...g, why: !O ? 'Titik berdiri alat belum berkoordinat' : !q ? 'Berdiri alat tanpa backsight' : g.hz == null ? 'Sudut Hz ditolak' : 'Jarak kosong' }); continue; }
     const a = q.o + g.hz * D2R, dz = dzOf(P, g), h = g.hd * sf(O.e + g.hd * Math.sin(a) / 2, (O.z || 0) + (dz || 0) / 2), z = O.z != null && dz != null ? O.z + dz : null, s = sigmaOf(P, g), rp = R && R.pts[g.from];
     const v = rp ? rp.see + rp.snn : 0; out.push({ name: g.to, code: g.code, from: g.from, set: g.set, ids: g.ids, e: O.e + h * Math.sin(a), n: O.n + h * Math.cos(a), z, sxy: Math.sqrt((v + (h * Math.hypot(s.hz, q.s)) ** 2 + s.sd ** 2) / 2), sz: z == null ? null : Math.sqrt((rp ? rp.szz : 0) + (h * s.v) ** 2) });
   }
@@ -303,7 +309,7 @@ export function conflicts(P, C, tol) {
 export function resections(P, C, red) {
   const out = [], by = {}, sf = scaleOf(P.set, P); for (const g of red || reduce(P, 'K')) (by[g.set] || (by[g.set] = [])).push(g);
   for (const s of P.setups) {
-    const L = (by[s.id] || []).filter(g => C[g.to] && g.hd != null); if (!L.length) continue; const from = by[s.id][0].from, A = [], B = []; for (const g of L) { const h = g.hd * sf(g.me ?? C[g.to].e, g.mz ?? C[g.to].z ?? 0); A.push([h * Math.sin(g.hz * D2R), h * Math.cos(g.hz * D2R)]); B.push([C[g.to].e, C[g.to].n]); }
+    const L = (by[s.id] || []).filter(g => C[g.to] && g.hd != null && g.hz != null); if (!L.length) continue; const from = by[s.id][0].from, A = [], B = []; for (const g of L) { const h = g.hd * sf(g.me ?? C[g.to].e, g.mz ?? C[g.to].z ?? 0); A.push([h * Math.sin(g.hz * D2R), h * Math.cos(g.hz * D2R)]); B.push([C[g.to].e, C[g.to].n]); }
     const T = L.length >= 2 ? helmert(A, B) : null, r = { set: s.id, stn: from, free: !!s.free, n: L.length, to: L.map(g => g.to), warn: [] };
     if (T) {
       r.res = L.map((g, i) => { const q = T.f(A[i]); return { to: g.to, de: q[0] - B[i][0], dn: q[1] - B[i][1] }; }); r.max = T.e;
@@ -340,7 +346,7 @@ export function legsOf(P, red) {
   return {
     get, dist: (a, b, e = 500000, z = 0) => { const A = get(a, b).concat(get(b, a)).find(g => g.me != null) || {}, F = get(a, b).filter(g => g.hd != null).map(g => g.hd), B = get(b, a).filter(g => g.hd != null).map(g => g.hd), all = F.concat(B); return all.length ? { d: mean([F, B].filter(x => x.length).map(mean)) * sf(A.me ?? e, A.mz ?? z), diff: F.length && B.length ? mean(F) - mean(B) : null } : null; },
     dz: (a, b) => { const F = get(a, b).map(g => dzOf(P, g)).filter(x => x != null), B = get(b, a).map(g => dzOf(P, g)).filter(x => x != null).map(x => -x); return F.length || B.length ? { d: mean([F, B].filter(x => x.length).map(mean)), diff: F.length && B.length ? mean(F) - mean(B) : null } : null; },
-    ang: (a, s, b) => { const F = get(s, a), T = get(s, b), out = []; let n = 0, src = null, fr = false; for (const f of F) for (const t of T) if (f.set === t.set) { out.push(((t.hz - f.hz) % 360 + 360) % 360); n += Math.min(f.n, t.n); src = f.src; fr = f.free; } if (!out.length) return null; const A = angMean(out); return { a: A, n, src, free: fr, k: out.length, sp: out.length > 1 ? 2 * Math.max(...out.map(x => Math.abs(wrap1((x - A) * D2R)))) * RHO : 0 }; }
+    ang: (a, s, b) => { const F = get(s, a), T = get(s, b), out = []; let n = 0, src = null, fr = false; for (const f of F) for (const t of T) if (f.set === t.set && f.hz != null && t.hz != null) { out.push(((t.hz - f.hz) % 360 + 360) % 360); n += Math.min(f.n, t.n); src = f.src; fr = f.free; } if (!out.length) return null; const A = angMean(out); return { a: A, n, src, free: fr, k: out.length, sp: out.length > 1 ? 2 * Math.max(...out.map(x => Math.abs(wrap1((x - A) * D2R)))) * RHO : 0 }; }
   };
 }
 // σ satu sudut (″) dari ketelitian alat, pemusatan, dan panjang kedua sisinya
@@ -455,11 +461,11 @@ export function suspects(P, t, red) {
      return { kind: 'sudut', L, v: t.fb, lim, sure: sure(L), none: !L.length || L[0].lin > Math.max(2 * lim, t.per / P.set.tol.lin) };
   }
   const L = rank(t.rows.map((r, i) => { const s = Math.sin(r.az * D2R), c = Math.cos(r.az * D2R), d = t.fe * s + t.fn * c; return { i, a: r.from, b: r.to, d: r.d, v: d, chk: r.diff != null && Math.abs(r.diff) * 1000 <= Math.max(3 * P.set.tol.dist, 15), lin: Math.hypot(t.fe - d * s, t.fn - d * c) }; })), F = L.filter(x => !x.chk);   // maju–balik cocok: jarak itu sudah terbukti
-  return { kind: 'jarak', L: F, v: t.lin, lim, sure: sure(F), none: !F.length || F[0].lin > 2 * lim };
+  return { kind: 'jarak', L: F, all: L, v: t.lin, lim, sure: sure(F), none: !F.length || F[0].lin > 2 * lim };
 }
 // sudut yang sama diukur dari berdiri alat berbeda (seri, atau bidikan BM di awal dan di akhir)
 export function setDiffs(P, red) {
-  const L = legsOf(P, red), by = {}, out = []; for (const g of red) if (!g.free) ((by[g.from] || (by[g.from] = {}))[g.set] || (by[g.from][g.set] = {}))[g.to] = g;
+  const L = legsOf(P, red), by = {}, out = []; for (const g of red) if (!g.free && g.hz != null) ((by[g.from] || (by[g.from] = {}))[g.set] || (by[g.from][g.set] = {}))[g.to] = g;
   for (const st in by) { const S = Object.values(by[st]); for (let i = 1; i < S.length; i++) for (let j = 0; j < i; j++) { const K = Object.keys(S[j]).filter(k => S[i][k]); if (K.length < 2) continue; const r = K.slice().sort((a, b) => (L.dist(st, b)?.d || 0) - (L.dist(st, a)?.d || 0))[0]; for (const k of K) { if (k === r) continue; const ag = (X) => nrm0(X[k].hz - X[r].hz), x = ag(S[j]), y = ag(S[i]), d = wrap1((y - x) * D2R) * RHO, sg = angSig(P, L, { a: x, n: Math.min(S[j][k].n, S[i][k].n), src: S[j][k].src }, r, st, k).s; out.push({ st, from: r, to: k, a: x, b: y, d, ok: Math.abs(d) <= Math.max(P.set.tol.ang * Math.SQRT2, 2.5 * Math.SQRT2 * sg, 30), ids: [S[j][r], S[j][k], S[i][r], S[i][k]].flatMap(g => g.ids) }); } } }
   return out;
 }

@@ -80,9 +80,10 @@ function heightCompare(P, m) {   // tinggi trigonometris (tanpa waterpass) vs wa
 // kesimpulan: apa yang tidak memenuhi syarat
 function verdict(P, m) {
   const L = [], add = (lv, t, v) => L.push({ lv, t, v }), t = m.trav, useT = P.set.final === 'trav' || !m.ls.ok;
-  const cm = P.trav.ctl || 'auto', CT = cm !== 'auto', open = cm === 'awal';
+  const cm = P.trav.ctl || 'auto', CT = cm !== 'auto' && P.trav.view !== 'ls', open = cm === 'awal';
   if (CT && m.red.length && !t.ok) add('bad', t.err, t.vars); else if (t.noBack) add('warn', t.err, t.vars);
-  const back = t.ok && !!t.opt.back; if (back && (t.type !== 'kring' || t.fb == null)) add('bad', 'Penutup di BM belum ada: saat kembali, dirikan alat lagi di {t}, bidik titik terakhir, lalu bidik {b}', { t: t.route[0], b: t.opt.bs || 'BM1' }); else if (back && m.red.length && new Set(m.red.filter(g => g.from === t.route[0]).map(g => g.set)).size < 2) add('info', 'Alat di {t} tercatat berdiri satu kali. Sudut penutupnya lebih terpercaya bila alat didirikan ulang saat kembali.', { t: t.route[0] });
+  const back = t.ok && !!t.opt.back, byLS = P.trav.view === 'ls' && m.ls.ok && P.obs.some(o => C.cutOf(o, 'h'));   // sudut penutupnya ditolak atas persetujuan: yang memeriksa least square
+  if (back && (t.type !== 'kring' || t.fb == null)) add(byLS ? 'warn' : 'bad', 'Penutup di BM belum ada: saat kembali, dirikan alat lagi di {t}, bidik titik terakhir, lalu bidik {b}', { t: t.route[0], b: t.opt.bs || 'BM1' }); else if (back && m.red.length && new Set(m.red.filter(g => g.from === t.route[0]).map(g => g.set)).size < 2) add('info', 'Alat di {t} tercatat berdiri satu kali. Sudut penutupnya lebih terpercaya bila alat didirikan ulang saat kembali.', { t: t.route[0] });
   if (t.ok && cm === '4bm' && !back && t.type !== 'terikat') add('bad', 'Kontrol 4 BM belum lengkap: perlu azimut awal (BM1–BM2), koordinat BM3, dan bidikan dari BM3 ke BM4');
   const two = cm === 'kring' && t.ok && t.opt.two, azo = back || (cm === 'kring' && P.trav.hold === 'az'); if (t.ok && cm === 'kring' && (two ? t.fb == null : t.type !== 'kring')) add('bad', 'Rute belum kembali ke titik awal: untuk poligon tertutup, titik terakhir harus membidik {t}', { t: t.route[0] });
   if (t.ok && cm === 'pp' && t.fb == null) add('warn', 'Pergi–pulang tanpa sudut penutup: saat kembali, dirikan alat di {t} dan bidik lagi backsight-nya', { t: t.route[0] });
