@@ -5,18 +5,21 @@ import * as N from './svnet.js';
 /* tahap 1: satu BM ditahan + satu azimut, BM lain dilepas → yang diuji hanya ukurannya.
    tahap 2: semua BM dipakai menurut σ-nya (0 = tetap) → tambahan vᵀPv diuji (χ², 99 %): apakah BM cocok satu sama lain.
    Bukan uji F: poligon antar-BM hanya punya sedikit ukuran lebih, uji F di sana meloloskan BM yang meleset puluhan mm.
+   o.tol: batas selisih menurut syarat linier poligon (m), bila penutupnya masuk syarat.
    Tinggi diikat sama di kedua tahap, jadi yang dinilai hanya E dan N.
    angChk / dstChk: sudut / jarak ikut diperiksa di tahap 1? Poligon antar-BM: tidak, jadi selisih tahap 2 bisa berasal dari ukuran */
 export function bmCheck(P, red, o = {}) {
   if (!red.length) return null; const nm = new Set(red.flatMap(g => [g.from, g.to])), K = P.points.filter(p => !p.off && nm.has(p.name) && String(p.ctl || '').includes('XY') && C.hasXY(p)); if (K.length < 2) return null;
   const a = K.find(p => p.name === o.a) || K[0], b = K.find(p => p.name === o.b && p !== a) || K.find(p => p !== a), gy = P.azs.some(q => q.on !== false && q.az != null && nm.has(q.from) && nm.has(q.to)), base = Math.hypot(b.e - a.e, b.n - a.n); if (!(base > 0)) return null;
   const zk = [a, ...P.points].find(p => !p.off && String(p.ctl || '').includes('Z') && C.hasZ(p)), zc = (p) => (p === zk ? 'Z' : ''), az = (Math.atan2(b.e - a.e, b.n - a.n) * 180 / Math.PI + 360) % 360;
-  const one = { ...P, points: P.points.map(p => ({ ...p, ctl: (p === a ? 'XY' : '') + zc(p), sxy: 0, sz: 0 })), azs: gy ? P.azs : P.azs.concat({ id: -1, from: a.name, to: b.name, az, s: 0.1, on: true }) }, all = { ...P, points: P.points.map(p => ({ ...p, ctl: (K.includes(p) ? 'XY' : '') + zc(p), sz: 0 })) };
+  // BM yang hanya dibidik sudutnya dari a tidak bisa dihitung posisinya: menahannya sama dengan memberi azimut
+  const sb = red.filter(g => g.from === b.name || g.to === b.name), arah = sb.length > 0 && sb.every(g => g.from === a.name && g.sd == null && g.hd == null);
+  const one = { ...P, points: P.points.map(p => ({ ...p, ctl: (p === a || (arah && p === b) ? 'XY' : '') + zc(p), sxy: 0, sz: 0 })), azs: gy || arah ? P.azs : P.azs.concat({ id: -1, from: a.name, to: b.name, az, s: 0.1, on: true }) }, all = { ...P, points: P.points.map(p => ({ ...p, ctl: (K.includes(p) ? 'XY' : '') + zc(p), sz: 0 })) };
   const R1 = C.adjust(one, { red }); if (!R1.ok) return null; const R2 = C.adjust(all, { red }); if (!R2.ok) return null;
   const q = R2.dof - R1.dof; if (q < 1) return null; const T = Math.max(0, R2.vtpv - R1.vtpv), s2 = R1.dof > 0 ? Math.max(1, R1.s0 ** 2) : 1, lim = N.chi2inv(0.99, q) / q, F = T / q / s2, sum = (k) => R1.obs.reduce((s, x) => s + (k.includes(x.t) ? x.r || 0 : 0), 0);
-  const list = K.filter(p => p !== a).map(p => { const c = R1.pts[p.name]; if (!c) return null; const de = c.e - p.e, dn = c.n - p.n, az1 = Math.atan2(p.e - a.e, p.n - a.n); return { name: p.name, e: c.e, n: c.n, de, dn, d: Math.hypot(de, dn), along: de * Math.sin(az1) + dn * Math.cos(az1), sx: +p.sxy || 0 }; }).filter(Boolean);
-  const ok1 = !(R1.chi && !R1.chi.pass && R1.s0 > 1), angChk = sum(['dir']) > 0.5, dstChk = sum(['sd', 'hd']) > 0.5, d = Math.max(...list.map(x => x.d)), tol = Math.max(P.set.tol.dist / 1000, base / P.set.tol.lin / 2), far = Math.max(...Object.values(R1.pts).map(p => Math.hypot(p.e - a.e, p.n - a.n)));
-  return { a: a.name, b: b.name, n: K.length, base, gyro: gy, s01: R1.s0, dof1: R1.dof, s02: R2.s0, dof2: R2.dof, q, F, lim, ok1, chk: angChk && dstChk, angChk, dstChk, fit: F <= lim, tol, small: d <= tol, far, sdir: Math.hypot(+a.sxy || 0, +b.sxy || 0) / 1000 / base, w: K.some(p => +p.sxy > 0), d, big: d > Math.max(0.1, 10 * tol), list };
+  const list = K.filter(p => p !== a && !(arah && p === b)).map(p => { const c = R1.pts[p.name]; if (!c || c.noXY || R1.B.net.pts[p.name]?.noXY) return null; const de = c.e - p.e, dn = c.n - p.n, az1 = Math.atan2(p.e - a.e, p.n - a.n); return { name: p.name, e: c.e, n: c.n, de, dn, d: Math.hypot(de, dn), along: de * Math.sin(az1) + dn * Math.cos(az1), sx: +p.sxy || 0 }; }).filter(Boolean);
+  if (!list.length) return null; const ok1 = !(R1.chi && !R1.chi.pass && R1.s0 > 1), angChk = sum(['dir']) > 0.5, dstChk = sum(['sd', 'hd']) > 0.5, d = Math.max(...list.map(x => x.d)), tol = Math.max(P.set.tol.dist / 1000, base / P.set.tol.lin / 2), far = Math.max(...Object.values(R1.pts).map(p => Math.hypot(p.e - a.e, p.n - a.n)));
+  return { a: a.name, b: b.name, n: K.length, base, gyro: gy, s01: R1.s0, dof1: R1.dof, s02: R2.s0, dof2: R2.dof, q, F, lim, ok1, chk: angChk && dstChk, angChk, dstChk, fit: F <= lim, tol, small: d <= tol, adm: !!o.tol && d <= o.tol, far, sdir: Math.hypot(+a.sxy || 0, +b.sxy || 0) / 1000 / base, w: K.some(p => +p.sxy > 0), d, big: d > Math.max(0.1, 10 * tol), list };
 }
 // kesimpulan dalam kalimat: lv ok | warn | bad | info. hold: 'az' = BM kedua hanya azimut; use: 'trav' = Bowditch (BM selalu tetap) | 'ls'
 export function bmSay(k, { hold = '', use = 'ls', sus = '', near = false } = {}) {
@@ -25,11 +28,12 @@ export function bmSay(k, { hold = '', use = 'ls', sus = '', near = false } = {})
   else if (k.fit && k.w) add('ok', use === 'trav' ? 'Selisih BM masih dalam ketelitian yang diisi (σ). Bowditch tetap menahan koordinat BM; pakai Least square supaya σ itu dipakai.' : 'Selisih BM masih dalam ketelitian yang diisi (σ), dan dibagi menurut bobotnya.');
   else if (k.fit) add('ok', 'BM cocok dengan ukurannya, jadi aman ditahan tetap.');
   else if (k.small) add('ok', 'BM berbeda {d} mm, masih di bawah batas {t} mm, jadi boleh ditahan.', { d, t: (k.tol * 1000).toFixed(1) });
+  else if (hold !== 'az' && k.adm) add('warn', 'Selisih {d} mm masih masuk syarat poligon, tetapi lebih besar dari ketelitian alat. BM boleh ditahan; untuk hasil lebih teliti, isi σ BM di Titik ikat lalu pilih Least square.', { d });
+  else if (hold !== 'az' && !k.chk) add('warn', 'BM dan ukuran berbeda {d} mm. Ukurannya sendiri belum terperiksa di tahap 1, jadi ini bisa dari BM, bisa juga dari sudut atau jarak yang salah. Periksa ukuran, nama BM, dan koordinat BM.', { d });
   else if (k.big) add(hold === 'az' ? 'warn' : 'bad', 'BM berbeda {d} mm, terlalu besar untuk selisih GNSS biasa. Periksa nama BM yang dibidik, koordinatnya, dan sistem koordinatnya.', { d });
   else if (hold === 'az') add('info', 'BM berbeda {d} mm. Titik poligon tidak ikut tertarik, karena {b} hanya dipakai untuk azimut.', { d, b: k.b });
-  else if (!k.chk) add('warn', 'BM dan ukuran berbeda {d} mm. Ukurannya sendiri belum terperiksa di tahap 1, jadi ini bisa dari BM, bisa juga dari sudut atau jarak yang salah. Periksa ukurannya dulu.', { d });
   else add('warn', k.w ? 'BM berbeda {d} mm, lebih besar dari ketelitian yang diisi (σ). σ terlalu kecil, atau koordinat BM salah.' : 'BM berbeda {d} mm padahal ukurannya baik, jadi jangan ditahan keduanya. Pakai satu BM untuk azimut saja, atau isi σ XY dari laporan GNSS di Titik ikat lalu pilih Least square.', { d });
-  if (k.ok1 && !k.fit && !k.small) { if (k.n === 2) add('info', 'Dengan 2 BM tidak bisa diketahui BM mana yang salah. Perlu BM ketiga.'); else if (sus) add('info', 'Yang paling dicurigai: {b}.', { b: sus }); }
+  if (k.ok1 && !k.fit && !k.small) { if (k.n === 2) add('info', 'Dengan 2 BM tidak bisa diketahui BM mana yang salah. Perlu BM ketiga.'); else if (sus && k.chk) add('info', 'Yang paling dicurigai: {b}.', { b: sus }); }
   if (k.n === 2 && !k.gyro && k.ok1) { const v = { a: k.b, b: k.a, y: Math.round(k.far / k.base * 10) };
     if (k.sdir > 0 && use === 'ls') add('info', 'Dengan σ itu dan jarak {a} – {b} {c} m, arah awalnya teliti ±{x}″, atau ±{y} mm di titik terjauh. Ini ikut dihitung di ketelitian titik.', { ...v, c: k.base.toFixed(1), x: Math.round(k.sdir * N.RHO), y: Math.round(k.sdir * k.far * 1000) });
     else if (!near) add('info', 'Arah {a} – {b} tidak bisa diperiksa dengan 2 BM: bila salah 10 mm menyamping, titik terjauh ikut bergeser {y} mm.', v); }

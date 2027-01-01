@@ -192,8 +192,8 @@ const bmNote = (q, p) => { const g = C.ptOf(P, q), d = Math.hypot(p.e - g.e, p.n
 // pemeriksaan BM dua tahap: ukuran saja, lalu semua BM
 function bmHTML(k, row) {
   const c = { ok: ['c-ok', '✓'], warn: ['c-warn', '!'], bad: ['c-bad', '✗'], info: ['', '○'] };
-  return `<h3>${esc(tr('Pemeriksaan BM'))}</h3><div class="sl-list" id="bmk">` + row(!k.ok1 ? false : k.chk ? true : null, tr('Tahap 1: ukuran saja'), (k.dof1 ? `σ0 ${nf(k.s01, 2)}` : tr('tidak ada ukuran lebih')) + (k.ok1 && !k.chk ? ' · ' + tr(!k.angChk ? 'sudut belum terperiksa tanpa BM akhir' : 'jarak belum terperiksa tanpa BM akhir') : ''))
-    + row(!k.ok1 ? null : k.fit, tr('Tahap 2: semua BM'), k.list.map(x => `${x.name} ${nf(x.d * 1000, 1)} mm`).join(' · ') + ` · ${tr('nilai uji')} ${nf(k.F, 2)} · ${tr('batasnya')} ${nf(k.lim, 2)}`)
+  return `<h3>${esc(tr('Pemeriksaan BM'))}</h3><div class="sl-list" id="bmk">` + row(!k.ok1 ? false : k.chk ? true : null, tr('Tahap 1: ukuran saja'), '· ' + (k.dof1 ? `σ0 ${nf(k.s01, 2)}` : tr('tidak ada ukuran lebih')) + (k.ok1 && !k.chk ? ' · ' + tr(!k.angChk ? 'sudut belum terperiksa tanpa BM akhir' : 'jarak belum terperiksa tanpa BM akhir') : ''))
+    + row(!k.ok1 ? null : k.fit, tr('Tahap 2: semua BM'), '· ' + k.list.map(x => `${x.name} ${nf(x.d * 1000, 1)} mm`).join(' · ') + ` · ${tr('nilai uji')} ${nf(k.F, 2)} · ${tr('batasnya')} ${nf(k.lim, 2)}`)
     + k.say.map(x => `<div class="sv-item"><span class="tx ${c[x.lv][0]}">${c[x.lv][1]} ${esc(tr(x.t, x.v))}</span></div>`).join('') + '</div>';
 }
 function resultHTML(k) {
