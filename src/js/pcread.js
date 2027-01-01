@@ -12,11 +12,13 @@ export async function readCloud(src, add, o = {}) {
   const tick = o.tick || (async () => {}), ext = (/\.([a-z0-9]+)$/i.exec(src.name || '') || [])[1]?.toLowerCase() || '', hd = await src.read(0, Math.min(src.size, 400)), sig = td.decode(hd.subarray(0, 8));
   let n = 0; const scanners = [], A = (x, y, z) => { n++; add(x, y, z); };
   let r = {}, format = ext.toUpperCase();
-  if (sig.startsWith('LASF')) { format = (hd[104] & 0x80) ? 'LAZ' : 'LAS'; r = await readLas(src, hd, A, tick); }
-  else if (sig.startsWith('ASTM-E57')) { format = 'E57'; r = await readE57(src, hd, A, tick, scanners); }
-  else if (/^ply\s/.test(sig)) { format = 'PLY'; await readPly(src, A, tick); }
-  else if (['las', 'laz', 'e57', 'ply'].includes(ext)) throw err('Isi berkas bukan {f} yang benar', { v: { f: ext.toUpperCase() } });
-  else { const ptx = ext === 'ptx'; format = ptx ? 'PTX' : ext.toUpperCase() || 'TXT'; await readText(src, A, tick, ptx ? scanners : null); }
+  try {
+    if (sig.startsWith('LASF')) { format = (hd[104] & 0x80) ? 'LAZ' : 'LAS'; r = await readLas(src, hd, A, tick); }
+    else if (sig.startsWith('ASTM-E57')) { format = 'E57'; r = await readE57(src, hd, A, tick, scanners); }
+    else if (/^ply\s/.test(sig)) { format = 'PLY'; r = await readPly(src, A, tick); }
+    else if (['las', 'laz', 'e57', 'ply'].includes(ext)) throw err('Isi berkas bukan {f} yang benar', { v: { f: ext.toUpperCase() } });
+    else { const ptx = ext === 'ptx'; format = ptx ? 'PTX' : ext.toUpperCase() || 'TXT'; await readText(src, A, tick, ptx ? scanners : null); }
+  } catch (e) { if (e instanceof Error && !(e instanceof RangeError)) throw e; throw err('Berkas {f} rusak atau terpotong', { v: { f: format } }); }   // pembaca biner / WASM keluar batas
   if (!n) throw err('Tidak ada titik yang bisa dibaca dari berkas ini');
   return { count: n, scanners, format, ...r };
 }
@@ -28,16 +30,16 @@ async function readLas(src, hd, add, tick) {
   const put = (w, p) => { const c = fmt >= 6 ? w.getUint8(p + cb) : w.getUint8(p + cb) & 31; if (c === 7 || c === 18) { noise++; return; } add(w.getInt32(p, true) * sc[0] + of[0], w.getInt32(p + 4, true) * sc[1] + of[1], w.getInt32(p + 8, true) * sc[2] + of[2]); };
   if (rl < 20 || !cnt) throw err('Berkas LAS rusak atau kosong');
   if (!(hd[104] & 0x80)) {
-    const per = Math.floor(8 * MB / rl); cnt = Math.min(cnt, Math.floor((src.size - off) / rl));
+    const per = Math.floor(8 * MB / rl); const all = cnt; cnt = Math.min(cnt, Math.floor((src.size - off) / rl));
     for (let i = 0; i < cnt; i += per) { const k = Math.min(per, cnt - i), b = await src.read(off + i * rl, k * rl), w = dv(b); for (let j = 0; j < k; j++) put(w, j * rl); await tick((i + k) / cnt); }
-    return { noise };
+    return { noise, missing: all - cnt };
   }
   if (!lazLoader) throw err('Pembaca LAZ belum tersedia'); if (src.size > 1500 * MB) throw err('Berkas LAZ lebih besar dari 1,5 GB. Simpan dulu sebagai LAS atau E57, atau bagi menjadi beberapa berkas.');
   const M = await lazLoader(), ptr = M._malloc(src.size), rec = M._malloc(rl), z = new M.LASZip();
   try {
     for (let p = 0; p < src.size; p += 16 * MB) { M.HEAPU8.set(await src.read(p, Math.min(16 * MB, src.size - p)), ptr + p); await tick(0.3 * p / src.size); }
     z.open(ptr, src.size); for (let i = 0; i < cnt; i++) { z.getPoint(rec); put(new DataView(M.HEAPU8.buffer, rec, rl), 0); if (i % 200000 === 0) await tick(0.3 + 0.7 * i / cnt); }
-  } finally { z.delete(); M._free(ptr); M._free(rec); }
+  } finally { try { z.delete(); M._free(ptr); M._free(rec); } catch { } }
   return { noise };
 }
 
@@ -48,9 +50,10 @@ async function readPly(src, add, tick) {
   const L = h.slice(0, m.index).split(/\r?\n/), els = []; let fm = 'ascii'; for (const l of L) { const t = l.trim().split(/\s+/); if (t[0] === 'format') fm = t[1]; else if (t[0] === 'element') els.push({ name: t[1], n: +t[2], p: [] }); else if (t[0] === 'property') els[els.length - 1].p.push(t[1] === 'list' ? { list: 1 } : { t: t[1], name: t[2] }); }
   const V = els[0], start = new TextEncoder().encode(h.slice(0, m.index + m[0].length)).length; if (!V || V.name !== 'vertex' || V.p.some(p => p.list)) throw err('Susunan berkas PLY ini belum didukung');
   const ix = ['x', 'y', 'z'].map(k => V.p.findIndex(p => p.name === k)); if (ix.some(i => i < 0)) throw err('Berkas PLY tidak punya kolom x, y, z');
-  if (fm === 'ascii') { let n = 0; await lines(src, start, (l) => { if (n >= V.n) return; const t = l.trim().split(/\s+/); n++; add(+t[ix[0]], +t[ix[1]], +t[ix[2]]); }, tick); return; }
+  if (fm === 'ascii') { let n = 0; await lines(src, start, (l) => { if (n >= V.n) return; const t = l.trim().split(/\s+/); n++; add(+t[ix[0]], +t[ix[1]], +t[ix[2]]); }, tick); return { missing: V.n - n }; }
   const le = fm.includes('little'), of = []; let rl = 0; for (const p of V.p) { of.push(rl); rl += PT[p.t] || 4; } const g = (w, p, t) => PT[t] === 8 ? w.getFloat64(p, le) : /float/.test(t) ? w.getFloat32(p, le) : w.getInt32(p, le), per = Math.floor(8 * MB / rl);
-  for (let i = 0; i < V.n; i += per) { const k = Math.min(per, V.n - i), b = await src.read(start + i * rl, k * rl), w = dv(b), q = Math.floor(b.length / rl); for (let j = 0; j < q; j++) add(...ix.map(c => g(w, j * rl + of[c], V.p[c].t))); await tick((i + k) / V.n); if (q < k) break; }
+  for (let i = 0; i < V.n; i += per) { const k = Math.min(per, V.n - i), b = await src.read(start + i * rl, k * rl), w = dv(b), q = Math.floor(b.length / rl); for (let j = 0; j < q; j++) add(...ix.map(c => g(w, j * rl + of[c], V.p[c].t))); await tick((i + k) / V.n); if (q < k) return { missing: V.n - i - q }; }
+  return {};
 }
 
 // ---------- teks ----------
@@ -85,7 +88,7 @@ function xmlTree(s) { const root = { tag: '', kids: [], at: {}, text: '' }, st =
 const kid = (e, ...p) => p.reduce((q, k) => q && q.kids.find(c => c.tag === k), e), val = (e, d = 0) => (e ? (e.text.trim() === '' ? d : +e.text) : d);
 async function readE57(src, hd, add, tick, scanners) {
   const u = (b, p) => Number(dv(b).getBigUint64(p, true)), xo = u(hd, 24), xl = u(hd, 32), ps = u(hd, 40) || 1024, get = pager(src, ps), root = xmlTree(td.decode(await get(xo, xl))), D3 = kid(root, 'e57Root', 'data3D');
-  if (!D3 || !D3.kids.length) throw err('Berkas E57 tidak berisi awan titik'); const tot = D3.kids.reduce((s, k) => s + (+kid(k, 'points')?.at.recordCount || 0), 0) || 1; let done = 0;
+  if (xo + xl > src.size) throw err('Berkas {f} rusak atau terpotong', { v: { f: 'E57' } }); if (!D3 || !D3.kids.length) throw err('Berkas E57 tidak berisi awan titik'); const tot = D3.kids.reduce((s, k) => s + (+kid(k, 'points')?.at.recordCount || 0), 0) || 1; let done = 0;
   for (const sc of D3.kids) {
     const P = kid(sc, 'points'); if (!P) continue; const n = +P.at.recordCount || 0, q = kid(sc, 'pose', 'rotation'), tr = kid(sc, 'pose', 'translation'), t = ['x', 'y', 'z'].map(k => val(kid(tr, k))), [w, x, y, z] = q ? [val(kid(q, 'w'), 1), ...['x', 'y', 'z'].map(k => val(kid(q, k)))] : [1, 0, 0, 0];
     if (sc.kids.some(k => k.tag === 'pose')) scanners.push(t); const R = [[1 - 2 * (y * y + z * z), 2 * (x * y - z * w), 2 * (x * z + y * w)], [2 * (x * y + z * w), 1 - 2 * (x * x + z * z), 2 * (y * z - x * w)], [2 * (x * z - y * w), 2 * (y * z + x * w), 1 - 2 * (x * x + y * y)]];

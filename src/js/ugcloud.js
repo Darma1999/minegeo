@@ -54,7 +54,7 @@ export async function suggestReach(C, o = {}) {
   const T = new Thin(0.25); for (let i = 0; i < C.n; i++) T.add(C.xyz[3 * i], C.xyz[3 * i + 1], C.xyz[3 * i + 2]); const D = T.done(); D.origin = T.o.map((v, k) => v + C.origin[k]);
   const b = ext(D.xyz, D.n), V = (b[3] - b[0] + 4) * (b[4] - b[1] + 4) * (b[5] - b[2] + 4), h = Math.max(0.5, spacing(D.xyz, D.n) * 1.6, Math.cbrt(V / 12e6)), big = Math.max(b[3] - b[0], b[4] - b[1], b[5] - b[2]); let best = null; const all = [];
   for (const r of [5, 7, 10, 14, 20, 28, 40, 56, 80]) { if (r > 10 && r > big * 1.5) break; let q; try { q = await solidFromCloud(D, { h, reach: r, seeds: o.seeds, probe: true }); } catch { continue; } all.push({ reach: r, ...q }); if (!best || q.score < best.score - 0.01) best = all[all.length - 1]; if (o.tick) await o.tick(null); }
-  if (!best) return { reach: 10, all }; const top = all.filter(a => a.score <= best.score + 0.01 && a.reach <= best.reach * 2).pop();   // sedikit longgar selama hasilnya sama baik
+  if (!best) return { reach: 10, all }; const top = all.filter(a => a.score <= best.score + 0.01 && a.reach <= best.reach * 1.45).pop();   // sedikit longgar selama hasilnya sama baik
   return { ...top, all };
 }
 

@@ -69,7 +69,7 @@ export function tunnelAlong(path, prof, o = {}) {
   let cur = ring2.map(p => add(add(L[0], r0, p[0]), u0, p[1] - axis)); rings.push(cur);
   for (let i = 1; i < L.length; i++) {
     const last = i === L.length - 1, a = H[i - 1], b = last ? a : H[i], m = add(a, b); let nn = len(m) < 1e-6 ? a : unit(m);
-    const c = dot(a, nn); if (c < 0.35) throw new Error('Belokan centerline di titik ' + (i + 1) + ' terlalu tajam (lebih dari 139°)');
+    const c = dot(a, nn); if (c < 0.35) throw Object.assign(new Error('Belokan centerline di titik {n} terlalu tajam (lebih dari 139°)'), { v: { n: i + 1 } });
     const t = wmax * Math.sqrt(1 - c * c) / c; if (t > Math.min(dist(L[i - 1], L[i]), last ? Infinity : dist(L[i], L[i + 1]))) sharp++;
     cur = cut(cur, D[i - 1], L[i], nn); rings.push(cur);
   }
@@ -270,4 +270,35 @@ function stitch(A, B, ca, cb) {
   }
   const T = []; let i = n, j = m; while (i || j) { const k = best.dir[i * best.W + j], ai = (best.i0 + i) % n, bj = (best.j0 + j) % m; if (k === 1) { T.push([[0, (best.i0 + i - 1) % n], [0, ai], [1, bj]]); i--; } else { T.push([[0, ai], [1, bj], [1, (best.j0 + j - 1) % m]]); j--; } }
   return T;
+}
+
+// ---------- bantuan laporan ----------
+// contoh titik di permukaan solid (rapat ± step), untuk mencari garis tengah solid yang segitiganya besar
+export function surfacePoints(S, step = 1, cap = 40000) {
+  const out = []; let A = 0; const T = S.tris, P = S.pts; for (let i = 0; i < T.length; i += 3) A += len(cross(sub(P[T[i + 1]], P[T[i]]), sub(P[T[i + 2]], P[T[i]]))) / 2; const d = Math.max(step * step, A / cap); let acc = 0;
+  for (let i = 0; i < T.length; i += 3) {
+    const a = P[T[i]], u = sub(P[T[i + 1]], a), v = sub(P[T[i + 2]], a), ar = len(cross(u, v)) / 2; acc += ar / d; const n = Math.floor(acc); acc -= n;
+    for (let k = 1; k <= n; k++) { let x = (k * 0.7548776662 + i * 0.137) % 1, y = (k * 0.5698402910 + i * 0.311) % 1; if (x + y > 1) { x = 1 - x; y = 1 - y; } out.push(add(add(a, u, x), v, y)); }
+  }
+  return out;
+}
+export function pathOfSolid(S) { return autoPath(surfacePoints(S, 0.7)); }
+// setengah lebar balok ruas yang cukup untuk memuat bukaan di sekitar centerline (percabangan jauh tidak ikut melebarkan)
+export function reachOf(path, ...solids) {
+  const F = pathFrame(cleanPath(path)), D = []; for (const S of solids) for (const p of surfacePoints(S, 1, 4000)) { const q = locate(F, p); if (q.s > -1 && q.s < F.total + 1) D.push(q.d); } D.sort((a, b) => a - b);
+  return D.length ? Math.max(1, Math.min(D[D.length - 1] * 1.08, D[Math.floor(D.length * 0.9)] * 1.5)) : 5;
+}
+// irisan solid dengan bidang stasiun → potongan garis [[x1, y1, x2, y2], …] (x = kanan, y = atas, terhadap centerline), hanya yang sejauh ≤ w
+export function slicePlane(S, q, w = Infinity) {
+  const P = S.pts, T = S.tris, D = new Float64Array(P.length), out = []; for (let i = 0; i < P.length; i++) { const d = dot(sub(P[i], q.p), q.t); D[i] = d === 0 ? 1e-12 : d; }
+  for (let i = 0; i < T.length; i += 3) { const s = []; for (let k = 0; k < 3; k++) { const a = T[i + k], b = T[i + (k + 1) % 3]; if (D[a] * D[b] >= 0) continue; const v = sub(add(P[a], sub(P[b], P[a]), D[a] / (D[a] - D[b])), q.p); s.push(dot(v, q.r), dot(v, q.u)); } if (s.length === 4 && Math.max(Math.abs(s[0]), Math.abs(s[1]), Math.abs(s[2]), Math.abs(s[3])) <= w * 1.5) out.push(s); }
+  return out;
+}
+// meter maju dari tabel per ruas (design = periode lama, actual = periode baru, over = baru − lama). Ruas di tengah kemajuan dihitung penuh;
+// ruas di kedua ujungnya hanya terisi sebagian, jadi panjangnya = volumenya ÷ luas ruas di sebelahnya. Selisih tipis di dinding lama
+// (beda pengukuran) tidak dihitung kecuali bersebelahan dengan ruas yang memang baru.
+export function advanceMeters(rows) {
+  const n = rows.length, len = rows.map(r => r.to - r.from), f = rows.map(r => r.actual > 1e-6 ? Math.min(1, r.over / r.actual) : 0), on = f.map((v, i) => v >= 0.5 || (v >= 0.05 && (f[i - 1] >= 0.5 || f[i + 1] >= 0.5))), ar = (i) => (i >= 0 && i < n && len[i] > 1e-9 ? rows[i].actual / len[i] : 0); let m = 0;
+  const out = rows.map((r, i) => { let a = 0; if (on[i]) { const edge = !on[i - 1] || !on[i + 1]; if (!edge) a = f[i] * len[i]; else { const A = Math.max(on[i - 1] ? ar(i - 1) : 0, on[i + 1] ? ar(i + 1) : 0) || Math.max(ar(i - 1), ar(i), ar(i + 1)); a = Math.min(len[i], r.over / A); } } m += a; return a; });
+  return { meters: m, rows: out };
 }

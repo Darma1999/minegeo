@@ -164,7 +164,7 @@ export async function splitByDTM(A, dtm) {
 }
 
 // ================= BUKAAN TAMBANG BAWAH TANAH =================
-const ready = (s, nm) => { const p = prepareMesh(s.pts, s.tris); if (!p.closed) throw new Error(`Solid ${nm || ''} belum tertutup rapat (${p.badEdges} sisi bermasalah) — jalankan Perbaiki solid dulu`.replace('  ', ' ')); return p; };
+const ready = (s, nm) => { const p = prepareMesh(s.pts, s.tris); if (!p.closed) throw Object.assign(new Error('Solid {nama} belum tertutup rapat ({n} sisi bermasalah). Jalankan Perbaiki solid dulu.'), { v: { nama: nm || '', n: p.badEdges } }); return p; };
 const pack = (man, org) => { const r = fromManifold(man, org); return { ...r, stats: solidStats(r.pts, r.tris) }; };
 // gabungkan banyak bukaan (persimpangan): bagian yang tumpang tindih dihitung sekali
 export async function uniteSolids(list) {
@@ -172,10 +172,23 @@ export async function uniteSolids(list) {
   const m = await manifold(), P = list.map(s => ready(s, s.name ? `"${s.name}"` : '')), org = originOf(...P), M = []; let U = null;
   try { for (const p of P) M.push(toManifold(m, p, org)); const sum = M.reduce((s, x) => s + Math.abs(x.volume()), 0); U = m.Manifold.union(M); const r = pack(U, org); return { ...r, sum, overlap: sum - r.stats.volume, parts: list.length }; } finally { M.forEach(x => x.delete()); if (U) U.delete(); }
 }
+// Kulit yang bersinggungan di satu titik menghasilkan dua sudut di koordinat yang sama. Bila disatukan lagi (saat boolean atau setelah disimpan ke
+// Surpac) kulitnya jadi bercabang, jadi sudut kembar ditarik sedikit (d meter) ke arah isi solidnya masing-masing.
+function unpinch(S, d = 0.002) {
+  const P = S.pts, T = S.tris, cell = 0.0015, H = new Map(), N = new Map(), twin = new Set(), at = (p, x, y, z) => `${Math.floor(p[0] / cell) + x},${Math.floor(p[1] / cell) + y},${Math.floor(p[2] / cell) + z}`;
+  P.forEach((p, i) => { for (let x = -1; x <= 1; x++) for (let y = -1; y <= 1; y++) for (let z = -1; z <= 1; z++) for (const j of H.get(at(p, x, y, z)) || []) if (Math.hypot(p[0] - P[j][0], p[1] - P[j][1], p[2] - P[j][2]) < cell) { twin.add(i); twin.add(j); } const k = at(p, 0, 0, 0); if (H.has(k)) H.get(k).push(i); else H.set(k, [i]); });
+  if (!twin.size) return S;
+  for (let i = 0; i < T.length; i += 3) { if (!twin.has(T[i]) && !twin.has(T[i + 1]) && !twin.has(T[i + 2])) continue; const [a, b, c] = [P[T[i]], P[T[i + 1]], P[T[i + 2]]], u = b.map((v, k) => v - a[k]), v = c.map((q, k) => q - a[k]), n = [u[1] * v[2] - u[2] * v[1], u[2] * v[0] - u[0] * v[2], u[0] * v[1] - u[1] * v[0]], l = Math.hypot(...n) || 1; for (let k = 0; k < 3; k++) if (twin.has(T[i + k])) { const q = N.get(T[i + k]) || [0, 0, 0]; for (let m = 0; m < 3; m++) q[m] += n[m] / l; N.set(T[i + k], q); } }
+  const pts = P.slice(); for (const i of twin) { const n = N.get(i) || [0, 0, 1], l = Math.hypot(...n) || 1; pts[i] = P[i].map((v, k) => v - d * n[k] / l); } 
+  // pastikan tidak ada dua sudut yang sama setelah dibulatkan ke milimeter
+  const used = new Set(), key = (p) => p.map(v => Math.round(v * 1000)).join(); pts.forEach((p, i) => { if (!twin.has(i)) used.add(key(p)); });
+  for (const i of twin) { let p = pts[i]; for (let t = 0; used.has(key(p)) && t < 60; t++) { p = pts[i].slice(); p[t % 3] += (t % 6 < 3 ? 1 : -1) * 0.002 * (1 + Math.floor(t / 6)); } pts[i] = p; used.add(key(p)); }
+  return { ...S, pts };
+}
 // kurangi jumlah segitiga tanpa menggeser permukaan lebih dari tol meter
 export async function simplifySolid(S, tol = 0.01) {
   const m = await manifold(); let p = S, org = originOf(S), a, b = null; try { a = toManifold(m, p, org); } catch { p = ready(S); a = toManifold(m, p, org); }
-  try { b = a.simplify(tol); const r = pack(b, org); return r.tris.length && r.stats.watertight ? r : { pts: p.pts, tris: p.tris, stats: solidStats(p.pts, p.tris) }; } finally { a.delete(); if (b) b.delete(); }
+  try { b = a.simplify(tol); const q = unpinch(fromManifold(b, org)), r = { ...q, stats: solidStats(q.pts, q.tris) }; return r.tris.length && r.stats.watertight ? r : { pts: p.pts, tris: p.tris, stats: solidStats(p.pts, p.tris) }; } finally { a.delete(); if (b) b.delete(); }
 }
 // Bandingkan solid desain (D) dan aktual (A): overbreak = A − D, underbreak = D − A; bila `st` (bidang stasiun dari ug.stations) diberikan,
 // volumenya juga dibagi per ruas. Ruas = balok selebar 2w di antara dua bidang stasiun

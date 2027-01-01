@@ -2969,6 +2969,7 @@ sec('69. ODM: GCP koordinat perkiraan, perkiraan dari penanda, lokasi pemotretan
 
 await (await import('./survey-tests.mjs')).default({ sec, check, checkTrue });
 await (await import('./citra-tests.mjs')).default({ sec, check, checkTrue });
+await (await import('./ug-tests.mjs')).default({ sec, check, checkTrue });
 
 const pass = R.filter(r => r.ok).length;
 const fmtN = (v) => typeof v === 'number' ? (Math.abs(v) >= 1e6 ? v.toFixed(3) : +v.toPrecision(12)).toString() : String(v);

@@ -21,7 +21,7 @@ const loadOpts = () => { try { return JSON.parse(localStorage.getItem('mg-solid-
 const saveOpts = (o) => { try { localStorage.setItem('mg-solid-opts', JSON.stringify(o)); } catch { } };
 const SOLID_COLORS = ['#f59e0b', '#22c55e', '#a855f7', '#06b6d4', '#ef4444', '#3b82f6', '#eab308'];
 
-function addSolid(name, so, color, extra = {}) {
+export function addSolid(name, so, color, extra = {}) {
   const st = SO.solidStats(so.pts, so.tris);
   const tris = st.inverted ? SO.flipSolid(so.tris) : so.tris;
   const d = addDTM(name, so.pts, tris);
@@ -157,9 +157,9 @@ export async function analyzeSolid(id = null) {
 }
 
 // ================= HELPER =================
-const solids = () => S.project.dtms.filter(d => d.solid && d.tris && d.tris.length);
+export const solids = () => S.project.dtms.filter(d => d.solid && d.tris && d.tris.length);
 const meshes = () => S.project.dtms.filter(d => d.tris && d.tris.length);
-const nextColor = (k = 0) => SOLID_COLORS[(solids().length + k) % SOLID_COLORS.length];
+export const nextColor = (k = 0) => SOLID_COLORS[(solids().length + k) % SOLID_COLORS.length];
 const f2 = (x) => fmt(x, 2), f3 = (x) => fmt(x, 3);
 // ganti objek DTM (bukan mengubah isinya) supaya Ctrl+Z bisa mengembalikan
 function replaceDTM(d, patch) {
@@ -173,8 +173,8 @@ export function validHTML(s) {
   return `<span style="color:#f59e0b">⚠ belum tertutup: ${s.openEdges} sisi terbuka${s.nonManifold ? `, ${s.nonManifold} sisi bercabang` : ''}${s.flippedEdges ? `, ${s.flippedEdges} arah tidak konsisten` : ''} — volume hanya perkiraan. Gunakan <b>Perbaiki solid</b>.</span>`;
 }
 const statusText = (s) => s.closed || s.watertight ? 'tertutup' : `terbuka (${s.openEdges} sisi)`;
-const solidOpts = (list) => list.map(d => ({ value: String(d.id), label: `${d.name}${d.solid ? '' : ' (permukaan)'}` }));
-const pickedSolidIds = () => { const vis = solids().filter(d => d.visible); return (vis.length ? vis : solids()).map(d => String(d.id)); };
+export const solidOpts = (list) => list.map(d => ({ value: String(d.id), label: `${d.name}${d.solid ? '' : ' (permukaan)'}` }));
+export const pickedSolidIds = () => { const vis = solids().filter(d => d.visible); return (vis.length ? vis : solids()).map(d => String(d.id)); };
 const tick = () => new Promise(r => setTimeout(r, 30));
 
 // ================= SOLID DI ANTARA 2 PERMUKAAN (2 SITUASI) =================

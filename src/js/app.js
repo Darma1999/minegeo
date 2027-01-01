@@ -15,6 +15,8 @@ import * as AT from './attrtable.js';
 import * as SOL from './solidui.js';
 import * as TE from './triedit.js';
 import './manifoldload.js';
+import './lazload.js';
+import * as UGI from './ugui.js';
 import { t as tr, setLang, getLang, LANGS, startAutoTranslate, trDom, numLoc } from './i18n.js';
 import { cleanDuplicates } from './cleanupui.js';
 import * as DUI from './designui.js';
@@ -274,6 +276,8 @@ const MENUS = [
     { h: 'Buat solid' },
     { label: 'Solid di antara 2 permukaan / 2 situasi (atau DTM ke elevasi)…', cmd: 'solid-2dtm' },
     { label: 'Solid dari polygon — ekstrusi / loft antar polygon…', cmd: 'solid-new' },
+    { h: 'Underground (tambang bawah tanah)' },
+    { label: 'Terowongan dari centerline (kotak, tapal kuda, lingkaran, gambar sendiri)…', cmd: 'ug-drive' }, { label: 'Solid dari titik & garis total station…', cmd: 'ug-ts' }, { label: 'Solid dari penampang (drift, raise, stope)…', cmd: 'ug-sec' }, { label: 'Solid dari point cloud scanner (LAS, LAZ, E57, PLY, PTS, PTX, XYZ)…', cmd: 'ug-pc' }, { label: 'Gabung bukaan di persimpangan…', cmd: 'ug-join' }, { label: 'Desain vs aktual: overbreak & underbreak…', cmd: 'ug-ob' }, { label: 'Kemajuan per periode: meter maju, volume, tonase…', cmd: 'ug-adv' },
     { h: 'Edit segitiga' },
     { label: 'Tambah segitiga — klik 3 titik (tutup lubang manual)', cmd: 'tool-triadd' }, { label: 'Balik arah segitiga — klik', cmd: 'tool-triflip' }, { label: 'Hapus segitiga (klik / kotak)', cmd: 'tool-tridel' },
     { h: 'Periksa & perbaiki' },
@@ -457,6 +461,13 @@ async function run(cmd) {
     case 'solid-bool-sub': return SOL.booleanDialog('subtract');
     case 'solid-bool-uni': return SOL.booleanDialog('union');
     case 'solid-splitby': return SOL.splitSolidDialog();
+    case 'ug-drive': return UGI.driveDialog();
+    case 'ug-ts': return UGI.surveyDialog('pts');
+    case 'ug-sec': return UGI.surveyDialog('sec');
+    case 'ug-pc': return UGI.cloudDialog();
+    case 'ug-join': return UGI.joinDialog();
+    case 'ug-ob': return UGI.overbreakDialog();
+    case 'ug-adv': return UGI.advanceDialog();
     case 'solid-look-solid': return SOL.solidLook('solid');
     case 'solid-look-xray': return SOL.solidLook('xray');
     case 'clean-dup': return cleanDuplicates();
@@ -1691,6 +1702,13 @@ const CMDS = [
   [['SOLUNI', 'SOLUNION'], 'solid-bool-uni', 'Boolean: gabung solid A ∪ B (tumpang dihitung sekali)'],
   [['SOLCUT', 'SOLBELAH'], 'solid-splitby', 'Belah solid dengan permukaan DTM / elevasi (atas & bawah)'],
   [['SOLSPLIT'], 'solid-split', 'Pisah solid per bagian terpisah'],
+  [['UGDRIVE', 'DRIFT', 'TEROWONGAN'], 'ug-drive', 'Underground: terowongan dari centerline (kotak, tapal kuda, lingkaran, gambar sendiri)'],
+  [['UGTS', 'UGPTS'], 'ug-ts', 'Underground: solid dari titik & garis total station'],
+  [['UGSEC', 'UGPENAMPANG'], 'ug-sec', 'Underground: solid dari penampang (drift, raise, stope)'],
+  [['UGPC', 'UGSCAN', 'SCAN'], 'ug-pc', 'Underground: solid dari point cloud scanner (LAS, LAZ, E57, PLY, PTS, PTX, XYZ)'],
+  [['UGJOIN', 'UGGABUNG'], 'ug-join', 'Underground: gabung bukaan di persimpangan'],
+  [['UGOB', 'OVERBREAK'], 'ug-ob', 'Underground: desain vs aktual: overbreak & underbreak'],
+  [['UGADV', 'KEMAJUAN'], 'ug-adv', 'Underground: kemajuan per periode: meter maju, volume, tonase'],
   [['LANG', 'BAHASA', 'LANGUAGE'], 'lang', 'Bahasa tampilan / display language (Indonesia, English)'],
   [['OVERKILL', 'DUPDEL', 'HAPUSDUP'], 'clean-dup', 'Hapus objek duplikat / titik mandiri yang menumpuk di string'],
   [['LONGTRI', 'TRILONG'], 'dtm-longtri', 'Hapus segitiga panjang / tipis di tepi DTM'],
