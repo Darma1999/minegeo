@@ -48,10 +48,21 @@ export function findings(P, m, run = null) {
       add(off ? 'warn' : 'bad', k === 'v' ? 'V {a} → {b}: B (#{i}) {x} dan LB (#{j}) {y} bila dijumlah harus 360°, ternyata berbeda {d}' : 'Hz {a} → {b}: B (#{i}) {x} dan LB (#{j}) {y} harus berbeda 180°, ternyata meleset {d}', { a: g.from, b: g.to, i: no.get(b.id), j: no.get(l.id), x: show(b[k]), y: show(l[k]), d: show(Math.abs(d) / 3600) }, { ids: [b.id, l.id], fix: f, sure, h: !cand.length ? 'Cocokkan kedua baris ini dengan buku ukur.' : sure ? 'Kemungkinan besar salah ketik di #{i}: {x} seharusnya {y}. Cocokkan dengan buku ukur.' : 'Salah satu dari dua baris ini salah ketik. Cocokkan dengan buku ukur, lalu pilih.', hv: sure ? { i: no.get(cand[0][0].id), x: show(cand[0][0][k]), y: show(cand[0][1]) } : {}, k: nm, off });
     }
   }
+  // bacaan yang diulang dari alat yang sama (beberapa seri): lingkaran boleh digeser per seri, asal semua sasaran ikut bergeser sama
+  const rep = {}; for (const o of P.obs) if (o.role !== 'X' && o.to) { const k = o.set + '|' + C.faceOf(o); ((rep[k] || (rep[k] = {}))[o.to] || (rep[k][o.to] = [])).push(o); }
+  for (const k in rep) for (const q of ['hz', 'v']) {
+    const G = Object.entries(rep[k]).map(([to, L]) => [to, L.filter(o => o[q] != null)]).filter(([, L]) => L.length > 1), tol = Math.max(60, 2 * T.face); if (!G.length) continue;
+    G.forEach(([to, L], gi) => { const dev = (M, i) => deg180(M[i][q] - M[0][q]) * 3600, D = L.map((_, i) => { const d = dev(L, i), ot = G.filter((x, j) => j !== gi && x[1].length === L.length).map(x => dev(x[1], i)); return q === 'hz' && ot.some(x => Math.abs(d - x) <= tol) ? 0 : d; }), lo = D.indexOf(Math.min(...D)), hi = D.indexOf(Math.max(...D)); if (D[hi] - D[lo] <= tol) return;
+      const s = D.slice().sort((a, b) => a - b), md = s[s.length >> 1], far = L.length > 2 ? (Math.abs(D[hi] - md) > Math.abs(D[lo] - md) ? hi : lo) : -1, nm = q === 'v' ? 'V' : 'Hz'; add('bad', '{q} {a} → {b} dibaca {n} kali dan berbeda {d}', { q: nm, a: stn[L[0].set], b: to, n: L.length, d: show((D[hi] - D[lo]) / 3600) }, { ids: L.map(o => o.id), h: far < 0 ? 'Salah satu dari dua bacaan ini salah. Cocokkan dengan buku ukur, lalu ubah atau matikan barisnya.' : 'Yang menyimpang dari bacaan lain adalah #{i}: {x}. Cocokkan dengan buku ukur.', hv: far < 0 ? {} : { i: no.get(L[far].id), x: show(L[far][q]) }, k: 'ulang' }); });
+  }
   // jarak dan beda tinggi maju–balik
+  const which = (d, g) => {   // penutup jarak poligon menunjukkan arah mana yang benar
+    const o = { h: 'Periksa jarak miring yang ditulis, konstanta prisma, dan nama titiknya.' }, t = m.trav, i = t.ok && t.fe != null && t.okA !== false ? t.rows.findIndex(r => r.diff != null && ((r.from === g.from && r.to === g.to) || (r.from === g.to && r.to === g.from))) : -1; if (i < 0 || t.pp || t.raw.d.length < 3) return o; const r = t.rows[i], z = r.az * N.D2R, f = (e) => Math.hypot(t.fe + e * Math.sin(z), t.fn + e * Math.cos(z)), a = f(r.diff / 2), b = f(-r.diff / 2), lim = Math.max(0.015, t.per / 20000); if (Math.min(a, b) > lim || Math.max(a, b) < 3 * Math.min(a, b)) return o; const fw = a < b, x = fw ? r.from : r.to, y = fw ? r.to : r.from;
+    return { h: 'Penutup poligon cocok dengan ukuran {x} → {y}. Jadi yang salah kemungkinan besar ukuran {y} → {x}.', hv: { x, y } };
+  };
   const seen = new Set(); for (const g of m.red) {
     const key = [g.from, g.to].sort().join('|'); if (seen.has(key)) continue; seen.add(key); const d = all.dist(g.from, g.to), z = all.dz(g.from, g.to), ids = m.red.filter(q => [q.from, q.to].sort().join('|') === key).flatMap(q => q.ids); if (!d || d.diff == null || noZ.has(key)) continue;   // jarak datar ikut salah bila V salah tulis
-    const t = Math.max(3 * T.dist, 15) / 1000; if (Math.abs(d.diff) > t) add('bad', 'Jarak {a} – {b} maju dan balik berbeda {d} mm', { a: g.from, b: g.to, d: Math.round(Math.abs(d.diff) * 1000) }, { ids, h: 'Periksa jarak miring yang ditulis, konstanta prisma, dan nama titiknya.' });
+    const t = Math.max(3 * T.dist, 15) / 1000; if (Math.abs(d.diff) > t) add('bad', 'Jarak {a} – {b} maju dan balik berbeda {d} mm', { a: g.from, b: g.to, d: Math.round(Math.abs(d.diff) * 1000) }, { ids, ...which(d, g) });
     else if (z && z.diff != null && Math.abs(z.diff) > Math.max(0.02, 3 * T.h / 1000 * Math.sqrt(d.d / 1000))) add('warn', 'Beda tinggi {a} – {b} maju dan balik berbeda {d} mm', { a: g.from, b: g.to, d: Math.round(Math.abs(z.diff) * 1000) }, { ids, h: 'Periksa tinggi alat di kedua titik dan tinggi prisma. Koordinat E dan N tidak terpengaruh.' });
   }
   // nama yang hampir sama: beda huruf besar, spasi, atau tanda hubung
@@ -59,11 +70,39 @@ export function findings(P, m, run = null) {
   for (const S of Object.values(nm)) if (S.size > 1) { const L = [...S], n = (x) => P.obs.filter(o => o.to === x).length + P.setups.filter(s => s.stn === x).length, to = L.find(x => C.ptOf(P, x)?.ctl) || L.slice().sort((a, b) => n(b) - n(a))[0]; for (const x of L) if (x !== to) add('bad', 'Nama "{a}" dan "{b}" dianggap dua titik berbeda', { a: x, b: to }, { ids: P.obs.filter(o => o.to === x).map(o => o.id), fix: [{ t: 'Samakan jadi {b}', v: { b: to }, name: [x, to] }] }); }
   // tinggi alat / prisma yang kosong
   if (m.red.length && !split) { const H = P.setups.filter(s => !s.free && (s.hi == null || s.hi === '') && m.red.some(g => g.set === s.id && g.v != null)).map(s => stn[s.id]); if (H.length) add('warn', 'Tinggi alat kosong di {s}: elevasi dihitung dengan tinggi alat 0', { s: [...new Set(H)].join(', ') }, { h: 'Isi di Data mentah → Berdiri alat. Koordinat E dan N tidak terpengaruh.', go: 'set' }); }
+  const raw = out.some(f => f.lv === 'bad'); loopFind(P, m, add, { show, raw });
   return out.sort((a, b) => (a.lv === 'bad' ? 0 : 1) - (b.lv === 'bad' ? 0 : 1));
+}
+// temuan dari hubungan antar-ukuran: seri, pergi–pulang, penutup poligon, dan pasangan BM
+function loopFind(P, m, add, { show, raw }) {
+  const t = m.trav, red = m.red, mm = (v) => Math.round(Math.abs(v) * 1000), sec = (v) => show(Math.abs(v) / 3600);
+  const rows = (st, to, back = null) => red.filter(g => g.from === st && to.includes(g.to) && (back == null || !t.dirs || !t.dirs[g.set] || (t.dirs[g.set] === 'pl') === back)).flatMap(g => g.ids), leg = (a, b, back = null) => rows(a, [b], back).concat(rows(b, [a], back));
+  for (const d of m.sdif) if (!d.ok) add('bad', 'Sudut di {s} ({a} → {b}) diukur dua kali dan berbeda {d}', { s: d.st, a: d.from, b: d.to, d: sec(d.d) }, { ids: d.ids, h: 'Kedua ukuran ini dari berdiri alat yang berbeda: {x} dan {y}. Salah satunya salah bidik, salah baca, atau alatnya bergeser.', hv: { x: show(d.a), y: show(d.b) }, k: 'seri' });
+  if (!t.ok) return; const S = raw ? null : m.sus;
+  if (t.pp) {
+    // penutup poligon tidak bisa membedakan pergi atau pulang: keduanya memutar terhadap titik yang sama
+    for (const a of t.pp.ang) if (!a.ok) add('bad', 'Sudut di {s} ({a} → {b}) pergi dan pulang berbeda {d}', { s: a.st, a: a.from, b: a.to, d: sec(a.d) }, { ids: rows(a.st, [a.from, a.to]), h: 'Pergi {x}, pulang {y}. Periksa kedua berdiri alat ini dengan buku ukur, atau ukur ulang di titik ini saja.', hv: { x: show(a.go), y: show(a.back) }, k: 'pp' });
+    for (const l of t.pp.leg) { if (!l.ok) add('bad', 'Jarak {a} – {b} pergi dan pulang berbeda {d} mm', { a: l.a, b: l.b, d: mm(l.d) }, { ids: leg(l.a, l.b), h: 'Pergi {x} m, pulang {y} m.', hv: { x: l.go.toFixed(3), y: l.back.toFixed(3) }, k: 'pp' }); if (l.okZ === false) add('warn', 'Beda tinggi {a} – {b} pergi dan pulang berbeda {d} mm', { a: l.a, b: l.b, d: mm(l.dz) }, { ids: leg(l.a, l.b), h: 'Periksa tinggi alat di kedua titik dan tinggi prisma. Koordinat E dan N tidak terpengaruh.', k: 'pp' }); }
+  }
+  // dua BM yang tidak cocok: tawarkan BM kedua untuk azimut saja
+  const b = t.bm[0]; if (P.trav.ctl === 'kring' && P.trav.hold !== 'az' && b && b.ok === false) add('warn', 'Jarak {a} – {b} menurut TS dan menurut koordinat berbeda {d} mm, batasnya {t} mm', { a: b.a, b: b.b, d: mm(b.dd), t: mm(b.tol) }, { ids: leg(b.a, b.b), fix: [{ t: 'Pakai {b} untuk azimut saja', v: { b: t.opt.bs }, hold: 'az' }], h: 'Periksa dulu nama BM, koordinatnya, dan konstanta prisma. Bila semuanya benar, selisih ini dari koordinat GNSS: pakai BM kedua untuk azimut saja supaya poligon tidak ikut tertarik.', k: 'bm' });
+  if (!S || (t.pp && t.pp.ang.concat(t.pp.leg).some(x => !x.ok))) return; const one = (x) => (S.kind === 'sudut' ? x.st : `${x.a} – ${x.b}`), [p, q] = S.L, lv = P.trav.ctl !== 'auto' || P.set.final === 'trav' ? 'bad' : 'warn';
+  const ids = (x) => (S.kind === 'sudut' ? rows(x.st, [x.bs, x.fs], t.pp ? x.i > t.route.indexOf(t.pp.turn) : null) : leg(x.a, x.b)), mis = { kind: S.kind, k: 'tutup' };
+  if (S.kind === 'sudut') {
+    const v = { s: p?.st, t: q?.st, d: sec(S.v), x: p?.bs, y: p?.fs, a: mm(t.lin), b: p ? mm(p.lin) : 0 }, ujung = p && !S.none && ((p.i === 0 && p.bs === t.bs) || (p.i === t.route.length - 1 && p.fs === t.fs));
+    if (S.none) add(lv, 'Salah penutup sudut {d} tidak bisa dijelaskan oleh satu sudut yang salah', v, { h: 'Kemungkinan ada lebih dari satu kesalahan, atau koordinat BM yang dipakai salah. Periksa dulu nama dan koordinat BM.', ...mis });
+    else if (S.sure) add(lv, 'Kemungkinan besar sudut di {s} salah sekitar {d}', v, { ids: ids(p), h: ujung ? 'Periksa bidikan {s} ke {x} dan ke {y}, juga nama dan koordinat BM yang dibidik. Titik lain tidak perlu diukur ulang.' : 'Bila hanya sudut ini yang dibetulkan, salah penutup jarak menjadi {b} mm. Cocokkan bidikan {s} ke {x} dan ke {y} dengan buku ukur, atau ukur ulang di {s} saja.', hv: v, ...mis });
+    else add(lv, q ? 'Salah penutup sudut {d}: paling dicurigai sudut di {s}, lalu di {t}' : 'Salah penutup sudut {d}: paling dicurigai sudut di {s}', v, { ids: ids(p).concat(q ? ids(q) : []), h: !q ? 'Cocokkan dengan buku ukur, atau ukur ulang di sana.' : 'Keduanya belum bisa dibedakan dari penutupnya. Cocokkan dua titik ini dulu dengan buku ukur, atau ukur ulang di sana.', ...mis });
+  } else {
+    const v = { s: p && one(p), t: q && one(q), d: p ? mm(p.v) : 0, l: mm(t.lin), x: p ? p.d.toFixed(3) : '', y: p ? (p.d - p.v).toFixed(3) : '' };
+    if (S.none) add(lv, 'Salah penutup jarak {l} mm tidak bisa dijelaskan oleh satu jarak yang salah', v, { h: t.rows.every(r => r.diff != null) ? 'Jarak maju dan balik semuanya cocok. Periksa koordinat BM, konstanta prisma, dan skala jarak.' : 'Kemungkinan ada lebih dari satu kesalahan. Periksa koordinat BM, konstanta prisma, dan skala jarak.', ...mis });
+    else if (S.sure) add(lv, 'Kemungkinan besar jarak {s} salah sekitar {d} mm', v, { ids: ids(p), h: 'Tertulis {x} m, seharusnya sekitar {y} m. Cocokkan dengan buku ukur, atau ukur ulang jarak ini saja.', hv: v, ...mis });
+    else add(lv, q ? 'Salah penutup jarak {l} mm: paling dicurigai jarak {s}, lalu {t}' : 'Salah penutup jarak {l} mm: paling dicurigai jarak {s}', v, { ids: ids(p).concat(q ? ids(q) : []), h: !q ? 'Cocokkan dengan buku ukur, atau ukur ulang di sana.' : 'Kedua sisi ini hampir searah, jadi belum bisa dibedakan. Ukur ulang dua jarak ini, atau ukur dari arah sebaliknya.', ...mis });
+  }
 }
 // jalankan satu perbaikan ke data proyek; setObs menjaga nilai asli
 export function applyFix(P, f, setObs) {
-  if (f.join) joinSets(P, f.join); if (f.name) { for (const o of P.obs) if (o.to === f.name[0]) setObs(o, 'to', f.name[1]); for (const s of P.setups) if (s.stn === f.name[0]) s.stn = f.name[1]; P.points = P.points.filter(p => p.name !== f.name[0] || P.points.every(q => q.name !== f.name[1])); for (const p of P.points) if (p.name === f.name[0]) p.name = f.name[1]; C.classify(P); }
+  if (f.hold) P.trav.hold = f.hold; if (f.join) joinSets(P, f.join); if (f.name) { for (const o of P.obs) if (o.to === f.name[0]) setObs(o, 'to', f.name[1]); for (const s of P.setups) if (s.stn === f.name[0]) s.stn = f.name[1]; P.points = P.points.filter(p => p.name !== f.name[0] || P.points.every(q => q.name !== f.name[1])); for (const p of P.points) if (p.name === f.name[0]) p.name = f.name[1]; C.classify(P); }
   for (const [id, k, v] of f.set || []) { const o = P.obs.find(q => q.id === id); if (!o) continue; if (k === 'role') { o.role = v; o.man = true; delete o.why; } else setObs(o, k, v); }
 }
 

@@ -324,8 +324,13 @@ export function legsOf(P, red) {
   return {
     get, dist: (a, b, e = 500000, z = 0) => { const F = get(a, b).filter(g => g.hd != null).map(g => g.hd), B = get(b, a).filter(g => g.hd != null).map(g => g.hd), all = F.concat(B); return all.length ? { d: mean([F, B].filter(x => x.length).map(mean)) * sf(e, z), diff: F.length && B.length ? mean(F) - mean(B) : null } : null; },
     dz: (a, b) => { const F = get(a, b).map(g => dzOf(P, g)).filter(x => x != null), B = get(b, a).map(g => dzOf(P, g)).filter(x => x != null).map(x => -x); return F.length || B.length ? { d: mean([F, B].filter(x => x.length).map(mean)), diff: F.length && B.length ? mean(F) - mean(B) : null } : null; },
-    ang: (a, s, b) => { const F = get(s, a), T = get(s, b), out = []; let n = 0, src = null, fr = false; for (const f of F) for (const t of T) if (f.set === t.set) { out.push(((t.hz - f.hz) % 360 + 360) % 360); n += Math.min(f.n, t.n); src = f.src; fr = f.free; } return out.length ? { a: angMean(out), n, src, free: fr } : null; }
+    ang: (a, s, b) => { const F = get(s, a), T = get(s, b), out = []; let n = 0, src = null, fr = false; for (const f of F) for (const t of T) if (f.set === t.set) { out.push(((t.hz - f.hz) % 360 + 360) % 360); n += Math.min(f.n, t.n); src = f.src; fr = f.free; } if (!out.length) return null; const A = angMean(out); return { a: A, n, src, free: fr, k: out.length, sp: out.length > 1 ? 2 * Math.max(...out.map(x => Math.abs(wrap1((x - A) * D2R)))) * RHO : 0 }; }
   };
+}
+// σ satu sudut (″) dari ketelitian alat, pemusatan, dan panjang kedua sisinya
+function angSig(P, L, q, a, s, b) {
+  const A1 = srcAcc(P, q.src), d1 = (L.dist(a, s) || { d: 50 }).d, d2 = (L.dist(s, b) || { d: 50 }).d, d3 = Math.sqrt(Math.max(0, d1 * d1 + d2 * d2 - 2 * d1 * d2 * Math.cos(q.a * D2R))), nn = Math.max(1, q.n);
+  const v = 2 * (A1.sHz ** 2) * 2 / nn + RHO ** 2 * ((A1.ct / 1000 / d1) ** 2 + (A1.ct / 1000 / d2) ** 2 + (q.free ? 0 : (A1.ci / 1000) ** 2 / 2 * d3 ** 2 / (d1 * d1 * d2 * d2))); return { s: Math.sqrt(v), d1, d2 };
 }
 const azOf = (P, k) => P.azs.some(q => q.on !== false && q.az != null && (q.from === k || q.to === k));
 // o = { start, end, bs, fs } bila BM dipilih pengguna; o.pp = paksa pergi–pulang; o.open = terbuka terikat awal; o.ring = kembali ke titik awal
@@ -336,7 +341,7 @@ export function autoRoute(P, red, o = {}) {
   for (; ;) { const c = route[route.length - 1]; if (end && c === end) break; const i = seq.indexOf(c), order = seq.slice(i + 1).concat(seq.slice(0, Math.max(0, i))), nx = order.find(k => !used.has(k) && link(c, k) && (k === end || o.ring || !ends.includes(k))); if (!nx) break; route.push(nx); used.add(nx); }
   // terbuka, terikat di awal saja: berhenti di titik baru terakhir; ukuran ke titik yang sudah diketahui tidak dipakai
   if (o.open) { while (route.length > 1 && known(route[route.length - 1])) route.pop(); const l = route[route.length - 1], e = tgOf(l).find(k => !known(k) && !used.has(k) && link(l, k)); if (e) route.push(e); return { route, bs: o.bs || ends[0] || '', fs: '' }; }
-  if (o.ring && route.length > 2 && link(route[route.length - 1], start)) { const p = route[route.length - 1], k = tgOf(start).filter(q => known(q) && q !== route[1]); return { route: route.concat(start), bs: o.bs || k.find(q => q !== p) || k[0] || '', fs: '' }; }
+  if (o.ring && route.length > 2 && link(route[route.length - 1], start)) { const p = route[route.length - 1], k = tgOf(start).filter(q => known(q) && q !== route[1]); return { route: route.concat(start), bs: o.bs || k.find(q => q !== p) || k[0] || (known(route[1]) ? route[1] : ''), fs: '' }; }
   const last = route[route.length - 1], tg = tgOf(last), n2 = (k) => occ.filter(x => x === k).length;
   const cand = (s, no) => tgOf(s).find(k => known(k) && !no.includes(k)) || '';
   // pergi–pulang: titik yang sama didirikan alat dua kali, urutannya berbalik
@@ -369,27 +374,28 @@ export function bmPairs(P, red, rt, bs, fs) {
     r.ok = r.dd == null ? null : Math.abs(r.dd) <= r.tol + 1e-9; r.okZ = r.ddz == null ? null : Math.abs(r.ddz) <= r.tolZ + 1e-9; out.push(r); } return out;
 }
 export const parseRoute = (s) => String(s || '').split(/\s*(?:>|→|;|,|\|)\s*/).map(x => x.trim()).filter(Boolean);
-/* hitungan poligon: o = { route:[...], bs, fs, ang: 'rata' | 'bobot' | 'tanpa', rule: 'bowditch' | 'transit', zrule: 'jarak' | 'rata' | 'tanpa' } */
+/* hitungan poligon: o = { route:[...], bs, fs, ang: 'rata' | 'bobot' | 'jarak' | 'tanpa', rule: 'bowditch' | 'transit', zrule: 'jarak' | 'rata' | 'tanpa', endFree }
+   endFree: titik terakhir hanya dipakai untuk azimut penutup, koordinatnya tidak dipakai */
 export function traverse(P, o) {
   const red = o.red || reduce(P, 'K'), L = legsOf(P, red), rt = o.route, n = rt.length, E = (t, vars) => ({ ok: false, err: t, vars }), C = (k) => { const p = ptOf(P, k); return ctl(p, 'XY') ? p : null; };
-  if (n < 2) return E('Rute poligon belum diisi (minimal 2 titik)'); const loop = rt[0] === rt[n - 1] && n > 2, W = passes(P, red, rt); if (W && W.err) return { ...E(W.err, W.vars), noBack: !!W.noBack }; const turn = W ? W.turn : -1, La = (i) => (W ? W.at(i) : L), ring = loop && !W && !!L.ang(rt[n - 2], rt[0], rt[1]), A = C(rt[0]), Bp = loop ? A : C(rt[n - 1]); if (!A) return E('Titik awal {t} belum punya koordinat tetap', { t: rt[0] });
+  if (n < 2) return E('Rute poligon belum diisi (minimal 2 titik)'); const loop = rt[0] === rt[n - 1] && n > 2, W = passes(P, red, rt); if (W && W.err) return { ...E(W.err, W.vars), noBack: !!W.noBack }; const turn = W ? W.turn : -1, La = (i) => (W ? W.at(i) : L), tie = loop && !W && !!o.bs && o.bs === rt[n - 2] && !!C(o.bs), ring = loop && !W && !tie && !!L.ang(rt[n - 2], rt[0], rt[1]), A = C(rt[0]), B0 = loop ? A : C(rt[n - 1]), Bp = o.endFree && !loop ? null : B0; if (!A) return E('Titik awal {t} belum punya koordinat tetap', { t: rt[0] });
   const azP = (a, b) => ((Math.atan2(b.e - a.e, b.n - a.n) / D2R) + 360) % 360, azIn = (a, b) => { const z = P.azs.find(q => q.on !== false && q.az != null && ((q.from === a && q.to === b) || (q.from === b && q.to === a))); return z ? (z.from === a ? z.az : (z.az + 180) % 360) : null; };
   const legs = [], ang = []; if (!o.bs) { const z = P.azs.find(q => q.on !== false && q.az != null && (q.from === rt[0] || q.to === rt[0]) && L.ang(q.from === rt[0] ? q.to : q.from, rt[0], rt[1])); if (z && azIn(rt[0], rt[1]) == null) o = { ...o, bs: z.from === rt[0] ? z.to : z.from }; } for (let i = 0; i < n - 1; i++) { const Q = W ? W.leg(i) : L, d = Q.dist(rt[i], rt[i + 1], A.e, A.z || 0) || (i === turn ? L.dist(rt[i], rt[i + 1], A.e, A.z || 0) : null); if (!d) return E('Jarak {a} – {b} tidak ada', { a: rt[i], b: rt[i + 1] }); const z = Q.dz(rt[i], rt[i + 1]); legs.push({ a: rt[i], b: rt[i + 1], d: d.d, diff: d.diff, dz: z ? z.d : null, dzdiff: z ? z.diff : null }); }
-  const getA = (a, s, b, i) => { const q = La(i).ang(a, s, b); if (!q) return null; const A1 = srcAcc(P, q.src), d1 = (L.dist(a, s) || { d: 50 }).d, d2 = (L.dist(s, b) || { d: 50 }).d, d3 = Math.sqrt(Math.max(0, d1 * d1 + d2 * d2 - 2 * d1 * d2 * Math.cos(q.a * D2R))), nn = Math.max(1, q.n);
-    const v = 2 * (A1.sHz ** 2) * 2 / nn + RHO ** 2 * ((A1.ct / 1000 / d1) ** 2 + (A1.ct / 1000 / d2) ** 2 + (q.free ? 0 : (A1.ci / 1000) ** 2 / 2 * d3 ** 2 / (d1 * d1 * d2 * d2))); return { st: s, bs: a, fs: b, a: q.a, n: q.n, s: Math.sqrt(v), d1, d2 }; };
+  const getA = (a, s, b, i) => { const q = La(i).ang(a, s, b); return q ? { st: s, bs: a, fs: b, a: q.a, n: q.n, k: q.k, sp: q.sp, ...angSig(P, L, q, a, s, b) } : null; };
   // azimut awal
   let az0 = null, azSrc = ''; const direct = azIn(rt[0], rt[1]); const bs = o.bs && (C(o.bs) || azIn(rt[0], o.bs) != null) ? o.bs : '';
   if (bs) { const a = getA(bs, rt[0], rt[1], 0); if (!a) return E('Sudut di {s} dari {a} ke {b} tidak ada', { s: rt[0], a: bs, b: rt[1] }); a.az0 = C(bs) ? azP(A, C(bs)) : azIn(rt[0], bs); az0 = a.az0; if (!ring) ang.push(a); else { az0 = (a.az0 + a.a) % 360; a.open = true; } a.i = 0; azSrc = C(bs) ? 'Koordinat backsight' : 'Azimut diketik'; if (ring) ang.start = a; }
   else if (direct != null) { az0 = direct; azSrc = 'Azimut diketik'; }
   for (let i = 1; i < n - 1; i++) { if (i === turn) continue; const a = getA(rt[i - 1], rt[i], rt[i + 1], i); if (!a) return E('Sudut di {s} dari {a} ke {b} tidak ada', { s: rt[i], a: rt[i - 1], b: rt[i + 1] }); a.i = i; ang.push(a); }
   let azEnd = null, azEndT = '';
-  if (ring) { const a = getA(rt[n - 2], rt[0], rt[1], n - 1); if (a) { a.i = n - 1; ang.push(a); azEnd = 'loop'; azEndT = rt[1]; } }
-  else { const f0 = o.fs || (loop ? bs : ''), fs = f0 && Bp && (C(f0) || azIn(rt[n - 1], f0) != null) ? f0 : ''; if (fs) { const a = getA(rt[n - 2], rt[n - 1], fs, n - 1); if (a) { a.i = n - 1; ang.push(a); azEnd = C(fs) ? azP(Bp, C(fs)) : azIn(rt[n - 1], fs); azEndT = fs; } } }
+  if (tie) azEnd = (az0 + 180) % 360;   // sisi terakhir = backsight → titik awal, azimutnya sudah diketahui
+  else if (ring) { const a = getA(rt[n - 2], rt[0], rt[1], n - 1); if (a) { a.i = n - 1; ang.push(a); azEnd = 'loop'; azEndT = rt[1]; } }
+  else { const f0 = o.fs || (loop ? bs : ''), fs = f0 && B0 && (C(f0) || azIn(rt[n - 1], f0) != null) ? f0 : ''; if (fs) { const a = getA(rt[n - 2], rt[n - 1], fs, n - 1); if (a) { a.i = n - 1; ang.push(a); azEnd = C(fs) ? azP(B0, C(fs)) : azIn(rt[n - 1], fs); azEndT = fs; } } }
   // tanpa azimut awal: hitung dengan azimut sementara lalu diputar ke titik akhir
   let rot = false; if (az0 == null) { if (!Bp || loop) return E('Azimut awal belum ada: isi backsight berkoordinat atau azimut diketik'); az0 = 0; rot = true; }
-  const chain = (corr) => { const a = []; let z = bs && !ring ? null : az0; for (let i = 0; i < n - 1; i++) { if (i === 0) z = bs && !ring ? (az0 + ang[0].a + corr(0)) % 360 : az0; else { const k = ang.findIndex(q => q.i === i); z = k < 0 ? (z + 180) % 360 : (z + 180 + ang[k].a + corr(k)) % 360; } a.push(((z % 360) + 360) % 360); } let end = null; if (azEnd != null) { const k = ang.length - 1; end = (((a[n - 2] + 180 + ang[k].a + corr(k)) % 360) + 360) % 360; } return { a, end }; };
+  const chain = (corr) => { const a = []; let z = bs && !ring ? null : az0; for (let i = 0; i < n - 1; i++) { if (i === 0) z = bs && !ring ? (az0 + ang[0].a + corr(0)) % 360 : az0; else { const k = ang.findIndex(q => q.i === i); z = k < 0 ? (z + 180) % 360 : (z + 180 + ang[k].a + corr(k)) % 360; } a.push(((z % 360) + 360) % 360); } let end = null; if (tie) end = a[n - 2]; else if (azEnd != null) { const k = ang.length - 1; end = (((a[n - 2] + 180 + ang[k].a + corr(k)) % 360) + 360) % 360; } return { a, end }; };
   const c0 = chain(() => 0), nA = ang.length; let fb = null; if (azEnd != null && !rot) fb = wrap1((c0.end - (azEnd === 'loop' ? az0 : azEnd)) * D2R) * RHO;
-  const mode = fb == null ? 'tanpa' : o.ang || 'rata', sw = ang.reduce((s, a) => s + a.s * a.s, 0), cor = ang.map(a => (mode === 'rata' ? -fb / nA : mode === 'bobot' ? -fb * a.s * a.s / sw : 0));
+  const mode = fb == null ? 'tanpa' : o.ang || 'rata', wt = (a) => (mode === 'rata' ? 1 : mode === 'bobot' ? a.s * a.s : mode === 'jarak' ? (a.i < n - 1 ? 1 / legs[a.i].d : ring ? 1 / legs[0].d : 0) : 0), sw = ang.reduce((s, a) => s + wt(a), 0), cor = ang.map(a => (sw ? -fb * wt(a) / sw : 0));   // 'jarak': 1 ÷ sisi depan, sudut penutup tanpa sisi depan tidak dikoreksi
   let ch = chain((k) => cor[k] / 3600);
   const run = (dA) => legs.map((l, i) => ({ de: l.d * Math.sin((ch.a[i] + dA) * D2R), dn: l.d * Math.cos((ch.a[i] + dA) * D2R) })); let V = run(0);
   const per = legs.reduce((s, l) => s + l.d, 0), sum = (k) => V.reduce((s, v) => s + v[k], 0);
@@ -397,7 +403,7 @@ export function traverse(P, o) {
   let fe = null, fn = null, lin = null; if (Bp) { fe = sum('de') - (Bp.e - A.e); fn = sum('dn') - (Bp.n - A.n); lin = Math.hypot(fe, fn); }
   const se = V.reduce((s, v) => s + Math.abs(v.de), 0), sn = V.reduce((s, v) => s + Math.abs(v.dn), 0), tr = o.rule === 'transit';
   // tinggi
-  const zA = hasZ(ptOf(P, rt[0])) && ctl(ptOf(P, rt[0]), 'Z') ? +ptOf(P, rt[0]).z : null, zB = loop ? zA : ctl(ptOf(P, rt[n - 1]), 'Z') ? +ptOf(P, rt[n - 1]).z : null, allZ = legs.every(l => l.dz != null);
+  const zA = hasZ(ptOf(P, rt[0])) && ctl(ptOf(P, rt[0]), 'Z') ? +ptOf(P, rt[0]).z : null, zB = loop ? zA : !o.endFree && ctl(ptOf(P, rt[n - 1]), 'Z') ? +ptOf(P, rt[n - 1]).z : null, allZ = legs.every(l => l.dz != null);
   const fz = zA != null && zB != null && allZ ? legs.reduce((s, l) => s + l.dz, 0) - (zB - zA) : null, zr = o.zrule || 'jarak';
   let e = +A.e, nn = +A.n, z = zA; const pts = { [rt[0]]: { e, n: nn, z } }, rows = [];
   legs.forEach((l, i) => {
@@ -412,10 +418,31 @@ export function traverse(P, o) {
     for (let i = 0; i < turn; i++) { const j = n - 1 - i; if (rt[j] !== rt[i]) break; const a = ang.find(q => q.i === i), b = ang.find(q => q.i === j), k = legs[j - 1]; if (a && b && a.bs === b.fs && a.fs === b.bs) { const x = wrap1((a.a + b.a) * D2R) * RHO; an.push({ st: rt[i], from: a.bs, to: a.fs, go: a.a, back: 360 - b.a, d: -x, ok: Math.abs(x) <= Math.max(T.ang * Math.SQRT2, 2.5 * Math.hypot(a.s, b.s)) + 1e-9 }); } if (k.a === legs[i].b && k.b === legs[i].a) { const z = legs[i].dz != null && k.dz != null ? -k.dz - legs[i].dz : null, tz = Math.max(T.dist / 1000, T.h / 1000 * Math.sqrt(2 * k.d / 1000)); di.push({ a: k.b, b: k.a, go: legs[i].d, back: k.d, d: k.d - legs[i].d, zgo: legs[i].dz, zback: k.dz == null ? null : -k.dz, dz: z, ok: Math.abs(k.d - legs[i].d) * 1000 <= T.dist + 1e-9, okZ: z == null ? null : Math.abs(z) <= tz + 1e-9 }); } } return { turn: rt[turn], pts, ang: an, leg: di };
   }
   const lastA = ang.length && ang[ang.length - 1].i === n - 1 ? { ang: ang[ang.length - 1], cor: cor[cor.length - 1], az: ch.end } : null, T = P.set.tol, tolA = nA ? angleTol(P, nA) : null, tolZ = T.h * Math.sqrt(per / 1000);
-  const pp = W && turn > 0 && loop ? goBack() : null, type = pp ? 'pergi-pulang' : loop ? 'kring' : !Bp ? 'lepas' : fb != null ? 'terikat' : rot ? 'dua-koordinat' : 'tanpa-azimut-akhir';
+  const pp = W && turn > 0 && loop ? goBack() : null, type = pp ? 'pergi-pulang' : loop ? 'kring' : !Bp ? (fb != null ? 'azimut' : 'lepas') : fb != null ? 'terikat' : rot ? 'dua-koordinat' : 'tanpa-azimut-akhir';
   const okA = fb == null ? null : Math.abs(fb) <= tolA + 1e-9, okL = lin == null ? null : lin < 1e-9 || per / lin >= T.lin, okZ = fz == null ? null : Math.abs(fz) * 1000 <= tolZ + 1e-9;
-  return { ok: true, type, loop, ring, pp, dirs: W ? W.dirs : null, bm: bmPairs(P, red, rt, bs, azEndT && !ring ? azEndT : o.fs || ''), route: rt, bs, fs: azEndT, azSrc, az0: ang.start ? ang.start.az0 : az0, startAng: ang.start || null, angs: ang, cor, fb, tolA, okA, nA, per, fe, fn, lin, ratio: lin > 1e-9 ? per / lin : null, okL, fz, tolZ, okZ, rows, last: lastA, pts, mode, rule: tr ? 'transit' : 'bowditch', pass: okA !== false && okL !== false && okZ !== false, control: !!Bp, dof: (fb != null ? 1 : 0) + (Bp ? (rot ? 1 : 2) : 0) };
+  return { ok: true, type, loop, ring, tie, raw: { az: c0.a, d: legs.map(l => l.d) }, pp, dirs: W ? W.dirs : null, bm: bmPairs(P, red, rt, bs, azEndT && !ring ? azEndT : o.fs || ''), route: rt, bs, fs: azEndT, azSrc, az0: ang.start ? ang.start.az0 : az0, startAng: ang.start || null, angs: ang, cor, fb, tolA, okA, nA, per, fe, fn, lin, ratio: lin > 1e-9 ? per / lin : null, okL, fz, tolZ, okZ, rows, last: lastA, pts, mode, rule: tr ? 'transit' : 'bowditch', pass: okA !== false && okL !== false && okZ !== false, control: !!Bp || fb != null, dof: (fb != null ? 1 : 0) + (Bp ? (rot ? 1 : 2) : 0) };
 }
+
+// ---------- mencari ukuran yang salah dari penutup poligon ----------
+/* Satu sudut salah: seluruh fβ ditaruh di tiap titik bergantian; hanya di titik yang benar-benar salah penutup jaraknya ikut hilang.
+   Satu jarak salah: penutup jaraknya sejajar dengan azimut sisi itu. Hasilnya dugaan; data tidak diubah.
+   → { kind: 'sudut' | 'jarak', L: [terkuat dulu], sure, none, lin: batas wajar } */
+export function suspects(P, t, red) {
+  if (!t.ok || t.fb == null || t.lin == null || (t.okA !== false && t.okL !== false)) return null; const n = t.route.length, lim = Math.max(0.015, t.per / 20000), A = ptOf(P, t.route[0]), B = ptOf(P, t.route[n - 1]), dE = B.e - A.e, dN = B.n - A.n;
+  const close = (k, w) => { let e = -dE, m = -dN; t.raw.d.forEach((d, i) => { const z = (t.raw.az[i] - (k != null && i >= k ? w : 0)) * D2R; e += d * Math.sin(z); m += d * Math.cos(z); }); return [e, m, Math.hypot(e, m)]; }, rank = (L) => L.sort((a, b) => a.lin - b.lin), sure = (L) => L.length > 0 && L[0].lin < lim && (L.length < 2 || (L[1].lin > 3 * L[0].lin && L[1].lin > lim));
+  if (t.okA === false) {   // sudut yang sudah diulang dan cocok tidak dicurigai
+    const L = rank(t.angs.filter(a => !(a.k > 1 && a.sp < Math.abs(t.fb))).map(a => ({ i: a.i, st: a.st, bs: a.bs, fs: a.fs, lin: close(a.i, t.fb / 3600)[2] }))); return { kind: 'sudut', L, v: t.fb, lim, sure: sure(L), none: !L.length || L[0].lin > Math.max(2 * lim, t.per / P.set.tol.lin) };
+  }
+  const L = rank(t.rows.map((r, i) => { const s = Math.sin(r.az * D2R), c = Math.cos(r.az * D2R), d = t.fe * s + t.fn * c; return { i, a: r.from, b: r.to, d: r.d, v: d, chk: r.diff != null && Math.abs(r.diff) * 1000 <= Math.max(3 * P.set.tol.dist, 15), lin: Math.hypot(t.fe - d * s, t.fn - d * c) }; })), F = L.filter(x => !x.chk);   // maju–balik cocok: jarak itu sudah terbukti
+  return { kind: 'jarak', L: F, v: t.lin, lim, sure: sure(F), none: !F.length || F[0].lin > 2 * lim };
+}
+// sudut yang sama diukur dari berdiri alat berbeda (seri, atau bidikan BM di awal dan di akhir)
+export function setDiffs(P, red) {
+  const L = legsOf(P, red), by = {}, out = []; for (const g of red) if (!g.free) ((by[g.from] || (by[g.from] = {}))[g.set] || (by[g.from][g.set] = {}))[g.to] = g;
+  for (const st in by) { const S = Object.values(by[st]); for (let i = 1; i < S.length; i++) for (let j = 0; j < i; j++) { const K = Object.keys(S[j]).filter(k => S[i][k]); if (K.length < 2) continue; const r = K.slice().sort((a, b) => (L.dist(st, b)?.d || 0) - (L.dist(st, a)?.d || 0))[0]; for (const k of K) { if (k === r) continue; const ag = (X) => nrm0(X[k].hz - X[r].hz), x = ag(S[j]), y = ag(S[i]), d = wrap1((y - x) * D2R) * RHO, sg = angSig(P, L, { a: x, n: Math.min(S[j][k].n, S[i][k].n), src: S[j][k].src }, r, st, k).s; out.push({ st, from: r, to: k, a: x, b: y, d, ok: Math.abs(d) <= Math.max(P.set.tol.ang * Math.SQRT2, 2.5 * Math.SQRT2 * sg, 30), ids: [S[j][r], S[j][k], S[i][r], S[i][k]].flatMap(g => g.ids) }); } } }
+  return out;
+}
+const nrm0 = (x) => ((x % 360) + 360) % 360;
 
 // ---------- waterpass ----------
 export const LEVCLS = { LA: 4, LB: 8, LC: 12, LD: 18 };
