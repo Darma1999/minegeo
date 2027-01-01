@@ -1,9 +1,10 @@
 // MineGeo — jendela Foto Udara: overlay desain/situasi di atas foto drone sudut bebas.
 // Data string diterima langsung dari jendela desain (selalu sinkron); jendela ini tidak mengubah data desain.
+import './numinput.js';
 import * as CAM from './camera.js';
 import { latLonToUTM } from './io.js';
 import { installErrorToast, toast, form, esc } from './ui.js';
-import { startAutoTranslate, setLang, trDom, numLoc } from './i18n.js';
+import { startAutoTranslate, setLang, trDom, NUM, PLAIN, dateLoc } from './i18n.js';
 
 const api = window.mg;
 const $ = (s) => document.querySelector(s);
@@ -14,7 +15,7 @@ const st = {
   view: { s: 1, ox: 0, oy: 0 }, proj: null, hover: null, lastSync: null,
   opts: { opLine: 0.95, lw: 2, opPhoto: 1, lblSn: false, showDtm: false }
 };
-const fmt = (v, d = 3) => (+v).toLocaleString(numLoc(), { minimumFractionDigits: d, maximumFractionDigits: d });
+const fmt = (v, d = 3) => (+v).toLocaleString(NUM, { ...PLAIN, minimumFractionDigits: d, maximumFractionDigits: d });
 
 // ---------------- tampilan ----------------
 function resize() {
@@ -296,7 +297,7 @@ function saveState() {
 api.overlay.onData(async (d) => {
   const first = !st.data;
   st.data = d; st.lastSync = new Date();
-  $('#sync').innerHTML = `<span class="good">●</span> Tersinkron dengan jendela desain • ${d.layers.length} layer • ${d.layers.reduce((s, l) => s + l.items.length, 0).toLocaleString(numLoc())} string • ${st.lastSync.toLocaleTimeString(numLoc())}`;
+  $('#sync').innerHTML = `<span class="good">●</span> Tersinkron dengan jendela desain • ${d.layers.length} layer • ${d.layers.reduce((s, l) => s + l.items.length, 0).toLocaleString(NUM, PLAIN)} string • ${st.lastSync.toLocaleTimeString(dateLoc())}`;
   if (first && d.state) {
     const s = d.state; st.gcps = s.gcps || []; Object.assign(st.opts, s.opts || {}); st.hidden = new Set(s.hidden || []);
     for (const id of ['opLine', 'lw', 'opPhoto']) $('#' + id).value = st.opts[id];

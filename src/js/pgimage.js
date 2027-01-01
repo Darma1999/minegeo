@@ -3,9 +3,9 @@
 import OC from '../../photogram/odmcore.js';
 import { demInfo } from './demread.js';
 import { RasterTiles, shadeDem, demOk, rgbSamples, rgbaOf, resText } from './pgtiles.js';
-import { t as tr, numLoc } from './i18n.js';
+import { t as tr, NUM, PLAIN } from './i18n.js';
 
-const nf = (v, d = 0) => (+v).toLocaleString(numLoc(), { minimumFractionDigits: d, maximumFractionDigits: d });
+const nf = (v, d = 0) => (+v).toLocaleString(NUM, { ...PLAIN, minimumFractionDigits: d, maximumFractionDigits: d });
 const isJpeg = (n) => /\.jpe?g$/i.test(n);
 
 // ---------- foto → bitmap ----------

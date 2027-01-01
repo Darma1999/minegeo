@@ -1,13 +1,14 @@
 // MineGeo — jendela Pengolah Foto Udara (ODM). Proses renderer TERPISAH dari jendela utama:
 // membuat proyek dari folder foto drone, memantau ODM (proses sistem terpisah, dikelola photogram/photogram.js),
 // lalu mengirim ortofoto / DSM / DTM ke jendela utama. Crash di jendela ini tidak mengenai jendela utama maupun ODM.
+import './numinput.js';
 import OC from '../../photogram/odmcore.js';
 import { readExif, exifThumb } from './camera.js';
 import { photoBitmap, isJpeg } from './pgimage.js';
 import { procState, procHTML, procChange, procText, procOpts } from './pgproc.js';
 import { latLonToUTM } from './io.js';
 import { installErrorToast, toast, message, esc } from './ui.js';
-import { startAutoTranslate, setLang, getLang, trDom, numLoc, t as tr, trS } from './i18n.js';
+import { startAutoTranslate, setLang, getLang, trDom, NUM, PLAIN, t as tr, trS } from './i18n.js';
 import { demToTinFile } from './demread.js';
 import { createWorkspace } from './pgws.js';
 import { createPicker } from './pgpick.js';
@@ -20,7 +21,7 @@ const $ = (s, r = document) => r.querySelector(s);
 let D = { odm: null, projects: [], cpus: 4, ramGB: 8, lastRoot: '' };
 let view = 'empty', sel = null, NP = null, lastKey = '', busyMsg = '', WS = null, PK = null;
 
-const nf = (v, d = 0) => (+v).toLocaleString(numLoc(), { minimumFractionDigits: d, maximumFractionDigits: d });
+const nf = (v, d = 0) => (+v).toLocaleString(NUM, { ...PLAIN, minimumFractionDigits: d, maximumFractionDigits: d });
 const fmtB = (n) => n == null ? '-' : n >= 1e9 ? nf(n / 1e9, 2) + ' GB' : n >= 1e6 ? nf(n / 1e6, 1) + ' MB' : nf(n / 1e3, 0) + ' KB';
 const dur = (ms) => { const s = Math.max(0, Math.round(ms / 1000)), h = Math.floor(s / 3600), m = Math.floor(s % 3600 / 60); return h ? tr('{h} j {m} mnt', { h, m }) : m ? tr('{m} mnt {s} dtk', { m, s: s % 60 }) : tr('{s} dtk', { s }); };
 const BADGE = { selesai: 'ok', gagal: 'bad', terputus: 'warn', dibatalkan: 'warn', berjalan: 'run', menyiapkan: 'run', siap: '', belumsiap: 'warn', hilang: 'bad', galat: 'bad' };
@@ -74,7 +75,7 @@ function odmView() {
       ${o.installed ? `<button class="btn" data-a="odm-test" ${busy ? 'disabled' : ''}>Uji ODM</button><button class="btn danger" data-a="odm-forget" ${busy ? 'disabled' : ''}>${o.source === 'custom' ? 'Lepas ODM' : 'Copot ODM'}</button>` : ''}
     </div>
     <div class="pg-note muted small">
-      <p>Unduhan diambil langsung dari rilis resmi OpenDroneMap (GitHub) dan diperiksa SHA-256 sebelum dipasang. ODM dipasang untuk pengguna ini saja di folder terpisah dari MineGeo — pembaruan MineGeo tidak mengubahnya, dan sebaliknya. Butuh ±3,5 GB ruang disk.</p>
+      <p>Unduhan diambil langsung dari rilis resmi OpenDroneMap (GitHub) dan diperiksa SHA-256 sebelum dipasang. ODM dipasang untuk pengguna ini saja di folder terpisah dari MineGeo — pembaruan MineGeo tidak mengubahnya, dan sebaliknya. Butuh ±3.5 GB ruang disk.</p>
       <p>Pengolahan memakai CPU (GPU NVIDIA dipakai otomatis bila tersedia) dengan prioritas di bawah normal, sehingga MineGeo dan aplikasi lain tetap lancar.</p>
       <p><span>Lisensi ODM:</span> <span data-noi18n>${esc(K.license || 'AGPL-3.0')} · OpenDroneMap Contributors</span></p>
     </div>
@@ -280,7 +281,7 @@ async function openCloud() {
     <label class="pr-row"><span>${esc(tr('Nama proyek'))}</span><div><input data-k="name" value="${esc(OC.safeName(file.split(/[\\/]/).pop().replace(/\.[^.]+$/, '')))}" data-noi18n></div></label>
     <label class="pr-row"><span>${esc(tr('Folder hasil'))}</span><div style="display:flex;gap:6px"><input data-k="root" value="${esc(root)}" readonly data-noi18n><button type="button" class="btn sm" data-k="pick">${esc(tr('Pilih…'))}</button></div></label>
     <label class="pr-row"><span>${esc(tr('Sistem koordinat'))}</span><div><select data-k="crs" class="pr-crs">${opt('', tr('Lokal / tidak diketahui'))}${det && !known ? opt(det, det) : ''}${groups.map(g => `<optgroup label="${esc(g)}">${CR.CATALOG.filter(c => c.group === g).map(c => opt(c.code, trS(c.name))).join('')}</optgroup>`).join('')}</select><div class="muted small">${esc(det ? tr('Terbaca dari berkas: {c}', { c: det }) : tr('Berkas tidak menyebut sistem koordinat — pilih sesuai data Anda.'))}</div></div></label>
-    <label class="pr-row"><span>${esc(tr('Penipisan'))}</span><div><select data-k="step">${[[0, 'Semua titik (tanpa penipisan)'], [0.05, '0,05 m'], [0.1, '0,1 m'], [0.2, '0,2 m'], [0.5, '0,5 m']].map(([v, l]) => `<option value="${v}" ${v === (heavy ? 0.1 : 0) ? 'selected' : ''}>${esc(tr(l))}</option>`).join('')}</select></div></label>
+    <label class="pr-row"><span>${esc(tr('Penipisan'))}</span><div><select data-k="step">${[[0, 'Semua titik (tanpa penipisan)'], [0.05, '0.05 m'], [0.1, '0.1 m'], [0.2, '0.2 m'], [0.5, '0.5 m']].map(([v, l]) => `<option value="${v}" ${v === (heavy ? 0.1 : 0) ? 'selected' : ''}>${esc(tr(l))}</option>`).join('')}</select></div></label>
     ${heavy ? `<div class="pg-warn"><div>⚠ ${esc(tr('Berkas besar untuk RAM {r} GB — disarankan ditipiskan.', { r: nf(D.ramGB) }))}</div></div>` : ''}
     <p class="muted small">${esc(tr('Berkas asli tidak diubah; MineGeo bekerja pada salinannya di folder hasil.'))}</p>`;
   const q = (k) => body.querySelector(`[data-k="${k}"]`);
@@ -332,7 +333,7 @@ function outputsView(p) {
   const hasDem = o.some(x => x.kind === 'dsm' || x.kind === 'dtm');
   return `<div class="pg-card"><h3 class="pg-outh"><span>Hasil</span><button class="btn sm" data-a="export" title="Salin / ubah format hasil ke folder pilihan (GeoTIFF, JPEG, KMZ, ASCII Grid, XYZ, CSV, LAS, PDF, OBJ)">Ekspor hasil…</button></h3>
     <table class="pg-out">${o.map(row).join('')}</table>
-    ${hasDem ? `<div class="pg-form"><label>Jarak grid DTM</label><select id="spc"><option value="0">Otomatis (≤ 1 juta titik)</option><option value="0.5">0,5 m</option><option value="1">1 m</option><option value="2">2 m</option><option value="5">5 m</option><option value="10">10 m</option></select></div>` : ''}
+    ${hasDem ? `<div class="pg-form"><label>Jarak grid DTM</label><select id="spc"><option value="0">Otomatis (≤ 1 juta titik)</option><option value="0.5">0.5 m</option><option value="1">1 m</option><option value="2">2 m</option><option value="5">5 m</option><option value="10">10 m</option></select></div>` : ''}
     ${crs ? `<p class="muted small">Sistem koordinat hasil: <span data-noi18n>${esc(trS(crs.text || ''))}${crs.epsg && !String(crs.text || '').includes('EPSG:') ? ' (EPSG:' + crs.epsg + ')' : ''}</span></p>` : ''}
     ${refLine}${postLine}
     ${busyMsg ? `<p class="pg-busy">${esc(busyMsg)}</p>` : ''}
@@ -491,11 +492,11 @@ async function importPoints(p, src, cut) {
   const o = (v, l, cur) => `<option value="${v}" ${String(cur) === String(v) ? 'selected' : ''}>${esc(tr(l))}</option>`;
   const body = document.createElement('div'); body.className = 'pr-dlg';
   body.innerHTML = `<label class="pr-row"><span>${esc(tr('Nama layer'))}</span><div><input data-k="name" value="${esc(tr('Awan titik {p}', { p: p.name }) + (cut ? ' (' + tr('potong') + ')' : ''))}" style="width:240px" data-noi18n></div></label>
-    <label class="pr-row"><span>${esc(tr('Jarak titik (grid)'))}</span><div><select data-k="step">${[[0, 'Semua titik (tanpa penipisan)'], [0.25, '0,25 m'], [0.5, '0,5 m'], [1, '1 m'], [2, '2 m'], [5, '5 m'], [10, '10 m']].map(([v, l]) => o(v, l, st.step ?? 1)).join('')}</select></div></label>
+    <label class="pr-row"><span>${esc(tr('Jarak titik (grid)'))}</span><div><select data-k="step">${[[0, 'Semua titik (tanpa penipisan)'], [0.25, '0.25 m'], [0.5, '0.5 m'], [1, '1 m'], [2, '2 m'], [5, '5 m'], [10, '10 m']].map(([v, l]) => o(v, l, st.step ?? 1)).join('')}</select></div></label>
     <label class="pr-row"><span>${esc(tr('Titik per sel'))}</span><div><select data-k="agg">${[['min', 'Titik terendah per sel'], ['max', 'Titik tertinggi per sel'], ['mean', 'Rata-rata per sel'], ['center', 'Terdekat ke pusat sel']].map(([v, l]) => o(v, l, st.agg || 'min')).join('')}</select></div></label>
     <label class="pr-row"><span>${esc(tr('Kelas titik'))}</span><div><select data-k="cls">${[['all', 'Semua kelas'], ['ground', 'Tanah saja (kelas 2)'], ['nonground', 'Selain tanah']].map(([v, l]) => o(v, l, st.cls || 'all')).join('')}</select></div></label>
     <label class="pr-ck"><input type="checkbox" data-k="byClass" ${st.byClass === false ? '' : 'checked'}> ${esc(tr('Nomor string = kelas LAS (2 = tanah, 1 = belum diklasifikasi)'))}</label>
-    <p class="muted small">${esc(tr('Maksimal 3 juta titik. Untuk area luas pakai grid 0,5 – 1 m; titik terendah per sel paling cocok untuk permukaan tanah.'))}</p>`;
+    <p class="muted small">${esc(tr('Maksimal 3 juta titik. Untuk area luas pakai grid 0.5 – 1 m; titik terendah per sel paling cocok untuk permukaan tanah.'))}</p>`;
   const ok = await message(tr('Masukkan awan titik ke MineGeo'), '', { body, buttons: [{ label: 'Batal', value: null }, { label: 'Masukkan', primary: true, value: 1 }] });
   if (!ok) return;
   const q = (k) => body.querySelector(`[data-k="${k}"]`);

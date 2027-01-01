@@ -6,7 +6,7 @@ import { message, toast, esc, fmt } from './ui.js';
 import * as IMG from './imagery.js';
 import * as RX from './rasteredit.js';
 import * as T from './tools.js';
-import { trS, numLoc } from './i18n.js';
+import { trS, NUM, PLAIN } from './i18n.js';
 
 const api = typeof window !== 'undefined' ? window.mg || null : null;
 const ST = { ids: [], area: 'all', box: null, invert: false, adj: { brightness: 0, contrast: 0, gamma: 1, saturation: 0, gray: false, invert: false },
@@ -149,13 +149,13 @@ async function dialog() {
       const r = await runEdit(720); if (my !== seq) return;
       cv.width = r.px.w; cv.height = r.px.h; cv.getContext('2d').putImageData(new ImageData(r.px.data, r.px.w, r.px.h), 0, 0);
       const full = await estimate();
-      info.innerHTML = `${esc(trS('Hasil'))}: ${full}${r.warped ? ' • ' + esc(trS('resample utara-atas')) : ' • ' + esc(trS('grid piksel asli'))}${r.trans ? ' • ' + esc(trS('transparan')) + ' ' + r.trans.toLocaleString(numLoc()) + ' px (' + esc(trS('pratinjau')) + ')' : ''}`;
+      info.innerHTML = `${esc(trS('Hasil'))}: ${full}${r.warped ? ' • ' + esc(trS('resample utara-atas')) : ' • ' + esc(trS('grid piksel asli'))}${r.trans ? ' • ' + esc(trS('transparan')) + ' ' + r.trans.toLocaleString(NUM, PLAIN) + ' px (' + esc(trS('pratinjau')) + ')' : ''}`;
     } catch (e) { if (my === seq) { cv.width = 1; cv.height = 1; info.innerHTML = `<span class="rwarn">⚠ ${esc(trS(e.message))}</span>`; } }
   }, 120); };
   const estimate = async () => {
     const srcs = ST.ids.map(id => S.images.find(i => i.id === id)).filter(Boolean); const { box } = areaOf(srcs);
     const ps = +ST.ps > 0 ? +ST.ps : Math.min(...srcs.map(s => groundPs(s))), g = RX.gridFor(box, ps);
-    return `${g.w.toLocaleString(numLoc())} × ${g.h.toLocaleString(numLoc())} px • ${fPs(g.ps)} m/px • ±${fmt(g.w * g.h * 4 / 1048576, 1)} MB${g.scaled > 1 ? ' • ' + trS('diperkecil agar muat') : ''}`;
+    return `${g.w.toLocaleString(NUM, PLAIN)} × ${g.h.toLocaleString(NUM, PLAIN)} px • ${fPs(g.ps)} m/px • ±${fmt(g.w * g.h * 4 / 1048576, 1)} MB${g.scaled > 1 ? ' • ' + trS('diperkecil agar muat') : ''}`;
   };
   let act = null;
   const rerender = () => { act = 're'; el.closest('.modal-back')?.querySelector('.modal-foot .btn:not(.primary)')?.click(); };
@@ -201,7 +201,7 @@ async function apply() {
     const img = IMG.addRasterImage({ name: path ? path.split(/[\\/]/).pop() : (ST.name || 'citra (edit)'), px: r.px, affine: r.A, path, georef: path ? (ST.fmt === 'tif' ? 'geotiff' : 'worldfile') : 'manual', mode: src0.mode, dtmId: src0.dtmId });
     if (ST.hideSrc) for (const s of r.srcs) s.visible = false;
     S.dirty = true; emit('images');
-    toast(`Citra baru "${img.name}": ${r.px.w.toLocaleString(numLoc())} × ${r.px.h.toLocaleString(numLoc())} px, ${fPs(RX.pixelSize(r.A))} m/px${path ? ' — ' + trS('tersimpan') : ''}`, 'ok');
+    toast(`Citra baru "${img.name}": ${r.px.w.toLocaleString(NUM, PLAIN)} × ${r.px.h.toLocaleString(NUM, PLAIN)} px, ${fPs(RX.pixelSize(r.A))} m/px${path ? ' — ' + trS('tersimpan') : ''}`, 'ok');
     ST.name = ''; ST.nameAuto = true;
     return img;
   } catch (e) { toast('Edit citra gagal: ' + trS(e.message), 'error'); return null; }

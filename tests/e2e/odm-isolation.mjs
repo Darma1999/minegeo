@@ -427,7 +427,7 @@ try {
       await sleep(400);
       const row = await pw.evaluate(() => { const t = document.querySelector('#wsBBody .ws-tbl'); const th = [...t.querySelectorAll('thead th')].map(x => x.textContent); const tr = t.querySelector('tr[data-ph="DJI_0007.JPG"]'); return { th, td: [...tr.querySelectorAll('td')].map(x => x.textContent) }; });
       const col = (re) => row.td[row.th.findIndex(h => re.test(h))];
-      const num = (s) => +String(s).replace(/\./g, '').replace(',', '.');
+      const num = (s) => +s;
       const ex7 = (await pgCall(`window.mg.pg.wsGet(${JSON.stringify(p1)})`)).ws.meta['DJI_0007.JPG'].exif, u7 = latLonToUTM(ex7.lat, ex7.lon, 51);
       const s7 = rec.shots['DJI_0007.JPG'], l7 = OCm.enuToLla(...s7.c, rec.ref), uu7 = latLonToUTM(l7[0], l7[1], 51), agl = l7[2] - zf(uu7[0], uu7[1]);
       ok('Tabel kamera: koordinat UTM (E / N) foto = konversi EXIF (± 1 mm)', Math.abs(num(col(/^E \(m\)/)) - u7[0]) < 0.0015 && Math.abs(num(col(/^N \(m\)/)) - u7[1]) < 0.0015, `${col(/^E \(m\)/)} / ${col(/^N \(m\)/)}`);

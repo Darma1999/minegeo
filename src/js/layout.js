@@ -8,11 +8,11 @@ import { effStyle, layerStyleSrc, styleListOf, usesStyle } from './styles.js';
 import { dtmStyle, paletteColor, slopeDeg, faceColor } from './dtmstyle.js';
 import { toast, form, message, esc, holdModal } from './ui.js';
 import { PAPERS, niceIv, parseQPT } from './plot.js';
-import { numLoc, t as tr } from './i18n.js';
+import { NUM, PLAIN, t as tr } from './i18n.js';
 
 const api = typeof window !== 'undefined' ? window.mg : null;
 const PT = 0.352778;   // 1 pt = mm
-const fN = (v, d = 0) => Number(v).toLocaleString(numLoc(), { minimumFractionDigits: d, maximumFractionDigits: d });
+const fN = (v, d = 0) => Number(v).toLocaleString(NUM, { ...PLAIN, minimumFractionDigits: d, maximumFractionDigits: d });
 const clone = (o) => JSON.parse(JSON.stringify(o));
 const rad = (d) => d * Math.PI / 180;
 let UID = 1; const uid = () => 'i' + Date.now().toString(36) + (UID++).toString(36);
@@ -176,7 +176,7 @@ export function standardLayout(name = 'Tata letak A3') {
 // ======================================================================
 export const DYN = [
   ['[%proyek%]', 'Nama proyek'], ['[%tata_letak%]', 'Nama tata letak'], ['[%tanggal%]', 'Tanggal (1 Desember 2026)'], ['[%tanggal:dd/MM/yyyy%]', 'Tanggal (dd/MM/yyyy)'],
-  ['[%jam%]', 'Jam'], ['[%skala%]', 'Skala peta (1 : 1.000)'], ['[%skala_angka%]', 'Angka skala (1.000)'], ['[%crs%]', 'Sistem koordinat'], ['[%epsg%]', 'Kode EPSG'],
+  ['[%jam%]', 'Jam'], ['[%skala%]', 'Skala peta (1 : 1000)'], ['[%skala_angka%]', 'Angka skala (1000)'], ['[%crs%]', 'Sistem koordinat'], ['[%epsg%]', 'Kode EPSG'],
   ['[%pusat_e%]', 'Koordinat pusat E'], ['[%pusat_n%]', 'Koordinat pusat N'], ['[%grid%]', 'Interval grid'], ['[%rotasi%]', 'Rotasi peta'], ['[%halaman%]', 'Ukuran halaman'], ['[%pengguna%]', 'Nama pengguna']
 ];
 const MONTHS = ['Januari', 'Februari', 'Maret', 'April', 'Mei', 'Juni', 'Juli', 'Agustus', 'September', 'Oktober', 'November', 'Desember'];
@@ -204,7 +204,7 @@ export function evalText(txt, L, it) {
     if ((m1 = e.match(/^tanggal:(.+)$/))) return fmtDate(now, m1[1]);
     if ((m1 = e.match(/^@?(\w+)$/)) && vars[m1[1]] !== undefined) return vars[m1[1]];
     // ekspresi QGIS yang umum
-    if ((m1 = e.match(/^format_number\(\s*@?(\w+)\s*(?:,\s*(\d+))?\s*\)$/)) && vars[m1[1]] !== undefined) { const v = parseFloat(String(vars[m1[1]]).replace(/\./g, '').replace(',', '.')); return isFinite(v) ? fN(v, +(m1[2] || 0)) : vars[m1[1]]; }
+    if ((m1 = e.match(/^format_number\(\s*@?(\w+)\s*(?:,\s*(\d+))?\s*\)$/)) && vars[m1[1]] !== undefined) { const v = parseFloat(vars[m1[1]]); return isFinite(v) ? fN(v, +(m1[2] || 0)) : vars[m1[1]]; }
     if ((m1 = e.match(/^format_date\(\s*now\(\)\s*,\s*'([^']+)'\s*\)$/))) return fmtDate(now, m1[1]);
     if (/^now\(\)$/.test(e)) return fmtDate(now, 'dd/MM/yyyy HH:mm');
     if ((m1 = e.match(/^'([^']*)'\s*\|\|\s*@?(\w+)$/)) && vars[m1[2]] !== undefined) return m1[1] + vars[m1[2]];
@@ -425,7 +425,7 @@ export function drawMapGridLabels(g, m, gl) {
     const sz = G.size || 2.2; const out = [];
     const edges = [[[0, 0], [m.w, 0], 'top'], [[m.w, 0], [m.w, m.h], 'right'], [[0, m.h], [m.w, m.h], 'bottom'], [[0, 0], [0, m.h], 'left']];
     const inter = (a, b, c, d) => { const r = [b[0] - a[0], b[1] - a[1]], s = [d[0] - c[0], d[1] - c[1]]; const den = r[0] * s[1] - r[1] * s[0]; if (Math.abs(den) < 1e-12) return null; const t = ((c[0] - a[0]) * s[1] - (c[1] - a[1]) * s[0]) / den, u = ((c[0] - a[0]) * r[1] - (c[1] - a[1]) * r[0]) / den; return t >= 0 && t <= 1 && u >= 0 && u <= 1 ? [a[0] + t * r[0], a[1] + t * r[1]] : null; };
-    const fmtv = (v) => G.sep ? fN(v, G.dec || 0) : (+v).toFixed(G.dec || 0);
+    const fmtv = (v) => G.sep ? fN(v, G.dec || 0).replace(/\B(?<!\.\d*)(?=(\d{3})+(?!\d))/g, ' ') : (+v).toFixed(G.dec || 0);
     const doLine = (A, B, val, axis) => {
       for (const [c, d, side] of edges) {
         if ((axis === 'E' && (side === 'left' || side === 'right') && !m.mapRot) || (axis === 'N' && (side === 'top' || side === 'bottom') && !m.mapRot)) continue;

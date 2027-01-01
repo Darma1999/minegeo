@@ -1,5 +1,6 @@
 // MineGeo — jendela Survey: data mentah lapangan, poligon (Bowditch / berbobot / Transit), least square 3D & resection, waterpass,
 // simulasi dan laporan. Proses renderer TERPISAH; peta utama hanya menerima layer baru saat pengguna menekan "Kirim ke peta".
+import './numinput.js';
 import * as C from './svcore.js';
 import * as IO from './svio.js';
 import * as RP from './svreport.js';
@@ -10,11 +11,11 @@ import { createMap, scene, mapSVG } from './svmap.js';
 import { createCal } from './svcalui.js';
 import { fixCal, calTemplate } from './svcal.js';
 import { installErrorToast, toast, message, form, esc, contextMenu } from './ui.js';
-import { startAutoTranslate, getLang, setLang, t as tr, trS, numLoc } from './i18n.js';
+import { startAutoTranslate, getLang, setLang, t as tr, trS, NUM, PLAIN, dateLoc } from './i18n.js';
 
 function withCal(p) { p.cal = fixCal(p.cal); return p; }
 const api = window.mg, sv = api && api.survey, $ = (s, r = document) => r.querySelector(s), $$ = (s, r = document) => [...r.querySelectorAll(s)];
-const nf = (v, d = 0) => (v == null || !isFinite(v) ? '–' : (+v).toLocaleString(numLoc(), { minimumFractionDigits: d, maximumFractionDigits: d }));
+const nf = (v, d = 0) => (v == null || !isFinite(v) ? '–' : (+v).toLocaleString(NUM, { ...PLAIN, minimumFractionDigits: d, maximumFractionDigits: d }));
 let P = withCal(C.newProject()), M = calc(P), path = null, dirty = false, tab = 'data', sub = 'obs', undoS = [], redoS = [], rev = 0, G = {}, MAP = null, sel = [], flt = { q: '', role: '', src: '', flag: false }, picks = null, SIM = null, autoT = null;
 const TABS = [['data', 'Data mentah'], ['ikat', 'Titik ikat & azimut'], ['cek', 'Pemeriksaan'], ['poligon', 'Poligon (Bowditch)'], ['ls', 'Least square'], ['level', 'Waterpass'], ['kal', 'Kalibrasi titik'], ['sim', 'Simulasi'], ['report', 'Laporan'], ['set', 'Pengaturan']];
 const WHY = ['Salah bidik / salah nama titik', 'Salah tinggi prisma atau alat', 'Prisma atau alat bergeser', 'Pantulan / noise jarak', 'Bidikan ganda', 'Selisih biasa–luar biasa terlalu besar'];
@@ -24,7 +25,7 @@ const WHY = ['Salah bidik / salah nama titik', 'Salah tinggi prisma atau alat', 
 const snap = () => { const c = P.cal.pts; P.cal.pts = []; const s = JSON.stringify(P); P.cal.pts = c; return { s, c }; }, unsnap = (q) => { const p = JSON.parse(q.s); p.cal.pts = q.c; return p; };
 function edit(act, fn, o = {}) {
   const s = snap(), before = o.log ? brief(P, M) : null, r = fn(); if (r === false) { P = unsnap(s); return false; } undoS.push(s); if (undoS.length > 40) undoS.shift(); redoS = [];
-  M = calc(P); if (o.log) P.hist.push({ t: new Date().toLocaleString(numLoc()), act, v: o.v || {}, why: o.why || '', before, after: brief(P, M) }); if (!o.keepOver) P.over = ''; changed(o); return true;
+  M = calc(P); if (o.log) P.hist.push({ t: new Date().toLocaleString(dateLoc()), act, v: o.v || {}, why: o.why || '', before, after: brief(P, M) }); if (!o.keepOver) P.over = ''; changed(o); return true;
 }
 function changed(o = {}) { dirty = true; rev++; clearTimeout(autoT); autoT = setTimeout(autosave, 1200); refresh(o); }
 async function autosave() { try { await sv?.autoSave(JSON.stringify({ ...P, _path: path, _dirty: dirty })); } catch (e) { toast(tr('Penyimpanan otomatis gagal') + ': ' + e.message, 'error'); } }

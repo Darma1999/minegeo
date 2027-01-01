@@ -110,7 +110,7 @@ def run_op(o, gdal, osr, np, tmpdir):
         ds = gdal.Open(src)
         bands = [1, 2, 3] if ds.RasterCount >= 3 else [1]
         if max(ds.RasterXSize, ds.RasterYSize) > 65500:
-            raise RuntimeError('ortofoto lebih dari 65.500 piksel — terlalu besar untuk JPEG, pakai GeoTIFF')
+            raise RuntimeError('ortofoto lebih dari 65500 piksel — terlalu besar untuk JPEG, pakai GeoTIFF')
         gdal.Translate(tmp, ds, format='JPEG', bandList=bands, creationOptions=['QUALITY=92'])
         os.replace(tmp, dst)
         write_world(dst, ds.GetGeoTransform(), '.jgw')

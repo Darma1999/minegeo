@@ -34,7 +34,7 @@ async function readLas(src, hd, add, tick) {
     for (let i = 0; i < cnt; i += per) { const k = Math.min(per, cnt - i), b = await src.read(off + i * rl, k * rl), w = dv(b); for (let j = 0; j < k; j++) put(w, j * rl); await tick((i + k) / cnt); }
     return { noise, missing: all - cnt };
   }
-  if (!lazLoader) throw err('Pembaca LAZ belum tersedia'); if (src.size > 1500 * MB) throw err('Berkas LAZ lebih besar dari 1,5 GB. Simpan dulu sebagai LAS atau E57, atau bagi menjadi beberapa berkas.');
+  if (!lazLoader) throw err('Pembaca LAZ belum tersedia'); if (src.size > 1500 * MB) throw err('Berkas LAZ lebih besar dari 1.5 GB. Simpan dulu sebagai LAS atau E57, atau bagi menjadi beberapa berkas.');
   const M = await lazLoader(), ptr = M._malloc(src.size), rec = M._malloc(rl), z = new M.LASZip();
   try {
     for (let p = 0; p < src.size; p += 16 * MB) { M.HEAPU8.set(await src.read(p, Math.min(16 * MB, src.size - p)), ptr + p); await tick(0.3 * p / src.size); }

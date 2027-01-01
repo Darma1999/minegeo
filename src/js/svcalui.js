@@ -5,7 +5,7 @@ import * as RP from './svreport.js';
 import { exportSTR } from './io.js';
 import { createGrid } from './svgrid.js';
 import { toast, message, form, esc, contextMenu } from './ui.js';
-import { t as tr, trS, numLoc } from './i18n.js';
+import { t as tr, trS,  } from './i18n.js';
 
 const half = (r) => (!r.xy && C.hasXY(r.c) ? 'XY tidak dipakai' : !r.z && C.hasZ(r.c) && C.hasZ(r.p) && r.c.onZ === false ? 'Z tidak dipakai' : '');   // BM yang sebagian dimatikan
 // x = penghubung ke survey.js: { P, rev, edit, E, nf, numIn, numCol, readFile, saveBytes, api, sv, fname, notice, saveReport, newP }

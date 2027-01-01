@@ -3,11 +3,11 @@
 // dengan GDAL / PDAL bawaan ODM. Pekerjaan berkas ada di proses utama (pg:export).
 import OC from '../../photogram/odmcore.js';
 import { toast, message, esc } from './ui.js';
-import { t as tr, trS, numLoc } from './i18n.js';
+import { t as tr, trS, NUM, PLAIN } from './i18n.js';
 
 const LS = 'mg-pg-export';
 const KIND_LABEL = { ortho: 'Ortofoto', dsm: 'DSM — permukaan', dtm: 'DTM — tanah', laz: 'Awan titik', report: 'Laporan kualitas', model: 'Model 3D bertekstur' };
-const nf = (v, d = 0) => (+v).toLocaleString(numLoc(), { maximumFractionDigits: d, minimumFractionDigits: d });
+const nf = (v, d = 0) => (+v).toLocaleString(NUM, { ...PLAIN, maximumFractionDigits: d, minimumFractionDigits: d });
 const fmtB = (n) => n == null ? '' : n >= 1e9 ? nf(n / 1e9, 2) + ' GB' : n >= 1e6 ? nf(n / 1e6, 1) + ' MB' : nf(n / 1e3, 0) + ' KB';
 const load = () => { try { return JSON.parse(localStorage.getItem(LS)) || {}; } catch { return {}; } };
 

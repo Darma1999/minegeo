@@ -8,9 +8,9 @@
 import CR from '../../photogram/crs.js';
 import { fromArrayBuffer } from 'geotiff';
 import { toast, message, esc } from './ui.js';
-import { t as tr, trS, numLoc } from './i18n.js';
+import { t as tr, trS, NUM, PLAIN } from './i18n.js';
 
-const nf = (v, d = 2) => (v === null || v === undefined || !isFinite(v)) ? '–' : (+v).toLocaleString(numLoc(), { minimumFractionDigits: d, maximumFractionDigits: d });
+const nf = (v, d = 2) => (v === null || v === undefined || !isFinite(v)) ? '–' : (+v).toLocaleString(NUM, { ...PLAIN, minimumFractionDigits: d, maximumFractionDigits: d });
 const GROUPS = ['WGS84 UTM', 'SRGI2013 UTM', 'DGN95 UTM', 'DGN95 TM-3', 'ID74 UTM', 'Geografis'];
 
 // <select> CRS dengan kelompok + "Lainnya" (proj4 / WKT / .prj). auto: opsi "otomatis (WGS84 UTM zona proses)".

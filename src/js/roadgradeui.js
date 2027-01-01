@@ -6,7 +6,7 @@ import * as RE from './roadeng.js';
 import * as RG from './roadgrade.js';
 import * as LT from './layout.js';
 import * as LE from './layoutedit.js';
-import { trS, trHtml, numLoc } from './i18n.js';
+import { trS, trHtml, NUM, PLAIN, dateLoc } from './i18n.js';
 
 const api = typeof window !== 'undefined' ? window.mg || null : null;
 const GO = { co: null, law: null, step: 50 };
@@ -70,7 +70,7 @@ async function exportPDF(G, name) {
   const html = `<!DOCTYPE html><html><head><meta charset="utf-8"><style>body{font:10px 'Segoe UI',Arial,sans-serif;color:#111;margin:14mm}h2{margin:0 0 6px}h4{margin:10px 0 4px}table{border-collapse:collapse;width:100%}td,th{border:1px solid #999;padding:2px 4px;text-align:right}th{background:#eee}td:first-child{text-align:left}
     .rg-kpi{display:flex;gap:16px;margin:6px 0}.rg-kpi div{display:flex;flex-direction:column}.rg-opts,.rbtns{display:none}.rg-bar{display:flex;height:8px;margin:4px 0}.rg-bar span{display:block}.rg-dot{display:inline-block;width:8px;height:8px;border-radius:50%;background:var(--c);margin-right:3px}
     .rg-cols{display:grid;grid-template-columns:1fr 1fr;gap:12px}.hb span{display:block;height:8px}.rok{color:#16a34a}.rwarn{color:#b45309}.rerr{color:#dc2626}svg{width:100%;height:auto}</style></head><body>
-    <h2>${esc(trS('Laporan grade jalan'))}${name ? ' — ' + esc(name) : ''}</h2><div>${new Date().toLocaleString(numLoc())}</div>${bodyHTML(G, name)}</body></html>`;
+    <h2>${esc(trS('Laporan grade jalan'))}${name ? ' — ' + esc(name) : ''}</h2><div>${new Date().toLocaleString(dateLoc())}</div>${bodyHTML(G, name)}</body></html>`;
   const r = await api.htmlToPdf(trHtml(html), p, { pageSize: 'A4' });
   if (!r || !r.ok) { toast('Gagal membuat PDF: ' + (r && r.error), 'error'); return; }
   toast('Laporan PDF disimpan: ' + String(p).split(/[\\/]/).pop(), 'ok');
@@ -94,7 +94,7 @@ async function toLayout(G, name) {
     L.items.push(LT.makeItem('label', { name: 'Judul', x: 10, y: 8, w: 400, h: 10, text: `${trS('LAPORAN GRADE JALAN')}${name ? ' — ' + name : ''}\n[%proyek%] • [%tanggal%]`, size: 12, bold: true, align: 'center', valign: 'middle', autoText: true }));
     y0 = 22;
   } else { L = Ls[+v.to]; const P = L.page; W = Math.min(400, P.w - 20); y0 = 10; }
-  const o = G.opt, fN = (x, d) => (+x).toLocaleString(numLoc(), { minimumFractionDigits: d, maximumFractionDigits: d });
+  const o = G.opt, fN = (x, d) => (+x).toLocaleString(NUM, { ...PLAIN, minimumFractionDigits: d, maximumFractionDigits: d });
   if (v.chart) L.items.push(LT.makeItem('roadgrade', { name: trS('Profil & grade jalan'), x: x0, y: y0, w: W, h: 150, data: snap(G, name), title: '', size: 7, axisSize: 6.5, titleSize: 11 }));
   const yT = y0 + (v.chart ? 155 : 0);
   if (v.table) {

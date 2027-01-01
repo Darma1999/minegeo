@@ -4,7 +4,7 @@
 import { S, emit, addDTM, addLayer, checkpoint } from './state.js';
 import { toast } from './ui.js';
 import { loadOrthoFile } from './actions.js';
-import { numLoc, t as tr, getLang } from './i18n.js';
+import { NUM, PLAIN, t as tr, getLang } from './i18n.js';
 import { on } from './state.js';
 
 const api = typeof window !== 'undefined' ? window.mg : null;
@@ -35,7 +35,7 @@ async function onImport(d) {
       const dtm = addDTM(d.name, pts, tris);
       emit('changed');
       const warn = crsNote(d.crs);
-      toast(tr('DTM "{d}" dari ODM: {n} titik, {t} segitiga', { d: dtm.name, n: n.toLocaleString(numLoc()), t: (tris.length / 3).toLocaleString(numLoc()) }), 'ok');
+      toast(tr('DTM "{d}" dari ODM: {n} titik, {t} segitiga', { d: dtm.name, n: n.toLocaleString(NUM, PLAIN), t: (tris.length / 3).toLocaleString(NUM, PLAIN) }), 'ok');
       if (warn) toast(warn, 'warn');
       done(true, tr('DTM "{d}" dimasukkan ke MineGeo', { d: dtm.name }));
     } else if (d.kind === 'points') {
@@ -51,9 +51,9 @@ async function onImport(d) {
       const ly = addLayer(d.name || tr('Awan titik ODM'), [...by.keys()].sort((a, b) => a - b).map(sn => ({ type: 'points', sn, pts: by.get(sn) })));
       emit('changed');
       const warn = crsNote(d.crs);
-      toast(tr('Layer "{l}" dari awan titik ODM: {n} titik{s}', { l: ly.name, n: n.toLocaleString(numLoc()), s: d.step ? ' · ' + tr('grid {g} m', { g: (+d.step).toLocaleString(numLoc()) }) : '' }), 'ok');
+      toast(tr('Layer "{l}" dari awan titik ODM: {n} titik{s}', { l: ly.name, n: n.toLocaleString(NUM, PLAIN), s: d.step ? ' · ' + tr('grid {g} m', { g: (+d.step).toLocaleString(NUM, PLAIN) }) : '' }), 'ok');
       if (warn) toast(warn, 'warn');
-      done(true, tr('Awan titik "{l}" dimasukkan ke MineGeo ({n} titik)', { l: ly.name, n: n.toLocaleString(numLoc()) }));
+      done(true, tr('Awan titik "{l}" dimasukkan ke MineGeo ({n} titik)', { l: ly.name, n: n.toLocaleString(NUM, PLAIN) }));
     } else done(false, tr('Jenis data tidak dikenal'));
   } catch (e) {
     toast(tr('Gagal memasukkan hasil ODM') + ': ' + (e && e.message || e), 'error');

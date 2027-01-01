@@ -2,9 +2,9 @@
 // Satu elemen yang sama dipakai di halaman Proyek baru dan di layar penuh. Diperbarui di tempat supaya posisi gulir & zum peta
 // tidak hilang setiap kali satu foto dipilih.
 import { esc } from './ui.js';
-import { numLoc, t as tr } from './i18n.js';
+import { NUM, PLAIN, t as tr } from './i18n.js';
 
-const nf = (v, d = 0) => (+v).toLocaleString(numLoc(), { minimumFractionDigits: d, maximumFractionDigits: d });
+const nf = (v, d = 0) => (+v).toLocaleString(NUM, { ...PLAIN, minimumFractionDigits: d, maximumFractionDigits: d });
 const LS = (k, v) => { try { if (v === undefined) return JSON.parse(localStorage.getItem('mg-np-' + k)); localStorage.setItem('mg-np-' + k, JSON.stringify(v)); } catch { } return null; };
 const MAXAREA = 12;
 const hasGps = (f) => f.exif && isFinite(f.exif.lat) && isFinite(f.exif.lon) && !(f.exif.lat === 0 && f.exif.lon === 0);

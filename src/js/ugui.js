@@ -7,16 +7,16 @@ import * as BO from './boolean.js';
 import { readCloud, CLOUD_EXT } from './pcread.js';
 import { addSolid, validHTML, solidOpts, pickedSolidIds, nextColor, solids } from './solidui.js';
 import { toast, esc, form, message, fmt } from './ui.js';
-import { numLoc, trS, trHtml, t } from './i18n.js';
+import { NUM, PLAIN, dateLoc, trS, trHtml, t } from './i18n.js';
 
 const api = typeof window !== 'undefined' ? window.mg || null : null;
-const f1 = (x) => fmt(x, 1), f2 = (x) => fmt(x, 2), nInt = (x) => Math.round(x).toLocaleString(numLoc());
+const f1 = (x) => fmt(x, 1), f2 = (x) => fmt(x, 2), nInt = (x) => Math.round(x).toLocaleString(NUM, PLAIN);
 const mem = (k, d) => { try { return { ...d, ...JSON.parse(localStorage.getItem('mg-ug-' + k) || '{}') }; } catch { return d; } };
 const keep = (k, o) => { try { localStorage.setItem('mg-ug-' + k, JSON.stringify(o)); } catch { } };
 const why = (e) => t(e.message, { ...(e.v || {}), h: e.h });
 const help = (s) => ({ key: '_h' + s.length, type: 'html', html: `<p class="muted">${s}</p>` });
-const report = (title, rows) => { S.report.unshift({ title, rows, time: new Date().toLocaleString(numLoc()) }); emit('report'); };
-const DENS = { key: 'density', label: 'Densitas batuan (t/m³)', type: 'number', step: 'any', min: 0, hint: 'Untuk tonase. Batuan ±2,6–2,8 • bijih bisa lebih berat.' };
+const report = (title, rows) => { S.report.unshift({ title, rows, time: new Date().toLocaleString(dateLoc()) }); emit('report'); };
+const DENS = { key: 'density', label: 'Densitas batuan (t/m³)', type: 'number', step: 'any', min: 0, hint: 'Untuk tonase. Batuan ±2.6–2.8 • bijih bisa lebih berat.' };
 
 // jendela kemajuan dengan tombol Batal; hitungan memberi jeda supaya aplikasi tetap menanggapi
 class Cancelled extends Error { }
@@ -122,9 +122,9 @@ export async function cloudDialog(given = null) {
     { key: 'cell', label: 'Penipisan saat membaca (m)', type: 'number', step: 'any', min: 0.01, value: o.cell, hint: 'Titik di dalam kubus kecil ini dirata-ratakan, jadi noise ikut berkurang.' },
     { key: 'tol', label: 'Penyederhanaan segitiga (m, 0 = tidak)', type: 'number', step: 'any', min: 0, value: o.tol, hint: 'Permukaan tidak bergeser lebih dari nilai ini, tetapi solid jauh lebih ringan.' },
     ...(seedN || files ? [{ key: 'seed', label: seedN ? 'Hanya bukaan yang dilewati garis terpilih' : 'Hanya bukaan tempat scanner berdiri (bila tercatat di E57 / PTX)', type: 'checkbox', value: seedN ? true : o.seed }] : []),
-    { key: 'show', label: 'Tampilkan contoh titiknya sebagai layer (maks 20.000 titik)', type: 'checkbox', value: o.show },
+    { key: 'show', label: 'Tampilkan contoh titiknya sebagai layer (maks 20000 titik)', type: 'checkbox', value: o.show },
     { key: 'name', label: 'Nama solid', value: files && files.length === 1 ? files[0].name.replace(/\.[^.]+$/, '') : 'Aktual scan' }, { ...DENS, value: o.density }
-  ], { okText: 'Buat solid', wide: true, validate: v => !(v.cell > 0) ? 'Penipisan harus lebih dari 0' : v.h && v.h < 0.05 ? 'Ukuran kubus minimal 0,05 m' : v.reach && v.reach < 1 ? 'Lebar bukaan minimal 1 m' : '' });
+  ], { okText: 'Buat solid', wide: true, validate: v => !(v.cell > 0) ? 'Penipisan harus lebih dari 0' : v.h && v.h < 0.05 ? 'Ukuran kubus minimal 0.05 m' : v.reach && v.reach < 1 ? 'Lebar bukaan minimal 1 m' : '' });
   if (!V) return null; keep('pc', { h: V.h || 0, reach: V.reach || 0, cell: V.cell, tol: V.tol || 0, density: V.density, show: V.show, seed: seedN ? o.seed : V.seed ?? o.seed });
   const res = await work('Membaca titik…', async (tick) => {
     const T = new UC.Thin(V.cell), scanners = []; let raw = 0, missing = 0;
@@ -179,7 +179,7 @@ async function show(title, file, body, csv) {
     if (a === 'csv') { const q = (x) => `"${String(x ?? '').replace(/"/g, '""')}"`, p = await api.saveFile({ title: trS('Simpan laporan CSV'), defaultPath: file + '.csv', filters: [{ name: 'CSV', extensions: ['csv'] }], text: '﻿' + csv.map(r => r.map(x => typeof x === 'number' ? x.toFixed(3) : q(trS(String(x ?? '')))).join(',')).join('\r\n') + '\r\n' }); if (p) toast(t('Disimpan: {f}', { f: String(p).split(/[\\/]/).pop() }), 'ok'); return; }
     const p = await api.saveFile({ defaultPath: file + '.pdf', filters: [{ name: 'PDF', extensions: ['pdf'] }], pickOnly: true, title: trS('Simpan laporan PDF') }); if (!p) return;
     const css = `body{font:10px 'Segoe UI',Arial,sans-serif;color:#111;margin:12mm}h2{margin:0 0 4px;font-size:16px}h4{margin:12px 0 4px}table{border-collapse:collapse;width:100%}td,th{border:1px solid #bbb;padding:2px 5px;text-align:right}th{background:#eee}tr{break-inside:avoid}.ug-kpi{display:flex;flex-wrap:wrap;gap:8px;margin:8px 0}.ug-kpi>div{border:1px solid #bbb;border-radius:4px;padding:5px 8px;display:flex;flex-direction:column;min-width:110px}.ug-kpi b{font-size:13px}.over b{color:#b91c1c}.under b{color:#1d4ed8}.ug-sec{display:grid;grid-template-columns:repeat(4,1fr);gap:8px}.ug-sec figure{margin:0;border:1px solid #ccc;break-inside:avoid}.ug-sec figcaption{padding:3px 5px;font-size:9px}.ug-leg span{margin-right:12px}.ug-leg i{display:inline-block;width:14px;height:3px;vertical-align:middle;margin-right:4px}svg{width:100%;display:block}.hb{width:90px}.hb span{display:block;height:6px}.muted{color:#555}.ug-wrap{overflow:visible}`;
-    const r = await api.htmlToPdf(trHtml(`<!DOCTYPE html><html><head><meta charset="utf-8"><style>${css}</style></head><body><h2>${esc(trS(title))}</h2><div class="muted">${esc(S.project.name || '')} • ${new Date().toLocaleString(numLoc())}</div>${body}</body></html>`), p, { pageSize: 'A4' }); toast(r && r.ok ? t('Disimpan: {f}', { f: String(p).split(/[\\/]/).pop() }) : trS('Gagal membuat PDF') + ': ' + (r && r.error), r && r.ok ? 'ok' : 'error');
+    const r = await api.htmlToPdf(trHtml(`<!DOCTYPE html><html><head><meta charset="utf-8"><style>${css}</style></head><body><h2>${esc(trS(title))}</h2><div class="muted">${esc(S.project.name || '')} • ${new Date().toLocaleString(dateLoc())}</div>${body}</body></html>`), p, { pageSize: 'A4' }); toast(r && r.ok ? t('Disimpan: {f}', { f: String(p).split(/[\\/]/).pop() }) : trS('Gagal membuat PDF') + ': ' + (r && r.error), r && r.ok ? 'ok' : 'error');
   });
   await message(title, '', { wide: true, xwide: true, noEnter: true, body: el });
 }
@@ -194,7 +194,7 @@ export async function overbreakDialog() {
     { key: 'axis', label: 'Centerline untuk tabel per jarak', type: 'select', value: openLines().length === 1 ? String(openLines()[0].item.id) : 'auto', options: axisOpts(true) },
     { key: 'step', label: 'Jarak ruas (m)', type: 'number', step: 'any', min: 0.5, value: o.step, show: v => v.axis !== 'none' },
     { key: 'mk', label: 'Buat juga solid overbreak (merah) & underbreak (biru)', type: 'checkbox', value: o.mk }, { ...DENS, value: o.density }
-  ], { okText: 'Hitung', wide: true, validate: v => v.a === v.b ? 'Solid desain dan aktual harus berbeda' : v.axis !== 'none' && !(v.step >= 0.5) ? 'Jarak ruas minimal 0,5 m' : '' });
+  ], { okText: 'Hitung', wide: true, validate: v => v.a === v.b ? 'Solid desain dan aktual harus berbeda' : v.axis !== 'none' && !(v.step >= 0.5) ? 'Jarak ruas minimal 0.5 m' : '' });
   if (!V) return null; keep('ob', { a: V.a, b: V.b, step: V.step, density: V.density, mk: V.mk }); const D = getDTM(+V.a), A = getDTM(+V.b), dens = +V.density || 0;
   const res = await work('Membandingkan desain dan aktual…', async (tick) => { await tick(0.1); const q = await rowsOf(D, A, axisFrom(V.axis, D, A), V.step, tick); await tick(0.8, 'Menggambar penampang…'); q.sec = q.st ? sections(q.r.rows.filter(r => r.design + r.actual > 1e-3), q.path, q.w, [{ solid: D, col: '#16a34a' }, { solid: A, col: '#dc2626' }], x => x.over + x.under) : []; return q; }); if (!res) return null;
   const R = res.r, pc = (x) => R.vD > 0 ? `${f1(100 * x / R.vD)} %` : '', rows = R.rows.filter(r => r.design + r.actual > 1e-3);

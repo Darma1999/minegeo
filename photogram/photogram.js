@@ -83,7 +83,7 @@ async function installOdm() {
   const K = OC.ODM_PKG, dest = path.join(F.downloads, K.name);
   // ruang disk: installer + hasil pasang (±2,5 GB)
   const free = diskFree(odmTargetDir());
-  if (free !== null && free < K.size + 3.2e9) throw new Error(`Ruang disk tidak cukup untuk ODM (perlu ±3,5 GB, tersedia ${(free / 1e9).toFixed(1)} GB)`);
+  if (free !== null && free < K.size + 3.2e9) throw new Error(`Ruang disk tidak cukup untuk ODM (perlu ±3.5 GB, tersedia ${(free / 1e9).toFixed(1)} GB)`);
   inst.ac = new AbortController();
   setInst('downloading', { progress: { got: 0, total: K.size, pct: 0, speed: 0 }, detail: '' });
   const meter = new UC.RateMeter();
@@ -1148,7 +1148,7 @@ async function pcView(id, o = {}, classify = false) {
   const p = proj(id), job = await readJob(p); if (!job) throw new Error('job.json proyek tidak ditemukan');
   const orig = await pcOrig(p, job); if (orig.n == null) throw new Error(tx('Awan titik LAZ belum ada', 'The LAZ point cloud does not exist yet'));
   // numpy memuat seluruh titik (±130 bita per titik saat analisa)
-  if (classify && orig.n * 130 > os.totalmem() * 0.9) throw new Error(tx(`Awan titik terlalu besar untuk RAM komputer ini (${(orig.n / 1e6).toFixed(0)} juta titik) — buka berkasnya lagi dengan penipisan, mis. 0,1 m`, `The point cloud is too large for this computer's RAM (${(orig.n / 1e6).toFixed(0)} million points) — open the file again with thinning, e.g. 0.1 m`));
+  if (classify && orig.n * 130 > os.totalmem() * 0.9) throw new Error(tx(`Awan titik terlalu besar untuk RAM komputer ini (${(orig.n / 1e6).toFixed(0)} juta titik) — buka berkasnya lagi dengan penipisan, mis. 0.1 m`, `The point cloud is too large for this computer's RAM (${(orig.n / 1e6).toFixed(0)} million points) — open the file again with thinning, e.g. 0.1 m`));
   const frame = frameOf(job, o), jd = path.join(p.dir, JOBDIR);
   return pcTask(id, classify ? 'classify' : 'view', async (st) => {
     const old = await pcValidView(p, job), keep = !classify && old && old.anal ? jd : null;
@@ -1241,7 +1241,7 @@ async function pcImport(id, o = {}) {
   const st = { state: 'berjalan', msg: '', at: new Date().toISOString(), kind: 'import' }; pcRun.set(id, st); push();
   try {
     const r = await runPcPython(p, { mode: 'points', src: src.path, out, step: +o.step || 0, agg: o.agg || 'min', cls: o.cls || 'all', max }, 'impor');
-    if (r.tooMany) { st.state = 'selesai'; return { ok: false, tooMany: true, n: r.n, total: r.total, error: tx(`${r.n.toLocaleString('id-ID')} titik — terlalu banyak untuk jendela utama (maks. ${max.toLocaleString('id-ID')}); perbesar jarak titik`, `${r.n.toLocaleString('en-US')} points — too many for the main window (max ${max.toLocaleString('en-US')}); increase the point spacing`) }; }
+    if (r.tooMany) { st.state = 'selesai'; return { ok: false, tooMany: true, n: r.n, total: r.total, error: tx(`${r.n.toLocaleString('en-US', { useGrouping: false })} titik — terlalu banyak untuk jendela utama (maks. ${max.toLocaleString('en-US', { useGrouping: false })}); perbesar jarak titik`, `${r.n.toLocaleString('en-US', { useGrouping: false })} points — too many for the main window (max ${max.toLocaleString('en-US', { useGrouping: false })}); increase the point spacing`) }; }
     const b = await fsp.readFile(out); await fsp.rm(out, { force: true });
     const n = r.n, xyz = new Float64Array(b.buffer.slice(b.byteOffset, b.byteOffset + n * 24)), cls = new Uint8Array(b.buffer.slice(b.byteOffset + n * 24, b.byteOffset + n * 25));
     const outInfo = (await listOutputs(p)).height;

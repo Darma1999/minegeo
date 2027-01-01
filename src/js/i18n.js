@@ -13,8 +13,11 @@ let lang = 'id';
 try { const v = typeof localStorage !== 'undefined' && localStorage.getItem(KEY); if (v && (v === 'id' || DICTS[v])) lang = v; } catch { }
 
 export const getLang = () => lang;
-// format angka & tanggal tampilan ikut bahasa: Indonesia 1.234,5 • English 1,234.5
-export const numLoc = () => (lang === 'en' ? 'en-US' : 'id-ID');
+// Angka: selalu titik desimal tanpa pemisah ribuan, di semua bahasa (sama dengan Surpac, CSV, dan format "General" Excel).
+// Pakai: v.toLocaleString(NUM, PLAIN)  atau  v.toLocaleString(NUM, { ...PLAIN, maximumFractionDigits: 2 })
+export const NUM = 'en-US', PLAIN = { useGrouping: false };
+// hanya tanggal & jam yang mengikuti bahasa
+export const dateLoc = () => (lang === 'en' ? 'en-US' : 'id-ID');
 export function setLang(code) {
   lang = code === 'id' || DICTS[code] ? code : 'id';
   try { localStorage.setItem(KEY, lang); } catch { }

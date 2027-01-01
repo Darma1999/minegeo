@@ -4,9 +4,9 @@
 // tidak diubah) — dibuat proses utama dengan GDAL / PDAL ODM (photogram.js cropApply → minegeo_potong.py).
 import OC from '../../photogram/odmcore.js';
 import { toast, esc } from './ui.js';
-import { t as tr, trS, numLoc } from './i18n.js';
+import { t as tr, trS, NUM, PLAIN } from './i18n.js';
 
-const nf = (v, d = 0) => (+v).toLocaleString(numLoc(), { minimumFractionDigits: d, maximumFractionDigits: d });
+const nf = (v, d = 0) => (+v).toLocaleString(NUM, { ...PLAIN, minimumFractionDigits: d, maximumFractionDigits: d });
 const fmtArea = (a) => a >= 10000 ? nf(a / 10000, 2) + ' ha' : nf(a, a < 100 ? 1 : 0) + ' m²';
 const KIND = { ortho: 'ortofoto', dsm: 'DSM', dtm: 'DTM', laz: 'awan titik' };
 const COL = { in: '#22c55e', out: '#fb7185' };

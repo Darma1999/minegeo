@@ -269,7 +269,7 @@ function buildReference(o) {
   // 6) geo.txt (posisi foto untuk ODM) — header WGS84 UTM, Z = tinggi keluaran, ketelitian opsional (yaw/pitch/roll = nan).
   // Tanpa isian pengguna dipakai ketelitian RTK dari foto: geo.txt tanpa kolom ketelitian membuat ODM membuang ketelitian foto (→ 10 m).
   const acc = ref.cam.hacc || ref.cam.vacc;
-  if (!acc && photos.some(p => p.ok && p.src === 'csv')) warn.push('Ketelitian koordinat foto dari berkas belum diisi — ODM menganggapnya 10 m. Isi ketelitiannya (mis. PPK / RTK 0,03 dan 0,05 m)');
+  if (!acc && photos.some(p => p.ok && p.src === 'csv')) warn.push('Ketelitian koordinat foto dari berkas belum diisi — ODM menganggapnya 10 m. Isi ketelitiannya (mis. PPK / RTK 0.03 dan 0.05 m)');
   const gl = [U.header];
   for (const p of photos) {
     if (!p.ok || !isFinite(p.z)) continue;

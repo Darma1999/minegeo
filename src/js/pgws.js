@@ -12,12 +12,12 @@ import { readExif } from './camera.js';
 import { latLonToUTM, utmToLatLon } from './io.js';
 import { toast, message, esc, contextMenu } from './ui.js';
 import { resText } from './pgtiles.js';
-import { t as tr, trS, numLoc } from './i18n.js';
+import { t as tr, trS, NUM, PLAIN } from './i18n.js';
 import { ModelView } from './pgmodel.js';
 import { createCrop } from './pgcrop.js';
 import { PhotoViewer, OrthoViewer, analyzePhoto, rasterPreview, closeLayer, demSampler, isJpeg } from './pgimage.js';
 
-const nf = (v, d = 0) => (v === null || v === undefined || !isFinite(v)) ? '–' : (+v).toLocaleString(numLoc(), { minimumFractionDigits: d, maximumFractionDigits: d });
+const nf = (v, d = 0) => (v === null || v === undefined || !isFinite(v)) ? '–' : (+v).toLocaleString(NUM, { ...PLAIN, minimumFractionDigits: d, maximumFractionDigits: d });
 const $ = (s, r = document) => r.querySelector(s);
 const natural = (a, b) => a.localeCompare(b, undefined, { numeric: true });
 const LS = (k, d) => { try { const v = localStorage.getItem('mg-pgws-' + k); return v === null ? d : JSON.parse(v); } catch { return d; } };
@@ -869,7 +869,7 @@ export function createWorkspace(host, ctx) {
     const c = (W.pc.st && W.pc.st.applied && W.pc.st.applied.classes) || (W.dense && W.dense.info && W.dense.info.classes) || {}, g = c[2] || 0;
     const body = document.createElement('div'); body.className = 'pr-dlg';
     const d = LS('demres', 0);
-    body.innerHTML = `<label class="pr-row"><span>${esc(tr('Ukuran piksel'))}</span><div><select data-k="res">${[[0, 'Otomatis (sesuai kerapatan titik)'], [0.05, '0,05 m'], [0.1, '0,1 m'], [0.2, '0,2 m'], [0.5, '0,5 m'], [1, '1 m'], [2, '2 m']].map(([v, l]) => `<option value="${v}" ${+d === v ? 'selected' : ''}>${esc(tr(l))}</option>`).join('')}</select></div></label>
+    body.innerHTML = `<label class="pr-row"><span>${esc(tr('Ukuran piksel'))}</span><div><select data-k="res">${[[0, 'Otomatis (sesuai kerapatan titik)'], [0.05, '0.05 m'], [0.1, '0.1 m'], [0.2, '0.2 m'], [0.5, '0.5 m'], [1, '1 m'], [2, '2 m']].map(([v, l]) => `<option value="${v}" ${+d === v ? 'selected' : ''}>${esc(tr(l))}</option>`).join('')}</select></div></label>
       <label class="pr-ck"><input type="checkbox" data-k="dsm" checked> ${esc(tr('DSM (titik tertinggi, tanpa noise)'))}</label>
       <label class="pr-ck"><input type="checkbox" data-k="dtm" ${g ? 'checked' : 'disabled'}> ${esc(tr('DTM (titik kelas tanah saja)'))}</label>
       ${g ? '' : `<div class="pg-warn"><div>⚠ ${esc(tr('Belum ada titik berkelas tanah — jalankan Analisa otomatis lalu Terapkan untuk membuat DTM.'))}</div></div>`}
@@ -901,7 +901,7 @@ export function createWorkspace(host, ctx) {
     const inp = (key, l, ph = '') => `<label>${esc(tr(l))}<input type="number" step="any" data-w="pcf" data-k="${key}" value="${v[key] ?? ''}" placeholder="${esc(ph)}"></label>`;
     let h = '', note = '';
     if (k === 'rgb') { h = `<label>${esc(tr('Contoh warna'))}<span class="ws-pcr" style="margin:0"><i class="ws-sw big" style="background:${v.c ? `rgb(${v.c.join(',')})` : 'transparent'}"></i><button class="btn sm ${W.pc.pick === 'rgb' ? 'on' : ''}" data-w="pcpick" data-t="rgb">${esc(tr('Ambil dari titik'))}</button></span></label>${inp('tol', 'Toleransi (0–441)')}`; }
-    else if (k === 'green') { h = inp('a', 'Kehijauan minimum'); note = 'Titik yang lebih hijau dari batas ini; 0,06 cocok untuk kebanyakan tumbuhan.'; }
+    else if (k === 'green') { h = inp('a', 'Kehijauan minimum'); note = 'Titik yang lebih hijau dari batas ini; 0.06 cocok untuk kebanyakan tumbuhan.'; }
     else if (k === 'plane') { h = `<label>${esc(tr('Bidang (3 titik)'))}<button class="btn sm ${W.pc.pick === 'plane' ? 'on' : ''}" data-w="pcpick" data-t="plane">${esc(W.pc.pick === 'plane' ? tr('Klik titik {i} dari 3', { i: v.pts.length + 1 }) : v.pts.length === 3 ? tr('✓ Ambil ulang') : tr('Klik 3 titik'))}</button></label><span></span>${inp('a', 'Dari jarak (m)', tr('tidak dibatasi'))}${inp('b', 'Sampai jarak (m)', tr('tidak dibatasi'))}`; note = 'Jarak tegak lurus bidang: minus = di bawah bidang, plus = di atas bidang.'; }
     else if (k === 'thin') { h = `<label>${esc(tr('Cara'))}<select data-w="pcf" data-k="how">${[['vox', 'Jarak merata 3D (oktree)'], ['min', 'Titik terendah per sel'], ['max', 'Titik tertinggi per sel']].map(([q, l]) => `<option value="${q}" ${q === v.how ? 'selected' : ''}>${esc(tr(l))}</option>`).join('')}</select></label>${inp('s', 'Ukuran sel (m)')}`; note = 'Berlaku untuk titik terpilih; tanpa pilihan berlaku untuk seluruh awan titik.'; }
     else {
@@ -1624,7 +1624,7 @@ export function createWorkspace(host, ctx) {
       if (a === 'prev') return stepPhoto(-1);
       if (a === 'next') return stepPhoto(1);
       if (a === 'unmark') return unmark(W.gcpAct, W.cur);
-      if (a === 'selbad') { W.sel = new Set(W.photos.filter(x => x.flags && x.flags.includes('buram')).map(x => x.name)); if (!W.sel.size) toast(tr('Tidak ada foto dengan kualitas < 0,5'), 'ok'); W.filter = W.sel.size ? 'sel' : W.filter; renderBottom(); syncSel(); return; }
+      if (a === 'selbad') { W.sel = new Set(W.photos.filter(x => x.flags && x.flags.includes('buram')).map(x => x.name)); if (!W.sel.size) toast(tr('Tidak ada foto dengan kualitas < 0.5'), 'ok'); W.filter = W.sel.size ? 'sel' : W.filter; renderBottom(); syncSel(); return; }
       if (a === 'undo') return doHist(false);
       if (a === 'redo') return doHist(true);
       if (a === 'phdel') return removePhotos([...W.sel]);

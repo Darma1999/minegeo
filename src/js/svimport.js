@@ -3,7 +3,7 @@
 import { S, emit, addLayer, checkpoint } from './state.js';
 import { isDigitizing } from './tools.js';
 import { toast } from './ui.js';
-import { numLoc, t as tr } from './i18n.js';
+import { NUM, PLAIN, t as tr } from './i18n.js';
 import { levelTemplate, traverseTemplate } from './svio.js';
 import { calTemplate } from './svcal.js';
 import { writeXlsx } from './xlsx.js';
@@ -31,7 +31,7 @@ export function addSurveyLayers(d) {   // dipisah supaya bisa diuji tanpa Electr
 function run(d, late) {
   try {
     const r = addSurveyLayers(d), c = S.project.crs, w = d.crs && d.crs.zone && c && c.zone && (d.crs.zone !== c.zone || !!d.crs.south !== !!c.south) ? tr('Zona UTM proyek Survey berbeda dengan proyek di peta — data tidak akan berimpit') : '';
-    const text = tr('Hasil survey masuk sebagai {l} layer baru ({n} titik) — Ctrl+Z untuk membatalkan', { l: r.made.length, n: r.n.toLocaleString(numLoc()) }); toast(text, 'ok'); if (w) toast(w, 'warn'); api.survey.done({ reqId: d.reqId, ok: true, late, text, warn: w });
+    const text = tr('Hasil survey masuk sebagai {l} layer baru ({n} titik) — Ctrl+Z untuk membatalkan', { l: r.made.length, n: r.n.toLocaleString(NUM, PLAIN) }); toast(text, 'ok'); if (w) toast(w, 'warn'); api.survey.done({ reqId: d.reqId, ok: true, late, text, warn: w });
   } catch (e) { api.survey.done({ reqId: d.reqId, ok: false, late, text: String(e && e.message || e) }); }
 }
 export function initSurveyImport() {

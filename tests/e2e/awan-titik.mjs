@@ -125,7 +125,7 @@ try {
   await pw.waitForSelector('.modal-back .pr-dlg [data-k="crs"]', { timeout: 10000 });
   const dlg = await pw.evaluate(() => ({ crs: document.querySelector('.pr-dlg [data-k="crs"]').value, name: document.querySelector('.pr-dlg [data-k="name"]').value, t: document.querySelector('.pr-dlg').innerText }));
   await pw.click('.pr-dlg [data-k="pick"]'); await sleep(300); await shot('1-buka-awan-titik');
-  ok('Dialog Buka awan titik: jumlah titik & sistem koordinat terbaca dari berkas', dlg.crs === 'EPSG:32650' && dlg.t.includes(N.toLocaleString('id-ID')), dlg.t.split('\n').slice(0, 2).join(' · '));
+  ok('Dialog Buka awan titik: jumlah titik & sistem koordinat terbaca dari berkas', dlg.crs === 'EPSG:32650' && dlg.t.includes(String(N)), dlg.t.split('\n').slice(0, 2).join(' · '));
   await modalOk();
   const pj = await until(async () => { const p = (await get()).projects.find(x => x.kind === 'awan'); return p && p.status === 'selesai' ? p : p && p.status === 'belumsiap' && p.pcRun && p.pcRun.state === 'gagal' ? p : null; }, 120000, 'awan titik dibuka');
   id = pj.id; const laz = path.join(pj.dir, 'odm_georeferencing', 'odm_georeferenced_model.laz'), bak = laz.replace('.laz', '.minegeo-asli.laz');

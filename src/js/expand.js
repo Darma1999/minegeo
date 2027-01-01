@@ -23,12 +23,12 @@ export function defaultCfg() {
 export const DEFAULT_PRESETS = [
   { name: 'Lereng OB 65° · H 10 · B 5', cfg: { mode: 'bench', unit: 'deg', slope: 65, h: 10, w: 5, alt: true } },
   { name: 'Lereng batubara 45° · H 5 · B 3', cfg: { mode: 'bench', unit: 'deg', slope: 45, h: 5, w: 3, alt: true } },
-  { name: 'Timbunan 1,5H:1V · H 10 · B 10', cfg: { mode: 'bench', unit: 'hv', slope: 1.5, h: 10, w: 10, alt: true } },
+  { name: 'Timbunan 1.5H:1V · H 10 · B 10', cfg: { mode: 'bench', unit: 'hv', slope: 1.5, h: 10, w: 10, alt: true } },
   { name: 'Jalan / ramp grade 8 %', cfg: { mode: 'dist', unit: 'pct', slope: 8, dist: 10, zmode: 'slope', alt: false } }
 ];
 
 // ---------- kemiringan ----------
-// tan(lereng) dari nilai & satuan: derajat, persen (grade), atau rasio H:V (mis. 1,5 → 1,5 m datar tiap 1 m naik)
+// tan(lereng) dari nilai & satuan: derajat, persen (grade), atau rasio H:V (mis. 1.5 → 1.5 m datar tiap 1 m naik)
 export function slopeTan(v, unit) {
   v = Math.abs(+v || 0);
   if (unit === 'pct') return v / 100;
@@ -45,7 +45,7 @@ export function convertSlope(v, from, to) {
 }
 export function slopeText(v, unit, dec = 2) {
   const t = slopeTan(v, unit), deg = Math.atan(t) / D2R, pct = t * 100, hv = t > 0 ? 1 / t : 0;
-  const f = (x) => (+x).toFixed(dec).replace(/\.?0+$/, '').replace('.', ',');
+  const f = (x) => (+x).toFixed(dec).replace(/\.?0+$/, '');
   return `${f(deg)}° · ${f(pct)} % · ${f(hv)}H:1V`;
 }
 
@@ -171,7 +171,7 @@ export const nextMode = (cfg) => (cfg.alt && cfg.mode === 'bench' ? 'berm' : cfg
 
 // ringkasan langkah untuk ditampilkan (Bahasa Indonesia)
 export function describe(cfg) {
-  const f = (x, d = 2) => (+x).toFixed(d).replace('.', ',');
+  const f = (x, d = 2) => (+x).toFixed(d);
   const tan = slopeTan(cfg.slope, cfg.unit), sl = `${f(Math.atan(tan) / D2R, 1)}°`;
   const arah = cfg.vdir === 'down' ? 'turun' : 'naik';
   switch (cfg.mode) {

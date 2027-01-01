@@ -780,7 +780,7 @@ sec('20. Plot peta PDF: skala, grid, skala batang');
   const layers = [{ name: 'L', color: '#ff0000', items: [{ type: 'line', closed: false, pts: [[499950, 9100000, 0], [500050, 9100000, 0]] }] }];
   const r = PL.plotSVG(layers, o, [500000, 9100000], { legend: [{ color: '#ff0000', label: 'L' }], crs: 'UTM 51S' });
   checkTrue('SVG: grid label koordinat pada kelipatan interval & posisi tepat', r.labels.length > 0 && r.labels.every(l => Math.abs(l.v / 50 - Math.round(l.v / 50)) < 1e-9) && r.labels.filter(l => l.axis === 'E').every(l => Math.abs(l.mm - g.toP(l.v, 0)[0]) < 1e-9));
-  checkTrue('SVG: legenda, skala, panah utara, objek tergambar', /Legenda/.test(r.svg) && /Skala 1 : 1\.000/.test(r.svg) && />U</.test(r.svg) && r.nDrawn === 1);
+  checkTrue('SVG: legenda, skala, panah utara, objek tergambar', /Legenda/.test(r.svg) && /Skala 1 : 1000/.test(r.svg) && />U</.test(r.svg) && r.nDrawn === 1);
   check('Skala batang: panjang mm = meter × skala', r.scaleBar.meters * g.k, r.scaleBar.mm, 1e-9, 'mm');
   const q = PL.parseQPT('<Layout><PageCollection><LayoutItem type="65638" size="420,297,mm"/></PageCollection><LayoutItem type="65641" labelText="Peta Tambang Blok A"/><LayoutItem type="65641" labelText="PT Contoh"/><LayoutItem type="65639" scale="2500"/></Layout>');
   checkTrue('Template QGIS (.qpt) dibaca sebagian: A3 lanskap, judul, sub judul, skala', q.paper === 'A3' && q.orient === 'landscape' && q.title === 'Peta Tambang Blok A' && q.subtitle === 'PT Contoh' && q.scale === 2500);
@@ -2970,6 +2970,7 @@ sec('69. ODM: GCP koordinat perkiraan, perkiraan dari penanda, lokasi pemotretan
 await (await import('./survey-tests.mjs')).default({ sec, check, checkTrue });
 await (await import('./citra-tests.mjs')).default({ sec, check, checkTrue });
 await (await import('./ug-tests.mjs')).default({ sec, check, checkTrue });
+await (await import('./angka-tests.mjs')).default({ sec, check, checkTrue });
 
 const pass = R.filter(r => r.ok).length;
 const fmtN = (v) => typeof v === 'number' ? (Math.abs(v) >= 1e6 ? v.toFixed(3) : +v.toPrecision(12)).toString() : String(v);

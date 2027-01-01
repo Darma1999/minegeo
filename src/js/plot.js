@@ -1,6 +1,6 @@
 // MineGeo - plot peta ke PDF (tata letak kertas, skala, grid koordinat, legenda, skala batang, panah utara)
 // Fungsi murni: menghasilkan SVG berukuran milimeter yang dicetak 1:1 ke PDF (skala peta akurat).
-import { numLoc } from './i18n.js';
+import { NUM, PLAIN, dateLoc } from './i18n.js';
 export const PAPERS = { A4: [297, 210], A3: [420, 297], A2: [594, 420], A1: [841, 594], A0: [1189, 841] };
 export const PLOT_DEFAULTS = {
   paper: 'A3', orient: 'landscape', margin: 10, scale: 1000, gridIv: 0, gridLabels: true, gridLines: true, frame: true,
@@ -9,7 +9,7 @@ export const PLOT_DEFAULTS = {
 };
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 export function niceIv(raw) { const p = Math.pow(10, Math.floor(Math.log10(Math.max(raw, 1e-9)))); const m = raw / p; return (m < 1.5 ? 1 : m < 3.5 ? 2 : m < 7.5 ? 5 : 10) * p; }
-const fN = (v, d = 0) => Number(v).toLocaleString(numLoc(), { minimumFractionDigits: d, maximumFractionDigits: d });
+const fN = (v, d = 0) => Number(v).toLocaleString(NUM, { ...PLAIN, minimumFractionDigits: d, maximumFractionDigits: d });
 
 // geometri halaman: ukuran kertas, kotak peta (mm) dan jangkauan dunia (m)
 export function pageGeom(o, center) {
@@ -126,7 +126,7 @@ export function plotSVG(layers, o, center, info = {}) {
     }
     // blok bawah: catatan, perusahaan, tanggal
     let yb = P.y + P.h - 3;
-    const foot = [info.date || new Date().toLocaleDateString(numLoc()), o.author ? 'Dibuat: ' + o.author : '', o.company].filter(Boolean).reverse();
+    const foot = [info.date || new Date().toLocaleDateString(dateLoc()), o.author ? 'Dibuat: ' + o.author : '', o.company].filter(Boolean).reverse();
     foot.forEach(t => { out.push(`<text x="${x}" y="${yb}" font-size="${fs(2.4)}" fill="#334155">${esc(t)}</text>`); yb -= 3.8; });
     if (o.note) String(o.note).split(/\r?\n/).reverse().forEach(t => { out.push(`<text data-noi18n x="${x}" y="${yb}" font-size="${fs(2.2)}" fill="#475569">${esc(t)}</text>`); yb -= 3.4; });
     out.push(`<line x1="${P.x}" y1="${yb + 1}" x2="${P.x + P.w}" y2="${yb + 1}" stroke="#cbd5e1" stroke-width="0.3"/>`);

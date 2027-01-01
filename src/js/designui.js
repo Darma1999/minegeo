@@ -6,7 +6,7 @@ import * as RD from './roaddesign.js';
 import * as PD from './pitdesign.js';
 import { DS, openDesign, render as renderDesign } from './design.js';
 import { toast, esc, form, message, fmt } from './ui.js';
-import { numLoc, trS } from './i18n.js';
+import { dateLoc, trS } from './i18n.js';
 
 const surfaces = () => S.project.dtms.filter(d => !d.solid && d.tris && d.tris.length);
 const load = (k) => { try { return JSON.parse(localStorage.getItem(k) || '{}'); } catch { return {}; } };
@@ -102,6 +102,6 @@ export async function targetVolumeDialog() {
   if (v.makeDtm && r.design.tin.tris.length) { dtm = addDTM(`DTM ${ly.name}`, r.design.tin.pts, r.design.tin.tris); }
   S.activeLayerId = ly.id; setSel(made.map(item => ({ layer: ly, item }))); emit('changed'); emit('selection');
   toast(`${isPit ? 'Pit' : 'Disposal'}: ${fmt(r.volume, 1)} m³, ${isPit ? 'lantai' : 'puncak'} ${fmt(r.z, 2)} m → layer "${ly.name}"${dtm ? trS(' + DTM desain') : ''}`, 'ok');
-  S.report.unshift({ title: `Desain ${isPit ? 'pit' : 'disposal'} dari target volume`, rows: [['Volume', `${fmt(r.volume, 1)} m³`], [isPit ? 'Lantai' : 'Puncak', `${fmt(r.z, 2)} m`]], time: new Date().toLocaleString(numLoc()) }); emit('report');
+  S.report.unshift({ title: `Desain ${isPit ? 'pit' : 'disposal'} dari target volume`, rows: [['Volume', `${fmt(r.volume, 1)} m³`], [isPit ? 'Lantai' : 'Puncak', `${fmt(r.z, 2)} m`]], time: new Date().toLocaleString(dateLoc()) }); emit('report');
   return { layer: ly, dtm, res: r };
 }

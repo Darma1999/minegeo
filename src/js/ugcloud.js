@@ -35,7 +35,7 @@ export class Thin {
 
 const DIRS = []; for (let x = -1; x <= 1; x++) for (let y = -1; y <= 1; y++) for (let z = -1; z <= 1; z++) if (x || y || z) DIRS.push([x, y, z]);
 export const MAXCELL = 160e6;
-// ukuran kubus bawaan: ± 3 × jarak titik, dibatasi 0,15 – 0,5 m dan oleh memori
+// ukuran kubus bawaan: ± 3 × jarak titik, dibatasi 0,15 – 0.5 m dan oleh memori
 export function suggestCell(C) {
   const b = ext(C.xyz, C.n), V = (b[3] - b[0] + 2) * (b[4] - b[1] + 2) * (b[5] - b[2] + 2); let h = Math.max(0.15, Math.min(0.5, spacing(C.xyz, C.n) * 3)); while (V / h ** 3 > MAXCELL * 0.8) h *= 1.1; return Math.ceil(h * 20 - 1e-9) / 20;
 }

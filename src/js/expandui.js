@@ -14,7 +14,7 @@ const save = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } cat
 export const EX = { open: false, cfg: { ...X.defaultCfg(), ...load(LS_CFG, {}) }, src: null, cursor: null, lastSide: null, steps: [], res: null, preset: '' };
 export const HOOKS = { pickPoint: null, cancelPick: null, ensureSel: null, setPreview: null, clearPreview: null, sideOfPoint: null };
 
-const f = (x, d = 3) => (+x).toFixed(d).replace('.', ',');
+const f = (x, d = 3) => (+x).toFixed(d);
 // sumber dipegang lewat objek; setelah undo / redo (state diganti salinan) dicari ulang lewat id layer & string
 function srcOk() {
   const s = EX.src; if (!s || !s.layer || !s.item) return false;
@@ -132,7 +132,7 @@ const chips = (g, cur, list) => `<div class="exseg" data-g="${g}">${list.map(([k
 const num = (k, lbl, v, unit = '', extra = '') => `<label class="exf"><span>${lbl}</span><span class="exin"><input type="number" step="any" data-k="${k}" value="${v ?? ''}" ${extra}>${unit ? `<i>${unit}</i>` : ''}</span></label>`;
 function slopeField() {
   const c = EX.cfg;
-  return `<label class="exf exslope"><span>Kemiringan lereng <b class="exlock" title="Nilai ini terkunci & dipakai semua langkah sampai diubah">🔒</b></span><span class="exin"><input type="number" step="any" data-k="slope" value="${c.slope}">${chips('unit', c.unit, X.UNITS.map(u => [u.k, u.label, u.k === 'deg' ? 'Derajat dari horizontal' : u.k === 'pct' ? 'Persen (grade) = tinggi / datar × 100' : 'Rasio datar : tegak (mis. 1,5 = 1,5 m datar per 1 m tinggi)']))}</span><small class="muted">= ${X.slopeText(c.slope, c.unit)}</small></label>`;
+  return `<label class="exf exslope"><span>Kemiringan lereng <b class="exlock" title="Nilai ini terkunci & dipakai semua langkah sampai diubah">🔒</b></span><span class="exin"><input type="number" step="any" data-k="slope" value="${c.slope}">${chips('unit', c.unit, X.UNITS.map(u => [u.k, u.label, u.k === 'deg' ? 'Derajat dari horizontal' : u.k === 'pct' ? 'Persen (grade) = tinggi / datar × 100' : 'Rasio datar : tegak (mis. 1.5 = 1.5 m datar per 1 m tinggi)']))}</span><small class="muted">= ${X.slopeText(c.slope, c.unit)}</small></label>`;
 }
 function fieldsHtml() {
   const c = EX.cfg, dtms = S.project.dtms.filter(d => !d.solid);

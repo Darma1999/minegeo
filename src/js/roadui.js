@@ -31,7 +31,7 @@ export const RW = {
 };
 export const HOOKS = { pickPoint: null, lastSnap: null, cancelPick: null };
 const PARAMS = [
-  { k: 'width', label: 'Lebar jalan', u: 'm', d: 2, hint: '2 lajur: 3,5 × lebar truk; 1 lajur: 2 × (Cat / MSHA)' },
+  { k: 'width', label: 'Lebar jalan', u: 'm', d: 2, hint: '2 lajur: 3.5 × lebar truk; 1 lajur: 2 × (Cat / MSHA)' },
   { k: 'Rmin', label: 'Jari-jari tikungan min', u: 'm', d: 1, hint: 'R = V² / (127 (e + f))' },
   { k: 'Rsw', label: 'Jari-jari tikungan balik', u: 'm', d: 1, hint: 'switchback: jari-jari belok truk + ½ lebar + ruang aman' },
   { k: 'maxGrade', label: 'Grade maksimum', u: '%', d: 1, hint: 'jalan angkut umumnya 8–10 %' },
@@ -368,7 +368,7 @@ export function render() {
     <details data-sec="sec" ${openSec.sec ? 'open' : ''}><summary>Penampang: tanggul, parit, lereng samping</summary>
       <div class="rgrid">
         <label class="rf">Tanggul pengaman ${sel('cfg.bund', c.bund, [['fill', 'Di sisi timbunan (tepi jurang)'], ['both', 'Kedua sisi'], ['none', 'Tidak ada']])}</label>
-        ${c.bund !== 'none' ? (() => { const g = bundOf(c, P); return `<label class="rf" title="Lebar puncak tanggul; 0 = tanggul segitiga (cara lama)">Lebar atas tanggul (m) ${num('cfg.bundTop', c.bundTop)}</label><label class="rf" title="Lebar kaki tanggul (dasar). Kosong = dihitung dari kemiringan sisi">Lebar bawah tanggul (m) ${num('cfg.bundBase', c.bundBase, 'placeholder="dari kemiringan"')}</label><label class="rf" title="Sudut sisi tanggul terhadap bidang datar (dipakai bila lebar bawah kosong). 33,7° = 1 : 1,5">Kemiringan sisi tanggul (°) ${num('cfg.bundA', c.bundA)}</label>
+        ${c.bund !== 'none' ? (() => { const g = bundOf(c, P); return `<label class="rf" title="Lebar puncak tanggul; 0 = tanggul segitiga (cara lama)">Lebar atas tanggul (m) ${num('cfg.bundTop', c.bundTop)}</label><label class="rf" title="Lebar kaki tanggul (dasar). Kosong = dihitung dari kemiringan sisi">Lebar bawah tanggul (m) ${num('cfg.bundBase', c.bundBase, 'placeholder="dari kemiringan"')}</label><label class="rf" title="Sudut sisi tanggul terhadap bidang datar (dipakai bila lebar bawah kosong). 33.7° = 1 : 1.5">Kemiringan sisi tanggul (°) ${num('cfg.bundA', c.bundA)}</label>
         <div class="rf small ${g.bad ? 'rwarn' : 'muted'}">${g.bad ? '<span>⚠ Lebar bawah harus lebih besar dari lebar atas — dipakai kemiringan.</span> ' : ''}<span>Tanggul: tinggi ${fmt(g.H, 2)} m • atas ${fmt(g.top, 2)} m • bawah ${fmt(g.base, 2)} m • sisi ${fmt(g.a, 1)}° (1 : ${fmt(g.m, 2)})</span></div>`; })() : ''}
         <label class="rf">Parit ${sel('cfg.ditch', c.ditch, [['cut', 'Di sisi galian'], ['none', 'Tidak ada']])}</label>
         ${c.ditch === 'cut' ? `<label class="rf">Kedalaman parit (m) ${num('cfg.ditchD', c.ditchD)}</label><label class="rf" title="Lebar bukaan parit di permukaan jalan">Lebar atas parit (m) ${num('cfg.ditchW', c.ditchW)}</label><label class="rf" title="Lebar dasar parit (trapesium); 0 = bentuk V">Lebar dasar parit (m) ${num('cfg.ditchB', c.ditchB)}</label>` : ''}
@@ -391,8 +391,8 @@ export function render() {
       <div class="rside"><b>Lereng TIMBUNAN</b> ${chk('cfg.fillBench', c.fillBench, 'berjenjang')}${c.fillBench ? rowsTab('fill', c.fillRows, c.benchMode === 'abs') : `<label class="rf">Sudut (°) ${num('cfg.fillA', c.fillA)}</label>`}</div></div>
       <div class="rcond">${chk('cfg.depOn', c.depOn, '<b>Lereng bersyarat kedalaman</b> (galian dangkal / timbunan rendah)', 'Seperti Conditional Cut/Fill di Civil 3D: bila lereng tunggal sudut ini sudah bertemu tanah dalam tinggi tersebut, dipakai lereng tunggal (tanpa jenjang). Lebih dalam = templat biasa.')}
         ${c.depOn ? `<div class="rgrid"><label class="rf" title="Kosong / 0 = tidak dipakai">Galian dangkal ≤ (m) ${num('cfg.depCutD', c.depCutD)}</label><label class="rf">… pakai sudut (°) ${num('cfg.depCutA', c.depCutA)}</label>
-        <label class="rf" title="Kosong / 0 = tidak dipakai">Timbunan rendah ≤ (m) ${num('cfg.depFillD', c.depFillD)}</label><label class="rf" title="4 : 1 = 14°, 3 : 1 = 18,4°, 2 : 1 = 26,6°">… pakai sudut (°) ${num('cfg.depFillA', c.depFillA)}</label></div>
-        <span class="muted small">Contoh: timbunan ≤ 1,5 m pakai 4 : 1 (14°) agar landai dan aman; galian ≤ 3 m tanpa jenjang.</span>` : ''}</div>
+        <label class="rf" title="Kosong / 0 = tidak dipakai">Timbunan rendah ≤ (m) ${num('cfg.depFillD', c.depFillD)}</label><label class="rf" title="4 : 1 = 14°, 3 : 1 = 18.4°, 2 : 1 = 26.6°">… pakai sudut (°) ${num('cfg.depFillA', c.depFillA)}</label></div>
+        <span class="muted small">Contoh: timbunan ≤ 1.5 m pakai 4 : 1 (14°) agar landai dan aman; galian ≤ 3 m tanpa jenjang.</span>` : ''}</div>
       <div class="rcond"><label class="rf" title="Permukaan atas batuan (DTM terpisah). Di bawahnya lereng galian memakai muka batuan; di atasnya lereng galian biasa (tanah)">DTM batuan ${sel('cfg.rockDtm', c.rockDtm, [['', '— tidak ada (semua tanah) —'], ...ds.filter(d => String(d.id) !== String(curDTM()?.id)).map(d => [d.id, d.name])])}</label>
         ${c.rockDtm !== '' && c.rockDtm != null ? (c.benchMode === 'abs' ? '<div class="small rwarn">⚠ DTM batuan tidak dipakai pada jenjang elevasi tetap — pilih "Ikut elevasi jalan".</div>' : `<div><b>Muka BATUAN</b> (di bawah permukaan batuan)</div>${rowsTab('rock', c.rockRows, false)}
         <label class="rf" title="Berm di garis batas batuan–tanah; 0 = langsung berganti sudut">Berm di batas batuan (m) ${num('cfg.rockWC', c.rockWC)}</label>
@@ -762,7 +762,7 @@ export async function rvReport() {
       <tr><td>Tinggi tanggul pengaman</td><td>${RW.cfg.bund === 'none' ? 'tidak ada' : fmt(P.bund, 2) + ' m'}</td><td>≥ ${fmt((P.veh?.tyre || 0) / 2, 2)} m (½ diameter ban)</td></tr></table></div>
     ${V.zones.length ? `<div><b>Zona</b><div class="rrep-tab"><table class="rtab"><tr><th>Zona</th><th>Status</th><th>Panjang</th><th style="text-align:left">Stasiun</th></tr>${V.zones.map(z => `<tr><td><span class="rzone dash" style="--zc:${RZONE[z.kind]?.col}">${esc(z.label)}</span></td><td class="${LV[z.level][1]}">${z.level === 'error' ? 'pelanggaran' : z.level === 'warn' ? 'perhatian' : 'info'}</td><td>${fmt(z.length, 0)} m</td><td class="small" style="text-align:left">${esc(EW.fmtRuns(z.runs, 40))}</td></tr>`).join('')}</table></div></div>` : ''}
     ${V.fixes.length ? `<div class="rrep-sec"><b>Rekomendasi perbaikan</b><ul class="rfind">${V.fixes.map(f => `<li>➜ ${esc(f.text)} <button class="chip" data-fix="${f.id}">${f.id === 'reroute' ? 'Buat rute ulang…' : f.id === 'benchrel' ? 'Ubah ke Ikut elevasi jalan…' : 'Pakai nilai otomatis…'}</button></li>`).join('')}</ul><div class="rcmp"></div></div>` : ''}
-    <p class="muted small">Kaidah: kelandaian ≤ 12 % (Kepmen ESDM 1827), lebar 2 lajur 3,5× / 1 lajur 2× lebar truk, tikungan ±4× / 2,5×, tanggul ≥ ½ diameter ban, jarak pandang henti dari kecepatan & kelandaian. Jarak antar kaki = ruang lereng pada sudut keseluruhan + berm penangkap. Semua perbaikan hanya dijalankan setelah Anda setuju; rute lama tidak dihapus.</p>`;
+    <p class="muted small">Kaidah: kelandaian ≤ 12 % (Kepmen ESDM 1827), lebar 2 lajur 3.5× / 1 lajur 2× lebar truk, tikungan ±4× / 2.5×, tanggul ≥ ½ diameter ban, jarak pandang henti dari kecepatan & kelandaian. Jarak antar kaki = ruang lereng pada sudut keseluruhan + berm penangkap. Semua perbaikan hanya dijalankan setelah Anda setuju; rute lama tidak dihapus.</p>`;
   el.addEventListener('click', async (e) => {
     const bt = e.target.closest('button[data-fix]'); if (!bt) return;
     if (bt.dataset.fix === 'auto') {
@@ -823,7 +823,7 @@ export async function slopeRec() {
       <label class="rf" title="Sudut batter maksimum yang lazim dibentuk (kendali struktur batuan tidak dimodelkan)">Batter maks (°) ${inp('amax', q.amax)}</label>
       <label class="rf">Tinggi jenjang (m) ${inp('hc', q.hc)}</label>
       <label class="rf" title="Tinggi lereng galian keseluruhan untuk cek FK keseluruhan. Kosong = dari desain saat ini">Tinggi galian total (m) ${inp('Ht', q.Ht, `placeholder="${HtDesign ? fmt(HtDesign, 1) + ' (desain)' : '30'}"`)}</label></div>
-      <label class="rc"><input type="checkbox" data-q="rock" ${q.rock ? 'checked' : ''}> batuan (berm min Modified Ritchie 0,2·H + 4,5 m)</label></div>
+      <label class="rc"><input type="checkbox" data-q="rock" ${q.rock ? 'checked' : ''}> batuan (berm min Modified Ritchie 0.2·H + 4.5 m)</label></div>
     <div class="rrep-sec"><b>Material TIMBUNAN</b>
       <label class="rf">Jenis <select data-q="fillMat">${MATSEL(EW.MAT_FILL, q.fillMat)}</select></label>
       <div class="rgrid"><label class="rf">φ (°) ${inp('phiF', q.phiF)}</label><label class="rf">Tinggi jenjang (m) ${inp('hf', q.hf)}</label></div>
@@ -831,7 +831,7 @@ export async function slopeRec() {
       <div class="rgrid"><label class="rf">Kondisi air <select data-e="water"><option value="dry" ${E.water === 'dry' ? 'selected' : ''}>Kering / terdrainase</option><option value="sat" ${E.water === 'sat' ? 'selected' : ''}>Jenuh / rembesan</option></select></label>
       <label class="rf">FK min lereng tunggal <input type="number" step="any" data-e="fsSingle" value="${E.fsSingle}"></label><label class="rf">FK min keseluruhan <input type="number" step="any" data-e="fsMin" value="${E.fsMin}"></label></div></div></div>
     <div class="rec-out"></div>
-    <p class="muted small">Dasar: FK lereng tunggal ≥ 1,1 dan keseluruhan ≥ 1,3 (statis) sesuai praktik kajian lereng tambang menurut Kepmen ESDM 1827 K/30/MEM/2018 (desain final juga perlu FK dinamis & probabilitas kelongsoran). Galian: minimum dari bidang runtuh lingkaran (Bishop disederhanakan, grid pusat) dan planar (Culmann); timbunan tanpa kohesi: lereng tak hingga FK = k·tan φ / tan β. Berm batuan ≥ Modified Ritchie 0,2·H + 4,5 m; berm tanah ≥ 3 m. Material tipikal hanya perkiraan awal — ganti dengan hasil uji laboratorium; lereng batuan berkekar perlu analisis kinematik.</p>`;
+    <p class="muted small">Dasar: FK lereng tunggal ≥ 1.1 dan keseluruhan ≥ 1.3 (statis) sesuai praktik kajian lereng tambang menurut Kepmen ESDM 1827 K/30/MEM/2018 (desain final juga perlu FK dinamis & probabilitas kelongsoran). Galian: minimum dari bidang runtuh lingkaran (Bishop disederhanakan, grid pusat) dan planar (Culmann); timbunan tanpa kohesi: lereng tak hingga FK = k·tan φ / tan β. Berm batuan ≥ Modified Ritchie 0.2·H + 4.5 m; berm tanah ≥ 3 m. Material tipikal hanya perkiraan awal — ganti dengan hasil uji laboratorium; lereng batuan berkekar perlu analisis kinematik.</p>`;
   const out = el.querySelector('.rec-out'); let rc = null, rf = null;
   const calc = () => {
     const m = { c: +q.c || 0, phi: +q.phi || 0, gamma: +q.gamma || 18, amax: +q.amax || 70, rock: !!q.rock };

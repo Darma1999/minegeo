@@ -8,7 +8,7 @@
 //  • jarak pandang henti di tikungan yang sisi dalamnya galian (middle ordinate)
 //  • galian tinggi / tembus punggungan (dari analisa earthwork)
 // Hasil: temuan (prioritas), zona per stasiun, rekomendasi perbaikan.
-import { trS, numLoc } from './i18n.js';
+import { trS, NUM, PLAIN } from './i18n.js';
 import { skewTrue } from './roadeng.js';
 
 const D2R = Math.PI / 180;
@@ -20,7 +20,7 @@ function runsOf(flags, S, gap = 2) {
   if (a) out.push(a); return out;
 }
 const fmtR = (runs, max = 6) => runs.slice(0, max).map(r => (Math.abs(r.s1 - r.s0) < 0.5 ? `${r.s0.toFixed(0)}` : `${r.s0.toFixed(0)}–${r.s1.toFixed(0)}`)).join(', ') + (runs.length > max ? `, … (+${runs.length - max})` : '');
-const n0 = (v) => Math.round(v).toLocaleString(numLoc()), n1 = (v, d = 1) => (+v).toLocaleString(numLoc(), { minimumFractionDigits: d, maximumFractionDigits: d });
+const n0 = (v) => Math.round(v).toLocaleString(NUM, PLAIN), n1 = (v, d = 1) => (+v).toLocaleString(NUM, { ...PLAIN, minimumFractionDigits: d, maximumFractionDigits: d });
 const sideOf = (sec, sd) => { const L = sec.line, i = L.findIndex(p => p.code === 'CL'); return sd === 'L' ? L.slice(0, i).reverse() : L.slice(i + 1); };
 
 // R: hasil compute (P, AL, C, prof, T, ew, cfg); o: RV_DEF parsial
@@ -61,7 +61,7 @@ export function reviewRoad(R, opt = {}) {
   else if (curves.length) add('ok', 'radius', `Semua ${curves.length} tikungan memenuhi R min ${n1(A.Rmin, 0)} m / tikungan balik ${n1(A.Rsw, 0)} m.`);
   // ---- 3. lebar, crossfall, superelevasi, tanggul ----
   const lanes = P.lanes || 2, wReq = A.width ?? (veh.width ? veh.width * (lanes === 2 ? 3.5 : 2) : P.width);
-  if (P.width < wReq - 0.01) add('error', 'lebar', `Lebar jalan ${n1(P.width, 2)} m < ${n1(wReq, 2)} m (${lanes === 2 ? '2 lajur = 3,5' : '1 lajur = 2'} × lebar ${veh.name || 'truk'} ${n1(veh.width || 0, 2)} m).`, 'auto');
+  if (P.width < wReq - 0.01) add('error', 'lebar', `Lebar jalan ${n1(P.width, 2)} m < ${n1(wReq, 2)} m (${lanes === 2 ? '2 lajur = 3.5' : '1 lajur = 2'} × lebar ${veh.name || 'truk'} ${n1(veh.width || 0, 2)} m).`, 'auto');
   else add('ok', 'lebar', `Lebar jalan lurus ${n1(P.width, 2)} m (≥ ${n1(wReq, 2)} m).`);
   if (P.cornerWidth) {
     const fw = st.map(s => Math.abs(s.k || 0) > 1e-4 && P.width + (s.wL || 0) + (s.wR || 0) < P.cornerWidth - 0.05);

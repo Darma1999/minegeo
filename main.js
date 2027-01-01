@@ -10,6 +10,9 @@ const updater = require('./updater/updater');
 const photogram = require('./photogram/photogram');
 const survey = require('./survey/surveywin');
 
+// Kotak isian angka Chromium mengikuti bahasa Windows (Indonesia = koma). Dikunci ke en-GB: desimal titik, tanggal tetap hari/bulan/tahun.
+app.commandLine.appendSwitch('lang', 'en-GB');
+
 let win = null;
 let licWin = null;
 let forceClose = false;

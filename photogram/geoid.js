@@ -301,7 +301,7 @@ function crop(g, s, w, n, e, margin = 2) {
 
 // geoid bawaan (berkas di photogram/geoid/)
 const BUILTIN = [
-  { id: 'egm2008-id', file: 'egm2008-indonesia.mgeoid.gz', name: 'EGM2008 – Indonesia (2,5′)', note: 'Model global NGA, cakupan 15°LS–10°LU, 90°–145°BT. Ketelitian di Indonesia ±0,1–0,5 m; untuk pekerjaan teliti gunakan INAGEOID2020 dari BIG.' },
+  { id: 'egm2008-id', file: 'egm2008-indonesia.mgeoid.gz', name: 'EGM2008 – Indonesia (2.5′)', note: 'Model global NGA, cakupan 15°LS–10°LU, 90°–145°BT. Ketelitian di Indonesia ±0.1–0.5 m; untuk pekerjaan teliti gunakan INAGEOID2020 dari BIG.' },
   { id: 'egm96', file: 'egm96-global.mgeoid.gz', name: 'EGM96 – global (15′)', note: 'Model geoid yang dipakai penerima GPS / drone untuk "tinggi di atas MSL". Dipakai untuk mengubah tinggi foto MSL menjadi tinggi ellipsoid.' }
 ];
 

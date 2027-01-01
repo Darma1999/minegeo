@@ -39,7 +39,7 @@ function clean(v, depth = 0) {
     const blocks = db.tables?.BLOCK_RECORD?.entries || [];
     out.blocks = blocks.map(b => ({ name: b.name, handle: clean(b.handle), basePoint: clean(b.basePoint), entities: (b.entities || []).map(e => clean(e)) }));
     const step = Math.max(1, Math.floor(ents.length / 20));
-    for (let i = 0; i < ents.length; i++) { out.entities[i] = clean(ents[i]); ents[i] = null; if (i % step === 0) prog(`Menyiapkan objek ${i.toLocaleString('id-ID')} / ${ents.length.toLocaleString('id-ID')}…`, 50 + Math.round(45 * i / ents.length)); }
+    for (let i = 0; i < ents.length; i++) { out.entities[i] = clean(ents[i]); ents[i] = null; if (i % step === 0) prog(`Menyiapkan objek ${i} / ${ents.length}…`, 50 + Math.round(45 * i / ents.length)); }
     if (!out.entities.length && ext === '.dwg') throw new Error('Tidak ada objek terbaca');
     prog('Mengirim ke jendela…', 97);
     post({ type: 'done', db: out });

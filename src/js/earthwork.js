@@ -63,10 +63,10 @@ export function runsOf(flags, S, gap = 1) {
 }
 const lenOf = (runs, S, ds) => runs.reduce((t, r) => { let L = 0; for (let i = r.i0; i <= r.i1; i++) L += ds[i]; return t + L; }, 0);
 export const fmtRuns = (runs, max = 6) => runs.slice(0, max).map(r => (Math.abs(r.s1 - r.s0) < 0.5 ? `${r.s0.toFixed(0)}` : `${r.s0.toFixed(0)}–${r.s1.toFixed(0)}`)).join(', ') + (runs.length > max ? `, … (+${runs.length - max})` : '');
-import { trS, numLoc } from './i18n.js';
+import { trS, NUM, PLAIN } from './i18n.js';
 import { allocateNearest } from './roadeng.js';
-const n0 = (v) => Math.round(v).toLocaleString(numLoc());
-const n1 = (v, d = 1) => (+v).toLocaleString(numLoc(), { minimumFractionDigits: d, maximumFractionDigits: d });
+const n0 = (v) => Math.round(v).toLocaleString(NUM, PLAIN);
+const n1 = (v, d = 1) => (+v).toLocaleString(NUM, { ...PLAIN, minimumFractionDigits: d, maximumFractionDigits: d });
 
 // C = hasil buildCorridor; T = templat (W, fill, cut, …); swell = faktor kembang profil; opt = EW_DEF parsial
 export function analyzeEarthwork(C, T, opt = {}, swell = 1) {

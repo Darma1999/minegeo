@@ -16,8 +16,8 @@ const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 // =====================================================================================================
 // width = lebar keseluruhan (m), wb = jarak sumbu roda (m), turnR = jari-jari belok minimum (m), tyre = diameter ban (m)
 export const VEHICLES = [
-  { id: 'hd785', name: 'Komatsu HD785-7 (91 t)', width: 5.53, wb: 4.95, turnR: 10.1, tyre: 2.7, src: 'Komatsu: jari-jari belok min 10,1 m; lebar transport 5,53 m' },
-  { id: 'cat777', name: 'Caterpillar 777 (90–98 t)', width: 6.2, wb: 4.57, turnR: 14.2, tyre: 2.7, src: 'Cat: lebar kanopi 6,2 m, wheel base 4,57 m, lingkaran belok (clearance) Ø 28,4 m' },
+  { id: 'hd785', name: 'Komatsu HD785-7 (91 t)', width: 5.53, wb: 4.95, turnR: 10.1, tyre: 2.7, src: 'Komatsu: jari-jari belok min 10.1 m; lebar transport 5.53 m' },
+  { id: 'cat777', name: 'Caterpillar 777 (90–98 t)', width: 6.2, wb: 4.57, turnR: 14.2, tyre: 2.7, src: 'Cat: lebar kanopi 6.2 m, wheel base 4.57 m, lingkaran belok (clearance) Ø 28.4 m' },
   { id: 'adt40', name: 'Articulated dump truck 40 t (perkiraan)', width: 3.5, wb: 4.5, turnR: 9.0, tyre: 1.75, src: 'perkiraan umum — cek brosur unit' },
   { id: 'dt30', name: 'Dump truck on-road 6×4 ±30 t (perkiraan)', width: 2.5, wb: 4.6, turnR: 9.0, tyre: 1.05, src: 'perkiraan umum — cek brosur unit' },
   { id: 'lv', name: 'Kendaraan ringan / LV (perkiraan)', width: 1.9, wb: 3.1, turnR: 6.5, tyre: 0.8, src: 'perkiraan umum' },
@@ -527,7 +527,7 @@ export function cutFirstProfile(S, zg, opt = {}, o = {}) {
 // GESER JALAN KE ARAH BUKIT di tebing curam (praktik full bench: jalan dipotong masuk ke lereng, bukan ditimbun di atas
 // tebing). Di stasiun yang tepi luarnya (tepi + o.edge, mis. kaki tanggul) masih di atas tanah pada sisi yang turun lebih
 // curam dari o.slope (default 0,55) dan sisi seberangnya naik, as digeser tegak lurus ke arah bukit sejauh yang dibutuhkan
-// agar tepi luar itu ≥ 0,2 m di bawah tanah (maks o.maxShift). Geseran dilebarkan (±o.taper/2) lalu dirata-rata (±o.taper)
+// agar tepi luar itu ≥ 0.2 m di bawah tanah (maks o.maxShift). Geseran dilebarkan (±o.taper/2) lalu dirata-rata (±o.taper)
 // agar alinemen tetap mulus; ujung awal / akhir tetap. → { P: [[x, y, sLama]], S, off, n (stasiun digeser), max, partial }
 export function hillShift(AL, prof, zAt, o = {}) {
   const W = o.W ?? 20, b = W / 2 + (o.edge ?? 0), maxS = Math.max(0, o.maxShift ?? W), step = o.step ?? 5, thr = o.slope ?? 0.55, Lw = o.taper ?? 60;
@@ -918,7 +918,7 @@ export function buildCorridor(o) {
     }
   }
   // A. stasiun di PERALIHAN galian ↔ timbunan per sisi (seperti Civil 3D "Adjacent to offset target start / end"): posisi tepat
-  // tempat tepi jalan memotong tanah dicari dengan regula falsi, lalu dua stasiun ± o.transGap (0,1 m) dengan status masing-
+  // tempat tepi jalan memotong tanah dicari dengan regula falsi, lalu dua stasiun ± o.transGap (0.1 m) dengan status masing-
   // masing → tanggul / parit mulai & berhenti tegas di sana, bukan miring sepanjang satu interval
   if (o.transStations !== false && stations.length > 2 && !(LV.length && o.levContour !== false)) {   // mode elevasi tetap: garis jenjang = kontur permukaan gabungan, tak perlu
     const gap = Math.max(0.02, o.transGap ?? 0.5), extra = [];
@@ -1778,7 +1778,7 @@ export function stitchCorridor(feats, opt = {}) {
     f.pts = P; if (H) f.onHinge = H;
   });
   // 3c. ujung garis jenjang yang berakhir di tepi jalan (berm meruncing pada jenjang elevasi tetap) → tepat di garis tepi
-  //     jalan terluar, titiknya disisipkan ke garis itu (titik bersama) bila Z-nya sama (≤ 0,05 m)
+  //     jalan terluar, titiknya disisipkan ke garis itu (titik bersama) bila Z-nya sama (≤ 0.05 m)
   if (road.length) {
     const GRs = grid(road), rins = road.map(() => []);
     for (const f of outBench) for (const end of [0, 1]) {
@@ -1879,7 +1879,7 @@ export function stitchCorridor(feats, opt = {}) {
 }
 // PENUTUP TOPOLOGI (lintasan terakhir, semua mode jenjang): setiap ujung garis crest / toe harus berakhir TEPAT di garis lain
 // — daylight, tepi jalan, atau garis jenjang lain — supaya DTM tidak punya lubang / segitiga liar dan berm bisa dibentuk.
-// Urutan untuk tiap ujung bebas: (1) ≤ 0,5 m dari garis lain → ditempelkan; (2) pasangan crest/toe berm yang sama juga bebas
+// Urutan untuk tiap ujung bebas: (1) ≤ 0.5 m dari garis lain → ditempelkan; (2) pasangan crest/toe berm yang sama juga bebas
 // → ditutup garis penutup (ujung berm); (3) diperpanjang searah garis sampai mengenai garis lain (≤ 15 m); (4) disambung
 // lurus ke titik daylight terdekat (≤ 8 m); (5) potongan pendek yang tetap melayang dibuang. Sambungan tidak boleh
 // memotong garis lain. Titik sambung disisipkan ke garis sasaran (titik bersama). Z: di daylight dipakai Z jenjang; ke
@@ -1912,7 +1912,7 @@ export function closeBenchEnds(feats, opt = {}) {
   const zJoin = (q, p, tk, tz, x, y) => { if (tk === 'day') { const rz = x != null ? roadZ(x, y) : null; if (rz == null) return p[2]; tk = 'road'; tz = rz; } const tol = tk === 'road' ? 0.3 : isLev(q.f) ? 1e-6 : 0.15; return Math.abs(tz - p[2]) <= tol ? tz : null; };
   const stat = { snap: 0, cap: 0, ray: 0, day: 0, drop: 0, left: 0 };
   const benchIdx = () => L.map((q, i) => q.k === 'bench' ? i : -1).filter(i => i >= 0);
-  // (1) tempel ≤ 0,5 m
+  // (1) tempel ≤ 0.5 m
   build();
   for (const li of benchIdx()) for (const e of [0, 1]) {
     if (connected(li, e)) continue; const q = L[li], p = endOf(q, e); let best = null;
