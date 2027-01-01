@@ -1,3 +1,13 @@
+## MineGeo 6.17.0
+
+- **Survey lebih sederhana, 4 langkah:** Data mentah → Titik ikat → Hitung & periksa → Laporan. Satu data mentah untuk semua jenis pengukuran; jenisnya tinggal dipilih. Tab rinci tetap ada di **Lanjutan**.
+- **Poligon terbuka yang terikat di awal saja** dihitung maju tanpa koreksi, lengkap dengan perkiraan ketelitian tiap titik. Hasilnya ditandai tidak punya pemeriksa di ujung.
+- **Salah tulis di data mentah ditunjukkan beserta nomor barisnya:** bacaan B dan LB, jarak dan beda tinggi maju–balik, nama titik yang hampir sama, dan tinggi alat yang kosong. Bila angka yang benar bisa diduga, satu klik memperbaikinya; angka semula tetap tersimpan.
+- **Diperbaiki:** nama titik alat yang ditulis ulang di setiap sasaran tidak lagi dibaca sebagai alat yang didirikan berkali-kali, sehingga titik berikutnya terhitung. Proyek lama bisa diperbaiki dengan tombol **Gabungkan semua**.
+- **Contoh ▾** di jendela Survey: buka data contoh, atau simpan Excel contoh yang hitungannya berupa rumus (terbuka, tertutup, terikat sempurna, pergi–pulang, resection, waterpass).
+- **Underground (menu Solid → Underground):** solid terowongan dari centerline, dari titik atau garis Total Station, dari penampang, dan dari point cloud scanner (LAS, LAZ, E57, PLY, PTS, PTX, XYZ), serta perbandingan desain dengan aktual dan kemajuan.
+- **Format angka** memakai titik desimal tanpa pemisah ribuan, di bahasa Indonesia maupun Inggris.
+
 ## MineGeo 6.16.0
 
 Menu baru **Survey** membuka jendela terpisah untuk menghitung hasil ukur lapangan. Gambar dan hitungan di jendela utama tidak tersentuh sampai Anda menekan *Kirim ke peta…*.

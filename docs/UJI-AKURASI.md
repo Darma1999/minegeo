@@ -1,6 +1,6 @@
 # Laporan uji akurasi MineGeo
 
-Tanggal: 2027-01-01 • 1240/1240 uji lulus
+Tanggal: 2027-01-01 • 1365/1365 uji lulus
 
 Setiap uji membandingkan hasil MineGeo dengan nilai teoretis yang diketahui pasti (rumus geometri, bidang analitik, nilai referensi UTM). Koordinat uji memakai angka UTM besar (E 538.000, N 9.935.000) untuk memastikan tidak ada kehilangan presisi.
 
@@ -48,7 +48,7 @@ Setiap uji membandingkan hasil MineGeo dengan nilai teoretis yang diketahui past
 | Penyederhanaan 5 cm: vertex berkurang, bentuk menyimpang < 5 cm | benar 208 → 64 | benar 208 → 64 | 0.0e+0 | 0 | ✅ lulus |
 | Batas polygon: kontur tertutup terpotong jadi 1 busur di dalam batas | benar 1 | benar 1 | 0.0e+0 | 0 | ✅ lulus |
 | Panjang busur setengah lingkaran r 20 m | 62.8318530718 m | 62.8224029779 m | 9.5e-3 | 0.5 | ✅ lulus |
-| Kontur 500 rb segitiga, 99 level < 4 dtk (0.34 dtk) | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| Kontur 500 rb segitiga, 99 level < 4 dtk (0.42 dtk) | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
 
 ## 4. Volume (metode eksak segitiga TIN)
 
@@ -1278,13 +1278,13 @@ a.jpg 123.210000000 -0.907500000 312.5000 nan nan nan 0.027 0.060
 | Operasi rusak (matriks bukan 16 angka / poligon < 3 titik) dibuang | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
 | LAS 1.2 format 3: minegeo_pc.py menghapus titik yang sama persis dengan rumus JS (789 dari 6000 dihapus) | benar {"ok":true,"errors":[],"total":6000,"deleted":789,"kept":5211,"classes":{"1":2123,"2":3088},"sec":0.01} | benar {"ok":true,"errors":[],"total":6000,"deleted":789,"kept":5211,"classes":{"1":2123,"2":3088},"sec":0.01} | 0.0e+0 | 0 | ✅ lulus |
 | … LAS 1.2: jumlah & batas header diperbarui, VLR dan isi rekaman (kelas, warna) utuh, cadangan asli tersimpan | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
-| … LAS 1.2: terapkan ulang dari cadangan asli; tanpa operasi = awan titik asli kembali (berkas identik) | benar [{"ok":true,"errors":[],"total":6000,"deleted":0,"kept":6000,"classes":{"1":2442,"2":3558},"sec":0},{"ok":true,"errors":[],"total":6000,"deleted":0,"kept":6000,"restored":true,"sec":0}] | benar [{"ok":true,"errors":[],"total":6000,"deleted":0,"kept":6000,"classes":{"1":2442,"2":3558},"sec":0},{"ok":true,"errors":[],"total":6000,"deleted":0,"kept":6000,"restored":true,"sec":0}] | 0.0e+0 | 0 | ✅ lulus |
-| LAS 1.4 format 7: minegeo_pc.py menghapus titik yang sama persis dengan rumus JS (789 dari 6000 dihapus) | benar {"ok":true,"errors":[],"total":6000,"deleted":789,"kept":5211,"classes":{"1":2123,"2":3088},"sec":0} | benar {"ok":true,"errors":[],"total":6000,"deleted":789,"kept":5211,"classes":{"1":2123,"2":3088},"sec":0} | 0.0e+0 | 0 | ✅ lulus |
+| … LAS 1.2: terapkan ulang dari cadangan asli; tanpa operasi = awan titik asli kembali (berkas identik) | benar [{"ok":true,"errors":[],"total":6000,"deleted":0,"kept":6000,"classes":{"1":2442,"2":3558},"sec":0.01},{"ok":true,"errors":[],"total":6000,"deleted":0,"kept":6000,"restored":true,"sec":0.01}] | benar [{"ok":true,"errors":[],"total":6000,"deleted":0,"kept":6000,"classes":{"1":2442,"2":3558},"sec":0.01},{"ok":true,"errors":[],"total":6000,"deleted":0,"kept":6000,"restored":true,"sec":0.01}] | 0.0e+0 | 0 | ✅ lulus |
+| LAS 1.4 format 7: minegeo_pc.py menghapus titik yang sama persis dengan rumus JS (789 dari 6000 dihapus) | benar {"ok":true,"errors":[],"total":6000,"deleted":789,"kept":5211,"classes":{"1":2123,"2":3088},"sec":0.01} | benar {"ok":true,"errors":[],"total":6000,"deleted":789,"kept":5211,"classes":{"1":2123,"2":3088},"sec":0.01} | 0.0e+0 | 0 | ✅ lulus |
 | … LAS 1.4: jumlah & batas header diperbarui, VLR + EVLR dan isi rekaman (kelas, warna) utuh, cadangan asli tersimpan | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
-| … LAS 1.4: terapkan ulang dari cadangan asli; tanpa operasi = awan titik asli kembali (berkas identik) | benar [{"ok":true,"errors":[],"total":6000,"deleted":0,"kept":6000,"classes":{"1":2442,"2":3558},"sec":0},{"ok":true,"errors":[],"total":6000,"deleted":0,"kept":6000,"restored":true,"sec":0.01}] | benar [{"ok":true,"errors":[],"total":6000,"deleted":0,"kept":6000,"classes":{"1":2442,"2":3558},"sec":0},{"ok":true,"errors":[],"total":6000,"deleted":0,"kept":6000,"restored":true,"sec":0.01}] | 0.0e+0 | 0 | ✅ lulus |
+| … LAS 1.4: terapkan ulang dari cadangan asli; tanpa operasi = awan titik asli kembali (berkas identik) | benar [{"ok":true,"errors":[],"total":6000,"deleted":0,"kept":6000,"classes":{"1":2442,"2":3558},"sec":0.01},{"ok":true,"errors":[],"total":6000,"deleted":0,"kept":6000,"restored":true,"sec":0}] | benar [{"ok":true,"errors":[],"total":6000,"deleted":0,"kept":6000,"classes":{"1":2442,"2":3558},"sec":0.01},{"ok":true,"errors":[],"total":6000,"deleted":0,"kept":6000,"restored":true,"sec":0}] | 0.0e+0 | 0 | ✅ lulus |
 | Penipisan grid 10 m, min: 942 titik = pembanding JS | benar {"ok":true,"errors":[],"total":6000,"n":942,"rgb":true,"classes":{"1":370,"2":572},"sec":0} | benar {"ok":true,"errors":[],"total":6000,"n":942,"rgb":true,"classes":{"1":370,"2":572},"sec":0} | 0.0e+0 | 0 | ✅ lulus |
 | Penipisan grid 10 m, max: 942 titik = pembanding JS | benar {"ok":true,"errors":[],"total":6000,"n":942,"rgb":true,"classes":{"1":367,"2":575},"sec":0} | benar {"ok":true,"errors":[],"total":6000,"n":942,"rgb":true,"classes":{"1":367,"2":575},"sec":0} | 0.0e+0 | 0 | ✅ lulus |
-| Penipisan grid 7.5 m, mean: 1608 titik = pembanding JS | benar {"ok":true,"errors":[],"total":6000,"n":1608,"rgb":true,"classes":{"1":655,"2":953},"sec":0} | benar {"ok":true,"errors":[],"total":6000,"n":1608,"rgb":true,"classes":{"1":655,"2":953},"sec":0} | 0.0e+0 | 0 | ✅ lulus |
+| Penipisan grid 7.5 m, mean: 1608 titik = pembanding JS | benar {"ok":true,"errors":[],"total":6000,"n":1608,"rgb":true,"classes":{"1":655,"2":953},"sec":0.01} | benar {"ok":true,"errors":[],"total":6000,"n":1608,"rgb":true,"classes":{"1":655,"2":953},"sec":0.01} | 0.0e+0 | 0 | ✅ lulus |
 | Penipisan grid 10 m, center, tanah saja: 911 titik = pembanding JS | benar {"ok":true,"errors":[],"total":6000,"n":911,"rgb":true,"classes":{"2":911},"sec":0} | benar {"ok":true,"errors":[],"total":6000,"n":911,"rgb":true,"classes":{"2":911},"sec":0} | 0.0e+0 | 0 | ✅ lulus |
 | Ekspor STR Surpac: string titik (nomor string = kelas LAS, Y X Z), terbaca lagi oleh pembaca STR MineGeo | benar 942 / 942 | benar 942 / 942 | 0.0e+0 | 0 | ✅ lulus |
 | Batas jumlah titik untuk jendela utama: ditolak bila lebih (tanpa berkas) | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
@@ -1623,6 +1623,47 @@ a.jpg 123.210000000 -0.907500000 312.5000 nan nan nan 0.027 0.060
 | … tingginya ikut bergeser | 22  | 22  | 0.0e+0 | 1e-9 | ✅ lulus |
 | 100.000 titik dikalibrasi di bawah 3 detik | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
 
+## 86. Survey: salah tulis di data mentah, poligon terikat di awal, contoh Excel
+
+| Uji | Nilai seharusnya | Hasil MineGeo | Deviasi | Toleransi | Status |
+|---|---|---|---|---|---|
+| Nama alat ditulis ulang di tiap sasaran tetap satu berdiri alat | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| … hasilnya sama dengan cara tulis biasa | 0 m | 0 m | 0.0e+0 | 1e-9 | ✅ lulus |
+| … dan diberitahukan saat impor | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| Pergi–pulang: alat yang didirikan ulang tetap dipisah | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| Proyek lama: berdiri alat terpecah ditemukan | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| … sesudah digabung poligon terhitung | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| Salah ketik V derajat (satu angka): baris ditemukan dan hanya baris itu yang disarankan | benar [{"i":11,"v":"91°01'21\""}] | benar [{"i":11,"v":"91°01'21\""}] | 0.0e+0 | 0 | ✅ lulus |
+| … angka yang disarankan = angka asli | 91.0225 ° | 91.0225 ° | 0.0e+0 | 0.000001 | ✅ lulus |
+| … nilai semula tersimpan | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| Salah ketik V menit: baris ditemukan dan hanya baris itu yang disarankan | benar [{"i":18,"v":"268°19'30\""}] | benar [{"i":18,"v":"268°19'30\""}] | 0.0e+0 | 0 | ✅ lulus |
+| … angka yang disarankan = angka asli | 268.325 ° | 268.325 ° | 0.0e+0 | 0.000001 | ✅ lulus |
+| … nilai semula tersimpan | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| Salah ketik Hz derajat: baris ditemukan dan hanya baris itu yang disarankan | benar [{"i":21,"v":"333°27'22\""}] | benar [{"i":21,"v":"333°27'22\""}] | 0.0e+0 | 0 | ✅ lulus |
+| … angka yang disarankan = angka asli | 333.456111111 ° | 333.456111111 ° | 0.0e+0 | 0.000001 | ✅ lulus |
+| … nilai semula tersimpan | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| Kolimasi tetap 50″ di semua bidikan tidak dianggap salah | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| B / LB tertukar terhadap sudut V ditemukan | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| Nama P2 dan p2 ditemukan sebagai nama yang hampir sama | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| … sesudah disamakan poligon terhitung | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| Jarak maju–balik berbeda dilaporkan | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| Tinggi alat kosong dilaporkan | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| Terikat di awal: rute, backsight, dan titik terakhir tanpa alat | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| … P1 dekat koordinat sebenarnya | 0 m | 0.000548459540981 m | 5.5e-4 | 0.015 | ✅ lulus |
+| … P4 dekat koordinat sebenarnya | 0 m | 0.00278852483625 m | 2.8e-3 | 0.015 | ✅ lulus |
+| … ketelitian membesar menjauhi titik awal | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| … laporan menyebut tanpa koreksi, bukan memenuhi syarat | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| Data kring dihitung sebagai terbuka: berhenti di titik baru terakhir | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| Kring dipilih: kembali ke titik awal | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| Jenis pengukuran dikenali dari data: awal | benar awal | benar awal | 0.0e+0 | 0 | ✅ lulus |
+| Jenis pengukuran dikenali dari data: kring | benar kring | benar kring | 0.0e+0 | 0 | ✅ lulus |
+| Jenis pengukuran dikenali dari data: 4bm | benar 4bm | benar 4bm | 0.0e+0 | 0 | ✅ lulus |
+| Jenis pengukuran dikenali dari data: pp | benar pp | benar pp | 0.0e+0 | 0 | ✅ lulus |
+| Jenis pengukuran dikenali dari data: ls | benar ls | benar ls | 0.0e+0 | 0 | ✅ lulus |
+| Excel contoh terbaca kembali (id) | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| Excel contoh terbaca kembali (en) | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| Excel contoh: hitungannya rumus, bukan angka mati | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+
 ## 76. Citra & ortofoto: petak yang sudah dimuat tidak dibaca ulang
 
 | Uji | Nilai seharusnya | Hasil MineGeo | Deviasi | Toleransi | Status |
@@ -1643,3 +1684,122 @@ a.jpg 123.210000000 -0.907500000 312.5000 nan nan nan 0.027 0.060
 | Penyusunan setengah resolusi | benar 80,60,40,128 | benar 80,60,40,128 | 0.0e+0 | 0 | ✅ lulus |
 | Segitiga DTM untuk petak citra: sama dengan penyisiran seluruh permukaan | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
 | Tab Ortho: zoom in → zoom out → zoom in langsung lengkap dari memori | benar 36 petak dibaca, lalu 0 | benar 36 petak dibaca, lalu 0 | 0.0e+0 | 0 | ✅ lulus |
+
+## 80. Underground: terowongan dari centerline
+
+| Uji | Nilai seharusnya | Hasil MineGeo | Deviasi | Toleransi | Status |
+|---|---|---|---|---|---|
+| Kotak 5 × 5 lurus 50 m | 1250 m³ | 1250 m³ | 0.0e+0 | 0.00000125 | ✅ lulus |
+| Kotak 5 × 5 lurus 50 m: tertutup rapat | benar 0 sisi terbuka | benar 0 sisi terbuka | 0.0e+0 | 0 | ✅ lulus |
+| Tapal kuda 50 m arah serong | 1115.87385212 m³ | 1115.64958977 m³ | 2.2e-1 | 0.33476215563702155 | ✅ lulus |
+| Tapal kuda 50 m arah serong: tertutup rapat | benar 0 sisi terbuka | benar 0 sisi terbuka | 0.0e+0 | 0 | ✅ lulus |
+| Belok 90° sambil naik (jarak mendatar × luas tegak) | 2250 m³ | 2250 m³ | 0.0e+0 | 0.00000225 | ✅ lulus |
+| Belok 90° sambil naik (jarak mendatar × luas tegak): tertutup rapat | benar 0 sisi terbuka | benar 0 sisi terbuka | 0.0e+0 | 0 | ✅ lulus |
+| Shaft Ø4 m tegak 100 m | 1256.63706144 m³ | 1256.06294983 m³ | 5.7e-1 | 2.513274122871835 | ✅ lulus |
+| Shaft Ø4 m tegak 100 m: tertutup rapat | benar 0 sisi terbuka | benar 0 sisi terbuka | 0.0e+0 | 0 | ✅ lulus |
+| Raise miring Ø3 m | 828.86351272 m³ | 828.484835181 m³ | 3.8e-1 | 1.6577270254405745 | ✅ lulus |
+| Raise miring Ø3 m: tertutup rapat | benar 0 sisi terbuka | benar 0 sisi terbuka | 0.0e+0 | 0 | ✅ lulus |
+| Ramp spiral 1,5 putaran naik 35 m: lantai tetap datar ke samping di semua titik | 0 m | 1.42108547152e-14 m | 1.4e-14 | 0.000001 | ✅ lulus |
+| … volumenya | 5888.97236386 m³ | 5888.97236355 m³ | 3.1e-7 | 0.5888972363860288 | ✅ lulus |
+| … volumenya: tertutup rapat | benar 0 sisi terbuka | benar 0 sisi terbuka | 0.0e+0 | 0 | ✅ lulus |
+| Ruas lurus sebelum tikungan: lantai kiri = lantai kanan | 0 m | 0 m | 0.0e+0 | 0.000001 | ✅ lulus |
+| Bentuk gambar sendiri (luas 30 m²) | 600 m³ | 600 m³ | 0.0e+0 | 0.000005999999999999999 | ✅ lulus |
+| Bentuk gambar sendiri (luas 30 m²): tertutup rapat | benar 0 sisi terbuka | benar 0 sisi terbuka | 0.0e+0 | 0 | ✅ lulus |
+| Belokan dihaluskan jari-jari 10 m: panjang | 95.7079632679 m | 95.7078985785 m | 6.5e-5 | 0.01 | ✅ lulus |
+| Belokan balik arah ditolak dengan pesan jelas | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+
+## 81. Underground: solid dari hasil ukur total station
+
+| Uji | Nilai seharusnya | Hasil MineGeo | Deviasi | Toleransi | Status |
+|---|---|---|---|---|---|
+| 4 garis TS (lantai & atap kiri-kanan), centerline otomatis | 1799.9700001 m³ | 1799.98668198 m³ | 1.7e-2 | 0.8999850000488095 | ✅ lulus |
+| 4 garis TS (lantai & atap kiri-kanan), centerline otomatis: tertutup rapat | benar 0 sisi terbuka | benar 0 sisi terbuka | 0.0e+0 | 0 | ✅ lulus |
+| Titik TS di 21 penampang, urutan acak, tanpa centerline | 1605.61491706 m³ | 1602.17169246 m³ | 3.4e+0 | 4.816844751170411 | ✅ lulus |
+| Titik TS di 21 penampang, urutan acak, tanpa centerline: tertutup rapat | benar 0 sisi terbuka | benar 0 sisi terbuka | 0.0e+0 | 0 | ✅ lulus |
+| … dengan centerline lantai | 1605.61491706 m³ | 1603.0380491 m³ | 2.6e+0 | 4.816844751170411 | ✅ lulus |
+| … dengan centerline lantai: tertutup rapat | benar 0 sisi terbuka | benar 0 sisi terbuka | 0.0e+0 | 0 | ✅ lulus |
+| Ramp spiral 1,5 putaran dari titik + centerline | 5255.87199208 m³ | 5247.71509192 m³ | 8.2e+0 | 42.04697593664848 | ✅ lulus |
+| Ramp spiral 1,5 putaran dari titik + centerline: tertutup rapat | benar 0 sisi terbuka | benar 0 sisi terbuka | 0.0e+0 | 0 | ✅ lulus |
+| Atap yang tidak terukur dilaporkan | benar [{"side":"dinding kanan","from":28.407416354369705,"to":53.51560192160399},{"side":"atap","from":3.984698925045817,"to":50.190177861303226},{"side":"dinding kiri","from":11.99404409949407,"to":53.66818442590069},{"side":"lantai","from":28.98707719904198,"to":49.829654705841506}] | benar [{"side":"dinding kanan","from":28.407416354369705,"to":53.51560192160399},{"side":"atap","from":3.984698925045817,"to":50.190177861303226},{"side":"dinding kiri","from":11.99404409949407,"to":53.66818442590069},{"side":"lantai","from":28.98707719904198,"to":49.829654705841506}] | 0.0e+0 | 0 | ✅ lulus |
+| Titik ukur menjadi sudut solid tanpa digeser | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| 5 penampang drift: urutan & arah gambar acak, hasil sama | 1580.37422595 m³ | 1580.36286345 m³ | 1.1e-2 | 0.1580374225952853 | ✅ lulus |
+| 5 penampang drift: urutan & arah gambar acak, hasil sama: tertutup rapat | benar 0 sisi terbuka | benar 0 sisi terbuka | 0.0e+0 | 0 | ✅ lulus |
+| Stope miring dari 2 level, jumlah titik berbeda | 4000 m³ | 4000 m³ | 0.0e+0 | 0.00004 | ✅ lulus |
+| Stope miring dari 2 level, jumlah titik berbeda: tertutup rapat | benar 0 sisi terbuka | benar 0 sisi terbuka | 0.0e+0 | 0 | ✅ lulus |
+
+## 82. Underground: point cloud scanner
+
+| Uji | Nilai seharusnya | Hasil MineGeo | Deviasi | Toleransi | Status |
+|---|---|---|---|---|---|
+| Drift 40 m, noise 5 mm | 897.453229605 m³ | 893.296591541 m³ | 4.2e+0 | 8.974532296051855 | ✅ lulus |
+| Drift 40 m, noise 5 mm: tertutup rapat | benar 0 sisi terbuka | benar 0 sisi terbuka | 0.0e+0 | 0 | ✅ lulus |
+| … disederhanakan 1 cm: volume tetap | 893.296591541 m³ | 893.284183299 m³ | 1.2e-2 | 1 | ✅ lulus |
+| … segitiga jauh lebih sedikit & tetap rapat | benar 62192 → 18230 | benar 62192 → 18230 | 0.0e+0 | 0 | ✅ lulus |
+| … solid scan siap dipakai boolean, juga setelah koordinatnya dibulatkan ke mm (Surpac) | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| Kedua ujung terbuka (ditutup datar) | 897.453229605 m³ | 890.972561177 m³ | 6.5e+0 | 8.974532296051855 | ✅ lulus |
+| Kedua ujung terbuka (ditutup datar): tertutup rapat | benar 0 sisi terbuka | benar 0 sisi terbuka | 0.0e+0 | 0 | ✅ lulus |
+| Persimpangan 4 arah | 1690.49286561 m³ | 1683.14128384 m³ | 7.4e+0 | 16.904928656121605 | ✅ lulus |
+| Persimpangan 4 arah: tertutup rapat | benar 0 sisi terbuka | benar 0 sisi terbuka | 0.0e+0 | 0 | ✅ lulus |
+| Orang di tengah drift tidak mengurangi volume | 897.453229605 m³ | 893.323703206 m³ | 4.1e+0 | 8.974532296051855 | ✅ lulus |
+| Orang di tengah drift tidak mengurangi volume: tertutup rapat | benar 0 sisi terbuka | benar 0 sisi terbuka | 0.0e+0 | 0 | ✅ lulus |
+| Stope 25 × 12 × 32 m: ukuran bukaan dicari sendiri | 9037.5 m³ | 9032.00955386 m³ | 5.5e+0 | 90.37499999999999 | ✅ lulus |
+| Stope 25 × 12 × 32 m: ukuran bukaan dicari sendiri: tertutup rapat | benar 0 sisi terbuka | benar 0 sisi terbuka | 0.0e+0 | 0 | ✅ lulus |
+| … ukuran bukaan yang dipilih cukup besar | benar 20 m | benar 20 m | 0.0e+0 | 0 | ✅ lulus |
+| Dua level berjarak 10 m: batuan di antaranya tidak ikut | 1794.90645921 m³ | 1786.61115685 m³ | 8.3e+0 | 17.94906459210371 | ✅ lulus |
+| Dua level berjarak 10 m: batuan di antaranya tidak ikut: tertutup rapat | benar 0 sisi terbuka | benar 0 sisi terbuka | 0.0e+0 | 0 | ✅ lulus |
+| … tepat dua bagian | benar 2 | benar 2 | 0.0e+0 | 0 | ✅ lulus |
+| … hanya level yang ditunjuk garis | 897.453229605 m³ | 893.319734728 m³ | 4.1e+0 | 8.974532296051855 | ✅ lulus |
+| … hanya level yang ditunjuk garis: tertutup rapat | benar 0 sisi terbuka | benar 0 sisi terbuka | 0.0e+0 | 0 | ✅ lulus |
+
+## 83. Pembaca awan titik (LAS, LAZ, E57, PLY, PTS, PTX, XYZ, CSV)
+
+| Uji | Nilai seharusnya | Hasil MineGeo | Deviasi | Toleransi | Status |
+|---|---|---|---|---|---|
+| acuan.xyz: XYZ, 1000 titik, selisih terbesar | 0 m | 0 m | 0.0e+0 | 0.00002 | ✅ lulus |
+| drift.csv: CSV, 1000 titik, selisih terbesar | 0 m | 0 m | 0.0e+0 | 0.00002 | ✅ lulus |
+| drift.e57: E57, 1000 titik, selisih terbesar | 0 m | 5.0850212574e-7 m | 5.1e-7 | 0.00002 | ✅ lulus |
+| drift.e57: posisi alat terbaca | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| drift.ply: PLY, 1000 titik, selisih terbesar | 0 m | 0 m | 0.0e+0 | 0.00002 | ✅ lulus |
+| drift.pts: PTS, 1000 titik, selisih terbesar | 0 m | 0 m | 0.0e+0 | 0.00002 | ✅ lulus |
+| drift.ptx: PTX, 1000 titik, selisih terbesar | 0 m | 0.00000674359034747 m | 6.7e-6 | 0.00002 | ✅ lulus |
+| drift.ptx: posisi alat terbaca | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| drift2.las: LAS, 1000 titik, selisih terbesar | 0 m | 0 m | 0.0e+0 | 0.00002 | ✅ lulus |
+| drift4.las: LAS, 1000 titik, selisih terbesar | 0 m | 0 m | 0.0e+0 | 0.00002 | ✅ lulus |
+| drift4.laz: LAZ, 1000 titik, selisih terbesar | 0 m | 0 m | 0.0e+0 | 0.00002 | ✅ lulus |
+| padat.e57: E57, 999 titik, selisih terbesar | 0 m | 0 m | 0.0e+0 | 0.00002 | ✅ lulus |
+| padat.e57: posisi alat terbaca | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| Teks desimal koma | benar [[512000.5,9912000.25,-250.125],[512001.5,9912001.25,-249.5]] | benar [[512000.5,9912000.25,-250.125],[512001.5,9912001.25,-249.5]] | 0.0e+0 | 0 | ✅ lulus |
+| Teks kepala kolom Y X Z | benar [[512000.5,9912000.25,-250.125],[512001.5,9912001.25,-249.5]] | benar [[512000.5,9912000.25,-250.125],[512001.5,9912001.25,-249.5]] | 0.0e+0 | 0 | ✅ lulus |
+| Teks tab + warna | benar [[512000.5,9912000.25,-250.125],[512001.5,9912001.25,-249.5]] | benar [[512000.5,9912000.25,-250.125],[512001.5,9912001.25,-249.5]] | 0.0e+0 | 0 | ✅ lulus |
+| Berkas terpotong tidak membuat aplikasi macet | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+
+## 84. Underground: gabung, desain vs aktual, kemajuan per periode
+
+| Uji | Nilai seharusnya | Hasil MineGeo | Deviasi | Toleransi | Status |
+|---|---|---|---|---|---|
+| Gabung: jumlah − tumpang = volume gabungan | 2937.22267165 m³ | 2937.22267165 m³ | 0.0e+0 | 0.000001 | ✅ lulus |
+| Tumpang di persimpangan (5 × 5 × 5 m, selisih kemiringan) | 123.4375 m³ | 123.4375 m³ | 1.0e-11 | 0.01 | ✅ lulus |
+| Desain − underbreak + overbreak = aktual | 2314.53350509 m³ | 2314.5335051 m³ | 9.1e-10 | 0.00001 | ✅ lulus |
+| Overbreak total | 253.873333446 m³ | 253.916666787 m³ | 4.3e-2 | 0.1 | ✅ lulus |
+| Jumlah per ruas = total desain (termasuk di belokan) | 2060.66017165 m³ | 2060.66017165 m³ | 0.0e+0 | 12.363961029890925 | ✅ lulus |
+| Jumlah per ruas = total overbreak | 253.916666787 m³ | 253.916666787 m³ | 5.6e-11 | 5.078333335749973 | ✅ lulus |
+| Lebar penampang dari irisan | 5 m | 5 m | 0.0e+0 | 0.000001 | ✅ lulus |
+| Tinggi penampang dari irisan | 5 m | 5 m | 0.0e+0 | 0.000001 | ✅ lulus |
+| Meter maju 17,3 m (solid baru berisi seluruh drift, ukuran sedikit beda) | 17.3 m | 17.3143867752 m | 1.4e-2 | 0.15 | ✅ lulus |
+| Meter maju 17,3 m (solid baru hanya bagian baru) | 17.3 m | 17.2999929961 m | 7.0e-6 | 0.15 | ✅ lulus |
+| Volume kemajuan bagian baru | 432.5 m³ | 432.500000019 m³ | 1.9e-8 | 0.00001 | ✅ lulus |
+
+## 85. Format angka: titik desimal tanpa pemisah ribuan
+
+| Uji | Nilai seharusnya | Hasil MineGeo | Deviasi | Toleransi | Status |
+|---|---|---|---|---|---|
+| id: volume, koordinat, angka negatif | benar 2060.66 | benar 2060.66 | 0.0e+0 | 0 | ✅ lulus |
+| id: jumlah titik | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| id: lereng & langkah perluas string | benar 37.5° · 76.73 % · 1.3H:1V | benar 37.5° · 76.73 % · 1.3H:1V | 0.0e+0 | 0 | ✅ lulus |
+| en: volume, koordinat, angka negatif | benar 2060.66 | benar 2060.66 | 0.0e+0 | 0 | ✅ lulus |
+| en: jumlah titik | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| en: lereng & langkah perluas string | benar 37.5° · 76.73 % · 1.3H:1V | benar 37.5° · 76.73 % · 1.3H:1V | 0.0e+0 | 0 | ✅ lulus |
+| Tanggal tetap mengikuti bahasa | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| Tempel angka berkoma ke kotak isian: 0,5 · 1.234,56 · 1,234.56 | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| Semua berkas memakai pemformat titik | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| Teks tetap Indonesia & Inggris tanpa desimal koma | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
