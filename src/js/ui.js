@@ -257,8 +257,8 @@ export function commandPalette(entries, run) {
 
 // ---------- menu klik kanan ----------
 // items: { label, key, fn, danger } | '-' | { h: 'judul' }
-let ctxEl = null;
-export function closeContextMenu() { if (ctxEl) { ctxEl.remove(); ctxEl = null; } }
+let ctxEl = null, ctxOff = null;   // ctxOff: pelepas pendengar; tanpa ini satu tekanan Esc berikutnya tertelan
+export function closeContextMenu() { if (ctxOff) { ctxOff(); ctxOff = null; } if (ctxEl) { ctxEl.remove(); ctxEl = null; } }
 export function contextMenu(x, y, items) {
   closeContextMenu();
   const m = document.createElement('div'); m.className = 'ctxmenu';
@@ -274,9 +274,8 @@ export function contextMenu(x, y, items) {
   const W = m.offsetWidth, H = m.offsetHeight;
   m.style.left = Math.max(4, Math.min(x, innerWidth - W - 6)) + 'px'; m.style.top = Math.max(4, Math.min(y, innerHeight - H - 6)) + 'px';
   setTimeout(() => {
-    const off = (e) => { if (ctxEl && !ctxEl.contains(e.target)) { closeContextMenu(); document.removeEventListener('mousedown', off, true); document.removeEventListener('keydown', esc2, true); } };
-    const esc2 = (e) => { if (e.key === 'Escape') { e.stopPropagation(); closeContextMenu(); document.removeEventListener('mousedown', off, true); document.removeEventListener('keydown', esc2, true); } };
-    document.addEventListener('mousedown', off, true); document.addEventListener('keydown', esc2, true);
+    if (ctxEl !== m) return; const off = (e) => { if (!m.contains(e.target)) closeContextMenu(); }, esc2 = (e) => { if (e.key === 'Escape') { e.stopPropagation(); closeContextMenu(); } };
+    document.addEventListener('mousedown', off, true); document.addEventListener('keydown', esc2, true); ctxOff = () => { document.removeEventListener('mousedown', off, true); document.removeEventListener('keydown', esc2, true); };
   }, 0);
 }
 

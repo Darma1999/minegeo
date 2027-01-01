@@ -1551,6 +1551,14 @@ td.st-al { color: #60a5fa; } td.st-na { color: #fb7185; }
 .sl-list { display: flex; flex-direction: column; gap: 5px; max-width: 940px; } .sv-item { display: flex; align-items: center; gap: 10px; padding: 7px 10px; border: 1px solid var(--border); border-radius: 9px; background: var(--panel); font-size: 12px; } .sv-item .tx { flex: 1; } .sv-item .btn { padding: 3px 9px; font-size: 12px; white-space: nowrap; }
 .sv-checks { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 4px 14px; margin: 6px 0 12px; font-size: 12px; } .sv-checks label { display: flex; gap: 7px; align-items: center; }
 
+/* titik yang dipilih di peta Survey */
+.sv-pick { flex: none; position: relative; background: var(--panel); border-top: 1px solid var(--border); font-size: 12px; font-variant-numeric: tabular-nums; } .sv-pick .nt { margin: 0; padding: 5px 10px; font-size: 11.5px; color: var(--muted); } .sv-pick.on { height: 46%; min-height: 150px; overflow: auto; }
+.pk-bar { position: sticky; top: 0; z-index: 2; display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; padding: 6px 10px; background: var(--panel); border-bottom: 1px solid var(--border); } .pk-bar .btn { padding: 3px 9px; font-size: 11.5px; }
+.pk-tb { overflow-x: auto; } .sv-pick table { border-collapse: collapse; width: 100%; } .sv-pick th { text-align: left; font-size: 11px; font-weight: 600; color: var(--muted); background: var(--panel-2); } .sv-pick th, .sv-pick td { padding: 3px 7px; border-bottom: 1px solid var(--border); white-space: nowrap; } .sv-pick td.n { text-align: right; }
+.pk-x { border: 0; background: none; color: var(--muted); cursor: pointer; padding: 0 4px; font-size: 11px; } .pk-x:hover { color: var(--danger); }
+.pk-leg { padding: 7px 10px; border-bottom: 1px solid var(--border); } .pk-h { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 10px; } .pk-h em { flex-basis: 100%; font-style: normal; font-size: 11px; color: var(--muted); } .pk-h strong { margin-left: auto; font-size: 15px; color: var(--accent); }
+.pk-kv { display: grid; grid-template-columns: repeat(3, 1fr); gap: 4px 8px; margin-top: 4px; } .pk-kv i { display: block; font-style: normal; font-size: 10.5px; color: var(--muted); } .pk-kv b { font-weight: 600; } .pk-m { margin-top: 5px; color: var(--muted); } .pk-m b { color: var(--text); font-weight: 600; }
+
 /* ---------- Underground: kemajuan hitungan & laporan ---------- */
 .ug-work .modal { width: min(400px, 92vw); }
 .ug-step { margin-bottom: 10px; }

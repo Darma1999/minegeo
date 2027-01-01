@@ -7,6 +7,8 @@ import * as IO from '../src/js/svio.js';
 import * as RP from '../src/js/svreport.js';
 import { calc, brief, byRoute } from '../src/js/svcalc.js';
 import { writeXlsx, readXlsx } from '../src/js/xlsx.js';
+import * as PK from '../src/js/svpick.js';
+import { scene } from '../src/js/svmap.js';
 import { addSurveyLayers } from '../src/js/svimport.js';
 import { setLang, getLang, t as trT } from '../src/js/i18n.js';
 import { S, undo } from '../src/js/state.js';
@@ -197,4 +199,16 @@ export default async function ({ sec: section, check, checkTrue }) {
     check(`Bumi eksak, ${nm}, ${two ? 'maju–balik' : 'satu arah'}: poligon = kebenaran (mm)`, dev(T, C.traverse(P, { route: rt.slice(1), bs: 'T0' }).pts) * 1000, 0, lim); check(`… least square = kebenaran (mm)`, dev(T, C.adjust(P).pts) * 1000, 0, lim);
   }
   { const k = C.scaleOf({ sfMode: 'utm', geoid: 50 }), k0 = C.scaleOf({ sfMode: 'utm' }); check('Undulasi geoid 50 m: jarak berubah (ppm)', (k0(500000, 100) / k(500000, 100) - 1) * 1e6, 50 / 6.371, 0.01); }
+
+  section('89. Survey: titik dan baseline yang dipilih di peta');
+  { const N0 = PK.nodesOf({ pts: [{ k: 'A', x: 500000, y: 9900000, z: 100, desc: 'paku' }, { k: 'B', x: 500030, y: 9900040, z: 112 }, { k: 'C', x: 500030, y: 9899960, z: null }, { k: 'D', x: 500000, y: 9900000, z: 90 }], lines: [{ r: 'S', x1: 500010, y1: 9900000, z: 101, name: 'T1', from: 'A', ids: ['x'], code: 'TOE' }, { r: 'S', x1: 500020, y1: 9900000, z: 102, name: 'T1', from: 'B', ids: ['y'] }, { r: 'X', x1: 0, y1: 0, name: 'Z', from: 'A', ids: ['z'] }] });
+    checkTrue('Titik situasi bernama sama tetap dua titik; bidikan ditolak tidak bisa dipilih', N0.size === 6); const R = PK.pickInfo(N0, ['p:A', 'p:B', 'p:C'], { meas: (a, b) => (a + b === 'AB' ? { d: 50.002, dz: 11.997 } : null), sf: () => 0.9996 }), [g, h] = R.legs;
+    check('Jarak datar A–B', g.d, 50, 1e-9); check('Azimut A–B', g.az, 36.8698976, 1e-6); check('ΔE', g.de, 30, 1e-9); check('ΔN', g.dn, 40, 1e-9); check('ΔZ', g.dz, 12, 1e-9); check('Jarak miring', g.sd, Math.hypot(50, 12), 1e-9); check('Kemiringan (%)', g.grade, 24, 1e-9); check('Jarak lapangan = grid ÷ skala', g.gd, 50 / 0.9996, 1e-9);
+    check('Selisih jarak ukur − koordinat (mm)', g.dd * 1000, 2, 1e-6); check('Selisih ΔZ ukur − koordinat (mm)', g.ddz * 1000, -3, 1e-6); checkTrue('Titik tanpa tinggi: ΔZ kosong, bukan nol', h.dz === null && h.sd === null && h.grade === null && h.md === undefined); check('Azimut ke selatan', h.az, 180, 1e-9); check('Panjang total', R.sum, 130, 1e-9); check('Langsung titik pertama ke terakhir', R.direct.d, 50, 1e-9);
+    const v = PK.pickInfo(N0, ['p:A', 'p:D']).legs[0]; checkTrue('Titik tepat di atas titik lain: azimut dan kemiringan kosong', v.az === null && v.grade === null && v.dz === -10 && v.sd === 10); checkTrue('Titik yang sudah tidak ada dilewati', PK.pickInfo(N0, ['p:A', 'p:hilang', 'p:B']).legs.length === 1);
+    checkTrue('Klik lagi melepas titik; klik garis tidak melepas', PK.toggle(['a', 'b'], 'a').join() === 'b' && PK.toggle(['b'], 'a').join() === 'b,a' && PK.addAll(['a'], ['b', 'a', 'b']).join() === 'a,b');
+    const t = PK.pickTSV(R, (x) => x, (x) => x.toFixed(4)).split('\n').map(r => r.split('\t')); checkTrue('Salinan untuk Excel: titik, lalu baseline', t[1].join() === 'A,500000.000,9900000.000,100.000,paku' && t[3][3] === '' && t[6].slice(0, 4).join() === 'A,B,50.000,36.8699' && t[6][10] === '2.0' && t[6][12] === '-3.0' && t[7][6] === '' && t[8][1] === 'C' && t.length === 9); }
+  { const P = C.newProject(); IO.addSource(P, 'x', 'x', IO.parseSheets(DM.plainSheets(DM.demoSheets('2bm', s => s)))); C.classify(P); P.trav.ctl = '2bm'; P.set.final = 'trav'; const m = calc(P); P.points.find(p => p.name === 'BM2').note = 'Patok beton'; P.obs.find(o => o.to === 'P2').code = 'PAKU'; const N1 = PK.nodesOf(scene(P, m)), L0 = C.legsOf(P, m.red), rt = ['BM2', 'P1', 'P2', 'P3', 'P4'], R = PK.pickInfo(N1, rt.map(k => 'p:' + k), { meas: (a, b) => ({ d: L0.dist(a, b).d, dz: L0.dz(a, b).d }) });
+    checkTrue('Koordinat di panel = koordinat hasil hitungan', rt.every((k, i) => R.pts[i].x === m.fin.C[k].e && R.pts[i].y === m.fin.C[k].n && R.pts[i].z === m.fin.C[k].z)); checkTrue('Deskripsi dari keterangan titik ikat dan kode bidikan', R.pts[0].desc === 'Patok beton' && R.pts[2].desc === 'PAKU');
+    check('Selisih jarak terbesar: ukur − koordinat (mm)', Math.max(...R.legs.map(g => Math.abs(g.dd))) * 1000, 0, 2); check('Selisih ΔZ terbesar: ukur − koordinat (mm)', Math.max(...R.legs.map(g => Math.abs(g.ddz))) * 1000, 0, 2); }
 }
