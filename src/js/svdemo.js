@@ -1,7 +1,9 @@
 // MineGeo Survey — contoh data tiap jenis pengukuran beserta Excel-nya: lembar data memakai format impor MineGeo, dan lembar
 // "Contoh hitungan" berisi rumus Excel hidup langkah demi langkah (ubah data → hitungan ikut berubah). Datanya buatan. Modul murni.
 import * as N from './svnet.js';
-import { traverseTemplate, levelTemplate } from './svio.js';
+import * as C from './svcore.js';
+import { traverseTemplate, levelTemplate, addSource, parseSheets } from './svio.js';
+import { calc } from './svcalc.js';
 export const KINDS = [['awal', 'Terbuka, terikat di awal'], ['kring', 'Tertutup (kring)'], ['kring2', 'Tertutup, kedua BM ditahan'], ['kringaz', 'Tertutup, BM kedua untuk azimut saja'], ['2bm', 'Kembali ke 2 BM awal'], ['4bm', 'Terikat sempurna'], ['pp', 'Pergi–pulang'], ['jar', 'Jaringan poligon'], ['ls', 'Resection / least square'], ['level', 'Waterpass']];
 const E0 = 512000, N0 = 9912000, D2R = N.D2R, n360 = (x) => ((x % 360) + 360) % 360;
 // titik sebenarnya (buatan)
@@ -30,11 +32,20 @@ const KNOWN = { jar: [['BM1', 'XYZ'], ['BM2', 'XYZ'], ['BM3', 'XYZ']], kring2: [
 const rng = (q) => { const u = () => (q = (q * 16807) % 2147483647) / 2147483647; return () => Math.sqrt(-2 * Math.log(u() || 1e-9)) * Math.cos(2 * Math.PI * u()); };
 const dms = (a) => { const s = Math.round(n360(a) * 3600); return [Math.floor(s / 3600) % 360, Math.floor(s / 60) % 60, s % 60]; };
 // bacaan total station dari koordinat sebenarnya + galat kecil yang wajar (3″, 1 mm)
-export function demoData(kind) {
-  const g = rng({ awal: 11, kring: 23, kring2: 67, kringaz: 67, '2bm': 71, '4bm': 37, pp: 41, ls: 53, jar: 85 }[kind]), det = kind === 'jar' ? demoDetails() : {}, sets = SETS[kind].map(([st, hi, tg], i) => {
+export function demoData(kind, x = {}) {
+  const g = rng(x.seed || { awal: 11, kring: 23, kring2: 67, kringaz: 67, '2bm': 71, '4bm': 37, pp: 41, ls: 53, jar: 85 }[kind]), det = x.det || (kind === 'jar' ? demoDetails() : {}), sets = (x.sets || SETS[kind]).map(([st, hi, tg], i) => {
     const a = T[st.replace('*', '')], ori = (47 * i + 23.4) % 360, wall = kind === 'ls'; return { stn: st, hi, obs: tg.concat(det[st] || []).map(k => { const D = Array.isArray(k) ? k : null, b = D ? D[1] : T[k], de = b[0] - a[0], dn = b[1] - a[1], h = Math.hypot(de, dn), ht = wall ? 0 : /^BM/.test(k) ? 1.6 : 1.5, kr = 0.87 / (2 * N.R_BUMI) * h * h, w = b[2] + ht - a[2] - (hi || 0) - kr, hz = n360(Math.atan2(de, dn) / D2R - ori), v = Math.atan2(h, w) / D2R, sd = +(Math.hypot(h, w) + g() * 0.001).toFixed(3), e = () => g() * (kind === 'jar' ? 6 : 3) / 3600; if (D) return { to: D[0], ht, note: D[2], det: true, B: [dms(hz + e()), dms(v + e()), sd] }; return { to: k, ht, B: [dms(hz + e()), dms(v + e()), sd], L: [dms(hz + 180 + e()), dms(360 - v + e()), sd] }; }) };
   });
-  return { kind, sets, points: KNOWN[kind].map(([k, c]) => [k, ...T[k].map((v, i) => +(v + (SHIFT[kind]?.[k]?.[i] || 0)).toFixed(3)), c]) };
+  return { kind, sets, points: (x.known || KNOWN[kind]).map(([k, c]) => [k, ...T[k].map((v, i) => +(v + (SHIFT[kind]?.[k]?.[i] || 0)).toFixed(3)), c]) };
+}
+// contoh gabung: tiga sesi di lokasi contoh jaringan. Sesi 2 memakai P2 dan P3 hasil sesi 1; sesi 3 datang dari BM3–BM4 di ujung lain.
+// Nomor titik detail dimulai lagi dari 101 di tiap sesi, seperti kebiasaan di lapangan.
+const SES = [['Sesi 1 - poligon P1-P4', '2026-03-02', 19, [['BM1', 'XYZ'], ['BM2', 'XYZ']], [['BM2', 1.452, ['BM1', 'P4', 'P1']], ['P1', 1.387, ['BM2', 'P2']], ['P2', 1.518, ['P1', 'P3']], ['P3', 1.441, ['P2', 'P4']], ['P4', 1.476, ['P3', 'BM2']]], ['BM2', 'P1', 'P4'], []], ['Sesi 2 - poligon P5-P7', '2026-03-09', 29, [], [['P2', 1.502, ['P3', 'P5']], ['P5', 1.423, ['P2', 'P6']], ['P6', 1.497, ['P5', 'P7']], ['P7', 1.409, ['P6', 'P3']], ['P3', 1.455, ['P7', 'P2']]], ['P2', 'P5', 'P6', 'P7'], ['P2', 'P3']], ['Sesi 3 - poligon BM3-P8', '2026-03-16', 43, [['BM3', 'XYZ'], ['BM4', 'XYZ']], [['BM3', 1.531, ['BM4', 'P4', 'P8']], ['P4', 1.468, ['BM3', 'P3']], ['P3', 1.427, ['P4', 'P8']], ['P8', 1.466, ['P3', 'BM3']]], ['BM3', 'P8', 'P3'], []]];
+export function demoSessions(tr = (s) => s) {
+  const D = demoDetails(), out = []; for (const [nm, date, seed, known, sets, at, lend] of SES) {
+    let n = 100; const det = Object.fromEntries(at.filter(k => D[k]).map(k => [k, D[k].map(d => [String(++n), d[1], d[2]])])), P = C.newProject(tr(nm)), d = demoData('jar', { seed, known, sets, det }); P.date = date;
+    addSource(P, P.name, 'contoh-gabung-' + seed, parseSheets(plainSheets(demoBook({ ...d, plain: true })))); if (lend.length) { const F = calc(out[0]).fin.C; for (const k of lend) { const p = { name: k, e: +F[k].e.toFixed(3), n: +F[k].n.toFixed(3), z: +F[k].z.toFixed(3), ctl: 'XYZ', sxy: 0, sz: 0, note: tr('hasil sesi 1') }; P.points.push(p); } } P.trav.view = 'ls'; P.trav.net = true; C.classify(P); out.push(P);
+  } return out;
 }
 // ---------- Excel ----------
 const h = (v) => ({ v, s: 'head' }), F = (f, s = 'd4') => ({ f, s }), V = (v, s = 'cell') => ({ v, s }), q = (s) => `'${s.replace(/'/g, "''")}'!`;
@@ -44,7 +55,7 @@ export function demoBook(D, tr = (s) => s) {
   D.sets.forEach((s, i) => { const r0 = r + 1; s.obs.forEach((o, j) => { for (const [f, x] of o.L ? [['B', o.B], ['LB', o.L]] : [['B', o.B]]) { const c = dat.rows[r], put = (n, v) => { if (v != null && v !== '') c[n] = { v, s: D.mark && D.mark(i, j, f, n) ? 'warn' : c[n].s }; }; if (!j && f === 'B') { put(0, s.stn); put(1, s.hi); } put(2, o.to); put(3, f); x[0].forEach((v, n) => put(4 + n, v)); x[1].forEach((v, n) => put(7 + n, v)); put(10, x[2]); put(11, o.ht); if (o.note && f === (o.noteF || 'B')) put(13, o.note); r++; } if (!o.det) R.push({ set: i, stn: s.stn.replace('*', ''), to: o.to, r: r - 1, r0, free: s.stn[0] === '*' }); }); });
   D.points.forEach((p, i) => p.forEach((v, n) => { if (v !== '' && v != null) kon.rows[3 + i][n] = { v, s: D.guess ? 'warn' : kon.rows[3 + i][n].s }; }));
   if (D.mark) { dat.cols = dat.cols.slice(); dat.cols[13] = 24; }   // catatan di kolom Kode terbaca penuh
-  const d = q(dat.name), A = avgSheet(R, d, tr), calc = k === 'ls' ? lsSheet(D, R, q(A.name), q(kon.name), tr) : k === 'jar' ? netSheet(D, R, q(A.name), q(kon.name), tr) : travSheet(D, R, q(A.name), q(kon.name), tr);
+  if (D.plain) return [dat, kon]; const d = q(dat.name), A = avgSheet(R, d, tr), calc = k === 'ls' ? lsSheet(D, R, q(A.name), q(kon.name), tr) : k === 'jar' ? netSheet(D, R, q(A.name), q(kon.name), tr) : travSheet(D, R, q(A.name), q(kon.name), tr);
   pet.rows = [[V(D.title || tr('CONTOH: {k}', { k: tr(KINDS.find(x => x[0] === k)[1]).toUpperCase() }), 'title')], ...[...(D.note || [tr('Data di berkas ini buatan, untuk belajar. Tidak ada hubungannya dengan lokasi sebenarnya.')]), '', ...(D.guide || GUIDE[k].map(t => tr(t))), '', tr('ISI BERKAS'), tr('1. Lembar "{a}": data mentah. Kuning = diisi dari buku ukur. Nama titik alat hanya ditulis satu kali tiap berdiri alat.', { a: dat.name }), tr('2. Lembar "{a}": koordinat yang sudah diketahui.', { a: kon.name }), tr('3. Lembar "{a}": rata-rata bacaan B dan LB, jarak datar, dan beda tinggi.', { a: A.name }), tr(k === 'jar' ? '4. Lembar "{a}": penutup sudut, jarak, dan tinggi tiap poligon, langkah demi langkah. Koordinat akhirnya dihitung MineGeo.' : '4. Lembar "{a}": hitungan sampai koordinat akhir, langkah demi langkah.', { a: calc.name }), '', tr('Semua angka di lembar hitungan adalah rumus. Ubah satu angka di lembar data, hasilnya langsung ikut berubah.'), tr('Hasil di MineGeo: menu Survey → Data mentah → Impor data → pilih berkas ini → tab Hitung & periksa.'), tr('Lembar hitungan tidak ikut diimpor; MineGeo hanya membaca lembar data dan titik kontrol.')].map(t => [V(t, 'note')])];
   return [pet, dat, kon, A, calc];
 }

@@ -3,6 +3,7 @@ import * as C from './svcore.js';
 import * as N from './svnet.js';
 import { writeXlsx } from './xlsx.js';
 import { byRoute } from './svcalc.js';
+import { shifts, joined, MODES, MATCH } from './svjoin.js';
 import { matrixSheet, tooBig } from './svmatrix.js';
 import { active } from './svreject.js';
 import { ST as FST } from './svface.js';
@@ -12,7 +13,7 @@ const esc = (s) => String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<':
 const nf = (v, d) => (v == null || !isFinite(v) ? '' : (Math.abs(v) < 0.5 * 10 ** -d ? 0 : v).toLocaleString(NUM, { ...PLAIN, minimumFractionDigits: d, maximumFractionDigits: d }));
 const CLS = { ok: 'ok', cek: 'warn', bad: 'bad', no: 'warn', fix: 'grey' }, B = (ok) => (ok == null ? { v: '–' } : ok ? { v: tr('Memenuhi'), c: 'ok' } : { v: tr('Tidak memenuhi'), c: 'bad' });
 const mm = (v) => (v == null ? null : v * 1000), c = (t, d, o) => ({ t, d, ...o });
-export const SECTIONS = [['ringkas', 'Ringkasan & kesimpulan'], ['ikat', 'Titik ikat & alat'], ['data', 'Data yang dipakai / ditolak'], ['ukur', 'Data sudut & jarak rata-rata'], ['muka', 'Pemeriksaan sudut B dan LB'], ['jaring', 'Jaringan: penutup tiap poligon'], ['poligon', 'Formulir hitungan poligon'], ['banding', 'Perbandingan metode'], ['ls', 'Least square & uji chi-square'], ['bm', 'Pemeriksaan BM'], ['status', 'Status titik & circular error'], ['residu', 'Residu tiap ukuran'], ['resection', 'Pemeriksaan berdiri alat & resection'], ['stabil', 'Uji pergeseran titik ikat'], ['level', 'Waterpass'], ['detail', 'Titik detail (situasi)'], ['riwayat', 'Riwayat perubahan data']];
+export const SECTIONS = [['ringkas', 'Ringkasan & kesimpulan'], ['ikat', 'Titik ikat & alat'], ['data', 'Data yang dipakai / ditolak'], ['ukur', 'Data sudut & jarak rata-rata'], ['muka', 'Pemeriksaan sudut B dan LB'], ['gabung', 'Gabungan sesi pengukuran'], ['jaring', 'Jaringan: penutup tiap poligon'], ['poligon', 'Formulir hitungan poligon'], ['banding', 'Perbandingan metode'], ['ls', 'Least square & uji chi-square'], ['bm', 'Pemeriksaan BM'], ['status', 'Status titik & circular error'], ['residu', 'Residu tiap ukuran'], ['resection', 'Pemeriksaan berdiri alat & resection'], ['stabil', 'Uji pergeseran titik ikat'], ['level', 'Waterpass'], ['detail', 'Titik detail (situasi)'], ['riwayat', 'Riwayat perubahan data']];
 export const TYPES = { 'pergi-pulang': 'Poligon pergi–pulang (kembali ke BM awal)', kring: 'Poligon tertutup (kring)', terikat: 'Poligon terbuka terikat sempurna', 'tanpa-azimut-akhir': 'Poligon terbuka terikat koordinat (tanpa azimut akhir)', 'dua-koordinat': 'Poligon terbuka terikat dua koordinat (tanpa azimut)', lepas: 'Poligon terbuka lepas (tanpa kontrol)', azimut: 'Poligon tertutup, hanya azimutnya yang diperiksa' };
 
 export const typeName = (P, t) => (P.trav.ctl === 'awal' && t.type === 'lepas' ? 'Poligon terbuka, terikat di awal' : t.opt?.back && t.type === 'kring' ? 'Poligon kembali ke 2 BM awal' : P.trav.ctl === 'kring' && t.opt?.two && t.type !== 'azimut' ? (P.trav.hold === 'az' ? 'Poligon tertutup, BM kedua untuk azimut saja' : 'Poligon tertutup, kedua BM ditahan') : TYPES[t.type]);
@@ -39,6 +40,7 @@ export function buildReport(P, m, pick = null, o = {}) {
       notes: [{ v: tr('Sisa = selisih dikurangi bagian yang tetap pada alat (kolimasi dan kesalahan indeks). Bagian tetap hilang bila B dan LB dirata-ratakan; yang dinilai terhadap toleransi adalah sisanya.') }],
       tables: [{ cap: tr('Bagian tetap tiap alat'), cols: [c('Sumber'), c('n'), c('Hz: LB − B − 180° (″)', 1), c('V: B + LB − 360° (″)', 1), c('Di luar toleransi')], rows: s.src.map(x => [x.name + (x.inst ? ` (${x.inst})` : ''), x.n, x.c2, x.i2, x.over]) },
         ...(L.length ? [{ cap: tr('Pasangan yang perlu dicek'), cols: [c('Baris'), c('Alat di'), c('Bidik ke'), c('Hz B'), c('Hz LB'), c('Sisa Hz (″)', 1), c('V B'), c('V LB'), c('Sisa V (″)', 1), c('Pengaruh (mm)', 1), c('Status')], rows: L.slice(0, 500).map(r => [`#${r.ib} / #${r.il}`, r.from, r.to, fA(r.b.hz), fA(r.l.hz), v1(r.h, 'r'), fA(r.b.v), fA(r.l.v), v1(r.v, 'r'), Math.max(r.mmH || 0, r.mmV || 0), { v: tr(FST[r.st]), c: r.st === 'bad' ? 'bad' : r.st === 'cek' ? 'ok' : 'warn' }]) }] : [])] }); }
+  if (on('gabung') && P.join) joinPart(P, m, part);
   if (on('jaring') && net) netPart(P, m, net, part);
   const useLs = o.form !== 'trav' && m.fin.use === 'ls';
   if (on('poligon') && (ts || !lv)) if (useLs) lsForm(P, m, part, fA); else if (!t.ok) part('poligon', 'Formulir hitungan poligon', { notes: [{ v: tr(t.err, t.vars), c: 'warn' }] }); else {
@@ -91,6 +93,14 @@ export function lsForm(P, m, part, fA) {
   if (D.length) T.push({ cap: tr('Koreksi jarak'), cols: [c('Dari'), c('Ke'), c('Jenis'), c('Jarak ukuran (m)', 4), c('σ (mm)', 1), c('Koreksi (mm)', 1), c('Jarak terkoreksi (m)', 4)], rows: D.map(o => [o.from, o.to, tr(OBS[o.t]), o.val, o.s * 1000, o.v * 1000, o.adj]) });
   if (X.length) T.push({ cap: tr('Koreksi zenit, beda tinggi, dan titik ikat'), cols: [c('Dari'), c('Ke'), c('Jenis'), c('Nilai ukuran'), c('σ'), c('Koreksi'), c('Terkoreksi')], rows: X.map(o => [o.from || '', o.to, tr(OBS[o.t] || o.t), val(o, o.val), resTxt({ t: o.t, v: o.s }), resTxt(o), val(o, o.adj)]) });
   part('poligon', 'Hitungan least square', { kv, notes, tables: T });
+}
+/* proyek gabungan: sesi asalnya, perlakuan titik irisan, dan pergeseran titik dari hasil lama tiap sesi */
+function joinPart(P, m, part) {
+  const J = P.join, X = shifts(P, m), S = (k) => `S${+k + 1}`, MD = Object.fromEntries(MODES), dif = (j) => { const L = Object.entries(j.c), a = L[0][1]; return L.slice(1).map(([k, b]) => ({ k, e: a.e != null && b.e != null ? b.e - a.e : null, n: a.n != null && b.n != null ? b.n - a.n : null, z: a.z != null && b.z != null ? b.z - a.z : null })); };
+  const T = [{ cap: tr('Sesi yang digabung'), cols: [c('Sesi'), c('Nama'), c('Tanggal'), c('Berdiri alat'), c('Bidikan'), c('Slag waterpass'), c('Letak')], rows: J.ses.map((s, k) => [{ v: S(k), c: 'b' }, s.name, s.date, s.nSet, s.nObs, s.nSlag, tr(s.kind === 'putar' ? 'Ditentukan dari titik irisan' : 'Sistem koordinat sama')]) }], I = joined(P);
+  if (I.length) T.push({ cap: tr('Titik irisan antarsesi'), cols: [c('Titik'), c('Sesi'), c('ΔE (mm)', 1), c('ΔN (mm)', 1), c('ΔZ (mm)', 1), c('Pemeriksaan'), c('Perlakuan')], rows: I.flatMap(([g, j]) => dif(j).map((d, i) => [{ v: i ? '' : g, c: 'b' }, `${S(Object.keys(j.c)[0])} → ${S(d.k)}`, mm(d.e), mm(d.n), mm(d.z), i ? '' : { v: tr(MATCH[j.st]), c: j.st === 'geser' ? 'warn' : '' }, i ? '' : tr(MD[j.mode]) + (j.mode === 'hitung' ? '' : ` (${S(j.ref)}${j.mode === 'tol' ? `, ± ${nf(j.s, 1)} mm` : ''})`)])) });
+  if (X.length) T.push({ cap: tr('Pergeseran titik dari hasil lama'), cols: [c('Titik'), c('Sesi'), c('E lama (m)', 3), c('N lama (m)', 3), c('Z lama (m)', 3), c('ΔE (mm)', 1), c('ΔN (mm)', 1), c('ΔXY (mm)', 1), c('ΔZ (mm)', 1)], rows: X.map(x => [{ v: x.name, c: 'b' }, S(x.k), x.e, x.n, x.z, mm(x.de), mm(x.dn), mm(x.d), mm(x.dz)]) });
+  const w = X.filter(x => x.d != null).sort((a, b) => b.d - a.d)[0]; part('gabung', 'Gabungan sesi pengukuran', { kv: w ? [[tr('Pergeseran terbesar dari hasil lama'), `${w.name} (${S(w.k)}): ${nf(w.d * 1000, 1)} mm`]] : [], notes: [{ v: tr('Ukuran semua sesi diratakan bersama. Titik irisan yang tetap memakai koordinat sesi yang disebut; yang dihitung ulang mendapat koordinat baru dari ukuran semua sesi.') }], tables: T });
 }
 /* jaringan poligon: penutup tiap poligon dan jalur antar-BM dari ukuran mentah, cabang, dan koreksi yang diterima tiap titik */
 function netPart(P, m, net, part) {
