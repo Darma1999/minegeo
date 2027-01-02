@@ -1,3 +1,16 @@
+## MineGeo 6.21.0
+
+Citra yang disimpan langsung tampil di tempat yang benar di QGIS, ArcGIS, Global Mapper, dan Civil 3D.
+
+- **Sistem koordinat ikut tersimpan**, baik dari jendela utama maupun hasil ODM. GeoTIFF membawa kode EPSG di dalamnya. JPG dan PNG membawa world file, `.prj`, dan `.aux.xml`.
+- **Sistem koordinat diambil dari citranya sendiri** (UTM, TM-3, atau TM lokal tambang). Sebelumnya selalu memakai sistem proyek, atau kosong bila proyek belum punya. Di Edit citra ada pilihan **Sistem koordinat hasil**, lintang / bujur titik tengah untuk diperiksa, dan peringatan bila zona tidak cocok.
+- **Gambar tampilan Plan dan tata letak PNG** ikut bergeoreferensi. Tampilan 3D dan PDF tidak.
+- **Diperbaiki: letak bergeser.** GeoTIFF yang terputar atau titik ikatnya bukan di pojok bisa meleset beberapa meter, dan jenis PixelIsPoint meleset setengah piksel. Citra yang dimuat di proyek tanpa data lain bisa tergambar bergeser sampai setengah meter. Simpan ulang citra jenis ini bila hasil lamanya dipakai.
+- **Diperbaiki:** bagian transparan citra menjadi hitam saat disimpan sebagai JPG; sekarang putih.
+- **Ruang kerja per pekerjaan:** tombol **Ruang kerja** di bilah atas menampilkan alat untuk Survey, DTM & Volume, Desain, Underground, Foto & GIS, atau Cetak saja. Susunan Anda sendiri tetap tersimpan, dan **Bawaan** menampilkan semua alat lagi.
+- **Menu lebih pendek:** perintah yang jarang dipakai masuk anak menu. Tidak ada perintah yang dihapus.
+- **Desain jalan per langkah**, dari garis sampai hasil, dengan ringkasan volume yang selalu terlihat. **Semua bagian** mengembalikan tampilan lama.
+
 ## MineGeo 6.20.0
 
 Data di panel kiri lebih mudah dicari dan tidak mudah tertukar.
