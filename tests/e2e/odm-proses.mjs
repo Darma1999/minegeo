@@ -361,6 +361,7 @@ try {
       return pw.evaluate((z) => { const c = window.__pg.ws.ortho().pz.cv, n = 100, d = c.getContext('2d').getImageData(0, 0, n * z, n * z).data, o = []; for (let r = 0; r < n; r++) for (let q = 0; q < n; q++) { const i = 4 * ((Math.floor((r + 0.5) * z)) * n * z + Math.floor((q + 0.5) * z)); o.push([d[i], d[i + 1], d[i + 2]]); } return o; }, z);
     };
     await pw.evaluate(() => { for (const k of ['oPhotos', 'oGcp']) { const e = document.querySelector(`[data-w="show"][data-k="${k}"]`); if (e && e.checked) e.click(); } });
+    ok('Selama tingkat resolusi masih dibaca, pratinjau tidak dianggap sudah tajam', await pw.evaluate(async ([px, x, y]) => { const O = window.__pg.ws.ortho(), t = O.o.getLayer().tiles, v = O.pz, s = 1 / px; await t.ready; const L = t.levels; t.levels = null; v.T = { s, ox: -x * s, oy: y * s, r: 0 }; v.render(); await new Promise(r => setTimeout(r, 120)); const a = window.__pg.ws.ortho().sharp; t.levels = L; v.render(); return a === false; }, [px2, F.x + 1500 * px2, F.y - 1200 * px2]));
     for (const z of [1, 4]) { const d = await zoomed(z); let bad = 0; d.forEach((q, i) => { const p = pix(1500 + i % 100, 1200 + Math.floor(i / 100)); if (Math.abs(q[0] - p[0]) + Math.abs(q[1] - p[1]) + Math.abs(q[2] - p[2]) > 3) bad++; }); ok(`Diperbesar ${z}×: yang tampil = piksel asli berkas (bukan pratinjau)`, bad === 0, `beda ${bad} dari 10000 piksel`); }
     await shot('9h-resolusi-asli');
     // yang sudah dimuat tidak dimuat ulang: zoom out → zoom in, geser → kembali, ganti lapisan → kembali

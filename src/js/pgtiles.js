@@ -63,7 +63,8 @@ export class RasterTiles {
   draw(ctx, nps, box) {
     const { W, H } = this.I; this.tick++; POOL.tick(); this.want = [];
     const k = Math.max(0, Math.floor(Math.log2(Math.max(1e-6, nps)) + 0.05)); this.k = k;
-    if (this.closed || !this.levels || 2 ** k >= this.baseK * 0.99) return true;
+    if (this.closed || 2 ** k >= this.baseK * 0.99) return true;
+    if (!this.levels) return false;      // tingkat resolusi masih dibaca: baru pratinjau yang tampil (onTile menggambar ulang begitu siap)
     const V = this._level(k); if (!V) return true;
     const sx = V.span * V.fx, sy = V.span * V.fy, nx = Math.ceil(V.L.w / V.span), ny = Math.ceil(V.L.h / V.span);
     const i0 = Math.max(0, Math.floor(box[0] / sx)), i1 = Math.min(nx - 1, Math.floor(box[2] / sx)), j0 = Math.max(0, Math.floor(box[1] / sy)), j1 = Math.min(ny - 1, Math.floor(box[3] / sy));
