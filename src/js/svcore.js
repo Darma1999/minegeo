@@ -121,7 +121,7 @@ export function reduce(P, roles = 'K') {
   // poligon biasa hanya 1–2 sasaran per alat: kolimasinya diambil dari seluruh bidikan alat (sumber) yang sama.
   // Terlalu sedikit untuk itu: hanya selisih di atas 60″ yang dianggap salah, karena kolimasi alat yang wajar tidak sebesar itu.
   const by = (f) => { const o = {}; for (const g of out) (o[g[f]] || (o[g[f]] = [])).push(g); return o; }, med = (L, k) => { const s = L.map(g => g[k]).filter(x => x != null).sort((a, b) => a - b); return s.length > 2 ? s[s.length >> 1] : null; }, bySrc = by('src');
-  for (const L of Object.values(by('set'))) for (const k of ['dHz', 'dV']) for (const g of L) if (g[k] != null) { const md = med(L, k) ?? med(bySrc[g.src], k); g[k + 'x'] = md != null && Math.abs(md) <= 120 ? g[k] - md : Math.abs(g[k]) > 60 ? g[k] : 0; }
+  for (const L of Object.values(by('set'))) for (const k of ['dHz', 'dV']) for (const g of L) if (g[k] != null) { const md = med(L, k) ?? med(bySrc[g.src], k), c = md != null && Math.abs(md) <= 120; g[k + 'c'] = c ? md : null; g[k + 'x'] = c ? g[k] - md : Math.abs(g[k]) > 60 ? g[k] : 0; }   // …c = bagian tetap alat, …x = sisanya
   // tinggal satu kedudukan karena pasangannya ditolak: kolimasi dan kesalahan indeks diambil dari bidikan lain alat yang sama
   for (const g of out) if (g.h1 || g.v1) { const md = (k) => { const x = med(by('set')[g.set], k) ?? med(bySrc[g.src], k); return x != null && Math.abs(x) <= 120 ? x : 0; }; if (g.h1) g.hz = ((g.hz + g.h1 * md('dHz') / 7200) % 360 + 360) % 360; if (g.v1) { g.v -= g.v1 * md('dV') / 7200; if (g.sd != null) g.hd = flatOf(P, g.sd, g.v); } }
   return roles === 'K' ? toGrid(P, out) : out;
@@ -140,10 +140,11 @@ function toGrid(P, red) {
 // tanda "perlu diperiksa" tiap bidikan mentah
 export function flagRaw(P) {
   const F = {}, add = (id, t) => { (F[id] || (F[id] = [])).push(t); }, T = P.set.tol;
-  const R = reduce(P, 'KS');
+  const R = reduce(P, 'KS'), at = new Map(P.obs.map(o => [o.id, o]));
   for (const g of R) {
-    if (g.dHzx != null && Math.abs(g.dHzx) > T.face) g.ids.forEach(i => add(i, 'Selisih Hz biasa–luar biasa besar'));
-    if (g.dVx != null && Math.abs(g.dVx) > T.face) g.ids.forEach(i => add(i, 'Selisih zenit biasa–luar biasa besar'));
+    const seen = g.ids.every(i => at.get(i).cek), big = Math.max(60, 2 * T.face), over = (d) => d != null && Math.abs(d) > (seen ? big : T.face);   // sudah dicocokkan pengguna: hanya yang jauh di luar toleransi tetap ditandai
+    if (over(g.dHzx)) g.ids.forEach(i => add(i, 'Selisih Hz biasa–luar biasa besar'));
+    if (over(g.dVx)) g.ids.forEach(i => add(i, 'Selisih zenit biasa–luar biasa besar'));
     if (g.dD != null && g.dD > T.dist) g.ids.forEach(i => add(i, 'Jarak berulang tidak sama'));
     if (g.dHz == null && g.spread > T.face) g.ids.forEach(i => add(i, 'Bacaan Hz berulang tidak sama'));
   }

@@ -2,11 +2,12 @@
 import * as C from './svcore.js';
 import * as N from './svnet.js';
 import { findings } from './svhelp.js';
+import { faceRows, faceSummary } from './svface.js';
 import { bmCheck, bmSay } from './svbm.js';
 
 export function calc(P) {
   const m = {}, L = (k, f) => Object.defineProperty(m, k, { configurable: true, enumerable: true, get() { const v = f(); Object.defineProperty(m, k, { value: v, enumerable: true }); return v; } });
-  L('red', () => C.reduce(P, 'K')); L('flags', () => C.flagRaw(P));
+  L('red', () => C.reduce(P, 'K')); L('flags', () => C.flagRaw(P)); L('face', () => faceRows(P)); L('faceSum', () => faceSummary(P, m.face));
   L('trav', () => trav(P, m.red)); L('azp', () => azPair(P, m.red)); L('ls', () => { const R = C.adjust(m.azp ? m.azp.P : P, { red: m.red }); return m.red.length ? R : { ok: false, err: 'Belum ada bidikan kontrol untuk diratakan' }; });
   // perkiraan ketelitian poligon terbuka: hanya dari ukuran di rutenya sendiri
   L('openSt', () => { const t = m.trav; if (!t.ok || P.trav.ctl !== 'awal') return {}; const S = new Set(t.route), R = C.adjust(P, { red: m.red.filter(g => (S.has(g.from) && S.has(g.to)) || (g.from === t.route[0] && g.to === t.bs)), level: false }); return R.ok ? Object.fromEntries(C.pointStatus(P, R).map(s => [s.name, s])) : {}; });

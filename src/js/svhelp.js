@@ -2,6 +2,7 @@
 // dan angka yang mungkin benar. Tidak mengubah data; perbaikan dijalankan jendela Survey bila pengguna menekannya. Modul murni.
 import * as C from './svcore.js';
 import * as N from './svnet.js';
+import { faceRows } from './svface.js';
 const deg180 = (x) => ((x + 540) % 360 + 360) % 360 - 180, mean = (a) => a.reduce((s, x) => s + x, 0) / a.length, nrm = (x) => ((x % 360) + 360) % 360;
 
 // berdiri alat yang terpecah: nama alat ditulis ulang di tiap sasaran, sehingga sudut antar-sasaran hilang
@@ -48,6 +49,9 @@ export function findings(P, m, run = null) {
       add(off ? 'warn' : 'bad', k === 'v' ? 'V {a} → {b}: B (#{i}) {x} dan LB (#{j}) {y} bila dijumlah harus 360°, ternyata berbeda {d}' : 'Hz {a} → {b}: B (#{i}) {x} dan LB (#{j}) {y} harus berbeda 180°, ternyata meleset {d}', { a: g.from, b: g.to, i: no.get(b.id), j: no.get(l.id), x: show(b[k]), y: show(l[k]), d: show(Math.abs(d) / 3600) }, { ids: [b.id, l.id], fix: f, sure, h: !cand.length ? 'Cocokkan kedua baris ini dengan buku ukur.' : sure ? 'Kemungkinan besar salah ketik di #{i}: {x} seharusnya {y}. Cocokkan dengan buku ukur.' : 'Salah satu dari dua baris ini salah ketik. Cocokkan dengan buku ukur, lalu pilih.', hv: sure ? { i: no.get(cand[0][0].id), x: show(cand[0][0][k]), y: show(cand[0][1]) } : {}, k: nm, off });
     }
   }
+  // di luar toleransi tetapi belum tentu salah tulis: satu temuan saja, rinciannya di halaman Cek B / LB
+  { const big = Math.max(60, 2 * T.face), R = faceRows(P).filter(r => r.st === 'warn'), w = (r) => Math.max(...[r.h, r.v].map(x => (x && x.lv === 'warn' ? Math.abs(x.r) : 0))), m0 = R.reduce((a, r) => (!a || w(r) > w(a) ? r : a), null);
+    if (m0 && big > T.face) add('warn', '{n} pasang bacaan B dan LB di luar toleransi {t}″, terbesar {d}″ di {a} → {b}', { n: R.length, t: +T.face, d: w(m0).toFixed(0), a: m0.from, b: m0.to }, { ids: R.flatMap(r => r.ids), h: 'Belum tentu salah tulis. Cocokkan tiap pasang dengan buku ukur, lalu betulkan, tandai sudah dicek, atau ukur ulang selagi masih di lapangan.', k: 'face', go: 'face' }); }
   // bacaan yang diulang dari alat yang sama (beberapa seri): lingkaran boleh digeser per seri, asal semua sasaran ikut bergeser sama
   const rep = {}; for (const o of P.obs) if (o.role !== 'X' && o.to) { const k = o.set + '|' + C.faceOf(o); ((rep[k] || (rep[k] = {}))[o.to] || (rep[k][o.to] = [])).push(o); }
   for (const k in rep) for (const q of ['hz', 'v']) {
