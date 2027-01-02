@@ -1,4 +1,5 @@
 // MineGeo - state aplikasi, event, undo/redo, seleksi, clipboard
+import { freeName, fixTwins, gather } from './layergrp.js';
 const PALETTE = ['#22d3ee', '#a78bfa', '#34d399', '#f472b6', '#60a5fa', '#fb923c', '#f87171', '#2dd4bf', '#c084fc', '#4ade80'];
 
 export const S = {
@@ -56,7 +57,7 @@ export function activeLayer() {
   return l;
 }
 export function addLayer(name, items = []) {
-  const l = { id: newId(), name, color: colorFor(S.project.layers.length), visible: true, items: [] };
+  const l = { id: newId(), name: freeName(name, S.project.layers), color: colorFor(S.project.layers.length), visible: true, items: [] };
   items.forEach(it => addItem(l, it));
   S.project.layers.push(l);
   return l;
@@ -81,7 +82,7 @@ export function addItem(layer, it) {
   return item;
 }
 export function addDTM(name, pts, tris) {
-  const d = { id: newId(), name, visible: true, pts, tris };
+  const d = { id: newId(), name: freeName(name, S.project.dtms), visible: true, pts, tris };   // nama kembar membuat permukaan mudah tertukar saat menghitung volume
   S.project.dtms.push(d);
   return d;
 }
@@ -196,19 +197,21 @@ export function serialize() {
   const st = S.settings;
   return JSON.stringify({
     app: 'MineGeo', format: 2, name: S.project.name, nextId: S.project.nextId,
-    layers: S.project.layers, dtms: S.project.dtms, styles: S.project.styles, images: S.images, crs: S.project.crs, oblique: S.project.oblique || null, layouts: S.project.layouts || [],
+    layers: S.project.layers, dtms: S.project.dtms, styles: S.project.styles, images: S.images, crs: S.project.crs, oblique: S.project.oblique || null, layouts: S.project.layouts || [], lygrp: S.project.lygrp || {},
     settings: { zExag: st.zExag, defaultZ: st.defaultZ, colorMode: st.colorMode, snap: st.snap, pointSize: st.pointSize, prec: st.prec, stringsOnTop: st.stringsOnTop, brkMode: st.brkMode, joinMode: st.joinMode, dupMode: st.dupMode }
   });
 }
 export function loadProject(json) {
   const o = JSON.parse(json);
   if (o.app !== 'MineGeo') throw new Error('Bukan file proyek MineGeo');
-  S.project = { name: o.name || 'Proyek', layers: o.layers || [], dtms: o.dtms || [], styles: o.styles || [], nextId: o.nextId || 1, crs: o.crs || null, oblique: o.oblique || null, layouts: Array.isArray(o.layouts) ? o.layouts : [] };
+  S.project = { name: o.name || 'Proyek', layers: o.layers || [], dtms: o.dtms || [], styles: o.styles || [], nextId: o.nextId || 1, crs: o.crs || null, oblique: o.oblique || null, layouts: Array.isArray(o.layouts) ? o.layouts : [], lygrp: o.lygrp && typeof o.lygrp === 'object' && !Array.isArray(o.lygrp) ? o.lygrp : {} };
   S.images = o.images || [];
   let maxId = 0;
   for (const l of S.project.layers) { maxId = Math.max(maxId, l.id); for (const i of l.items) maxId = Math.max(maxId, i.id); }
   for (const d of S.project.dtms) { maxId = Math.max(maxId, d.id); if (d.mode === 'fill') d.mode = 'shade'; if (d.mode === 'both') d.mode = 'shadewire'; }
   S.project.nextId = Math.max(S.project.nextId, maxId + 1);
+  S.project.layers = gather(S.project.layers);
+  const twins = fixTwins(S.project.dtms);   // proyek lama: DTM / solid bernama sama diberi nomor supaya bisa dibedakan
   if (o.settings) {
     const s = o.settings;
     for (const k of ['zExag', 'defaultZ', 'colorMode', 'pointSize', 'stringsOnTop']) if (s[k] !== undefined) S.settings[k] = s[k];
@@ -220,9 +223,10 @@ export function loadProject(json) {
   S.activeLayerId = S.project.layers[0]?.id ?? null;
   S.sel = []; S.section = null; S.dirty = false;
   clearHistory(); refreshLockSnaps();
+  return { twins: twins.map(t => ({ from: t.from, to: t.to })) };
 }
 export function resetProject() {
-  S.project = { name: 'Proyek Baru', layers: [], dtms: [], styles: [], nextId: 1, crs: null, layouts: [] };
+  S.project = { name: 'Proyek Baru', layers: [], dtms: [], styles: [], nextId: 1, crs: null, layouts: [], lygrp: {} };
   S.images = [];
   S.path = null; S.dirty = false; S.sel = []; S.section = null; S.activeLayerId = null;
   clearHistory(); lockSnaps.clear();

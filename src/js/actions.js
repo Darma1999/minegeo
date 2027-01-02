@@ -5,6 +5,7 @@ import { S, emit, addLayer, addItem, addDTM, getLayer, getDTM, activeLayer, chec
 import * as E from './edit.js';
 import { parseSSI, newStyle, autoStyles, autoStylesFor, invalidateStyles, setStyleForSn, LINE_TYPES, MARKERS, effStyle, labelsFor, setStrLabel, styleForSn, layerStyleSrc, styleListOf, makeLayerStyles, STYLE_SRC, usesStyle } from './styles.js';
 import { dtmStyle, PALETTES, DTM_DEFAULT, solidStyle } from './dtmstyle.js';
+import { freeName, groupNames, assignGroup } from './layergrp.js';
 import { getLang, setLang, LANGS, NUM, PLAIN, dateLoc, trHtml, trS } from './i18n.js';
 import { fC, fD, fA } from './prec.js';
 import { buildCDT, filterTris, compact, clipDTMExact } from './cdt.js';
@@ -64,11 +65,11 @@ async function openText(filters, multi = true, title) {
 }
 
 function applyImport(res, fileName, file = null) {
-  let nL = 0, nP = 0, nD = 0;
+  let nL = 0, nP = 0, nD = 0; const added = [];
   const single = res.layers.filter(l => l.items.length).length === 1;
   for (const l of res.layers) {
     if (!l.items.length) continue;
-    const ly = addLayer(l.name, l.items); nL++;
+    const ly = addLayer(l.name, l.items); nL++; added.push(ly.id);
     if (l.fields && l.fields.length) ly.fields = l.fields.map(f => ({ ...f }));
     // layer terhubung ke file asal (hanya bila format bisa ditulis balik tanpa kehilangan data)
     ly.file = file && single && file.path ? { path: file.path, format: file.format, ...(file.kind ? { kind: file.kind } : {}) } : null;
@@ -78,6 +79,8 @@ function applyImport(res, fileName, file = null) {
     S.activeLayerId = ly.id;
   }
   for (const d of res.dtms) { addDTM(d.name, d.pts, d.tris); nD++; }
+  // satu file menjadi banyak layer (DXF / DWG / GeoPackage per layer) → dikumpulkan dalam satu grup bernama file itu
+  if (added.length > 1) { const g = freeName(stripExt(String(fileName || '').split(/[\\/]/).pop()) || 'Impor', groupNames(S.project.layers)); S.project.layers = assignGroup(S.project.layers, added, g); }
   if (!nL && !nD) { toast(`Tidak ada data terbaca dari ${fileName}`, 'warn'); return false; }
   toast(`${fileName}: ${nL} layer, ${nP.toLocaleString(NUM, PLAIN)} titik${nD ? `, ${nD} DTM` : ''}`, 'ok');
   return true;
@@ -90,7 +93,7 @@ export async function confirmDiscard() {
   if (dl.length || dd.length) {
     const fn = (f) => f ? esc(f.path.split(/[\\/]/).pop()) : '<i>belum ada file</i>';
     const r = await message('Data belum disimpan', `<p>Data berikut sudah diedit / dibuat tetapi belum disimpan ke file:</p>
-      <table class="rep">${dl.map(l => `<tr><td>● Layer ${esc(l.name)}</td><td>${fn(l.file)}</td></tr>`).join('')}${dd.map(d => `<tr><td>● DTM ${esc(d.name)}</td><td>${fn(d.file)}</td></tr>`).join('')}</table>`,
+      <table class="rep">${dl.map(l => `<tr><td>● Layer ${esc(l.name)}</td><td>${fn(l.file)}</td></tr>`).join('')}${dd.map(d => `<tr><td>● ${d.solid ? 'Solid' : 'DTM'} ${esc(d.name)}</td><td>${fn(d.file)}</td></tr>`).join('')}</table>`,
       { buttons: [{ label: 'Batal', value: 'cancel' }, { label: 'Jangan simpan', value: 'discard' }, { label: 'Simpan semua', primary: true, value: 'save' }] });
     if (!r || r === 'cancel') return false;
     if (r === 'save') {
@@ -120,7 +123,11 @@ export async function openProject(path, given) {
   else if (path && api) f = await api.readFile(path);
   else { const r = await openText([{ name: 'Proyek MineGeo', extensions: ['mgp'] }], false, 'Buka proyek'); f = r[0]; }
   if (!f) return;
-  try { loadProject(f.text); S.path = f.path; pushRecent(f.path, S.project.name); emit('project'); toast(`Proyek "${S.project.name}" dibuka`, 'ok'); }
+  try {
+    const { twins } = loadProject(f.text); S.path = f.path; pushRecent(f.path, S.project.name); emit('project');
+    toast(`Proyek "${S.project.name}" dibuka`, 'ok');
+    if (twins.length) emit('log', `${twins.length} DTM / solid bernama sama diberi nomor supaya bisa dibedakan: ${twins.slice(0, 6).map(t => t.to).join(', ')}${twins.length > 6 ? ', …' : ''}`);
+  }
   catch (e) { toast('Gagal membuka: ' + e.message, 'error'); }
 }
 // ================= PROYEK TERAKHIR =================
@@ -185,7 +192,7 @@ export async function renameProject() {
 // Impor terpadu: satu pintu seperti Ekspor — pilih format di dialog (atau Otomatis dari ekstensi file), lalu
 // diteruskan ke pengimpor format masing-masing (opsi tiap format tetap sama seperti menu lamanya).
 export const IMPORT_FORMATS = [
-  { v: 'auto', l: 'Otomatis dari ekstensi file (boleh banyak file berbeda format)', ext: ['str', 'dxf', 'dwg', 'shp', 'csv', 'txt', 'xyz', 'pts', 'gpx', 'kml', 'geojson', 'json', 'xml', 'landxml', 'ssi', 'mgs'] },
+  { v: 'auto', l: 'Otomatis dari ekstensi file (boleh banyak file berbeda format)', ext: ['str', 'dxf', 'dwg', 'shp', 'csv', 'txt', 'xyz', 'pts', 'gpx', 'kml', 'geojson', 'json', 'xml', 'landxml', 'ssi', 'mgs', 'mgsv'] },   // .mgsv = proyek Survey, diteruskan ke jendela Survey
   { v: 'str', l: 'String Surpac (.str)', ext: ['str'] },
   { v: 'dtm', l: 'DTM Surpac (.dtm + .str)', ext: ['dtm'] },
   { v: 'dxf', l: 'AutoCAD DXF (.dxf) — juga dari QGIS / ArcGIS / Civil 3D', ext: ['dxf'] },
@@ -196,7 +203,7 @@ export const IMPORT_FORMATS = [
   { v: 'kml', l: 'Google Earth KML (→ UTM)', ext: ['kml'] },
   { v: 'geojson', l: 'GeoJSON (.geojson / .json)', ext: ['geojson', 'json'] },
   { v: 'landxml', l: 'LandXML TIN (.xml)', ext: ['xml', 'landxml'] },
-  { v: 'ssi', l: 'Style string (.ssi / .mgs)', ext: ['ssi', 'mgs'] }
+  { v: 'ssi', l: 'Style string (.ssi / .mgs)', ext: ['ssi', 'mgs', 'mgsv'] }
 ];
 export async function importAny(preFmt = null) {
   let last = 'auto'; try { last = localStorage.getItem('mg-imp-fmt') || 'auto'; } catch { }
@@ -706,10 +713,16 @@ export async function newLayer() {
   const src = v.schema ? getLayer(+v.schema) : null; if (src) l.fields = src.fields.map(f => ({ ...f }));
   emit('changed');
 }
+// ganti nama: nama yang sudah dipakai diberi nomor supaya tidak tertukar di daftar pilihan
+function setName(o, name, list) {
+  o.name = freeName(name, list, o);
+  if (o.name !== name) toast(`Nama "${name}" sudah dipakai — dinamai "${o.name}"`, 'warn');
+}
+const kindName = (ds) => (ds.every(d => d.solid) ? 'solid' : 'DTM');
 export async function renameLayer(id) {
   const l = getLayer(id); if (!l) return;
   const v = await form('Ganti nama layer', [{ key: 'name', label: 'Nama', value: l.name }]);
-  if (v && v.name) { checkpoint(); l.name = v.name; emit('changed'); }
+  if (v && v.name) { checkpoint(); setName(l, v.name, S.project.layers); emit('changed'); }
 }
 export async function deleteLayer(id) {
   const l = getLayer(id); if (!l) return;
@@ -724,7 +737,7 @@ export async function deleteLayer(id) {
 }
 export async function deleteDTM(id) {
   const d = getDTM(id); if (!d) return;
-  const ok = await message('Hapus DTM', `Hapus DTM <b>${esc(d.name)}</b>?`, { buttons: [{ label: 'Batal', value: false }, { label: 'Hapus', primary: true, value: true }] });
+  const ok = await message(d.solid ? 'Hapus solid' : 'Hapus DTM', `Hapus ${kindName([d])} <b>${esc(d.name)}</b>?`, { buttons: [{ label: 'Batal', value: false }, { label: 'Hapus', primary: true, value: true }] });
   if (!ok) return;
   checkpoint(); S.project.dtms = S.project.dtms.filter(x => x.id !== id); emit('changed');
 }
@@ -749,10 +762,11 @@ export async function deleteLayers(ids) {
 export async function deleteDTMs(ids) {
   const ds = S.project.dtms.filter(d => ids.includes(d.id)); if (!ds.length) return false;
   if (ds.length === 1) { await deleteDTM(ds[0].id); return true; }
-  const ok = await message('Hapus DTM', `Hapus <b>${ds.length} DTM</b>?${nameList(ds.map(d => d.name))}<p class="muted">Bisa dibatalkan dengan Undo (Ctrl+Z).</p>`, { buttons: [{ label: 'Batal', value: false }, { label: `Hapus ${ds.length} DTM`, primary: true, value: true }] });
+  const kn = kindName(ds);
+  const ok = await message(kn === 'solid' ? 'Hapus solid' : 'Hapus DTM', `Hapus <b>${ds.length} ${kn}</b>?${nameList(ds.map(d => d.name))}<p class="muted">Bisa dibatalkan dengan Undo (Ctrl+Z).</p>`, { buttons: [{ label: 'Batal', value: false }, { label: `Hapus ${ds.length} ${kn}`, primary: true, value: true }] });
   if (!ok) return false;
   checkpoint(); const set = new Set(ds.map(d => d.id));
-  S.project.dtms = S.project.dtms.filter(x => !set.has(x.id)); emit('changed'); toast(`${ds.length} DTM dihapus`, 'ok');
+  S.project.dtms = S.project.dtms.filter(x => !set.has(x.id)); emit('changed'); toast(`${ds.length} ${kn} dihapus`, 'ok');
   return true;
 }
 export async function removeImages(ids) {
@@ -764,8 +778,8 @@ export async function removeImages(ids) {
 }
 export async function renameDTM(id) {
   const d = getDTM(id); if (!d) return;
-  const v = await form('Ganti nama DTM', [{ key: 'name', label: 'Nama', value: d.name }]);
-  if (v && v.name) { d.name = v.name; S.dirty = true; emit('changed'); }
+  const v = await form(d.solid ? 'Ganti nama solid' : 'Ganti nama DTM', [{ key: 'name', label: 'Nama', value: d.name }]);
+  if (v && v.name) { setName(d, v.name, S.project.dtms); S.dirty = true; emit('changed'); }
 }
 
 // ================= EDIT STRING =================
@@ -1323,7 +1337,7 @@ export async function createDTM() {
   const act = activeLayer();
   const v = await form('Buat DTM (TIN) dengan breakline', [
     { key: 'layers', label: 'Layer sumber', type: 'checklist', value: [String(act.id)], options: S.project.layers.map(l => ({ value: String(l.id), label: `${l.name} (${l.items.length} segmen, ${l.items.reduce((a, i) => a + i.pts.length, 0)} titik)` })) },
-    { key: 'name', label: 'Nama DTM', value: `DTM ${act.name}` },
+    { key: 'name', label: 'Nama DTM', value: freeName(/^dtm\b/i.test(act.name) ? act.name : `DTM ${act.name}`, S.project.dtms) },
     { key: 'brk', label: 'Gunakan semua string garis sebagai breakline (seperti Surpac)', type: 'checkbox', value: true, hint: 'Sisi segitiga tidak akan memotong garis crest, toe, jalan, dll.' },
     { key: 'ztol', label: 'Toleransi beda Z pada persilangan breakline (m)', type: 'number', value: 0.01, step: 'any', show: v => v.brk },
     { key: 'useBnd', label: 'Potong dengan batas — pilih polygon batas di layar dengan kursor setelah OK', type: 'checkbox', value: false },
@@ -1358,7 +1372,7 @@ export async function createDTM() {
     const st = tinStats(d);
     const sec = ((performance.now() - t0) / 1000).toFixed(1);
     emit('changed');
-    report(`DTM ${d.name}`, [['Segitiga', st.nTris.toLocaleString(NUM, PLAIN)], ['Titik', st.nPts.toLocaleString(NUM, PLAIN)], ['Segmen breakline', r.stats.nBreak.toLocaleString(NUM, PLAIN)], ['Batas', bnd.length ? `${bnd.length} polygon (${v.bmode === 'inside' ? 'dalam' : 'luar'})` : 'tanpa batas'], ['Update otomatis', v.auto ? 'ya' : 'tidak'], ['Error breakline', errs.length], ['Peringatan', warns.length], ['Luas 2D', fA(st.area2d) + ' m²'], ['Waktu', sec + ' dtk']]);
+    report(`DTM: ${d.name}`, [['Segitiga', st.nTris.toLocaleString(NUM, PLAIN)], ['Titik', st.nPts.toLocaleString(NUM, PLAIN)], ['Segmen breakline', r.stats.nBreak.toLocaleString(NUM, PLAIN)], ['Batas', bnd.length ? `${bnd.length} polygon (${v.bmode === 'inside' ? 'dalam' : 'luar'})` : 'tanpa batas'], ['Update otomatis', v.auto ? 'ya' : 'tidak'], ['Error breakline', errs.length], ['Peringatan', warns.length], ['Luas 2D', fA(st.area2d) + ' m²'], ['Waktu', sec + ' dtk']]);
     if (errs.length || warns.length) showDtmErrors(`DTM dibuat dengan ${errs.length} error dan ${warns.length} peringatan`);
     else toast(`DTM dibuat: ${st.nTris.toLocaleString(NUM, PLAIN)} segitiga, ${r.stats.nBreak.toLocaleString(NUM, PLAIN)} segmen breakline, tanpa error (${sec} dtk)`, 'ok');
   } catch (e) { toast(e.message, 'error'); }
@@ -1406,13 +1420,13 @@ export async function dtmInfo(id) {
     if (!v) return; dd = getDTM(+v.d);
   }
   const s = tinStats(dd);
-  const html = report(`Info DTM ${dd.name}`, [
+  const html = report(`${dd.solid ? 'Info solid' : 'Info DTM'}: ${dd.name}`, [
     ['Nama', dd.name], ['Jumlah titik', s.nPts.toLocaleString(NUM, PLAIN)], ['Jumlah segitiga', s.nTris.toLocaleString(NUM, PLAIN)],
     ['Luas 2D (plan)', fmt(s.area2d, 2) + ' m²'], ['Luas 3D (permukaan)', fmt(s.area3d, 2) + ' m²'], ['Luas (ha)', fmt(s.area2d / 10000, 4) + ' ha'],
     ['Z minimum', fmt(s.bbox[4], 3) + ' m'], ['Z maksimum', fmt(s.bbox[5], 3) + ' m'],
     ['X min – max', `${fmt(s.bbox[0], 2)} – ${fmt(s.bbox[2], 2)}`], ['Y min – max', `${fmt(s.bbox[1], 2)} – ${fmt(s.bbox[3], 2)}`]
   ]);
-  message(`Info DTM – ${dd.name}`, html);
+  message(`${dd.solid ? 'Info solid' : 'Info DTM'} – ${dd.name}`, html);
 }
 // ================= KONTUR =================
 // Layer kontur menyimpan parameternya (ly.contour) → bisa diubah ulang & diperbarui otomatis saat DTM berubah.
@@ -2387,7 +2401,10 @@ export async function importSSI(given) {
   const f = files[0]; if (!f) return;
   try {
     let st;
-    if (/\.(mgs|json)$/i.test(f.name)) { const o = JSON.parse(f.text); st = o.styles || o; }
+    if (/\.(mgsv?|json)$/i.test(f.name)) {
+      const o = JSON.parse(f.text); if (/^MineGeo Survey/.test(o?.app || '')) { emit('survey-file', f.path); return; }
+      st = o.styles || o; if (!Array.isArray(st)) throw new Error('Berkas ini bukan berkas style MineGeo');
+    }
     else st = parseSSI(f.text);
     const v = await form('Impor style', [
       { key: 'p', type: 'html', html: `<p>${st.length} style string terbaca dari <b>${esc(f.name)}</b>${st.some(x => x.isDefault) ? ' (termasuk style default)' : ''}${st.triStyles?.length ? `, ${st.triStyles.length} style DTM (TRIOBJECTS) diabaikan` : ''}.</p>` },
@@ -2724,7 +2741,7 @@ export async function saveLayer(id, as = false, target = null) {
     ly.file = { path, format: fmt };
     // Simpan sebagai: layer kini terhubung ke file baru dan namanya mengikuti nama file baru; file asli tidak diubah
     const renamed = (as || !oldPath) && path !== oldPath;
-    if (renamed) { const stem = stripExt(String(path).split(/[\\/]/).pop()); if (stem) ly.name = stem; }
+    if (renamed) { const stem = stripExt(String(path).split(/[\\/]/).pop()); if (stem) ly.name = freeName(stem, S.project.layers, ly); }
     markClean(ly);
     S.dirty = true;
     emit('layers-saved');
@@ -3155,7 +3172,7 @@ export async function saveDTM(id, as = false, target = null) {
     if (!api && res.kind === 'siblings') { for (const f of res.files) await saveText(stem + f.ext, [], f.text); }
     else p = await writeBuilt(res, res.kind === 'siblings' && fmt === 'surpac' ? String(path).replace(/\.[^.\\/]+$/, '') + '.dtm' : path);
     if (fmt === 'dwg' && /\.dxf$/i.test(p || '')) { path = p; fmt = 'dxf'; }
-    if ((as || target) && path !== d.file?.path) { const st = stripExt(String(path).split(/[\\/]/).pop()); if (st) d.name = st; }
+    if ((as || target) && path !== d.file?.path) { const st = stripExt(String(path).split(/[\\/]/).pop()); if (st) d.name = freeName(st, S.project.dtms, d); }
     d.file = { path, format: fmt }; d.savedSig = dtmSig(d); S.dirty = true;
     emit('dtm-changed');
     toast(`DTM "${d.name}" disimpan${fmt === 'surpac' ? ' (.dtm + .str, object 1 trisolation 1)' : ' → ' + String(p || path).split(/[\\/]/).pop()}`, 'ok');

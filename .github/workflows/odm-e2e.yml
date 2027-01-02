@@ -47,6 +47,8 @@ on:
       - 'src/js/sv*.js'
       - 'src/survey.html'
       - 'tests/e2e/underground.mjs'
+      - 'tests/e2e/panel-data.mjs'
+      - 'src/js/layergrp.js'
       - 'src/js/ug*.js'
       - 'src/js/pcread.js'
       - 'tests/pc_scene.py'
@@ -77,6 +79,9 @@ jobs:
       - name: Uji Solid → Underground (centerline, TS, penampang, point cloud, desain vs aktual, kemajuan)
         if: ${{ !cancelled() }}
         run: node tests/e2e/underground.mjs --out e2e-survey/underground
+      - name: Uji panel data (nama, cari, grup layer, panel Solid, berkas Survey, kontras tema)
+        if: ${{ !cancelled() }}
+        run: node tests/e2e/panel-data.mjs --out e2e-survey/panel
       - uses: actions/upload-artifact@v4
         if: always()
         continue-on-error: true

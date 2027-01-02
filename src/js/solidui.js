@@ -40,7 +40,7 @@ export async function createSolid() {
   const zmin = zs.length ? zs.reduce((a, b) => Math.min(a, b)) : 0, zmax = zs.length ? zs.reduce((a, b) => Math.max(a, b)) : 0;
   const dOpts = dts.map(d => ({ value: String(d.id), label: d.name }));
   const v = await form('Buat solid 3D', [
-    { key: 'h', type: 'html', html: `<p class="muted">Solid = benda 3D tertutup (mis. badan bijih, blok tambang, timbunan, lapisan). ${sel.length ? `<b>${sel.length} polygon tertutup terpilih.</b>` : '<b>Pilih dulu polygon tertutup</b> di peta (garis tertutup).'} Hasilnya tampil di panel <b>Permukaan (DTM)</b> dan bisa dianalisa lewat <b>Analisa solid</b>.</p>` },
+    { key: 'h', type: 'html', html: `<p class="muted">Solid = benda 3D tertutup (mis. badan bijih, blok tambang, timbunan, lapisan). ${sel.length ? `<b>${sel.length} polygon tertutup terpilih.</b>` : '<b>Pilih dulu polygon tertutup</b> di peta (garis tertutup).'} Hasilnya tampil di panel <b>Solid</b> dan bisa dianalisa lewat <b>Analisa solid</b>.</p>` },
     { key: 'method', label: 'Cara membuat', type: 'select', value: o0.method, options: [
       { value: 'extrude', label: 'Ekstrusi polygon — tiap polygon menjadi solid dari permukaan atas ke bawah' },
       { value: 'loft', label: 'Loft — hubungkan beberapa polygon di elevasi berbeda menjadi satu solid' }] },
@@ -93,7 +93,7 @@ export async function createSolid() {
 // ---------- ANALISA SOLID ----------
 export async function analyzeSolid(id = null) {
   const all = S.project.dtms.filter(d => d.tris && d.tris.length);
-  if (!all.length) { toast('Belum ada solid / DTM. Buat dengan DTM → Buat solid 3D…', 'warn'); return; }
+  if (!all.length) { toast('Belum ada solid / DTM. Buat lewat menu Solid', 'warn'); return; }
   const sols = all.filter(d => d.solid);
   const pickIds = id == null ? null : [].concat(id).map(Number);
   const o0 = { bench: 5, ref: '', density: '', ...(() => { try { return JSON.parse(localStorage.getItem('mg-solid-an') || '{}'); } catch { return {}; } })() };

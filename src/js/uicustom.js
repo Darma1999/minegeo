@@ -12,7 +12,7 @@ import { t } from './i18n.js';
 const KEY = 'mg-ui', WS_KEY = 'mg-workspaces', TB_VIS_KEY = 'mg-tb-vis';
 const DOCKS = ['top', 'left', 'right', 'bottom'];
 const DOCK_NAME = { top: 'Atas', left: 'Kiri', right: 'Kanan', bottom: 'Bawah', float: 'Melayang' };
-const SIDE_PANELS = ['layers', 'dtm', 'img', 'props'];
+const SIDE_PANELS = ['layers', 'dtm', 'solid', 'img', 'props'];
 export const UI0 = () => ({ v: 1, groups: null, hidden: [], size: 'm', text: false, oneRow: false, lock: false, float: {} });
 const clone = (o) => JSON.parse(JSON.stringify(o));
 function load() { try { const o = JSON.parse(localStorage.getItem(KEY) || 'null'); return o && o.v === 1 ? { ...UI0(), ...o, float: o.float || {}, hidden: o.hidden || [] } : UI0(); } catch { return UI0(); } }
@@ -484,7 +484,7 @@ function renderWin() {
 
 // ---------- panel kiri / kanan ----------
 const sideOf = (L, k) => (L.side && L.side[k]) || (k === 'props' ? 'right' : 'left');
-export function panelOrder(L) { const o = (L.order || []).filter(k => SIDE_PANELS.includes(k)); for (const k of SIDE_PANELS) if (!o.includes(k)) o.push(k); return o; }
+export function panelOrder(L) { const o = (L.order || []).filter(k => SIDE_PANELS.includes(k)); for (const k of SIDE_PANELS) if (!o.includes(k)) { const i = k === 'solid' ? o.indexOf('dtm') : -1; if (i >= 0) o.splice(i + 1, 0, k); else o.push(k); } return o; }
 export function movePanel(k, side, beforeK) {
   if (C.lock) { toast(t('Tata letak terkunci — buka kunci dulu (Atur tampilan → Opsi)'), 'warn'); return false; }
   const L = H.getLayout(); L.side = { ...(L.side || {}), [k]: side };

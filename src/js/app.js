@@ -1,6 +1,6 @@
 // MineGeo - aplikasi utama (renderer)
 import './numinput.js';
-import { S, on, emit, selected, selItems, activeLayer, undo, redo, extent, checkpoint, addLayer, imagesTop, setImagesTop } from './state.js';
+import { S, on, emit, selected, selItems, activeLayer, undo, redo, extent, checkpoint, addLayer, getLayer, imagesTop, setImagesTop } from './state.js';
 import { GView } from './view.js';
 import * as T from './tools.js';
 import * as A from './actions.js';
@@ -37,6 +37,7 @@ import * as ODMI from './odmimport.js';
 import * as SVI from './svimport.js';
 import * as UIC from './uicustom.js';
 import * as RUI from './roadui.js';
+import * as LG from './layergrp.js';
 
 const api = window.mg || null;
 
@@ -78,6 +79,9 @@ const ICON = {
   eye: I('<path d="M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/>'),
   eyeoff: I('<path d="M3 3l18 18"/><path d="M10.6 5.1A10 10 0 0112 5c6 0 10 7 10 7a17 17 0 01-3 3.7M6.6 6.6C3.8 8.4 2 12 2 12s4 7 10 7a9.6 9.6 0 004.4-1"/>'),
   plus: I('<path d="M12 5v14M5 12h14"/>'),
+  rowsS: I('<path d="M4 5h16M4 9.7h16M4 14.3h16M4 19h16"/>'),
+  rowsL: I('<rect x="4" y="4" width="16" height="6.5" rx="1.5"/><rect x="4" y="13.5" width="16" height="6.5" rx="1.5"/>'),
+  grpAdd: I('<path d="M3 7h6l2 2h10v4"/><path d="M3 7v12h9"/><path d="M18 15v6M15 18h6"/>'),
   close: I('<path d="M6 6l12 12M18 6L6 18"/>'),
   saveas: I('<path d="M5 4h10l4 4v7"/><path d="M5 4v16h7"/><path d="M8 4v5h7V4" opacity=".6"/><path d="M15 21l2-5 4 4-5 2z"/><path d="M17 16l2.5-2.5"/>'),
   lock: I('<rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V8a4 4 0 018 0v3"/>'),
@@ -169,7 +173,7 @@ async function appearanceDialog() {
         inp.pb.value = o.panelBright ?? 50;
         inp.own.checked = !!o.mapBg; inp.bg.value = o.mapBg || TH.applyAppearance(t, { ...cur, [t]: { ...o, mapBg: '' } })['--canvas-bg'];
         inp.mb.value = o.mapBright ?? 50;
-        inp.ownA.checked = !!o.accent; inp.ac.value = o.accent || (t === 'dark' ? '#2dd4bf' : '#0d9488');
+        inp.ownA.checked = !!o.accent; inp.ac.value = o.accent || (t === 'dark' ? '#2dd4bf' : '#0f766e');
         [inp.bd, inp.bl, inp.pb, inp.mb].forEach(i => fire(i)); fire(inp.ownA, 'change');
       };
       inp.theme.addEventListener('change', () => loadT(inp.theme.value));
@@ -205,7 +209,7 @@ const MENUS = [
     { label: 'Proyek baru', cmd: 'new' }, { label: 'Buka proyek (.mgp)…', cmd: 'open', key: 'Ctrl+O' }, { label: 'Proyek terakhir…', cmd: 'recent', key: 'Ctrl+Shift+O' },
     { label: 'Simpan proyek', cmd: 'save' }, { label: 'Simpan proyek sebagai…', cmd: 'saveas' }, { label: 'Ganti nama proyek…', cmd: 'rename' },
     { h: 'Layer' },
-    { label: 'Layer baru', cmd: 'layer-new' }, { label: 'Duplikat layer aktif', cmd: 'layer-dup', key: 'Ctrl+Shift+D' }, { label: 'Kunci / buka kunci layer aktif', cmd: 'layer-lock' }, { label: 'Tabel atribut layer aktif…', cmd: 'attr' }, { label: 'Simpan layer aktif', cmd: 'lsave', key: 'Ctrl+S' },
+    { label: 'Layer baru', cmd: 'layer-new' }, { label: 'Cari layer…', cmd: 'layer-find' }, { label: 'Kelompokkan layer terpilih…', cmd: 'layer-group' }, { label: 'Duplikat layer aktif', cmd: 'layer-dup', key: 'Ctrl+Shift+D' }, { label: 'Kunci / buka kunci layer aktif', cmd: 'layer-lock' }, { label: 'Tabel atribut layer aktif…', cmd: 'attr' }, { label: 'Simpan layer aktif', cmd: 'lsave', key: 'Ctrl+S' },
     { label: 'Simpan layer aktif sebagai… (file baru; file asli tetap)', cmd: 'lsaveas', key: 'Ctrl+Shift+S' }, { label: 'Simpan semua layer yang berubah', cmd: 'lsaveall' },
     { h: 'Cetak & gambar' },
     { label: 'Simpan gambar tampilan (PNG)', cmd: 'png' }, { label: 'Tata letak peta (layout, seperti QGIS)…', cmd: 'layout', key: 'Ctrl+Shift+P' }, { label: 'Plot cepat ke PDF (skala, grid, legenda)…', cmd: 'plot', key: 'Ctrl+P' }, { h: 'Aplikasi' }, { label: 'Pengaturan…', cmd: 'settings' }, { label: 'Pembaruan Perangkat Lunak…', cmd: 'update' }, '-', { label: 'Keluar', cmd: 'quit' }] },
@@ -337,7 +341,7 @@ const MENUS = [
     { label: 'Kelola style string (project)…', cmd: 'styles' }, { label: 'Style layer aktif saja…', cmd: 'styles-layer' }, { label: 'Impor style .ssi / .mgs…', cmd: 'imp-ssi' }, { label: 'Ekspor style .mgs…', cmd: 'exp-style' }, { label: 'Warna menurut style / layer', cmd: 'colormode' },
     { label: 'Label nomor string', cmd: 'lbl-sn' }, { label: 'Label deskripsi', cmd: 'lbl-desc' }, { label: 'Label elevasi', cmd: 'lbl-z' }, { label: 'Label per nomor string (layer aktif)…', cmd: 'lbl-str' }, { label: 'Label vertex layer aktif…', cmd: 'vlabel' }, { label: 'Tampilkan vertex', cmd: 'vtx' },
     { h: 'Panel' },
-    { label: 'Panel Layer (tampil / sembunyi)', cmd: 'pnl-layers' }, { label: 'Panel DTM (tampil / sembunyi)', cmd: 'pnl-dtm' }, { label: 'Panel Citra (tampil / sembunyi)', cmd: 'pnl-img' }, { label: 'Panel Properti (tampil / sembunyi)', cmd: 'pnl-props' },
+    { label: 'Panel Layer (tampil / sembunyi)', cmd: 'pnl-layers' }, { label: 'Panel DTM (tampil / sembunyi)', cmd: 'pnl-dtm' }, { label: 'Panel Solid (tampil / sembunyi)', cmd: 'pnl-solid' }, { label: 'Panel Citra (tampil / sembunyi)', cmd: 'pnl-img' }, { label: 'Panel Properti (tampil / sembunyi)', cmd: 'pnl-props' },
     { label: 'Panel Baris perintah (tampil / sembunyi)', cmd: 'pnl-cmd' }, { label: 'Ciutkan riwayat baris perintah', cmd: 'cmd-col' },
     { label: 'Sematkan / sembunyi otomatis panel kiri', cmd: 'pin-left' }, { label: 'Sematkan / sembunyi otomatis panel Properti', cmd: 'pin-right' },
     { label: 'Atur tata letak panel…', cmd: 'panels' }, { label: 'Atur toolbar — tampil / sembunyi kelompok…', cmd: 'tbcfg' }, { label: 'Atur tampilan — toolbar & panel (seret & lepas)…', cmd: 'uicustom' }, { label: 'Ruang kerja (simpan / pakai tata letak)…', cmd: 'workspace' }, { label: 'Kunci / buka kunci tata letak', cmd: 'tb-lock' },
@@ -539,7 +543,9 @@ async function run(cmd) {
     }
     case 'overlay': return OVP.openOverlayPanel(); case 'ov-intersection': case 'ov-union': case 'ov-clip': case 'ov-difference': case 'ov-symdifference': return OVP.openOverlayPanel(cmd.slice(3)); case 'overlay-old': return A.overlayDialog(); case 'ortho': return A.loadOrtho(); case 'imgedit': return RXU.openRasterEdit(V); case 'georef': V.setView('plan'); return A.georef2(); case 'sat': return A.loadSatellite(V); case 'imgcache': return A.imageCacheDialog();
     case 'pnl-cmd': return togglePanel('cmd'); case 'cmd-col': LY.col.cmd = !LY.col.cmd; return applyLayout();
-    case 'pnl-layers': return togglePanel('layers'); case 'pnl-dtm': return togglePanel('dtm'); case 'pnl-img': return togglePanel('img'); case 'pnl-props': return togglePanel('props'); case 'panels': return panelDialog(); case 'pin-left': return togglePin('left'); case 'pin-right': return togglePin('right'); case 'crs': return A.crsDialog();
+    case 'pnl-layers': return togglePanel('layers'); case 'pnl-dtm': return togglePanel('dtm'); case 'pnl-solid': return togglePanel('solid');
+    case 'layer-find': if (LY.hide.layers) togglePanel('layers', true); if (LY.col.layers) { LY.col.layers = false; applyLayout(); } if (!LY.pin[pSide('layers')]) flyOpen(pSide('layers'), 'layers'); LY.find = true; saveLayout(); renderLeft(); $('#lyQ').focus(); return;
+    case 'layer-group': return groupDialog(MS.layers.size ? [...MS.layers] : S.activeLayerId ? [S.activeLayerId] : []); case 'pnl-img': return togglePanel('img'); case 'pnl-props': return togglePanel('props'); case 'panels': return panelDialog(); case 'pin-left': return togglePin('left'); case 'pin-right': return togglePin('right'); case 'crs': return A.crsDialog();
     case 'layer-new': return A.newLayer();
     case 'recent': return A.recentDialog();
     case 'plot': return A.plotMap({ center: V.toWorld(V.C) });
@@ -547,7 +553,7 @@ async function run(cmd) {
     case 'topts': return A.convertToPoints();
     case 'ptedit': { const s = selected(); const vs = s && vtxSel.itemId === s.item.id && selItems().length === 1 ? [...vtxSel.set] : []; return A.editPointsProps(vs.length ? [{ layer: s.layer, item: s.item, idxs: vs.sort((a, b) => a - b) }] : null); }
     case 'styles': return A.styleEditor(); case 'styles-layer': { const L = activeLayer(); if (!L) { toast('Belum ada layer aktif', 'warn'); return; } return A.styleEditor(L.id); }
-    case 'colormode': S.settings.colorMode = S.settings.colorMode === 'style' ? 'layer' : 'style'; if (S.settings.colorMode === 'style' && !S.project.styles.length) toast('Belum ada style — buka Style → Kelola style', 'warn'); emit('styles'); return;
+    case 'colormode': S.settings.colorMode = S.settings.colorMode === 'style' ? 'layer' : 'style'; if (S.settings.colorMode === 'style' && !S.project.styles.length) toast('Belum ada style — buka Tampilan → Style → Kelola style', 'warn'); emit('styles'); return;
     case 'lbl-sn': toggleLayerLabel('sn'); return;
     case 'lbl-desc': toggleLayerLabel('desc'); return;
     case 'lbl-str': return A.stringLabels();
@@ -851,12 +857,18 @@ on('tool', (t) => {
 
 // ---------- tata letak panel: sembunyikan, ciutkan, ubah lebar & tinggi (disimpan) ----------
 const LAYOUT_KEY = 'mg-layout';
-const PANELS = { layers: 'Layer', dtm: 'Permukaan (DTM)', img: 'Citra / Orthophoto', props: 'Properti', cmd: 'Baris perintah' };
+const PANELS = { layers: 'Layer', dtm: 'Permukaan (DTM)', solid: 'Solid', img: 'Citra / Orthophoto', props: 'Properti', cmd: 'Baris perintah' };
 // side / order: panel Layer, DTM, Citra & Properti bisa diletakkan di sisi kiri atau kanan dengan urutan bebas (uicustom.js)
-const LAYOUT0 = () => ({ lw: 270, rw: 300, hide: {}, col: {}, w: { layers: 1.4, dtm: 1, img: 1 }, pin: { left: true, right: true }, side: { layers: 'left', dtm: 'left', img: 'left', props: 'right' }, order: ['layers', 'dtm', 'img', 'props'] });
-const mergeLayout = (o) => o ? { ...LAYOUT0(), ...o, hide: { ...(o.hide || {}) }, col: { ...(o.col || {}) }, w: { ...LAYOUT0().w, ...(o.w || {}) }, pin: { ...LAYOUT0().pin, ...(o.pin || {}) }, side: { ...LAYOUT0().side, ...(o.side || {}) } } : LAYOUT0();
+const LAYOUT0 = () => ({ lw: 270, rw: 300, hide: {}, col: {}, w: { layers: 1.4, dtm: 1, solid: 1, img: 1 }, pin: { left: true, right: true }, side: { layers: 'left', dtm: 'left', solid: 'left', img: 'left', props: 'right' }, order: ['layers', 'dtm', 'solid', 'img', 'props'] });
+// tata letak lama belum mengenal panel Solid: ikut sisi & keadaan panel DTM, tempat solid dulu ditampilkan
+const withSolid = (o) => (o.side && o.side.solid) || (o.order || []).includes('solid') ? o : { ...o, side: { ...(o.side || {}), solid: (o.side && o.side.dtm) || 'left' }, hide: { ...(o.hide || {}), ...(o.hide?.dtm ? { solid: true } : {}) } };
+const mergeLayout = (o0) => { if (!o0) return LAYOUT0(); const o = withSolid(o0); return { ...LAYOUT0(), ...o, hide: { ...(o.hide || {}) }, col: { ...(o.col || {}) }, w: { ...LAYOUT0().w, ...(o.w || {}) }, pin: { ...LAYOUT0().pin, ...(o.pin || {}) }, side: { ...LAYOUT0().side, ...(o.side || {}) } }; };
 let LY = (() => { try { return mergeLayout(JSON.parse(localStorage.getItem(LAYOUT_KEY) || 'null')); } catch { return LAYOUT0(); } })();
-const SIDE_PANELS = ['layers', 'dtm', 'img', 'props'];
+const SIDE_PANELS = ['layers', 'dtm', 'solid', 'img', 'props'];
+const hasSolids = () => S.project.dtms.some(d => d.solid);
+const pGone = (k) => k === 'solid' && !hasSolids();   // panel Solid muncul begitu ada solid, supaya tidak memakan tempat bila tidak dipakai
+const pWt = (k) => (k === 'layers' && many() && LY.w.layers === 1.4 ? 3 : LY.w[k] ?? 1);   // banyak layer: panel Layer lebih tinggi, kecuali tingginya sudah diatur sendiri
+const pHid = (k) => !!LY.hide[k] || pGone(k);
 const pSide = (k) => (LY.side && LY.side[k] === 'right') || (k === 'props' && !(LY.side && LY.side[k] === 'left')) ? 'right' : 'left';
 const sideCol = (side) => side === 'left' ? $('#left') : $('#right');
 function saveLayout() { try { localStorage.setItem(LAYOUT_KEY, JSON.stringify(LY)); } catch { } }
@@ -871,22 +883,23 @@ function applyLayout() {
     let prev = null, nVis = 0;
     for (const sec of $$(':scope > .panel', col)) {
       const k = sec.dataset.panel;
-      sec.classList.toggle('phidden', !!LY.hide[k]); sec.classList.toggle('collapsed', !!LY.col[k]);
-      sec.style.setProperty('--pw', LY.w[k] ?? 1);
-      if (LY.hide[k]) continue;
+      sec.classList.toggle('phidden', pHid(k)); sec.classList.toggle('collapsed', !!LY.col[k]);
+      sec.style.setProperty('--pw', pWt(k));
+      if (pHid(k)) continue;
       nVis++;
       const hs = $('.hsplit', sec); if (hs) hs.style.display = prev && !LY.col[prev.dataset.panel] && !LY.col[k] ? 'block' : 'none';
       prev = sec;
     }
     // Properti sendirian di satu sisi: tampil seperti biasa (tanpa judul panel, tombol sematkan / tutup di pojok)
+    col.classList.toggle('many', many());
     col.classList.toggle('solo-props', nVis === 1 && !LY.hide.props && ks.includes('props'));
   }
-  const noL = kL.every(k => LY.hide[k]), noR = kR.every(k => LY.hide[k]);
+  const noL = kL.every(pHid), noR = kR.every(pHid);
   const autoL = !noL && !LY.pin.left, autoR = !noR && !LY.pin.right;
   main.classList.toggle('noleft', noL); main.classList.toggle('noright', noR);
   main.classList.toggle('autoleft', autoL); main.classList.toggle('autoright', autoR);
   // panel yang ditutup tetap punya tab di tepi agar bisa dikembalikan dengan satu klik (seperti tab panel lain)
-  const hidL = kL.filter(k => LY.hide[k]), hidR = kR.filter(k => LY.hide[k]);
+  const hidL = kL.filter(k => LY.hide[k] && !pGone(k)), hidR = kR.filter(k => LY.hide[k] && !pGone(k));
   const tabsL = autoL || hidL.length > 0, tabsR = autoR || hidR.length > 0;
   main.classList.toggle('tabsleft', tabsL); main.classList.toggle('tabsright', tabsR);
   const set = (k, v) => main.style.setProperty(k, v);
@@ -903,8 +916,8 @@ function applyLayout() {
   const short = (k) => PANELS[k].replace(' / Orthophoto', '').replace(' (DTM)', '');
   const restoreTab = (k) => `<button class="sidetab restore" data-restore="${k}" title="Panel ${PANELS[k]} ditutup — klik untuk menampilkan lagi">＋ ${short(k)}</button>`;
   const flyTab = (k) => `<button class="sidetab" data-tab="${k}" title="${PANELS[k]} — arahkan kursor / klik untuk membuka">${PANELS[k].replace(' / Orthophoto', '')}</button>`;
-  if (lt) lt.innerHTML = (autoL ? kL.filter(k => !LY.hide[k]).map(flyTab).join('') : '') + hidL.map(restoreTab).join('');
-  if (rt) rt.innerHTML = (autoR ? kR.filter(k => !LY.hide[k]).map(flyTab).join('') : '') + hidR.map(restoreTab).join('');
+  if (lt) lt.innerHTML = (autoL ? kL.filter(k => !pHid(k)).map(flyTab).join('') : '') + hidL.map(restoreTab).join('');
+  if (rt) rt.innerHTML = (autoR ? kR.filter(k => !pHid(k)).map(flyTab).join('') : '') + hidR.map(restoreTab).join('');
   for (const b of $$('.ppin')) { const side = b.closest('#right') ? 'right' : 'left'; b.innerHTML = LY.pin[side] ? ICON.pinOn : ICON.unpin; b.title = LY.pin[side] ? 'Sembunyikan otomatis ke samping (panel menjadi tab di tepi, muncul saat disentuh)' : 'Sematkan panel (tetap terbuka)'; }
   saveLayout();
 }
@@ -938,6 +951,7 @@ function togglePanel(k, show) {
   if (!LY.hide[k]) LY.col[k] = false;
   applyLayout();
   cmdLog(`Panel ${PANELS[k]} ${LY.hide[k] ? 'disembunyikan' : 'ditampilkan'}`);
+  if (pGone(k) && !LY.hide[k]) toast('Panel Solid muncul begitu ada solid di proyek', 'info');
 }
 async function panelDialog() {
   const v = await form('Tata letak panel', [
@@ -967,11 +981,11 @@ function initLayout() {
     // seret batas atas panel → ubah tinggi relatif terhadap panel terlihat di atasnya
     const hs = $('.hsplit', sec);
     if (hs) hs.onmousedown = (e) => {
-      const secs = $$(':scope > .panel', sec.parentElement).filter(x => !LY.hide[x.dataset.panel]);
+      const secs = $$(':scope > .panel', sec.parentElement).filter(x => !pHid(x.dataset.panel));
       const i = secs.indexOf(sec); const p = secs[i - 1]; if (!p) return;
       e.preventDefault(); hs.classList.add('drag');
       const kp = p.dataset.panel, h0 = p.getBoundingClientRect().height, h1 = sec.getBoundingClientRect().height, y0 = e.clientY;
-      const tot = (LY.w[kp] ?? 1) + (LY.w[k] ?? 1);
+      const tot = pWt(kp) + pWt(k);
       const mv = (ev) => { const a = Math.max(70, Math.min(h0 + h1 - 70, h0 + ev.clientY - y0)); LY.w[kp] = tot * a / (h0 + h1); LY.w[k] = tot - LY.w[kp]; applyLayout(); };
       const up = () => { hs.classList.remove('drag'); removeEventListener('mousemove', mv); removeEventListener('mouseup', up); };
       addEventListener('mousemove', mv); addEventListener('mouseup', up);
@@ -1009,12 +1023,16 @@ function initLayout() {
 }
 
 // ---------- pilih banyak layer / DTM / citra (Ctrl+klik, Shift+klik) ----------
-const MS = { layers: new Set(), dtm: new Set(), img: new Set() };
-const msLast = { layers: null, dtm: null, img: null };
+const MS = { layers: new Set(), dtm: new Set(), solid: new Set(), img: new Set() };
+const msLast = { layers: null, dtm: null, solid: null, img: null };
 let panelFocus = null;   // panel kiri terakhir diklik → tombol Delete menghapus item terpilih di sana
-const msIds = (k) => (k === 'layers' ? S.project.layers : k === 'dtm' ? S.project.dtms : imagesTop()).map(x => x.id);
+const msArr = (k) => (k === 'layers' ? S.project.layers : k === 'dtm' ? S.project.dtms.filter(d => !d.solid) : k === 'solid' ? S.project.dtms.filter(d => d.solid) : imagesTop());
+const msIds = (k) => msArr(k).map(x => x.id);
+// baris layer yang terlihat di panel (hasil pencarian, tanpa isi grup yang dilipat) → rentang Shift+klik & Ctrl+A saat mencari
+const msShown = (k) => (k === 'layers' ? LG.rows(S.project.layers, lyQ, S.project.lygrp).filter(r => r.l).map(r => r.l.id) : msIds(k));
+const msAll = (k) => (k === 'layers' && lyQ.trim() ? msShown(k) : msIds(k));
 function msClick(kind, id, e) {
-  const set = MS[kind], ids = msIds(kind);
+  const set = MS[kind], ids = msShown(kind);
   if (e.shiftKey && msLast[kind] != null && ids.includes(msLast[kind])) {
     const a = ids.indexOf(msLast[kind]), b = ids.indexOf(id);
     if (!(e.ctrlKey || e.metaKey)) set.clear();
@@ -1024,18 +1042,18 @@ function msClick(kind, id, e) {
   panelFocus = kind;
 }
 function msPrune() { for (const k of Object.keys(MS)) { const ids = new Set(msIds(k)); for (const id of [...MS[k]]) if (!ids.has(id)) MS[k].delete(id); } }
-const MS_NAME = { layers: 'layer', dtm: 'DTM', img: 'citra' };
+const MS_NAME = { layers: 'layer', dtm: 'DTM', solid: 'solid', img: 'citra' };
 async function msDelete(kind) {
   const ids = [...MS[kind]]; if (!ids.length) return;
   if (kind === 'layers') await A.deleteLayers(ids);
-  else if (kind === 'dtm') await A.deleteDTMs(ids);
+  else if (kind !== 'img') await A.deleteDTMs(ids);
   else await A.removeImages(ids);
   msPrune(); renderLeft();
 }
 function msSetVisible(kind, on) {
   const ids = MS[kind];
   if (kind === 'layers') S.project.layers.forEach(l => { if (ids.has(l.id)) l.visible = on; });
-  else if (kind === 'dtm') S.project.dtms.forEach(d => { if (ids.has(d.id)) d.visible = on; });
+  else if (kind !== 'img') S.project.dtms.forEach(d => { if (ids.has(d.id)) d.visible = on; });
   else { S.images.forEach(i => { if (ids.has(i.id)) i.visible = on; }); S.dirty = true; emit('images'); return; }
   S.dirty = true; emit('visual');
 }
@@ -1054,22 +1072,40 @@ function msMenu(kind, id, e) {
     { h: `${n} ${nm} dipilih` },
     { label: 'Tampilkan', fn: () => msSetVisible(kind, true) },
     { label: 'Sembunyikan', fn: () => msSetVisible(kind, false) },
-    { label: `Pilih semua ${nm}`, key: 'Ctrl+A', fn: () => { msIds(kind).forEach(i => MS[kind].add(i)); renderLeft(); } },
+    { label: kind === 'layers' && lyQ.trim() ? 'Pilih semua hasil pencarian' : `Pilih semua ${nm}`, key: 'Ctrl+A', fn: () => { msAll(kind).forEach(i => MS[kind].add(i)); renderLeft(); } },
     { label: 'Batal pilih', key: 'Esc', fn: () => { MS[kind].clear(); renderLeft(); } },
     ...orderMenu(kind, [...MS[kind]]),
+    ...(kind === 'layers' ? ['-', { label: n > 1 ? `Kelompokkan ${n} layer…` : 'Masukkan ke grup…', fn: () => groupDialog([...MS.layers]) }, ...([...MS.layers].some(i => LG.grpOf(getLayer(i))) ? [{ label: n > 1 ? `Keluarkan ${n} layer dari grup` : 'Keluarkan dari grup', fn: () => ungroup([...MS.layers]) }] : [])] : []),
     ...(kind === 'layers' && n === 1 ? ['-', { label: 'Duplikat layer', key: 'Ctrl+Shift+D', fn: () => A.duplicateLayer(id) }, { label: S.project.layers.find(l => l.id === id)?.locked ? 'Buka kunci layer' : 'Kunci layer', fn: () => A.toggleLock(id) }, { label: 'Tabel atribut…', fn: () => AT.openAttrTable(id) }, { label: 'Label vertex (nomor / deskripsi / Z)…', fn: () => A.vertexLabels(id) }, { label: 'Label string per nomor string…', fn: () => A.stringLabels(id) }, { label: S.clipCut ? 'Tempel ke layer ini (pindahkan objek Cut)' : 'Tempel ke layer ini', fn: () => { S.activeLayerId = id; A.pasteClip(false); } }, '-', { label: 'Simpan layer', key: 'Ctrl+S', fn: () => A.saveLayer(id) }, { label: 'Simpan layer sebagai… (file baru, file asli tetap)', key: 'Ctrl+Shift+S', fn: () => A.saveLayer(id, true) }, { label: 'Buka folder file di Explorer', title: 'Layer belum terhubung ke file — simpan dulu', disabled: !S.project.layers.find(l => l.id === id)?.file?.path, fn: () => A.revealFile(S.project.layers.find(l => l.id === id), 'Layer') }] : []),
     ...(kind === 'layers' ? (() => { const ls = [...MS.layers].map(i => S.project.layers.find(l => l.id === i)).filter(Boolean); const cur = ls.length ? layerStyleSrc(ls[0]) : 'project'; return ['-', { h: n > 1 ? `Style ${n} layer` : 'Style layer' }, ...STYLE_SRC.map(o => ({ label: `${ls.every(l => layerStyleSrc(l) === o.value) ? '✓ ' : ''}${o.label}`, fn: () => setLayersStyleSrc(ls, o.value) })), ...(n === 1 ? [{ label: 'Edit style layer ini…', fn: () => A.styleEditor(id) }] : [])]; })() : []),
     ...(kind === 'layers' && n > 1 ? ['-', { label: `Kunci ${n} layer`, fn: () => [...MS.layers].forEach(i => A.toggleLock(i, true)) }, { label: `Buka kunci ${n} layer`, fn: () => [...MS.layers].forEach(i => A.toggleLock(i, false)) }] : []),
     ...(kind === 'layers' ? [{ label: n > 1 ? `Ekspor ${n} layer ke format lain…` : 'Ekspor ke format lain (DWG, SHP, KML…)…', fn: () => A.exportLayersAs(null, null, [...MS.layers]) }] : []),
-    ...(kind === 'dtm' && n === 1 ? ['-', { label: 'Simpan DTM', fn: () => A.saveDTM(id) }, { label: 'Simpan DTM sebagai…', fn: () => A.saveDTM(id, true) }, { label: 'Ekspor DTM ke format lain (LandXML, DWG…)…', fn: () => A.exportDTMAs(id) }, { label: 'Buka folder file di Explorer', title: 'DTM belum terhubung ke file — simpan dulu', disabled: !S.project.dtms.find(d => d.id === id)?.file?.path, fn: () => A.revealFile(S.project.dtms.find(d => d.id === id), 'DTM') }] : []),
+    ...(kind === 'solid' ? ['-', { label: 'Laporan volume solid…', fn: () => SOL.analyzeSolid([...MS.solid]) }] : []),
+    ...((kind === 'dtm' || kind === 'solid') && n === 1 ? ['-', { label: kind === 'solid' ? 'Ganti nama solid…' : 'Ganti nama DTM…', fn: () => A.renameDTM(id) }, { label: kind === 'solid' ? 'Simpan solid' : 'Simpan DTM', fn: () => A.saveDTM(id) }, { label: kind === 'solid' ? 'Simpan solid sebagai…' : 'Simpan DTM sebagai…', fn: () => A.saveDTM(id, true) }, { label: kind === 'solid' ? 'Ekspor solid ke format lain (DXF, DWG…)…' : 'Ekspor DTM ke format lain (LandXML, DWG…)…', fn: () => A.exportDTMAs(id) }, { label: 'Buka folder file di Explorer', title: 'DTM belum terhubung ke file — simpan dulu', disabled: !S.project.dtms.find(d => d.id === id)?.file?.path, fn: () => A.revealFile(S.project.dtms.find(d => d.id === id), 'DTM') }] : []),
     ...(kind === 'layers' && n === 1 && S.project.layers.find(l => l.id === id)?.contour ? ['-', { label: 'Gaya & label kontur (real time)…', fn: () => A.contourStyle(id) }, { label: `${S.project.layers.find(l => l.id === id).contour.lblMajor === false ? 'Tampilkan' : 'Sembunyikan'} label kontur mayor`, fn: () => A.toggleContourLabels(id, 'major') }, { label: `${S.project.layers.find(l => l.id === id).contour.lblMinor ? 'Sembunyikan' : 'Tampilkan'} label kontur minor`, fn: () => A.toggleContourLabels(id, 'minor') }, { label: 'Ubah parameter kontur…', fn: () => A.makeContours(id) }, { label: 'Perbarui kontur dari permukaan sumber', fn: () => A.updateContourLayer(id) }] : []),
     '-',
     { label: `Hapus ${n > 1 ? n + ' ' + nm + ' terpilih' : nm + ' ini'}`, key: 'Delete', danger: true, fn: () => msDelete(kind) }
   ]);
 }
 // ---- urutan layer / DTM: naik, turun, paling atas, paling bawah, atau seret di daftar ----
-const ORDER_ARR = { layers: () => S.project.layers, dtm: () => S.project.dtms, img: () => imagesTop() };
+const ORDER_ARR = { dtm: () => msArr('dtm'), solid: () => msArr('solid'), img: () => imagesTop() };
+// urutan layer memperhatikan grup: layer bergerak di dalam grupnya, grup yang terpilih seluruhnya bergerak utuh,
+// dan layer yang dijatuhkan di dalam grup menjadi anggotanya
+function reorderLayers(ids, how, target = null, pos = 'before', asGroup = false) {
+  const cur = S.project.layers, set = new Set(ids), mv = cur.filter(l => set.has(l.id)); if (!mv.length) return false;
+  const r = how === 'to' ? LG.dropLayers(cur, ids, target, pos, asGroup) : { list: LG.shiftLayers(cur, ids, how), grp: undefined }; if (!r) return false;
+  const regrp = r.grp !== undefined && mv.some(l => LG.grpOf(l) !== r.grp);
+  if (!regrp && r.list.map(l => l.id).join(',') === cur.map(l => l.id).join(',')) return false;
+  checkpoint();
+  if (regrp) for (const l of mv) { if (r.grp) l.grp = r.grp; else delete l.grp; }
+  cur.splice(0, cur.length, ...r.list);
+  S.dirty = true; V.needsStrings = true; emit('visual');
+  cmdLog(regrp ? (r.grp ? `${mv.length} layer dimasukkan ke grup "${r.grp}"` : `${mv.length} layer dikeluarkan dari grup`) : `Urutan layer diubah (${mv.length} dipindah ${HOW_TXT[how]})`);
+  return true;
+}
+const HOW_TXT = { top: 'ke paling atas', bottom: 'ke paling bawah', up: 'naik', down: 'turun', to: 'dengan seret' };
 function reorderList(kind, ids, how, targetId = null, after = false) {
+  if (kind === 'layers') return reorderLayers(ids, how, { id: targetId }, after ? 'after' : 'before');
   const arr = ORDER_ARR[kind]?.(); if (!arr || !arr.length) return false;
   const set = new Set(ids); const moving = arr.filter(o => set.has(o.id)); if (!moving.length) return false;
   const before = arr.map(o => o.id).join(',');
@@ -1087,33 +1123,43 @@ function reorderList(kind, ids, how, targetId = null, after = false) {
     if (after) k++; res = [...rest.slice(0, k), ...moving, ...rest.slice(k)];
   } else return false;
   if (res.map(o => o.id).join(',') === before) return false;
-  checkpoint(); if (kind === 'img') setImagesTop(res); else arr.splice(0, arr.length, ...res);
+  checkpoint(); if (kind === 'img') setImagesTop(res); else { const mine = new Set(res.map(o => o.id)); let k = 0; S.project.dtms = S.project.dtms.map(d => (mine.has(d.id) ? res[k++] : d)); }   // DTM & solid satu daftar di proyek: yang lain tetap di tempatnya
   S.dirty = true; V.needsStrings = true; if (kind === 'img') { emit('images'); renderLeft(); } else emit('visual');   // tampilan peta & tata letak ikut urutan baru
-  cmdLog(`Urutan ${MS_NAME[kind]} diubah (${moving.length} dipindah ${{ top: 'ke paling atas', bottom: 'ke paling bawah', up: 'naik', down: 'turun', to: 'dengan seret' }[how]})`);
+  cmdLog(`Urutan ${MS_NAME[kind]} diubah (${moving.length} dipindah ${HOW_TXT[how]})`);
   return true;
 }
 window.__reorder = reorderList;
 // seret baris untuk mengubah urutan (tidak mengganggu tombol / slider / warna di dalam baris)
-function rowDrag(row, kind, id) {
-  row.dataset.oid = id;
+function rowDrag(row, kind, id, grp = null) {
+  if (grp == null) row.dataset.oid = id;
   row.addEventListener('mousedown', (e) => {
     if (e.button !== 0 || e.target.closest('button,input,select,textarea')) return;
-    const y0 = e.clientY, list = row.parentElement; let on = false, tgt = null, aft = false;
-    const clear = () => list.querySelectorAll('.drop-b,.drop-a').forEach(r => r.classList.remove('drop-b', 'drop-a'));
+    const y0 = e.clientY, list = row.parentElement; let on = false, tgt = null, pos = 'before';
+    const clear = () => list.querySelectorAll('.drop-b,.drop-a,.drop-in').forEach(r => r.classList.remove('drop-b', 'drop-a', 'drop-in'));
     const mv = (ev) => {
       if (!on && Math.abs(ev.clientY - y0) < 6) return;
       if (!on) { on = true; row.classList.add('dragging'); document.body.classList.add('rowdrag'); }
       { const b = list.getBoundingClientRect(); if (ev.clientY < b.top + 22) list.scrollTop -= 14; else if (ev.clientY > b.bottom - 22) list.scrollTop += 14; }   // daftar pendek ikut bergulir
-      clear(); const r = document.elementFromPoint(ev.clientX, ev.clientY)?.closest('.lrow');
+      clear(); const r = document.elementFromPoint(ev.clientX, ev.clientY)?.closest('.lrow,.lgrp');
       tgt = r && r.parentElement === list ? r : null;
-      if (tgt) { const b = tgt.getBoundingClientRect(); aft = ev.clientY > b.top + b.height / 2; tgt.classList.add(aft ? 'drop-a' : 'drop-b'); }
+      if (tgt) {
+        const b = tgt.getBoundingClientRect(), f = (ev.clientY - b.top) / b.height, hd = tgt.classList.contains('lgrp');
+        // judul grup: seperempat atas = taruh di atas grup, sisanya = masuk ke grup (grup yang diseret tidak masuk ke grup lain)
+        pos = hd && grp == null ? (f < 0.28 ? 'before' : 'into') : f > 0.5 ? 'after' : 'before';
+        tgt.classList.add(pos === 'into' ? 'drop-in' : pos === 'after' ? 'drop-a' : 'drop-b');
+      }
     };
     const up = () => {
       removeEventListener('mousemove', mv); removeEventListener('mouseup', up);
       if (!on) return;
       row.classList.remove('dragging'); document.body.classList.remove('rowdrag'); clear();
       row.__noClick = true; setTimeout(() => { row.__noClick = false; }, 0);
-      if (tgt && tgt !== row) { const ids = MS[kind].has(id) && MS[kind].size > 1 ? [...MS[kind]] : [id]; reorderList(kind, ids, 'to', +tgt.dataset.oid || tgt.dataset.oid, aft); }
+      if (!tgt || tgt === row) return;
+      if (kind === 'layers') {
+        const ids = grp != null ? S.project.layers.filter(l => LG.grpOf(l) === grp).map(l => l.id) : MS.layers.has(id) && MS.layers.size > 1 ? [...MS.layers] : [id];
+        reorderLayers(ids, 'to', tgt.dataset.grp != null ? { g: tgt.dataset.grp } : { id: +tgt.dataset.oid }, pos, grp != null); return;
+      }
+      const ids = MS[kind].has(id) && MS[kind].size > 1 ? [...MS[kind]] : [id]; reorderList(kind, ids, 'to', +tgt.dataset.oid || tgt.dataset.oid, pos === 'after');
     };
     addEventListener('mousemove', mv); addEventListener('mouseup', up);
   });
@@ -1143,20 +1189,114 @@ function setLayersStyleSrc(ls, src) {
   invalidateStyles(); emit('styles'); renderLeft();
   toast(src === 'layer' ? `${ls.length > 1 ? ls.length + ' layer' : 'Layer "' + ls[0].name + '"'} memakai style sendiri — edit style-nya tidak mengubah style project` : src === 'color' ? 'Layer memakai warna layer polos' : 'Layer ikut style project', 'ok');
 }
+// ---------- grup, pencarian, dan baris ringkas di panel kiri ----------
+let lyQ = '', lyLastAct = null, lySeek = false;   // teks pencarian; layer aktif terakhir yang sudah diperlihatkan; gulir ke layer aktif sesudah pencarian dibersihkan
+const grpState = (g) => { const P = S.project.lygrp || (S.project.lygrp = {}); return P[g] || (P[g] = {}); };
+const MANY = { layers: 8, dtm: 4, solid: 4, img: 4 };   // lebih dari ini: baris ringkas & kotak cari tampil sendiri
+const many = () => S.project.layers.length > MANY.layers;
+const isCompact = (k) => (LY.rows ? LY.rows === 'c' : many() || msIds(k).length > MANY[k]);
+const findShown = () => !!lyQ || (LY.find ?? many());
+function syncLyTools() {
+  const box = $('#lyTools'); if (!box) return;
+  const on = findShown(), c = isCompact('layers'); box.classList.toggle('hidden', !on); $('#lyFind').classList.toggle('on', on);
+  const q = $('#lyQ'); if (document.activeElement !== q && q.value !== lyQ) q.value = lyQ;
+  $('#lyN').textContent = lyQ.trim() ? `${S.project.layers.filter(l => LG.layerMatch(l, lyQ)).length} / ${S.project.layers.length}` : '';
+  const b = $('#lyRows'); b.innerHTML = c ? ICON.rowsL : ICON.rowsS; b.title = c ? 'Tampilkan baris lengkap (jumlah titik, file, dan semua tombol)' : 'Tampilkan baris ringkas (lebih banyak layer terlihat)';
+}
+function initLyTools() {
+  $('#lyFind').innerHTML = ICON.search; $('#lyGrp').innerHTML = ICON.grpAdd;
+  $('#lyFind').onclick = () => { const on = !findShown(); LY.find = on; if (!on) lyQ = ''; saveLayout(); renderLeft(); if (on) $('#lyQ').focus(); };
+  $('#lyRows').onclick = () => { LY.rows = isCompact('layers') ? 'f' : 'c'; saveLayout(); renderLeft(); };
+  $('#lyGrp').onclick = () => groupDialog(MS.layers.size ? [...MS.layers] : S.activeLayerId ? [S.activeLayerId] : []);
+  const q = $('#lyQ');
+  q.oninput = () => { lySeek = !q.value && !!lyQ; lyQ = q.value; renderLeft(); };
+  q.onkeydown = (e) => {
+    if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); if (lyQ) { lyQ = q.value = ''; lySeek = true; renderLeft(); } else q.blur(); }
+    else if (e.key === 'Enter') { e.preventDefault(); const id = msShown('layers')[0]; if (lyQ.trim() && id != null) { S.activeLayerId = id; MS.layers.clear(); MS.layers.add(id); msLast.layers = id; renderLeft(); renderRight(); } }
+  };
+}
+async function groupDialog(ids) {
+  const ls = S.project.layers.filter(l => ids.includes(l.id)); if (!ls.length) { toast('Pilih layer dulu', 'warn'); return; }
+  const names = LG.groupNames(S.project.layers), cur = LG.grpOf(ls[0]);
+  const v = await form(ls.length > 1 ? 'Kelompokkan layer' : 'Masukkan layer ke grup', [
+    { key: 'i', type: 'html', html: `<p class="muted">${ls.length > 1 ? `${ls.length} layer: ` : 'Layer: '}${esc(ls.slice(0, 4).map(l => l.name).join(', '))}${ls.length > 4 ? ', …' : ''}</p>` },
+    ...(names.length ? [{ key: 'g', label: 'Grup', type: 'select', value: names.find(n => n !== cur) ?? '', options: [...names.map(n => ({ value: n, label: n })), { value: '', label: '+ Grup baru…' }] }] : []),
+    { key: 'nm', label: 'Nama grup baru', value: LG.suggestGroup(ls.map(l => l.name), names) || LG.freeName('Grup 1', names), show: (x) => !x.g }
+  ], { okText: 'Kelompokkan' });
+  if (!v) return;
+  const g = v.g || String(v.nm || '').trim(); if (!g) { toast('Nama grup belum diisi', 'warn'); return; }
+  checkpoint(); S.project.layers = LG.assignGroup(S.project.layers, ls.map(l => l.id), g); delete grpState(g).closed;
+  emit('visual'); S.dirty = true; updateTitle(); cmdLog(`${ls.length} layer dimasukkan ke grup "${g}"`);
+}
+function ungroup(ids) {
+  const n = S.project.layers.filter(l => ids.includes(l.id) && LG.grpOf(l)).length; if (!n) return;
+  checkpoint(); S.project.layers = LG.assignGroup(S.project.layers, ids, null); S.dirty = true; emit('visual'); cmdLog(`${n} layer dikeluarkan dari grup`);
+}
+async function renameGroup(g) {
+  const v = await form('Ganti nama grup', [{ key: 'n', label: 'Nama', value: g }]); const nm = String(v?.n || '').trim(); if (!nm || nm === g) return;
+  const to = LG.freeName(nm, LG.groupNames(S.project.layers)), P = S.project.lygrp || (S.project.lygrp = {}); if (to !== nm) toast(`Nama "${nm}" sudah dipakai — dinamai "${to}"`, 'warn');
+  checkpoint(); for (const l of S.project.layers) if (LG.grpOf(l) === g) l.grp = to; if (P[g]) { P[to] = P[g]; delete P[g]; }
+  S.dirty = true; renderLeft(); updateTitle();
+}
+function groupMenu(g, e) {
+  e.preventDefault(); const ls = S.project.layers.filter(l => LG.grpOf(l) === g), ids = ls.map(l => l.id), st = grpState(g);
+  const vis = (on) => { for (const l of ls) l.visible = on; delete st.vis; S.dirty = true; emit('visual'); };
+  contextMenu(e.clientX, e.clientY, [
+    { h: `Grup "${g}" • ${ls.length} layer` },
+    { label: 'Pilih semua layer di grup ini', key: 'Ctrl+klik', fn: () => pickGroup(ids, false) },
+    { label: 'Tampilkan semua', fn: () => vis(true) }, { label: 'Sembunyikan semua', fn: () => vis(false) },
+    { label: 'Zoom ke grup', fn: () => { const pts = ls.flatMap(l => l.items.flatMap(i => i.pts)); if (pts.length) V.fit(bboxOf(pts)); } },
+    '-', { label: 'Kunci semua', fn: () => ids.forEach(i => A.toggleLock(i, true)) }, { label: 'Buka kunci semua', fn: () => ids.forEach(i => A.toggleLock(i, false)) },
+    ...orderMenu('layers', ids).map((m, i) => (i === 1 ? { ...m, label: 'Naikkan grup' } : i === 2 ? { ...m, label: 'Turunkan grup' } : m)),
+    '-', { label: 'Ganti nama grup…', fn: () => renameGroup(g) }, { label: 'Bubarkan grup (layer tetap ada)', fn: () => { ungroup(ids); delete S.project.lygrp[g]; } }
+  ]);
+}
+function pickGroup(ids, add) { if (!add) MS.layers.clear(); ids.forEach(i => MS.layers.add(i)); msLast.layers = ids[0]; panelFocus = 'layers'; renderLeft(); renderRight(); }
+function groupRow(r) {
+  const row = document.createElement('div'), nv = r.ls.filter(l => l.visible).length, nd = r.ls.filter(isDirty).length;
+  row.className = 'lgrp' + (r.open ? ' open' : '') + (!r.open && r.ls.some(l => l.id === S.activeLayerId) ? ' hasact' : '') + (r.ls.every(l => MS.layers.has(l.id)) ? ' msel' : ''); row.dataset.grp = r.g;
+  row.innerHTML = `<button class="ib vis" title="Tampil / sembunyi semua layer di grup">${nv ? ICON.eye : ICON.eyeoff}</button><span class="gtog"></span>
+    <span class="gname" data-noi18n title="${esc(r.g)}"></span>${nd ? '<b class="dot" title="Ada layer yang belum disimpan">●</b>' : ''}<small title="Layer yang tampil / semua layer di grup">${nv === r.ls.length ? r.ls.length : `${nv} / ${r.ls.length}`}</small>`;
+  $('.gname', row).textContent = r.g;
+  $('.vis', row).onclick = () => { LG.toggleGroup(r.ls, grpState(r.g)); S.dirty = true; emit('visual'); };
+  row.addEventListener('click', (e) => {
+    if (e.target.closest('button') || row.__noClick) return;
+    if (e.ctrlKey || e.metaKey) { pickGroup(r.ls.map(l => l.id), true); return; }
+    panelFocus = 'layers'; if (lyQ.trim()) return; const st = grpState(r.g); if (st.closed) delete st.closed; else st.closed = true; renderLeft();
+  });
+  row.addEventListener('contextmenu', (e) => groupMenu(r.g, e));
+  rowDrag(row, 'layers', null, r.g);
+  return row;
+}
+// layer aktif berganti (layer baru, impor, duplikat): pastikan barisnya terlihat
+function revealActive() {
+  if (S.activeLayerId === lyLastAct) return false; lyLastAct = S.activeLayerId;
+  const a = getLayer(S.activeLayerId); if (!a) return false;
+  if (lyQ && !LG.layerMatch(a, lyQ)) { lyQ = ''; $('#lyQ').value = ''; }
+  const g = LG.grpOf(a); if (g && S.project.lygrp?.[g]?.closed) delete S.project.lygrp[g].closed;
+  return true;
+}
+let solidsWere = null, manyWas = null;
 function renderLeft() {
   msPrune();
+  const seen = revealActive(), hs = hasSolids(), mn = many(); if (hs !== solidsWere || mn !== manyWas) { solidsWere = hs; manyWas = mn; applyLayout(); }
+  for (const [k, id] of [['layers', 'layerList'], ['dtm', 'dtmList'], ['solid', 'solidList'], ['img', 'imgList']]) { const el = $('#' + id); el.classList.toggle('compact', isCompact(k)); el.closest('.panel').classList.toggle('isempty', !msIds(k).length); }
+  syncLyTools();
   const L = $('#layerList');
   if (!L.__ct) { L.__ct = true; L.addEventListener('click', (e) => { const c = e.target.closest('.ctstyle'); if (c) { e.stopPropagation(); A.contourStyle(+c.dataset.ct); } const st = e.target.closest('.stag'); if (st) { e.stopPropagation(); A.styleEditor(+st.dataset.sty); } }, true); }
-  L.innerHTML = S.project.layers.length ? '' : '<div class="empty">Belum ada layer.<br>Impor data atau klik + untuk membuat layer.</div>';
-  for (const ly of S.project.layers) {
+  const top = L.scrollTop, R0 = LG.rows(S.project.layers, lyQ, S.project.lygrp);
+  L.innerHTML = !S.project.layers.length ? '<div class="empty">Belum ada layer.<br>Impor data atau klik + untuk membuat layer.</div>' : R0.length ? '' : '<div class="empty">Tidak ada layer yang cocok.</div>';
+  for (const r of R0) {
+    if (r.g) { L.appendChild(groupRow(r)); continue; }
+    const ly = r.l;
     const n = ly.items.reduce((a, i) => a + i.pts.length, 0);
     const row = document.createElement('div');
     const dirty = isDirty(ly);
     const fname = ly.file ? ly.file.path.split(/[\\/]/).pop() : (ly.src || null);
-    row.className = 'lrow' + (ly.id === S.activeLayerId ? ' active' : '') + (dirty ? ' dirty' : '') + (ly.locked ? ' locked' : '');
+    row.className = 'lrow' + (r.in ? ' ingrp' : '') + (ly.id === S.activeLayerId ? ' active' : '') + (dirty ? ' dirty' : '') + (ly.locked ? ' locked' : '');
     row.innerHTML = `<button class="ib vis" title="Tampil / sembunyi">${ly.visible ? ICON.eye : ICON.eyeoff}</button>
       <input type="color" class="sw" value="${ly.color}" title="Warna layer (mode warna layer)">
-      <div class="lname" title="${esc(ly.name)}${fname ? ' — file: ' + esc(ly.file ? ly.file.path : fname + ' (impor, tidak terhubung)') : ''}${dirty ? ' — BELUM DISIMPAN' : ''} • klik = layer aktif, Ctrl/Shift+klik = pilih banyak, klik ganda = ganti nama"><span>${ly.locked ? `<b class="lkb" title="Layer terkunci">${ICON.lock}</b>` : ''}${dirty ? '<b class="dot">●</b> ' : ''}${esc(ly.name)}</span></div>
+      <div class="lname" title="${esc(ly.name)}${fname ? ' — file: ' + esc(ly.file ? ly.file.path : fname + ' ' + tr('(impor, tidak terhubung)')) : ''}${dirty ? ' ' + tr('— BELUM DISIMPAN') : ''} • ${tr('klik = layer aktif, Ctrl/Shift+klik = pilih banyak, klik ganda = ganti nama')}"><span>${ly.locked ? `<b class="lkb" title="Layer terkunci">${ICON.lock}</b>` : ''}${dirty ? '<b class="dot">●</b> ' : ''}${esc(ly.name)}</span></div>
       <div class="lmeta"><small>${layerStyleSrc(ly) !== 'project' ? `<span class="ctag stag" data-sty="${ly.id}" title="${layerStyleSrc(ly) === 'layer' ? 'Layer ini memakai style sendiri (tidak terpengaruh style project). Klik untuk edit' : 'Layer ini memakai warna layer polos. Klik untuk atur style'}">${layerStyleSrc(ly) === 'layer' ? 'Style layer' : 'Warna polos'}</span> ` : ''}${ly.labels && (ly.labels.sn || ly.labels.desc || ly.labels.z) ? `<span class="ctag" title="Label string aktif di layer ini (chip No./Desk/Z di toolbar)">${[ly.labels.sn && 'No', ly.labels.desc && tr('Desk'), ly.labels.z && 'Z'].filter(Boolean).join('·')}</span> ` : ''}${hasStringLabels(ly) ? `<span class="ctag" title="Label diatur per nomor string: ${esc(Object.keys(ly.lblStr).sort((a, b) => a - b).join(', '))} (klik kanan → Label string per nomor string)">label str ${Object.keys(ly.lblStr).length}</span> ` : ''}${ly.vlabels ? '<span class="ctag" title="Label vertex aktif (klik kanan → Label vertex)">label</span> ' : ''}${ly.contour ? `<span class="ctag ctstyle" data-ct="${ly.id}" title="Layer kontur — klik untuk gaya & label (real time), klik kanan untuk ubah / perbarui">kontur ${ly.contour.iv} m</span> ` : ''}${ly.items.length} segmen • ${n.toLocaleString(NUM, PLAIN)} titik${A.hiddenCount(ly) ? ` • <span class="warnc" title="Ctrl+G untuk menampilkan">${A.hiddenCount(ly)} disembunyikan</span>` : ''}${fname ? ` • <span class="lfile" title="File sumber">${esc(fname)}</span>` : ''}</small>
       <button class="ib lk ${ly.locked ? 'on' : ''}" title="${ly.locked ? 'Terkunci — klik untuk membuka kunci' : 'Kunci layer (objek tidak bisa diubah)'}">${ly.locked ? ICON.lock : ICON.unlock}</button>
       <button class="ib sv ${dirty ? 'need' : ''}" title="${dirty ? 'Belum disimpan — klik untuk simpan' : 'Tersimpan'} (Shift+klik = simpan sebagai format lain)">${ICON.save}</button>
@@ -1172,35 +1312,40 @@ function renderLeft() {
     $('.lk', row).onclick = (e) => { e.stopPropagation(); A.toggleLock(ly.id); };
     L.appendChild(row);
   }
-  const D = $('#dtmList');
-  D.innerHTML = S.project.dtms.length ? '' : '<div class="empty">Belum ada DTM.<br>Menu DTM → Buat DTM.</div>';
+  L.scrollTop = top;
+  const D = $('#dtmList'), Ds = $('#solidList'), topD = D.scrollTop, topS = Ds.scrollTop; Ds.innerHTML = '';
+  D.innerHTML = msIds('dtm').length ? '' : '<div class="empty">Belum ada DTM.<br>Menu DTM → Buat DTM.</div>';
   const modeName = { band: 'Per level', elev: 'Gradasi', slope: 'Slope', single: 'Polos' };
   for (const d of S.project.dtms) {
-    const row = document.createElement('div'); row.className = 'lrow';
-    row.className = 'lrow dtmrow';
+    const kd = d.solid ? 'solid' : 'dtm', row = document.createElement('div');
+    row.className = 'lrow dtmrow' + (MS[kd].size === 1 && MS[kd].has(d.id) ? ' full' : '');
     row.innerHTML = `<button class="ib vis" title="Tampil / sembunyi">${d.visible ? ICON.eye : ICON.eyeoff}</button>
-      <div class="dtm-badge"></div>
-      <div class="lname" title="${esc(d.name)} — Ctrl/Shift+klik = pilih banyak, klik ganda = ganti nama"><span>${A.isDtmDirty(d) ? '<b class="dot">●</b> ' : ''}${esc(d.name)}</span></div>
+      ${d.solid ? `<input type="color" class="sw" value="${esc(dtmStyle(d).single || '#f59e0b')}" title="Warna solid">` : '<div class="dtm-badge"></div>'}
+      <div class="lname" title="${esc(d.name)} — ${tr('Ctrl/Shift+klik = pilih banyak, klik ganda = ganti nama')}"><span>${A.isDtmDirty(d) ? '<b class="dot">●</b> ' : ''}${esc(d.name)}</span></div>
       <div class="lmeta"><small>${(d.tris.length / 3).toLocaleString(NUM, PLAIN)} segitiga${d.file ? ' • ' + esc(d.file.path.split(/[\\/]/).pop()) : ''}</small>
       <button class="ib sv ${A.isDtmDirty(d) ? 'need' : ''}" title="${A.isDtmDirty(d) ? 'Belum disimpan' : 'Tersimpan'}${d.file ? ' — ' + esc(d.file.path) : ''} • klik = simpan Surpac .dtm + .str, Shift+klik = simpan sebagai">${ICON.save}</button>
-      <button class="ib inf" title="Info DTM">${ICON.info}</button>
-      <button class="ib del" title="Hapus DTM">${ICON.trash}</button></div>
-      <div class="dline"><button class="chip mode" title="Atur warna & garis segitiga DTM">${modeName[dtmStyle(d).color] || 'Style'}${dtmStyle(d).faces === false ? ' (garis)' : ''}</button><small>Opasitas</small><input type="range" class="op" min="0.1" max="1" step="0.05" value="${dtmStyle(d).opacity ?? 1}" title="Opasitas DTM — geser untuk melihat overlay di bawahnya"><small class="opv">${Math.round((dtmStyle(d).opacity ?? 1) * 100)}%</small></div>`;
+      <button class="ib inf" title="${d.solid ? 'Info solid' : 'Info DTM'}">${ICON.info}</button>
+      <button class="ib del" title="${d.solid ? 'Hapus solid' : 'Hapus DTM'}">${ICON.trash}</button></div>
+      <div class="dline"><button class="chip mode" title="${d.solid ? 'Atur warna & garis segitiga solid' : 'Atur warna & garis segitiga DTM'}">${modeName[dtmStyle(d).color] || 'Style'}${dtmStyle(d).faces === false ? ' (garis)' : ''}</button><small>Opasitas</small><input type="range" class="op" min="0.1" max="1" step="0.05" value="${dtmStyle(d).opacity ?? 1}" title="${d.solid ? 'Opasitas solid' : 'Opasitas DTM — geser untuk melihat overlay di bawahnya'}"><small class="opv">${Math.round((dtmStyle(d).opacity ?? 1) * 100)}%</small></div>`;
     $('.lname', row).ondblclick = () => A.renameDTM(d.id);
     $('.vis', row).onclick = () => { d.visible = !d.visible; S.dirty = true; emit('visual'); };
     $('.mode', row).onclick = () => A.dtmStyleDialog(d.id);
+    if (d.solid) { const sw = $('.sw', row); sw.oninput = (e) => { dtmStyle(d).single = e.target.value; dtmStyle(d).color = 'single'; S.dirty = true; V.needsRebuild = true; V.render(); }; sw.onchange = () => renderLeft(); }
     $('.op', row).oninput = (e) => { const op = +e.target.value; dtmStyle(d).opacity = op; S.dirty = true; V.setDtmOpacity(d, op); $('.opv', row).textContent = Math.round(op * 100) + '%'; };
     $('.op', row).onchange = () => { V.needsRebuild = true; V.render(); };
     row.ondblclick = (e) => { if (!e.target.closest('button,.lname')) A.dtmStyleDialog(d.id); };
     $('.inf', row).onclick = () => A.dtmInfo(d.id);
     $('.sv', row).onclick = (e) => { cmdLog(`_DTMSAVE  — simpan DTM "${d.name}"   [pintasan: DTMSAVE, SDTM]`, 'ok'); A.saveDTM(d.id, e.shiftKey); };
     $('.del', row).onclick = () => A.deleteDTM(d.id);
-    msRow(row, 'dtm', d.id);
-    D.appendChild(row);
+    msRow(row, kd, d.id);
+    (d.solid ? Ds : D).appendChild(row);
   }
+  D.scrollTop = topD; Ds.scrollTop = topS;
   renderImages();
   for (const k of Object.keys(MS)) msHeader(k);
   syncLabelBtns();
+  // paling akhir: tinggi panel layer baru pasti sesudah daftar di bawahnya terisi
+  if (seen || lySeek) { lySeek = false; const a = $('.lrow.active', L); if (a) { const b = L.getBoundingClientRect(), q = a.getBoundingClientRect(); if (q.bottom > b.bottom) L.scrollTop += q.bottom - b.bottom + 4; else if (q.top < b.top) L.scrollTop -= b.top - q.top + 4; } }
 }
 function renderImages() {
   const G = $('#imgList'); if (!G) return;
@@ -1505,7 +1650,7 @@ function updateTitle() {
   $('#projName').textContent = S.project.name + (S.dirty ? ' •' : '');
   document.title = `MineGeo — ${S.project.name}${S.dirty ? ' *' : ''}`;
   const nd = dirtyLayers().length;
-  $('#stCount').innerHTML = `${nd ? `<b class="unsaved">● ${nd} layer belum disimpan</b> • ` : ''}${S.project.layers.length} layer • ${S.project.dtms.length} DTM • warna: ${S.settings.colorMode === 'style' ? 'style' : 'layer'}`;
+  $('#stCount').innerHTML = `${nd ? `<b class="unsaved">● ${nd} layer belum disimpan</b> • ` : ''}${S.project.layers.length} layer • ${msIds('dtm').length} DTM${hasSolids() ? ` • ${msIds('solid').length} solid` : ''} • warna: ${S.settings.colorMode === 'style' ? 'style' : 'layer'}`;
 }
 
 let autoTimer = null;
@@ -1529,7 +1674,7 @@ function dropAutoLayers() {
   }
 }
 on('imported', () => { dropAutoLayers(); T.invalidateProj(); S.dirty = true; V.ensureOrigin(); V.rebaseOrigin(); V.needsRebuild = true; renderLeft(); renderRight(); updateTitle(); V.fit(); });
-on('project', () => { ensureStartLayer(); T.invalidateProj(); A.reloadImages(); invalidateStyles(); V.resetOrigin(); V.needsRebuild = true; renderLeft(); renderRight(); updateTitle(); V.setView('plan'); V.fit(); refreshSection(); $('#zVal').value = S.settings.defaultZ; syncLabelBtns(); syncSnapBtns(); });
+on('project', () => { lyQ = ''; lyLastAct = S.activeLayerId; ensureStartLayer(); T.invalidateProj(); A.reloadImages(); invalidateStyles(); V.resetOrigin(); V.needsRebuild = true; renderLeft(); renderRight(); updateTitle(); V.setView('plan'); V.fit(); refreshSection(); $('#zVal').value = S.settings.defaultZ; syncLabelBtns(); syncSnapBtns(); });
 on('selection', () => { renderRight(); V.render(); syncLabelBtns(); });
 // ---------- sinkron ke jendela Foto Udara ----------
 let ovOpen = false, ovTimer = null, ovSendState = false;
@@ -1755,6 +1900,8 @@ const CMDS = [
   [['STY', 'STYLE', 'STYLES'], 'styles', 'Kelola style string (project & per layer)'], [['STL', 'STYLEL', 'LSTYLE'], 'styles-layer', 'Style layer aktif saja (tidak mempengaruhi style project)'],
   [['PANEL', 'PNL'], 'panels', 'Atur tata letak panel (tampil / sembunyi)'],
   [['LA', 'LAYER'], 'layer-new', 'Layer baru'],
+  [['LF', 'CARILAYER', 'FINDLAYER'], 'layer-find', 'Cari layer'],
+  [['LG', 'GRUPLAYER', 'LAYERGROUP'], 'layer-group', 'Kelompokkan layer terpilih'],
   [['RECENT', 'TERAKHIR'], 'recent', 'Buka proyek terakhir'],
   [['TAMPILAN', 'KECERAHAN', 'LATAR', 'BGCOLOR', 'WARNA'], 'appearance', 'Kecerahan & warna panel, latar peta, warna aksen (per tema gelap / terang)'],
   [['LAYOUT', 'TATALETAK', 'LY'], 'layout', 'Tata letak peta seperti QGIS: muka peta, label dinamis, legenda, skala, panah utara, tabel, bentuk, templat, ekspor PDF/PNG/SVG'],
@@ -1798,6 +1945,7 @@ const PROMPT = {
 };
 let lastCmd = null;
 on('log', (t) => cmdLog(t));
+on('survey-file', (p) => SVI.openSurveyFile(p));
 function cmdLog(t, kind = '') {
   const h = $('#cmdHist'); const d = document.createElement('div'); d.className = 'cl ' + kind; d.textContent = t; h.appendChild(d);
   while (h.children.length > 3) h.firstChild.remove();
@@ -2000,7 +2148,7 @@ function onKey(e) {
   if ((tag === 'INPUT' || tag === 'SELECT' || tag === 'TEXTAREA') && !inCmd) return;
   // panel kiri aktif: Ctrl+A = pilih semua, Esc = batal pilih
   const code = e.code || '';
-  if (panelFocus && (e.ctrlKey || e.metaKey) && code === 'KeyA' && !e.shiftKey && !e.altKey && tag !== 'INPUT') { e.preventDefault(); msIds(panelFocus).forEach(i => MS[panelFocus].add(i)); renderLeft(); return; }
+  if (panelFocus && (e.ctrlKey || e.metaKey) && code === 'KeyA' && !e.shiftKey && !e.altKey && tag !== 'INPUT') { e.preventDefault(); msAll(panelFocus).forEach(i => MS[panelFocus].add(i)); renderLeft(); return; }
   if (panelFocus && k === 'escape' && MS[panelFocus].size) { MS[panelFocus].clear(); renderLeft(); return; }
   // kombinasi tombol → perintah (Ctrl / Alt / F-key)
   const base = /^Key[A-Z]$/.test(code) ? code.slice(3) : /^Digit\d$/.test(code) ? code.slice(5) : /^F\d{1,2}$/.test(code) ? code : null;
@@ -2064,7 +2212,7 @@ function setupDrop() {
       else if (ext === 'kml') await A.importKML([obj]);
       else if (ext === 'geojson' || ext === 'json') await A.importGeoJSON([obj]);
       else if (ext === 'xml' || ext === 'landxml') await A.importLandXML([obj]);
-      else if (ext === 'ssi' || ext === 'mgs') await A.importSSI([obj]);
+      else if (ext === 'ssi' || ext === 'mgs' || ext === 'mgsv') await A.importSSI([obj]);   // proyek Survey diteruskan ke jendela Survey
       else if (ext === 'txt') await A.fieldImport([obj]);
       else if (ext === 'dtm') await A.importSurpacDTM([obj]);
       else if (['csv', 'xyz', 'pts'].includes(ext)) await A.importCSV([obj]);
@@ -2191,6 +2339,8 @@ function init() {
   $('#addLayer').innerHTML = ICON.plus; $('#addLayer').onclick = () => A.newLayer();
   $('#btnFind').innerHTML = `${ICON.search}<span>${tr('Cari perintah…')}</span><kbd>Ctrl+K</kbd>`; $('#btnFind').onclick = () => runUI('palette');
   $('#addDTM').innerHTML = ICON.plus; $('#addDTM').onclick = () => A.createDTM();
+  $('#addSolid').innerHTML = ICON.plus; $('#addSolid').onclick = () => runUI('solid-2dtm');
+  initLyTools();
   $('#addImg').innerHTML = ICON.image; $('#addImg').onclick = () => runUI('ortho');
   $('#addSat').innerHTML = ICON.globe; $('#addSat').onclick = () => runUI('sat');
   $('#projName').ondblclick = () => A.renameProject();

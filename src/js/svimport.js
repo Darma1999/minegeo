@@ -7,12 +7,18 @@ import { NUM, PLAIN, t as tr } from './i18n.js';
 import { levelTemplate, traverseTemplate } from './svio.js';
 import { calTemplate } from './svcal.js';
 import { writeXlsx } from './xlsx.js';
+import { assignGroup, groupNames, suggestGroup } from './layergrp.js';
 
 const api = typeof window !== 'undefined' ? window.mg : null;
 export async function openSurvey(cmd) {
   if (!api?.survey) { toast('Jendela Survey hanya di aplikasi desktop', 'warn'); return; }
   try { localStorage.setItem('mg-survey-tab', JSON.stringify({ tab: { survey: 'data', 'survey-poligon': 'poligon', 'survey-ls': 'ls', 'survey-level': 'level', 'survey-sim': 'sim', 'survey-kal': 'kal', 'survey-report': 'report' }[cmd], t: Date.now() })); } catch { }
   await api.survey.open();
+}
+export async function openSurveyFile(path) {
+  if (!api?.survey || !path) { toast('Ini proyek Survey — buka lewat menu Survey', 'warn'); return; }
+  try { localStorage.setItem('mg-survey-open', JSON.stringify({ path, t: Date.now() })); } catch { }
+  await api.survey.open(); toast('Ini proyek Survey — dibuka di jendela Survey', 'info');
 }
 export async function saveTemplate(kind) {
   if (!api?.saveFile) { toast('Format Excel hanya di aplikasi desktop', 'warn'); return; }
@@ -26,6 +32,7 @@ export function addSurveyLayers(d) {   // dipisah supaya bisa diuji tanpa Electr
     let nm = L.name, i = 2; while (used.has(nm)) nm = `${L.name} (${i++})`; used.add(nm); const ly = addLayer(nm, []); if (L.color) ly.color = L.color; if (L.fields) ly.fields = L.fields.map(f => ({ ...f }));
     for (const it of L.items) { ly.items.push({ id: S.project.nextId++, type: it.type, sn: it.sn || 1, closed: !!it.closed, pts: it.pts.map(p => [+p[0], +p[1], +p[2] || 0, p[3] || '']), ...(it.style ? { style: it.style } : {}), ...(it.attr ? { attr: it.attr } : {}) }); n += it.type === 'points' ? it.pts.length : 0; } made.push(ly);
   }
+  if (made.length > 1) { const g = suggestGroup(d.layers.map(L => L.name), groupNames(S.project.layers)); if (g) S.project.layers = assignGroup(S.project.layers, made.map(x => x.id ?? x), g); }   // satu kiriman = satu grup layer
   S.activeLayerId = act; S.sel = sel; emit('changed'); return { made, n };
 }
 function run(d, late) {

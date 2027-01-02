@@ -23,13 +23,19 @@
       <div id="leftTabs" class="sidetabs left" aria-label="Panel tersembunyi kiri"></div>
       <aside id="left">
         <section class="panel" data-panel="layers">
-          <div class="phead"><button class="pcol" title="Ciutkan / bentangkan"></button><span class="ptitle">Layer</span><span class="pmsel"></span><span class="phbtns"><button id="addLayer" class="ib" title="Layer baru"></button><button class="ib ppin" title="Sematkan / sembunyikan otomatis ke samping"></button><button class="ib phide" title="Tutup panel (tampilkan lagi: Ctrl+B / menu Tampilan → Panel)"></button></span></div>
+          <div class="phead"><button class="pcol" title="Ciutkan / bentangkan"></button><span class="ptitle">Layer</span><span class="pmsel"></span><span class="phbtns"><button id="lyFind" class="ib" title="Cari &amp; kelompokkan layer"></button><button id="addLayer" class="ib" title="Layer baru"></button><button class="ib ppin" title="Sematkan / sembunyikan otomatis ke samping"></button><button class="ib phide" title="Tutup panel (tampilkan lagi: Ctrl+B / menu Tampilan → Panel)"></button></span></div>
+          <div id="lyTools" class="lytools hidden"><input id="lyQ" type="search" placeholder="Cari layer…" title="Cari nama layer, grup, atau file • Enter = jadikan aktif, Esc = bersihkan" spellcheck="false"><span id="lyN"></span><button id="lyGrp" class="ib" title="Kelompokkan layer terpilih…"></button><button id="lyRows" class="ib"></button></div>
           <div id="layerList" class="plist" tabindex="-1"></div>
         </section>
         <section class="panel" data-panel="dtm">
           <div class="hsplit" title="Seret untuk mengubah tinggi panel"></div>
           <div class="phead"><button class="pcol" title="Ciutkan / bentangkan"></button><span class="ptitle">Permukaan (DTM)</span><span class="pmsel"></span><span class="phbtns"><button id="addDTM" class="ib" title="Buat DTM"></button><button class="ib ppin" title="Sematkan / sembunyikan otomatis ke samping"></button><button class="ib phide" title="Tutup panel (tampilkan lagi: Ctrl+B / menu Tampilan → Panel)"></button></span></div>
           <div id="dtmList" class="plist" tabindex="-1"></div>
+        </section>
+        <section class="panel" data-panel="solid">
+          <div class="hsplit" title="Seret untuk mengubah tinggi panel"></div>
+          <div class="phead"><button class="pcol" title="Ciutkan / bentangkan"></button><span class="ptitle">Solid</span><span class="pmsel"></span><span class="phbtns"><button id="addSolid" class="ib" title="Buat solid dari 2 permukaan…"></button><button class="ib ppin" title="Sematkan / sembunyikan otomatis ke samping"></button><button class="ib phide" title="Tutup panel (tampilkan lagi: Ctrl+B / menu Tampilan → Panel)"></button></span></div>
+          <div id="solidList" class="plist" tabindex="-1"></div>
         </section>
         <section class="panel" data-panel="img">
           <div class="hsplit" title="Seret untuk mengubah tinggi panel"></div>

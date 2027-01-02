@@ -22,7 +22,7 @@ const PAL = {
     '--border': ['#8892a1', '#b7c0cc', '#dbe2ec'],
     '--hover': ['#a6c3c1', '#cfe3e1', '#eaf6f5'],
     '--canvas-bg': ['#a9b2be', '#d3d9e1', '#ffffff'],
-    '--muted': ['#3f4b5c', '#536176', '#64748b']
+    '--muted': ['#3f4b5c', '#4a586b', '#556479']
   }
 };
 const hex = (h) => { h = String(h).replace('#', ''); if (h.length === 3) h = h.split('').map(c => c + c).join(''); const n = parseInt(h, 16); return [(n >> 16) & 255, (n >> 8) & 255, n & 255]; };

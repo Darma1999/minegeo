@@ -150,6 +150,14 @@ npm run dist                # bundle + electron-builder NSIS installer (Windows 
 - Single-row mode: items that do not fit get `.tb-ovf`; the » popup temporarily moves the real elements (placeholder comments) and puts them back on close.
 - Panels: `LY.side` / `LY.order` (app.js `applyLayout` distributes `section.panel` into `#left` / `#right`, only touching the DOM when the order changes). Properti is now `section.panel[data-panel=props]` (body `.plist.pprops` → `#props`); alone on a side it hides its header (`.solo-props`, old look). Panel drag = mousedown on `.phead` (initPanelDrag). Workspaces: `mg-workspaces` = `{ cur, list: { name: { ui, vis, layout } } }`, built-ins Bawaan / Ringkas (laptop).
 
+### Panel data kiri (`layergrp.js`, `tests/panel-tests.mjs` sec 91–93)
+- Group = string `ly.grp`; UI state (folded, hidden-before) in `S.project.lygrp`. **Members of a group are always contiguous in `S.project.layers`**: change the order only through `shiftLayers` / `dropLayers` / `assignGroup` / `gather`, never by splicing.
+- Names: `addLayer` / `addDTM` / `setName` go through `freeName` ("X" → "X (2)"). `loadProject` renames duplicate DTM / solid names and returns `{ twins }`; layer names of old projects are left alone because they may match a file.
+- Solids are still `S.project.dtms` entries with `d.solid`; only the panel is separate (`MS.solid`, `msArr`, `#solidList`). The panel is hidden until a solid exists (`pGone`); `withSolid` adds it below the DTM panel in saved layouts and workspaces.
+- Compact rows and the search box turn on by themselves above 8 layers (`many()`), unless the user chose (`LY.rows`, `LY.find`). Scrolling to the active row happens at the end of `renderLeft`, after the lists below have their final height.
+- Survey projects are `.mgsv` (was `.mgs`, shared with style files). `importSSI` looks inside the file: `app: 'MineGeo Survey'` → `survey-file` event → Survey window.
+- Light theme colours: `theme.js` sets `--muted` and the panel colours inline, so a change in `styles.css` alone has no effect. E2E: `xvfb-run -a node tests/e2e/panel-data.mjs [--lang en] [--size 1366x728]` (includes a contrast check ≥ 4.5 in both themes).
+
 ### Conventions worth knowing
 - Snap/Z semantics matter to users (mining): new point-producing features should respect snap results and offer explicit Z rules where ambiguous (e.g. "ikut kemiringan / tetap / dari batas", MV's "ikut snap / tetap / DTM").
 - Stacked/coincident vertices are common (crest/toe at the same XY); use the existing candidate pickers instead of taking the first hit.
