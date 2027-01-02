@@ -1,3 +1,12 @@
+## MineGeo 6.23.0
+
+Survey sekarang bisa mengolah banyak poligon sekaligus dan menggabungkan project dari beberapa sesi pengukuran.
+
+- **Gabung project.** Tombol *Gabung…* menyatukan beberapa project sekaligus. Titik irisan (titik yang diukur di lebih dari satu sesi) ditemukan sendiri, lengkap dengan selisihnya antarsesi. Tiap titik bisa *Dihitung ulang* bersama semua ukuran, *Tetap*, atau *Tetap dengan toleransi*, dan pilihannya masih bisa diganti sesudah digabung. Berkas aslinya tidak diubah.
+- **Diperiksa sebelum digabung:** patok yang bergeser, nama sama di tempat berbeda, bacaan yang sama di dua project, sistem koordinat yang berbeda, dan sesi yang hanya tersambung lewat satu titik. Laporan menampilkan pergeseran tiap titik dari hasil lamanya.
+- **Jaringan poligon.** Beberapa poligon yang menempel, cabang, dan jalur antar-BM dikoreksi bersama dengan least square, dan titik detail ikut dikoreksi. Penutup sudut, jarak, dan tinggi ditampilkan per poligon, jadi terlihat poligon mana yang salah.
+- **Contoh siap coba:** *Jaringan poligon* (juga sebagai Excel berumus) dan *Contoh gabung 3 sesi*.
+
 ## MineGeo 6.22.2
 
 Selisih sudut biasa (B) dan luar biasa (LB) sekarang bisa diperiksa sejak data mentah, dan semua angka selalu memakai titik.

@@ -1,6 +1,6 @@
 # Laporan uji akurasi MineGeo
 
-Tanggal: 2027-01-02 • 1755/1755 uji lulus
+Tanggal: 2027-01-02 • 1857/1857 uji lulus
 
 Setiap uji membandingkan hasil MineGeo dengan nilai teoretis yang diketahui pasti (rumus geometri, bidang analitik, nilai referensi UTM). Koordinat uji memakai angka UTM besar (E 538.000, N 9.935.000) untuk memastikan tidak ada kehilangan presisi.
 
@@ -48,7 +48,7 @@ Setiap uji membandingkan hasil MineGeo dengan nilai teoretis yang diketahui past
 | Penyederhanaan 5 cm: vertex berkurang, bentuk menyimpang < 5 cm | benar 208 → 64 | benar 208 → 64 | 0.0e+0 | 0 | ✅ lulus |
 | Batas polygon: kontur tertutup terpotong jadi 1 busur di dalam batas | benar 1 | benar 1 | 0.0e+0 | 0 | ✅ lulus |
 | Panjang busur setengah lingkaran r 20 m | 62.8318530718 m | 62.8224029779 m | 9.5e-3 | 0.5 | ✅ lulus |
-| Kontur 500 rb segitiga, 99 level < 4 dtk (0.30 dtk) | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| Kontur 500 rb segitiga, 99 level < 4 dtk (0.32 dtk) | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
 
 ## 4. Volume (metode eksak segitiga TIN)
 
@@ -1276,7 +1276,7 @@ a.jpg 123.210000000 -0.907500000 312.5000 nan nan nan 0.027 0.060
 | Laso tertutup (titik akhir = awal) disederhanakan menjadi persegi 4 sudut, luas tetap | benar [[0,0],[0.2,0],[0.2,0.2],[0,0.2]] | benar [[0,0],[0.2,0],[0.2,0.2],[0,0.2]] | 0.0e+0 | 0 | ✅ lulus |
 | Operasi sunting dibersihkan dua kali tidak berubah; tanda tangan sama, kosong = "" | benar f6ef09ba:1491 | benar f6ef09ba:1491 | 0.0e+0 | 0 | ✅ lulus |
 | Operasi rusak (matriks bukan 16 angka / poligon < 3 titik) dibuang | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
-| LAS 1.2 format 3: minegeo_pc.py menghapus titik yang sama persis dengan rumus JS (789 dari 6000 dihapus) | benar {"ok":true,"errors":[],"total":6000,"deleted":789,"kept":5211,"classes":{"1":2123,"2":3088},"sec":0} | benar {"ok":true,"errors":[],"total":6000,"deleted":789,"kept":5211,"classes":{"1":2123,"2":3088},"sec":0} | 0.0e+0 | 0 | ✅ lulus |
+| LAS 1.2 format 3: minegeo_pc.py menghapus titik yang sama persis dengan rumus JS (789 dari 6000 dihapus) | benar {"ok":true,"errors":[],"total":6000,"deleted":789,"kept":5211,"classes":{"1":2123,"2":3088},"sec":0.01} | benar {"ok":true,"errors":[],"total":6000,"deleted":789,"kept":5211,"classes":{"1":2123,"2":3088},"sec":0.01} | 0.0e+0 | 0 | ✅ lulus |
 | … LAS 1.2: jumlah & batas header diperbarui, VLR dan isi rekaman (kelas, warna) utuh, cadangan asli tersimpan | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
 | … LAS 1.2: terapkan ulang dari cadangan asli; tanpa operasi = awan titik asli kembali (berkas identik) | benar [{"ok":true,"errors":[],"total":6000,"deleted":0,"kept":6000,"classes":{"1":2442,"2":3558},"sec":0},{"ok":true,"errors":[],"total":6000,"deleted":0,"kept":6000,"restored":true,"sec":0}] | benar [{"ok":true,"errors":[],"total":6000,"deleted":0,"kept":6000,"classes":{"1":2442,"2":3558},"sec":0},{"ok":true,"errors":[],"total":6000,"deleted":0,"kept":6000,"restored":true,"sec":0}] | 0.0e+0 | 0 | ✅ lulus |
 | LAS 1.4 format 7: minegeo_pc.py menghapus titik yang sama persis dengan rumus JS (789 dari 6000 dihapus) | benar {"ok":true,"errors":[],"total":6000,"deleted":789,"kept":5211,"classes":{"1":2123,"2":3088},"sec":0} | benar {"ok":true,"errors":[],"total":6000,"deleted":789,"kept":5211,"classes":{"1":2123,"2":3088},"sec":0} | 0.0e+0 | 0 | ✅ lulus |
@@ -1662,6 +1662,7 @@ a.jpg 123.210000000 -0.907500000 312.5000 nan nan nan 0.027 0.060
 | Jenis pengukuran dikenali dari data: 2bm | benar 2bm | benar 2bm | 0.0e+0 | 0 | ✅ lulus |
 | Jenis pengukuran dikenali dari data: 4bm | benar 4bm | benar 4bm | 0.0e+0 | 0 | ✅ lulus |
 | Jenis pengukuran dikenali dari data: pp | benar pp | benar pp | 0.0e+0 | 0 | ✅ lulus |
+| Jenis pengukuran dikenali dari data: jar | benar jar | benar jar | 0.0e+0 | 0 | ✅ lulus |
 | Jenis pengukuran dikenali dari data: ls | benar ls | benar ls | 0.0e+0 | 0 | ✅ lulus |
 | Excel contoh terbaca kembali (id) | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
 | Excel contoh terbaca kembali (en) | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
@@ -2258,3 +2259,114 @@ a.jpg 123.210000000 -0.907500000 312.5000 nan nan nan 0.027 0.060
 | Tinggi prisma B dan LB ditulis berbeda: disebutkan | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
 | Laporan memuat pemeriksaan B dan LB beserta pasangannya | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
 | … dalam bahasa Inggris tanpa sisa teks Indonesia | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+
+## 100. Survey: jaringan banyak poligon, cabang, dan titik detail yang ikut dikoreksi
+
+| Uji | Nilai seharusnya | Hasil MineGeo | Deviasi | Toleransi | Status |
+|---|---|---|---|---|---|
+| Tiga poligon terkecil ditemukan sendiri | benar A1,A2,A3,A4,BM2 ; A2,A3,B1,B2,B3 ; A3,A4,C1,C2 | benar A1,A2,A3,A4,BM2 ; A2,A3,B1,B2,B3 ; A3,A4,C1,C2 | 0.0e+0 | 0 | ✅ lulus |
+| Cabang ditemukan beserta titik yang bergantung padanya | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| Jenis pengukuran dikenali: jaringan poligon | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| Tanpa galat: semua titik poligon dan cabang = koordinat sebenarnya | 0 m | 0 m | 0.0e+0 | 0.0001 | ✅ lulus |
+| … penutup tiap poligon nol | 0 ″ | 5.49599848957e-10 ″ | 5.5e-10 | 0.01 | ✅ lulus |
+| … koreksi titik detail nol | 0 m | 1.03411874673e-8 m | 1.0e-8 | 0.0001 | ✅ lulus |
+| … semua titik detail terhitung | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| Poligon 1: salah penutup sudut = hitungan mandiri | 3.93993427001 ″ | 3.93993426981 ″ | 2.0e-10 | 0.05 | ✅ lulus |
+| Poligon 2: salah penutup sudut = hitungan mandiri | -20.3812246917 ″ | -20.3812246918 ″ | 1.2e-10 | 0.05 | ✅ lulus |
+| Poligon 3: salah penutup sudut = hitungan mandiri | 3.45178157668 ″ | 3.45178157688 ″ | 2.0e-10 | 0.05 | ✅ lulus |
+| Semua poligon memenuhi toleransi | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| Koreksi E titik detail = koordinat akhir − hitungan maju mandiri | -1.38165435055 mm | -1.38165435055 mm | 0.0e+0 | 0.1 | ✅ lulus |
+| … koreksi N | -2.88321450353 mm | -2.88321450353 mm | 0.0e+0 | 0.1 | ✅ lulus |
+| … titik detail di poligon yang jauh benar-benar bergeser | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| Titik cabang tidak pernah disebut Bagus | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| … dan laporan memberi tahu cabangnya tidak menutup | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| Laporan memuat penutup tiap poligon, cabang, dan koreksi titik detail | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| Ukuran wajar (12 jaringan acak) tidak pernah dituduh salah | benar 12/12 | benar 12/12 | 0.0e+0 | 0 | ✅ lulus |
+| … titik poligon tetap dalam 30 mm dari yang sebenarnya | benar 11.8 mm | benar 11.8 mm | 0.0e+0 | 0 | ✅ lulus |
+| Sudut salah 4′ di B2: hanya poligon itu yang dinyatakan gagal | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| … dan sudut di B2 yang ditunjuk | benar {"n":"2","s":"B2","d":"0°04'08\""} | benar {"n":"2","s":"B2","d":"0°04'08\""} | 0.0e+0 | 0 | ✅ lulus |
+| … penolakan yang disarankan menunjuk B2 dan membuat semuanya cocok | benar {"s":"B2","a":"B1","b":"B3","i":1} | benar {"s":"B2","a":"B1","b":"B3","i":1} | 0.0e+0 | 0 | ✅ lulus |
+| Arah bersama salah 5′ di A3: dua poligon gagal, satu temuan menunjuk A3 | benar Poligon {n} sama-sama tidak menutup, dan sama-sama menunjuk sudut di {s}{"s":"A3","n":"1, 2"} | benar Poligon {n} sama-sama tidak menutup, dan sama-sama menunjuk sudut di {s}{"s":"A3","n":"1, 2"} | 0.0e+0 | 0 | ✅ lulus |
+| Sudut salah 3′ di cabang memang tidak terlihat: penutup lolos, tetapi peringatannya ada | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| Cabang yang diukur pergi–pulang dianggap punya pemeriksa | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| Dua berdiri alat di titik cabang: sudut antar-poligon tetap terhitung | benar -5.495998489568957e-10 ; 2.0463630789890885e-10 ; 0 | benar -5.495998489568957e-10 ; 2.0463630789890885e-10 ; 0 | 0.0e+0 | 0 | ✅ lulus |
+| … kedua lingkaran arah disatukan | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| Titik detail yang dibaca B dan LB tidak dijadikan titik kontrol | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| Pilihan Otomatis langsung memakai jaringan | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| Bowditch pada jaringan: diberi tahu ada poligon dan cabang yang tidak ikut | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| BM di ujung jauh: jalur antar-BM ikut diperiksa | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| Contoh awal bukan jaringan | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| Contoh kring bukan jaringan | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| Contoh kring2 bukan jaringan | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| Contoh kringaz bukan jaringan | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| Contoh 2bm bukan jaringan | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| Contoh 4bm bukan jaringan | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| Contoh pp bukan jaringan | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| Contoh ls bukan jaringan | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| Contoh jaringan: 3 poligon, 1 cabang, 1 jalur antar-BM, titik detail | benar 3/1/1/77 | benar 3/1/1/77 | 0.0e+0 | 0 | ✅ lulus |
+| … memenuhi syarat dan tanpa temuan | benar ok Chi-square di bawah batas: ketelitian alat di Pengaturan terlalu longgar (hasil tetap aman) | {n} titik tanpa ukuran pemeriksa | Cabang {p} tidak menutup: sudut yang salah di sana tidak akan terlihat | benar ok Chi-square di bawah batas: ketelitian alat di Pengaturan terlalu longgar (hasil tetap aman) | {n} titik tanpa ukuran pemeriksa | Cabang {p} tidak menutup: sudut yang salah di sana tidak akan terlihat | 0.0e+0 | 0 | ✅ lulus |
+| … Excel-nya berisi rumus | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| Laporan bahasa Inggris tidak menyisakan teks Indonesia | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| Jaringan 81 alat: 64 petak ditemukan, masing-masing 4 titik | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| … dalam waktu wajar | benar 47 ms | benar 47 ms | 0.0e+0 | 0 | ✅ lulus |
+
+## 101. Survey: gabung beberapa project / sesi, titik irisan tetap atau dihitung ulang
+
+| Uji | Nilai seharusnya | Hasil MineGeo | Deviasi | Toleransi | Status |
+|---|---|---|---|---|---|
+| Titik irisan ditemukan sendiri, awalnya dihitung ulang | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| Dihitung ulang = semua ukuran ada di satu project sejak awal | 0 m | 0 m | 0.0e+0 | 1e-7 | ✅ lulus |
+| … titik detail kedua sesi lengkap | 60  | 60  | 0.0e+0 | 0 | ✅ lulus |
+| … BM asli tetap dikunci, titik pinjaman dilepas | benar Chi-square di bawah batas: ketelitian alat di Pengaturan terlalu longgar (hasil tetap aman) | benar Chi-square di bawah batas: ketelitian alat di Pengaturan terlalu longgar (hasil tetap aman) | 0.0e+0 | 0 | ✅ lulus |
+| … project aslinya tidak berubah | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| Tetap: hasil sesi 1 tidak bergeser | 0 m | 0.00000409320789636 m | 4.1e-6 | 0.00003 | ✅ lulus |
+| … hasil sesi 2 juga sama dengan project aslinya | 0 m | 0.00000594418022617 m | 5.9e-6 | 0.00003 | ✅ lulus |
+| … titik detail sesi 1 tidak bergeser | 0 m | 0.00000427537661453 m | 4.3e-6 | 0.00005 | ✅ lulus |
+| … pergeseran di laporan nol | 0 m | 0.0000109375187123 m | 1.1e-5 | 0.00005 | ✅ lulus |
+| Tetap dengan toleransi: σ masuk ke titik ikat | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| … toleransi kecil mendekati tetap | benar 0.007 / 0.227 / 0.248 mm | benar 0.007 / 0.227 / 0.248 mm | 0.0e+0 | 0 | ✅ lulus |
+| Perlakuan diganti setelah digabung: hasilnya sama | 0 m | 0 m | 0.0e+0 | 1e-9 | ✅ lulus |
+| … dan bisa dikembalikan | 0 m | 0 m | 0.0e+0 | 1e-9 | ✅ lulus |
+| Sesi yang meminjam titik diletakkan sesudah sesi asalnya | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| Contoh 3 sesi: urutan benar, 3 poligon, semua memenuhi syarat | benar Sesi 1 - poligon P1-P4,Sesi 2 - poligon P5-P7,Sesi 3 - poligon BM3-P8 | benar Sesi 1 - poligon P1-P4,Sesi 2 - poligon P5-P7,Sesi 3 - poligon BM3-P8 | 0.0e+0 | 0 | ✅ lulus |
+| … BM asli tetap, pergeseran hanya beberapa mm | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| Nama sama di tempat berbeda dipisah otomatis | benar c|1|A1beda,g|A2sama,g|A3sama | benar c|1|A1beda,g|A2sama,g|A3sama | 0.0e+0 | 0 | ✅ lulus |
+| … keduanya di posisi yang benar | 0 m | 2.84217094304e-14 m | 2.8e-14 | 0.0001 | ✅ lulus |
+| … titik detail bernomor sama tidak tercampur | 0 m | 2.52953213931e-12 m | 2.5e-12 | 0.0001 | ✅ lulus |
+| … peringatan nama ganda tidak muncul | benar 30 | benar 30 | 0.0e+0 | 0 | ✅ lulus |
+| … bisa disatukan paksa oleh pengguna | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| Titik yang sama dengan nama lain diusulkan, tidak disatukan sendiri | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| … setelah dipilih menjadi satu titik | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| … pasangan yang dipilih sendiri juga bisa | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| … koordinatnya benar | 0 m | 4.26325641456e-14 m | 4.3e-14 | 0.0001 | ✅ lulus |
+| Sesi dengan koordinat lokal dikenali dari bentuknya | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| … hasilnya kembali ke sistem sesi 1 | 0 m | 4.26325641456e-14 m | 4.3e-14 | 0.0001 | ✅ lulus |
+| … titik ikat lokalnya tidak ikut dipakai | benar Chi-square di bawah batas: ketelitian alat di Pengaturan terlalu longgar (hasil tetap aman) | benar Chi-square di bawah batas: ketelitian alat di Pengaturan terlalu longgar (hasil tetap aman) | 0.0e+0 | 0 | ✅ lulus |
+| Sesi tanpa titik ikat sama sekali tetap bisa digabung | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| … posisinya benar | 0 m | 4.26325641456e-14 m | 4.3e-14 | 0.0001 | ✅ lulus |
+| Project lanjutan dari salinan: bacaan yang sama tidak dihitung dua kali | 102  | 102  | 0.0e+0 | 0 | ✅ lulus |
+| … jumlah ukuran lebih tidak bertambah | 32  | 32  | 0.0e+0 | 0 | ✅ lulus |
+| … hasilnya sama | 0 m | 0 m | 0.0e+0 | 1e-7 | ✅ lulus |
+| … diberi tahu | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| Patok yang bergeser 36 mm ditandai sebelum digabung | benar A2sama0.2,A3geser36.7 | benar A2sama0.2,A3geser36.7 | 0.0e+0 | 0 | ✅ lulus |
+| … dipisah bila dipilih bukan titik yang sama | benar Chi-square di bawah batas: ketelitian alat di Pengaturan terlalu longgar (hasil tetap aman),Jalur {p} belum bisa diperiksa: ukurannya belum lengkap | benar Chi-square di bawah batas: ketelitian alat di Pengaturan terlalu longgar (hasil tetap aman),Jalur {p} belum bisa diperiksa: ukurannya belum lengkap | 0.0e+0 | 0 | ✅ lulus |
+| Hanya satu titik irisan: diperingatkan bisa berputar | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| Tidak ada irisan dan tidak ada titik ikat: dikatakan tidak tersambung | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| Tiga sesi berantai: tiga poligon, empat titik irisan | benar 3 A2,A3,B2,B3 Chi-square di bawah batas: ketelitian alat di Pengaturan terlalu longgar (hasil tetap aman) | benar 3 A2,A3,B2,B3 Chi-square di bawah batas: ketelitian alat di Pengaturan terlalu longgar (hasil tetap aman) | 0.0e+0 | 0 | ✅ lulus |
+| … semua titik dekat dengan yang sebenarnya | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| Project yang hanya berisi koordinat: titiknya menjadi tetap | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| … sesi berikutnya menyesuaikan | 0 m | 2.84217094304e-14 m | 2.8e-14 | 0.0001 | ✅ lulus |
+| Ukuran yang ditolak tetap ditolak dan bisa dipakai lagi | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| Jalur waterpass bernama sama dipisah, rujukan titik detailnya ikut | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| Ketelitian alat tiap sesi tetap dipakai | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| Nomor data di project gabungan tidak ada yang kembar | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| Resection: prisma dinding menjadi titik irisan, alat bebas tidak dicampur | benar L3,L4,L5,R3,R4,R5 L0,R0,L1,R1,FS1,FS1~2,FS1~3,FS1~4,FS1~5,FS1~6,FS1~7,FS1~8,L2,L3,L4,L5,L6,L7,L8,R2,R3,R4,R5,R6,R7,R8 | benar L3,L4,L5,R3,R4,R5 L0,R0,L1,R1,FS1,FS1~2,FS1~3,FS1~4,FS1~5,FS1~6,FS1~7,FS1~8,L2,L3,L4,L5,L6,L7,L8,R2,R3,R4,R5,R6,R7,R8 | 0.0e+0 | 0 | ✅ lulus |
+| … semua prisma benar | 0 m | 1.06581410364e-14 m | 1.1e-14 | 0.0001 | ✅ lulus |
+| Waterpass saja: tersambung lewat Q1, titik bantu TP1 tidak dicampur | benar [["Q1","sama"]] | benar [["Q1","sama"]] | 0.0e+0 | 0 | ✅ lulus |
+| … tinggi Q2 | 101.4003 m | 101.400333333 m | 3.3e-5 | 0.001 | ✅ lulus |
+| Sesi lama Bowditch: diberi tahu, titik tetapnya memakai koordinat Bowditch itu | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| Project gabungan digabung lagi dengan sesi yang sudah ada: tidak dobel | benar 102 | benar 102 | 0.0e+0 | 0 | ✅ lulus |
+| Laporan memuat sesi, perlakuan, dan pergeseran | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| … bahasa Inggris tidak menyisakan teks Indonesia | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| Enam sesi, 2880 titik detail: lengkap | benar 2880 6 10 | benar 2880 6 10 | 0.0e+0 | 0 | ✅ lulus |
+| … dalam waktu wajar | benar 312 ms | benar 312 ms | 0.0e+0 | 0 | ✅ lulus |
