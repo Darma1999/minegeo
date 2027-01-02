@@ -57,6 +57,7 @@ jobs:
           npm run dist
           if ($LASTEXITCODE) { exit 1 }
           Move-Item release\MineGeo-Setup-1.0.2.exe e2e\feed\
+          Get-ChildItem e2e\old, e2e\feed -Filter *.exe | ForEach-Object { "ukuran $($_.Name): $([math]::Round($_.Length / 1MB, 1)) MB" }
       - name: Periksa sintaks updater helper (Windows PowerShell 5.1)
         shell: powershell
         run: |

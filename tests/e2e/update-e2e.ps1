@@ -157,7 +157,8 @@ Ok ((Get-Content (Join-Path $ud 'e2e-marker.txt') -Raw).Trim() -eq 'data-penggun
 Start-Sleep 2
 Ok (@(Get-Process MineGeo -ErrorAction SilentlyContinue).Count -eq 0) 'tidak ada proses MineGeo tertinggal'
 
-Write-Host '== Uji PEMBARUAN PER MESIN 1.0.1 -> 1.0.2 di folder berspasi (C:\Program Files\MineGeo)'
+# Mulai di sini versi awalnya installer lama ($Old = rilis terakhir), seperti di komputer pengguna
+Write-Host '== Uji PEMBARUAN PER MESIN 1.0.0 -> 1.0.2 di folder berspasi (C:\Program Files\MineGeo)'
 # lepas instalasi per pengguna dulu, supaya hanya ada satu MineGeo
 $un = Join-Path $dir 'Uninstall MineGeo.exe'
 if (Test-Path $un) { Start-Process $un -ArgumentList '/S', '/currentuser' -Wait | Out-Null }
@@ -166,15 +167,15 @@ while ((Get-Date) -lt $deadline -and (Test-Path $exe)) { Start-Sleep 1 }
 Ok (-not (Test-Path $exe)) 'instalasi per pengguna sudah dilepas'
 $trunc = 'C:\Program'
 Ok (-not (Test-Path $trunc)) "folder terpotong $trunc belum ada sebelum uji"
-$p = Install-Setup $New @('/S', '/allusers') 'installer 1.0.1 per mesin'
-Ok ($p.ExitCode -eq 0) "installer 1.0.1 per mesin selesai (kode $($p.ExitCode))"
+$p = Install-Setup $Old @('/S', '/allusers') 'installer 1.0.0 per mesin'
+Ok ($p.ExitCode -eq 0) "installer 1.0.0 per mesin selesai (kode $($p.ExitCode))"
 $pm = @(Get-ChildItem HKLM:\Software\Microsoft\Windows\CurrentVersion\Uninstall -ErrorAction SilentlyContinue | ForEach-Object { Get-ItemProperty $_.PSPath } | Where-Object { $_.DisplayName -like 'MineGeo*' })
 Ok ($pm.Count -eq 1) "satu entri uninstall per mesin (HKLM: $($pm.Count))"
 $dir = if ($pm.Count) { Entry-Dir $pm[0] } else { Join-Path $env:ProgramFiles 'MineGeo' }
 $exe = Join-Path $dir 'MineGeo.exe'
 Write-Host "  folder instalasi per mesin: $dir"
 Ok ($dir -match ' ') "folder instalasi mengandung spasi ($dir)"
-Ok ((Get-Item $exe).VersionInfo.ProductVersion -like '1.0.1*') 'MineGeo.exe per mesin versi 1.0.1'
+Ok ((Get-Item $exe).VersionInfo.ProductVersion -like '1.0.0*') 'MineGeo.exe per mesin versi 1.0.0'
 if (Test-Path $il) { Remove-Item $il -Force }
 $w = Invoke-Update '1.0.2' 'permesin' $New2
 if (Test-Path $il) { Write-Host '  installer.log:'; Get-Content $il | ForEach-Object { "    $_" } }
@@ -198,14 +199,14 @@ $cdir = 'C:\MG Uji\Aplikasi MineGeo'
 $stray = 'C:\Program'
 $defDir = Join-Path $env:LOCALAPPDATA 'Programs\MineGeo'
 foreach ($d in @($cdir, $stray)) { if (Test-Path $d) { Remove-Item $d -Recurse -Force } }
-$p = Install-Setup $New @("/S /currentuser /D=$cdir") 'installer 1.0.1 ke folder pilihan'
-Ok ($p.ExitCode -eq 0) "installer 1.0.1 ke folder pilihan selesai (kode $($p.ExitCode))"
+$p = Install-Setup $Old @("/S /currentuser /D=$cdir") 'installer 1.0.0 ke folder pilihan'
+Ok ($p.ExitCode -eq 0) "installer 1.0.0 ke folder pilihan selesai (kode $($p.ExitCode))"
 $exe = Join-Path $cdir 'MineGeo.exe'
-Ok ((Test-Path $exe) -and (Get-Item $exe).VersionInfo.ProductVersion -like '1.0.1*') "pemasangan awal memakai /D=: MineGeo.exe 1.0.1 ada di $cdir"
+Ok ((Test-Path $exe) -and (Get-Item $exe).VersionInfo.ProductVersion -like '1.0.0*') "pemasangan awal memakai /D=: MineGeo.exe 1.0.0 ada di $cdir"
 Ok (-not (Test-Path (Join-Path $defDir 'MineGeo.exe'))) "tidak terpasang ke folder bawaan $defDir"
 # salinan tanpa entri uninstall, seperti sisa di PC pengguna
 [void](& robocopy $cdir $stray /E /NFL /NDL /NJH /NJS /NP); $LASTEXITCODE = 0
-Ok ((Get-Item (Join-Path $stray 'MineGeo.exe')).VersionInfo.ProductVersion -like '1.0.1*') "salinan MineGeo 1.0.1 di $stray (tanpa entri uninstall)"
+Ok ((Get-Item (Join-Path $stray 'MineGeo.exe')).VersionInfo.ProductVersion -like '1.0.0*') "salinan MineGeo 1.0.0 di $stray (tanpa entri uninstall)"
 
 if (Test-Path $il) { Remove-Item $il -Force }
 $f1 = Invoke-Update '1.0.2' 'folderpilihan' $New2
