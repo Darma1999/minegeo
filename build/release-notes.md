@@ -1,3 +1,12 @@
+## MineGeo 6.22.2
+
+Selisih sudut biasa (B) dan luar biasa (LB) sekarang bisa diperiksa sejak data mentah, dan semua angka selalu memakai titik.
+
+- **Cek B / LB di langkah Data mentah.** Tiap pasang bacaan dinilai terhadap toleransi sebelum dihitung: selisihnya, bagian yang tetap karena alat (kolimasi dan kesalahan indeks), sisanya, dan pengaruhnya dalam mm di titik yang dibidik. Yang di luar toleransi diberi tahu saat impor dan di daftar periksa, lengkap dengan hal yang perlu dicocokkan dengan buku ukur.
+- **Langsung ditindaklanjuti dari sana:** betulkan angkanya di tabel, tandai *Sudah dicek, benar*, atau tolak bacaan B atau LB lewat persetujuan. Toleransinya bisa diubah di tempat. Hasilnya ikut di laporan PDF dan Excel. Cara menghitung koordinat tidak berubah.
+- **Diperbaiki:** koordinat dan angka lain di kotak isian tampil dengan koma (539870,916) di Windows berbahasa Indonesia. Sekarang selalu titik di semua jendela, juga bila yang diketik atau ditempel memakai koma.
+- **Diperbaiki:** berkas CSV / TXT yang memakai koma desimal terbaca tanpa angka di belakang koma. Bila Anda pernah mengimpor berkas seperti itu, periksa kembali koordinatnya dan impor ulang.
+
 ## MineGeo 6.22.1
 
 Hitungan dan laporan Survey sekarang mengikuti metode yang dipilih.

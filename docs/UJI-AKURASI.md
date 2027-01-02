@@ -1,6 +1,6 @@
 # Laporan uji akurasi MineGeo
 
-Tanggal: 2027-01-02 • 1697/1697 uji lulus
+Tanggal: 2027-01-02 • 1755/1755 uji lulus
 
 Setiap uji membandingkan hasil MineGeo dengan nilai teoretis yang diketahui pasti (rumus geometri, bidang analitik, nilai referensi UTM). Koordinat uji memakai angka UTM besar (E 538.000, N 9.935.000) untuk memastikan tidak ada kehilangan presisi.
 
@@ -48,7 +48,7 @@ Setiap uji membandingkan hasil MineGeo dengan nilai teoretis yang diketahui past
 | Penyederhanaan 5 cm: vertex berkurang, bentuk menyimpang < 5 cm | benar 208 → 64 | benar 208 → 64 | 0.0e+0 | 0 | ✅ lulus |
 | Batas polygon: kontur tertutup terpotong jadi 1 busur di dalam batas | benar 1 | benar 1 | 0.0e+0 | 0 | ✅ lulus |
 | Panjang busur setengah lingkaran r 20 m | 62.8318530718 m | 62.8224029779 m | 9.5e-3 | 0.5 | ✅ lulus |
-| Kontur 500 rb segitiga, 99 level < 4 dtk (0.37 dtk) | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| Kontur 500 rb segitiga, 99 level < 4 dtk (0.30 dtk) | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
 
 ## 4. Volume (metode eksak segitiga TIN)
 
@@ -1276,7 +1276,7 @@ a.jpg 123.210000000 -0.907500000 312.5000 nan nan nan 0.027 0.060
 | Laso tertutup (titik akhir = awal) disederhanakan menjadi persegi 4 sudut, luas tetap | benar [[0,0],[0.2,0],[0.2,0.2],[0,0.2]] | benar [[0,0],[0.2,0],[0.2,0.2],[0,0.2]] | 0.0e+0 | 0 | ✅ lulus |
 | Operasi sunting dibersihkan dua kali tidak berubah; tanda tangan sama, kosong = "" | benar f6ef09ba:1491 | benar f6ef09ba:1491 | 0.0e+0 | 0 | ✅ lulus |
 | Operasi rusak (matriks bukan 16 angka / poligon < 3 titik) dibuang | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
-| LAS 1.2 format 3: minegeo_pc.py menghapus titik yang sama persis dengan rumus JS (789 dari 6000 dihapus) | benar {"ok":true,"errors":[],"total":6000,"deleted":789,"kept":5211,"classes":{"1":2123,"2":3088},"sec":0.01} | benar {"ok":true,"errors":[],"total":6000,"deleted":789,"kept":5211,"classes":{"1":2123,"2":3088},"sec":0.01} | 0.0e+0 | 0 | ✅ lulus |
+| LAS 1.2 format 3: minegeo_pc.py menghapus titik yang sama persis dengan rumus JS (789 dari 6000 dihapus) | benar {"ok":true,"errors":[],"total":6000,"deleted":789,"kept":5211,"classes":{"1":2123,"2":3088},"sec":0} | benar {"ok":true,"errors":[],"total":6000,"deleted":789,"kept":5211,"classes":{"1":2123,"2":3088},"sec":0} | 0.0e+0 | 0 | ✅ lulus |
 | … LAS 1.2: jumlah & batas header diperbarui, VLR dan isi rekaman (kelas, warna) utuh, cadangan asli tersimpan | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
 | … LAS 1.2: terapkan ulang dari cadangan asli; tanpa operasi = awan titik asli kembali (berkas identik) | benar [{"ok":true,"errors":[],"total":6000,"deleted":0,"kept":6000,"classes":{"1":2442,"2":3558},"sec":0},{"ok":true,"errors":[],"total":6000,"deleted":0,"kept":6000,"restored":true,"sec":0}] | benar [{"ok":true,"errors":[],"total":6000,"deleted":0,"kept":6000,"classes":{"1":2442,"2":3558},"sec":0},{"ok":true,"errors":[],"total":6000,"deleted":0,"kept":6000,"restored":true,"sec":0}] | 0.0e+0 | 0 | ✅ lulus |
 | LAS 1.4 format 7: minegeo_pc.py menghapus titik yang sama persis dengan rumus JS (789 dari 6000 dihapus) | benar {"ok":true,"errors":[],"total":6000,"deleted":789,"kept":5211,"classes":{"1":2123,"2":3088},"sec":0} | benar {"ok":true,"errors":[],"total":6000,"deleted":789,"kept":5211,"classes":{"1":2123,"2":3088},"sec":0} | 0.0e+0 | 0 | ✅ lulus |
@@ -2097,6 +2097,23 @@ a.jpg 123.210000000 -0.907500000 312.5000 nan nan nan 0.027 0.060
 | en: lereng & langkah perluas string | benar 37.5° · 76.73 % · 1.3H:1V | benar 37.5° · 76.73 % · 1.3H:1V | 0.0e+0 | 0 | ✅ lulus |
 | Tanggal tetap mengikuti bahasa | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
 | Tempel angka berkoma ke kotak isian: 0,5 · 1.234,56 · 1,234.56 | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| Nilai kotak angka: teks yang belum menjadi angka = kosong | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| Langkah ▲▼: kelipatan langkah, min / maks, koordinat tidak kehilangan desimal | benar 10.5|0|539871.916|539870|0.2|99|3 | benar 10.5|0|539871.916|539870|0.2|99|3 | 0.0e+0 | 0 | ✅ lulus |
+| Teks ke angka: koma desimal tidak memotong angka | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| Impor titik berkoma desimal, pemisah titik koma | benar 539870.916,35181.51,25.263,BM1|539880.1,35190.2,26.1,BM2 | benar 539870.916,35181.51,25.263,BM1|539880.1,35190.2,26.1,BM2 | 0.0e+0 | 0 | ✅ lulus |
+| Data Studio, pemisah titik koma: isi tabel bertitik | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| Impor titik berkoma desimal, pemisah titik koma, berjudul kolom | benar 539870.916,35181.51,25.263,BM1|539880.1,35190.2,26.1,BM2 | benar 539870.916,35181.51,25.263,BM1|539880.1,35190.2,26.1,BM2 | 0.0e+0 | 0 | ✅ lulus |
+| Data Studio, pemisah titik koma, berjudul kolom: isi tabel bertitik | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| Impor titik berkoma desimal, pemisah tab | benar 539870.916,35181.51,25.263,BM1|539880.1,35190.2,26.1,BM2 | benar 539870.916,35181.51,25.263,BM1|539880.1,35190.2,26.1,BM2 | 0.0e+0 | 0 | ✅ lulus |
+| Data Studio, pemisah tab: isi tabel bertitik | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| Impor titik berkoma desimal, pemisah tab, berjudul kolom | benar 539870.916,35181.51,25.263,BM1|539880.1,35190.2,26.1,BM2 | benar 539870.916,35181.51,25.263,BM1|539880.1,35190.2,26.1,BM2 | 0.0e+0 | 0 | ✅ lulus |
+| Data Studio, pemisah tab, berjudul kolom: isi tabel bertitik | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| Impor titik berkoma desimal, pemisah spasi | benar 539870.916,35181.51,25.263,BM1|539880.1,35190.2,26.1,BM2 | benar 539870.916,35181.51,25.263,BM1|539880.1,35190.2,26.1,BM2 | 0.0e+0 | 0 | ✅ lulus |
+| Data Studio, pemisah spasi: isi tabel bertitik | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| Impor titik berkoma desimal, pemisah spasi, berjudul kolom | benar 539870.916,35181.51,25.263,BM1|539880.1,35190.2,26.1,BM2 | benar 539870.916,35181.51,25.263,BM1|539880.1,35190.2,26.1,BM2 | 0.0e+0 | 0 | ✅ lulus |
+| Data Studio, pemisah spasi, berjudul kolom: isi tabel bertitik | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| Berkas berpemisah koma tetap dibaca seperti biasa, juga angka dalam tanda kutip | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| Semua jendela memuat numinput.js dan gaya kotak angka memakai [data-num] | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
 | Semua berkas memakai pemformat titik | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
 | Teks tetap Indonesia & Inggris tanpa desimal koma | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
 
@@ -2195,3 +2212,49 @@ a.jpg 123.210000000 -0.907500000 312.5000 nan nan nan 0.027 0.060
 | Diingat setelah MineGeo ditutup; folder yang sudah tidak ada → Documents | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
 | dialogfolder.js ikut dipaketkan | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
 | Installer tidak memeriksa berkas yang tidak ada lagi di Electron ≥ 44 | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+
+## 99. Survey: pemeriksaan sudut biasa (B) dan luar biasa (LB) di data mentah
+
+| Uji | Nilai seharusnya | Hasil MineGeo | Deviasi | Toleransi | Status |
+|---|---|---|---|---|---|
+| Data tanpa galat: semua pasangan memenuhi, tanpa temuan | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| … selisih terbesar | 0 ″ | 0 ″ | 0.0e+0 | 0.0001 | ✅ lulus |
+| Data contoh awal: selisih wajar tidak dianggap salah | benar 8 pasang | benar 8 pasang | 0.0e+0 | 0 | ✅ lulus |
+| Data contoh kring: selisih wajar tidak dianggap salah | benar 11 pasang | benar 11 pasang | 0.0e+0 | 0 | ✅ lulus |
+| Data contoh kring2: selisih wajar tidak dianggap salah | benar 12 pasang | benar 12 pasang | 0.0e+0 | 0 | ✅ lulus |
+| Data contoh 2bm: selisih wajar tidak dianggap salah | benar 12 pasang | benar 12 pasang | 0.0e+0 | 0 | ✅ lulus |
+| Data contoh 4bm: selisih wajar tidak dianggap salah | benar 10 pasang | benar 10 pasang | 0.0e+0 | 0 | ✅ lulus |
+| Data contoh pp: selisih wajar tidak dianggap salah | benar 12 pasang | benar 12 pasang | 0.0e+0 | 0 | ✅ lulus |
+| Data contoh ls: selisih wajar tidak dianggap salah | benar 5 pasang | benar 5 pasang | 0.0e+0 | 0 | ✅ lulus |
+| Kolimasi tetap 50″ dan indeks 34″: tidak dianggap salah bidik | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| … bagian tetap Hz ditemukan | 50 ″ | 50.0000000001 ″ | 9.1e-11 | 0.001 | ✅ lulus |
+| … bagian tetap V ditemukan | 34 ″ | 34 ″ | 3.7e-11 | 0.001 | ✅ lulus |
+| LB Hz meleset 40″: sisa selisih | 40 ″ | 40.0000000002 ″ | 2.4e-10 | 0.001 | ✅ lulus |
+| … hanya pasangan itu yang di luar toleransi 20″ | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| … pengaruhnya ke titik = jarak × ½ selisih | 8.29362680221 mm | 8.29362677627 mm | 2.6e-8 | 0.001 | ✅ lulus |
+| … satu temuan berisi kedua barisnya | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| … putusan hitungan tidak diubah oleh temuan ini | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| … petunjuk menyebut bidikannya | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| … sesudah ditandai dicek: tidak ditagih lagi, statusnya tercatat | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| … tanda itu tidak mengubah koordinat | 0 m | 0 m | 0.0e+0 | 1e-12 | ✅ lulus |
+| … salah tulis 1° tetap ditagih walau sudah ditandai dicek | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| Selisih 19″ dengan toleransi 20″ → Memenuhi | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| Selisih 21″ dengan toleransi 20″ → Di luar toleransi | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| Selisih -21″ dengan toleransi 20″ → Di luar toleransi | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| Selisih 59″ dengan toleransi 20″ → Di luar toleransi | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| Selisih 61″ dengan toleransi 20″ → Jauh di luar toleransi | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| Toleransi dari Pengaturan dipakai | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| B V meleset 36″: sisa selisih | 36 ″ | 36 ″ | 3.3e-11 | 0.001 | ✅ lulus |
+| … pengaruhnya ke tinggi | 7.94988750608 mm | 7.94988748589 mm | 2.0e-8 | 0.001 | ✅ lulus |
+| … Hz pasangan itu tetap memenuhi | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| Melewati 0°: 359°59′50″ dan 180°00′10″ | 20 ″ | 19.9999999997 ″ | 2.9e-10 | 0.001 | ✅ lulus |
+| Semua LB dari satu alat bergeser sama: dijelaskan sebagai alat bergeser | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| … sudutnya memang tidak berubah | 113.465277778 ° | 113.465277778 ° | 5.7e-14 | 1e-9 | ✅ lulus |
+| Hanya 2 pasang: 45″ dinyatakan belum bisa dipastikan, bukan salah | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| Dua seri +30″ dan −30″: rata-ratanya nol, tetapi kedua seri tetap ditunjuk | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| … rata-rata selisih | 0 ″ | 0 ″ | 0.0e+0 | 0.001 | ✅ lulus |
+| Bacaan yang ditolak tidak dibandingkan lagi | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| Hanya dibidik biasa: tanpa pasangan, tidak dihitung sebagai kesalahan | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| Tinggi prisma B dan LB ditulis berbeda: disebutkan | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| Laporan memuat pemeriksaan B dan LB beserta pasangannya | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| … dalam bahasa Inggris tanpa sisa teks Indonesia | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
