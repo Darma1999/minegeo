@@ -160,7 +160,7 @@ Ketik perintah di mana saja (seperti AutoCAD), lalu Enter/Spasi. Daftar lengkap 
 
 Setiap push ke `main` menjalankan GitHub Actions (`.github/workflows/build-windows.yml`) di Windows. Hasilnya berupa installer `.exe` di Artifacts dan di Releases.
 
-Untuk build manual di komputer sendiri (perlu Node.js 20):
+Untuk build manual di komputer sendiri (perlu Node.js 22.12 atau lebih baru):
 
 ```bash
 npm install

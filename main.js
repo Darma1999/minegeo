@@ -9,9 +9,13 @@ const lic = require('./lisensi');
 const updater = require('./updater/updater');
 const photogram = require('./photogram/photogram');
 const survey = require('./survey/surveywin');
+require('./dialogfolder').install(dialog, app);      // dialog mulai dari folder terakhir (Electron ≥ 43 tidak lagi mengingatnya)
 
 // Kotak isian angka Chromium mengikuti bahasa Windows (Indonesia = koma). Dikunci ke en-GB: desimal titik, tanggal tetap hari/bulan/tahun.
 app.commandLine.appendSwitch('lang', 'en-GB');
+// Tanpa kartu grafis yang didukung (remote desktop, mesin virtual, driver lama) Chromium baru menolak WebGL. Cadangan perangkat lunak
+// (SwiftShader) dihidupkan seperti dulu: lebih lambat, tetapi MineGeo tetap terbuka. Aman karena hanya halaman MineGeo sendiri yang dimuat.
+app.commandLine.appendSwitch('enable-unsafe-swiftshader');
 
 let win = null;
 let licWin = null;

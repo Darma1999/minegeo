@@ -79,9 +79,10 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
-          node-version: 20
+          node-version: 22
           cache: npm
       - run: npm ci
+      - run: npx install-electron --no
       - run: npm i --no-save playwright@1.63.0
       - run: npm run bundle
       - name: Uji jendela Survey (impor alat, sunting data, poligon, least square, waterpass, laporan, kirim ke peta)
@@ -111,13 +112,14 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
-          node-version: 20
+          node-version: 22
           cache: npm
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
       - run: pip install pillow numpy scipy
       - run: npm ci
+      - run: npx install-electron --no
       - run: npm i --no-save playwright@1.63.0
       - run: npm run bundle
       - name: Uji isolasi dengan ODM tiruan
@@ -162,9 +164,10 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
-          node-version: 20
+          node-version: 22
           cache: npm
       - run: npm ci
+      - run: npx install-electron --no
       - run: npm i --no-save playwright@1.63.0
       - run: npm run bundle
       - name: Pasang ODM asli (installer resmi, SHA-256 yang sama dengan aplikasi)
@@ -205,9 +208,10 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
-          node-version: 20
+          node-version: 22
           cache: npm
       - run: npm ci
+      - run: npx install-electron --no
       - run: npm i --no-save playwright@1.63.0
       - run: npm run bundle
       - name: Foto drone contoh (24 foto pertama odm_data_toledo)

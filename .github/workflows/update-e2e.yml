@@ -1,6 +1,6 @@
 name: Uji E2E Pembaruan (Windows)
 
-# Uji nyata di Windows: pasang MineGeo 1.0.0, lalu biarkan updater in-app memperbarui ke 1.0.1
+# Uji nyata di Windows: pasang MineGeo 1.0.0 (= kode rilis terakhir yang dipakai pengguna), lalu biarkan updater in-app memperbarui ke 1.0.1
 # (cek manifest → unduh dengan jeda & lanjut → verifikasi SHA-256 → helper → installer NSIS di folder yang sama
 # → jalankan ulang), plus uji rollback (installer tidak menghasilkan versi yang dijanjikan → versi lama dipulihkan).
 # Juga dipanggil build-windows.yml (workflow_call) sebelum setiap rilis: rilis & feed pembaruan hanya terbit bila uji ini lulus.
@@ -18,21 +18,35 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
-          node-version: 20
+          node-version: 22
           cache: npm
       - run: npm ci
       - name: Build installer 1.0.0, 1.0.1 dan 1.0.2
         shell: pwsh
         env:
           CSC_IDENTITY_AUTO_DISCOVERY: false
+          GH_TOKEN: ${{ github.token }}
         run: |
           $ErrorActionPreference = 'Stop'
           New-Item -ItemType Directory -Force e2e\old, e2e\feed | Out-Null
+          # "versi lama" = kode rilis terakhir yang benar-benar dipakai pengguna (Electron, installer dan updater helper-nya sendiri),
+          # diberi nomor 1.0.0. Jadi yang diuji = lompatan nyata dari komputer pengguna ke versi ini.
+          $tag = gh api "repos/$env:GITHUB_REPOSITORY/releases/latest" --jq .tag_name
+          if ($LASTEXITCODE -or -not $tag) { throw 'tag rilis terakhir tidak terbaca' }
+          git fetch --depth 1 origin "refs/tags/${tag}:refs/tags/$tag"
+          if ($LASTEXITCODE) { exit 1 }
+          git worktree add --detach ..\lama $tag
+          if ($LASTEXITCODE) { exit 1 }
+          Push-Location ..\lama
+          "versi lama: $tag = MineGeo $(node -p "require('./package.json').version"), Electron $(node -p "require('./package-lock.json').packages['node_modules/electron'].version")"
+          npm ci
+          if ($LASTEXITCODE) { exit 1 }
           npm version 1.0.0 --no-git-tag-version --allow-same-version
           npm run dist
           if ($LASTEXITCODE) { exit 1 }
-          Move-Item release\MineGeo-Setup-1.0.0.exe e2e\old\
-          Remove-Item release -Recurse -Force
+          Pop-Location
+          Move-Item ..\lama\release\MineGeo-Setup-1.0.0.exe e2e\old\
+          "versi baru: Electron $(node -p "require('./package-lock.json').packages['node_modules/electron'].version")"
           npm version 1.0.1 --no-git-tag-version
           npm run dist
           if ($LASTEXITCODE) { exit 1 }

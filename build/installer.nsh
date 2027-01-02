@@ -136,8 +136,7 @@
     !insertmacro mgCheck "icudtl.dat"
     !insertmacro mgCheck "resources.pak"
     !insertmacro mgCheck "v8_context_snapshot.bin"
-    !insertmacro mgCheck "libEGL.dll"
-    !insertmacro mgCheck "libGLESv2.dll"
+    # libEGL.dll / libGLESv2.dll tidak ada lagi sejak Electron 44 (ANGLE menyatu di dalam MineGeo.exe)
     !insertmacro mgCheck "locales\en-US.pak"
     ${If} $mgMissing == ""
       !insertmacro mgLog "periksa berkas: lengkap (ekstrak ulang $mgTry kali)"

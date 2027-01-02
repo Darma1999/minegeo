@@ -2973,6 +2973,7 @@ await (await import('./ug-tests.mjs')).default({ sec, check, checkTrue });
 await (await import('./angka-tests.mjs')).default({ sec, check, checkTrue });
 await (await import('./panel-tests.mjs')).default({ sec, check, checkTrue });
 await (await import('./georef-tests.mjs')).default({ sec, check, checkTrue });
+await (await import('./dialog-tests.mjs')).default({ sec, check, checkTrue });
 
 const pass = R.filter(r => r.ok).length;
 const fmtN = (v) => typeof v === 'number' ? (Math.abs(v) >= 1e6 ? v.toFixed(3) : +v.toPrecision(12)).toString() : String(v);
