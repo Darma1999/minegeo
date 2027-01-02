@@ -1,6 +1,6 @@
 # Laporan uji akurasi MineGeo
 
-Tanggal: 2027-01-02 • 1627/1627 uji lulus
+Tanggal: 2027-01-02 • 1634/1634 uji lulus
 
 Setiap uji membandingkan hasil MineGeo dengan nilai teoretis yang diketahui pasti (rumus geometri, bidang analitik, nilai referensi UTM). Koordinat uji memakai angka UTM besar (E 538.000, N 9.935.000) untuk memastikan tidak ada kehilangan presisi.
 
@@ -48,7 +48,7 @@ Setiap uji membandingkan hasil MineGeo dengan nilai teoretis yang diketahui past
 | Penyederhanaan 5 cm: vertex berkurang, bentuk menyimpang < 5 cm | benar 208 → 64 | benar 208 → 64 | 0.0e+0 | 0 | ✅ lulus |
 | Batas polygon: kontur tertutup terpotong jadi 1 busur di dalam batas | benar 1 | benar 1 | 0.0e+0 | 0 | ✅ lulus |
 | Panjang busur setengah lingkaran r 20 m | 62.8318530718 m | 62.8224029779 m | 9.5e-3 | 0.5 | ✅ lulus |
-| Kontur 500 rb segitiga, 99 level < 4 dtk (0.32 dtk) | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| Kontur 500 rb segitiga, 99 level < 4 dtk (0.44 dtk) | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
 
 ## 4. Volume (metode eksak segitiga TIN)
 
@@ -1278,13 +1278,13 @@ a.jpg 123.210000000 -0.907500000 312.5000 nan nan nan 0.027 0.060
 | Operasi rusak (matriks bukan 16 angka / poligon < 3 titik) dibuang | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
 | LAS 1.2 format 3: minegeo_pc.py menghapus titik yang sama persis dengan rumus JS (789 dari 6000 dihapus) | benar {"ok":true,"errors":[],"total":6000,"deleted":789,"kept":5211,"classes":{"1":2123,"2":3088},"sec":0.01} | benar {"ok":true,"errors":[],"total":6000,"deleted":789,"kept":5211,"classes":{"1":2123,"2":3088},"sec":0.01} | 0.0e+0 | 0 | ✅ lulus |
 | … LAS 1.2: jumlah & batas header diperbarui, VLR dan isi rekaman (kelas, warna) utuh, cadangan asli tersimpan | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
-| … LAS 1.2: terapkan ulang dari cadangan asli; tanpa operasi = awan titik asli kembali (berkas identik) | benar [{"ok":true,"errors":[],"total":6000,"deleted":0,"kept":6000,"classes":{"1":2442,"2":3558},"sec":0.01},{"ok":true,"errors":[],"total":6000,"deleted":0,"kept":6000,"restored":true,"sec":0.01}] | benar [{"ok":true,"errors":[],"total":6000,"deleted":0,"kept":6000,"classes":{"1":2442,"2":3558},"sec":0.01},{"ok":true,"errors":[],"total":6000,"deleted":0,"kept":6000,"restored":true,"sec":0.01}] | 0.0e+0 | 0 | ✅ lulus |
-| LAS 1.4 format 7: minegeo_pc.py menghapus titik yang sama persis dengan rumus JS (789 dari 6000 dihapus) | benar {"ok":true,"errors":[],"total":6000,"deleted":789,"kept":5211,"classes":{"1":2123,"2":3088},"sec":0.01} | benar {"ok":true,"errors":[],"total":6000,"deleted":789,"kept":5211,"classes":{"1":2123,"2":3088},"sec":0.01} | 0.0e+0 | 0 | ✅ lulus |
+| … LAS 1.2: terapkan ulang dari cadangan asli; tanpa operasi = awan titik asli kembali (berkas identik) | benar [{"ok":true,"errors":[],"total":6000,"deleted":0,"kept":6000,"classes":{"1":2442,"2":3558},"sec":0.01},{"ok":true,"errors":[],"total":6000,"deleted":0,"kept":6000,"restored":true,"sec":0}] | benar [{"ok":true,"errors":[],"total":6000,"deleted":0,"kept":6000,"classes":{"1":2442,"2":3558},"sec":0.01},{"ok":true,"errors":[],"total":6000,"deleted":0,"kept":6000,"restored":true,"sec":0}] | 0.0e+0 | 0 | ✅ lulus |
+| LAS 1.4 format 7: minegeo_pc.py menghapus titik yang sama persis dengan rumus JS (789 dari 6000 dihapus) | benar {"ok":true,"errors":[],"total":6000,"deleted":789,"kept":5211,"classes":{"1":2123,"2":3088},"sec":0} | benar {"ok":true,"errors":[],"total":6000,"deleted":789,"kept":5211,"classes":{"1":2123,"2":3088},"sec":0} | 0.0e+0 | 0 | ✅ lulus |
 | … LAS 1.4: jumlah & batas header diperbarui, VLR + EVLR dan isi rekaman (kelas, warna) utuh, cadangan asli tersimpan | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
-| … LAS 1.4: terapkan ulang dari cadangan asli; tanpa operasi = awan titik asli kembali (berkas identik) | benar [{"ok":true,"errors":[],"total":6000,"deleted":0,"kept":6000,"classes":{"1":2442,"2":3558},"sec":0.01},{"ok":true,"errors":[],"total":6000,"deleted":0,"kept":6000,"restored":true,"sec":0}] | benar [{"ok":true,"errors":[],"total":6000,"deleted":0,"kept":6000,"classes":{"1":2442,"2":3558},"sec":0.01},{"ok":true,"errors":[],"total":6000,"deleted":0,"kept":6000,"restored":true,"sec":0}] | 0.0e+0 | 0 | ✅ lulus |
-| Penipisan grid 10 m, min: 942 titik = pembanding JS | benar {"ok":true,"errors":[],"total":6000,"n":942,"rgb":true,"classes":{"1":370,"2":572},"sec":0.01} | benar {"ok":true,"errors":[],"total":6000,"n":942,"rgb":true,"classes":{"1":370,"2":572},"sec":0.01} | 0.0e+0 | 0 | ✅ lulus |
-| Penipisan grid 10 m, max: 942 titik = pembanding JS | benar {"ok":true,"errors":[],"total":6000,"n":942,"rgb":true,"classes":{"1":367,"2":575},"sec":0.01} | benar {"ok":true,"errors":[],"total":6000,"n":942,"rgb":true,"classes":{"1":367,"2":575},"sec":0.01} | 0.0e+0 | 0 | ✅ lulus |
-| Penipisan grid 7.5 m, mean: 1608 titik = pembanding JS | benar {"ok":true,"errors":[],"total":6000,"n":1608,"rgb":true,"classes":{"1":655,"2":953},"sec":0.01} | benar {"ok":true,"errors":[],"total":6000,"n":1608,"rgb":true,"classes":{"1":655,"2":953},"sec":0.01} | 0.0e+0 | 0 | ✅ lulus |
+| … LAS 1.4: terapkan ulang dari cadangan asli; tanpa operasi = awan titik asli kembali (berkas identik) | benar [{"ok":true,"errors":[],"total":6000,"deleted":0,"kept":6000,"classes":{"1":2442,"2":3558},"sec":0},{"ok":true,"errors":[],"total":6000,"deleted":0,"kept":6000,"restored":true,"sec":0}] | benar [{"ok":true,"errors":[],"total":6000,"deleted":0,"kept":6000,"classes":{"1":2442,"2":3558},"sec":0},{"ok":true,"errors":[],"total":6000,"deleted":0,"kept":6000,"restored":true,"sec":0}] | 0.0e+0 | 0 | ✅ lulus |
+| Penipisan grid 10 m, min: 942 titik = pembanding JS | benar {"ok":true,"errors":[],"total":6000,"n":942,"rgb":true,"classes":{"1":370,"2":572},"sec":0} | benar {"ok":true,"errors":[],"total":6000,"n":942,"rgb":true,"classes":{"1":370,"2":572},"sec":0} | 0.0e+0 | 0 | ✅ lulus |
+| Penipisan grid 10 m, max: 942 titik = pembanding JS | benar {"ok":true,"errors":[],"total":6000,"n":942,"rgb":true,"classes":{"1":367,"2":575},"sec":0} | benar {"ok":true,"errors":[],"total":6000,"n":942,"rgb":true,"classes":{"1":367,"2":575},"sec":0} | 0.0e+0 | 0 | ✅ lulus |
+| Penipisan grid 7.5 m, mean: 1608 titik = pembanding JS | benar {"ok":true,"errors":[],"total":6000,"n":1608,"rgb":true,"classes":{"1":655,"2":953},"sec":0} | benar {"ok":true,"errors":[],"total":6000,"n":1608,"rgb":true,"classes":{"1":655,"2":953},"sec":0} | 0.0e+0 | 0 | ✅ lulus |
 | Penipisan grid 10 m, center, tanah saja: 911 titik = pembanding JS | benar {"ok":true,"errors":[],"total":6000,"n":911,"rgb":true,"classes":{"2":911},"sec":0} | benar {"ok":true,"errors":[],"total":6000,"n":911,"rgb":true,"classes":{"2":911},"sec":0} | 0.0e+0 | 0 | ✅ lulus |
 | Ekspor STR Surpac: string titik (nomor string = kelas LAS, Y X Z), terbaca lagi oleh pembaca STR MineGeo | benar 942 / 942 | benar 942 / 942 | 0.0e+0 | 0 | ✅ lulus |
 | Batas jumlah titik untuk jendela utama: ditolak bila lebih (tanpa berkas) | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
@@ -2110,3 +2110,15 @@ a.jpg 123.210000000 -0.907500000 312.5000 nan nan nan 0.027 0.060
 | Zona / belahan bumi yang salah dikenali | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
 | Label berbeda, grid sama / berbeda | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
 | DTM dari raster: X Y tiap titik = pusat piksel yang dibaca | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+
+## 96. Folder terakhir dialog dan berkas inti Electron
+
+| Uji | Nilai seharusnya | Hasil MineGeo | Deviasi | Toleransi | Status |
+|---|---|---|---|---|---|
+| Tanpa defaultPath → folder terakhir; hanya nama → folder terakhir + nama | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| defaultPath berisi folder dipakai apa adanya (juga gaya Windows) | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| Folder hasil: dari berkas, banyak berkas, folder, batal | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| Pertama kali: Documents; sesudahnya folder yang dipakai; jendela induk tetap diteruskan | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| Diingat setelah MineGeo ditutup; folder yang sudah tidak ada → Documents | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| dialogfolder.js ikut dipaketkan | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| Installer tidak memeriksa berkas yang tidak ada lagi di Electron ≥ 44 | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |

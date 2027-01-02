@@ -1,3 +1,12 @@
+## MineGeo 6.22.0
+
+Mesin aplikasi (Electron) diperbarui dari versi 33 ke 45, sehingga MineGeo kembali mendapat perbaikan keamanan. Semua menu, alat, dan berkas proyek tetap sama.
+
+- **Ukuran unduhan lebih besar:** sekitar 121 MB, sebelumnya 88 MB. Pembaruan tetap dari dalam MineGeo seperti biasa.
+- **Jendela Buka dan Simpan mengingat folder terakhir**, juga setelah MineGeo ditutup.
+- **PC tanpa kartu grafis yang didukung** (misalnya lewat remote desktop): MineGeo tetap terbuka, hanya lebih lambat.
+- **Diperbaiki:** di jendela foto udara, tulisan "memuat detail…" pada ortofoto kadang hilang sebelum gambarnya benar-benar tajam.
+
 ## MineGeo 6.21.0
 
 Citra yang disimpan langsung tampil di tempat yang benar di QGIS, ArcGIS, Global Mapper, dan Civil 3D.
