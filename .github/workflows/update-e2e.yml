@@ -33,6 +33,7 @@ jobs:
           # diberi nomor 1.0.0. Jadi yang diuji = lompatan nyata dari komputer pengguna ke versi ini.
           $tag = gh api "repos/$env:GITHUB_REPOSITORY/releases/latest" --jq .tag_name
           if ($LASTEXITCODE -or -not $tag) { throw 'tag rilis terakhir tidak terbaca' }
+          Remove-Item Env:GH_TOKEN      # electron-builder menyiapkan publikasi GitHub sendiri bila melihat token ini, lalu gagal
           git fetch --depth 1 origin "refs/tags/${tag}:refs/tags/$tag"
           if ($LASTEXITCODE) { exit 1 }
           git worktree add --detach ..\lama $tag
