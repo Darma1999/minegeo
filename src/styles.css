@@ -1640,3 +1640,39 @@ td.st-al { color: #60a5fa; } td.st-na { color: #fb7185; }
 [data-theme="light"] :is(.rwarn, .ws-pch b, .ws-pcs.warn, .np-area b, .ws-gcp input.ws-aprx, .ws-gcp td.ws-aprx, .sg-row > div.wa), [data-theme="light"] .ws-pct button.on { color: var(--warn); }
 [data-theme="light"] [style*="color:#f59e0b"] { color: var(--warn) !important; }
 [data-theme="light"] [style*="color:#22c55e"] { color: #15803d !important; }
+
+/* ---------- anak menu ---------- */
+.dd-pop { display: none; position: fixed; z-index: 51; min-width: 230px; max-width: calc(100vw - 8px); max-height: calc(100vh - 12px); overflow-y: auto; padding: 6px; background: var(--panel); border: 1px solid var(--border); border-radius: 10px; box-shadow: var(--shadow); }
+.menu.open .dd-pop.open { display: block; }
+.dd-sub.on { background: var(--hover); color: var(--accent); }
+.dd-ar { font-style: normal; font-size: 16px; line-height: 1; color: var(--muted); } .dd-sub.on .dd-ar, .dd-sub:hover .dd-ar { color: var(--accent); }
+@media (max-height: 800px) { .menu .dd-item { padding-top: 5px; padding-bottom: 5px; } .menu .dd-head { padding-top: 6px; padding-bottom: 2px; } .menu .sep { margin: 3px 4px; } }
+.menu .dd-item kbd { white-space: nowrap; }
+/* ---------- pemilih ruang kerja & kelompok tombol pekerjaan ---------- */
+.wsbtn { display: inline-flex; align-items: center; gap: 7px; height: 28px; padding: 0 9px; border-radius: 8px; border: 1px solid var(--border); background: var(--panel-2); color: var(--text); cursor: pointer; font-size: 12px; white-space: nowrap; flex-shrink: 0; }
+.wsbtn svg { width: 15px; height: 15px; color: var(--muted); } .wsbtn span { max-width: 130px; overflow: hidden; text-overflow: ellipsis; }
+.wsbtn:hover, .wsbtn:hover svg { border-color: var(--accent); color: var(--accent); }
+@media (max-width: 1420px) { .wsbtn span { max-width: 92px; } }
+@media (max-width: 1280px) { .wsbtn span { display: none; } }
+.ctxmenu .dd-item.on span { color: var(--accent); font-weight: 600; } .ctxmenu .dd-item.on span::before { content: '✓ '; }
+.tbhost .tgroup[data-job] button[data-uid]:has(> .tbt) { width: auto !important; display: inline-flex; align-items: center; gap: 5px; padding: 0 8px 0 5px; }
+.tbhost .tgroup[data-job] .tbt { display: inline; font-size: 12px; white-space: nowrap; }
+.vdock .tgroup[data-job] button[data-uid]:has(> .tbt), .tbfloat.vert .tgroup[data-job] button[data-uid]:has(> .tbt) { width: 100% !important; justify-content: flex-start; }
+/* ---------- Desain jalan per langkah ---------- */
+.roadpanel .rview { font-size: 11px; padding: 2px 8px; }
+.roadpanel .sphead .grow { flex: 1; }
+.rsteps { flex: none; display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 2px; padding: 8px 8px 6px; border-bottom: 1px solid var(--border); }
+.rstep { position: relative; display: flex; flex-direction: column; align-items: center; gap: 2px; padding: 4px 0; border: 1px solid transparent; border-radius: 8px; background: none; color: var(--muted); cursor: pointer; font-size: 10.5px; letter-spacing: -.1px; min-width: 0; }
+.rstep b { display: grid; place-items: center; width: 20px; height: 20px; border-radius: 50%; border: 1px solid var(--border); background: var(--panel-2); font-size: 11px; }
+.rstep span { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.rstep:hover { background: var(--hover); color: var(--text); }
+.rstep.on { color: var(--accent); background: color-mix(in srgb, var(--accent) 12%, transparent); border-color: color-mix(in srgb, var(--accent) 45%, var(--border)); font-weight: 600; } .rstep.on b { border-color: var(--accent); }
+.rstep.warn::after { content: ''; position: absolute; top: 4px; left: calc(50% + 7px); width: 8px; height: 8px; border-radius: 50%; background: #f59e0b; border: 1px solid var(--panel); }
+.rstept { font-weight: 600; font-size: 13px; }
+.rstepbox { display: flex; flex-direction: column; gap: 8px; } .rstepbox h4 { margin: 4px 0 0; font-size: 12px; color: var(--muted); }
+.rstepbox > * { margin: 0 !important; }
+.roadpanel .rstepis { margin: 0; padding: 6px 8px 6px 8px; list-style: none; }
+.roadpanel .rdtm { flex-direction: row; align-items: center; gap: 8px; } .roadpanel .rdtm select { flex: 1; min-width: 0; }
+.rfoot { flex: none; display: flex; flex-direction: column; gap: 7px; padding: 8px 10px; border-top: 1px solid var(--border); background: var(--panel); }
+.rshort { display: flex; align-items: center; justify-content: space-between; gap: 8px; font-size: 11.5px; min-height: 22px; } .rshort > span:first-child { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; } .rshort > .rerr { white-space: normal !important; } .rshort .rwarnb { white-space: nowrap; }
+.rnav { display: flex; justify-content: space-between; gap: 8px; padding-right: 10px; }

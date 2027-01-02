@@ -32,7 +32,7 @@ const dockOf = (g) => { const f = g.closest('.tbfloat'); if (f) return 'float'; 
 const groups = () => $$('.tbhost .tgroup[data-name]').filter(g => !g.closest('.tbovfpop'));
 const groupEl = (n) => groups().find(g => g.dataset.name === n);
 const itemsMap = () => { const m = new Map(); for (const e of $$('.tbhost [data-uid]')) if (!e.closest('.tbovfpop')) m.set(e.dataset.uid, e); return m; };
-const gName = (g) => g.dataset.custom ? g.dataset.name : t(g.dataset.name.replace(/^Semua: /, '')) + (g.dataset.all ? ' ' + t('(semua perintah)') : '');
+const gName = (g) => g.dataset.custom && !g.dataset.job ? g.dataset.name : t(g.dataset.name.replace(/^Semua: /, '')) + (g.dataset.all ? ' ' + t('(semua perintah)') : '');
 function tbVis() { try { return JSON.parse(localStorage.getItem(TB_VIS_KEY) || '{}') || {}; } catch { return {}; } }
 function setVis(name, on) { const v = tbVis(); v[name] = !!on; try { localStorage.setItem(TB_VIS_KEY, JSON.stringify(v)); } catch { } }
 const shownGroup = (g, v = tbVis()) => g.dataset.name in v ? !!v[g.dataset.name] : !g.dataset.all;
@@ -43,8 +43,9 @@ export function clear() {
   for (const d of DOCKS) { const h = hostEl(d); if (h) h.innerHTML = ''; }
   $$('.tbfloat').forEach(f => f.remove());
 }
-function makeGroup(name) {
+function makeGroup(name, job) {
   const g = document.createElement('div'); g.className = 'tgroup ucustom'; g.dataset.name = name; g.dataset.custom = '1';
+  if (job) g.dataset.job = job;   // kelompok ruang kerja siap pakai: ikon + tulisan pendek, namanya ikut bahasa
   return g;
 }
 function makeItem(uid) {
@@ -99,7 +100,7 @@ export function apply() {
     for (const G of C.groups) {
       if (seen.has(G.n)) continue; seen.add(G.n);
       let g = gmap.get(G.n);
-      if (!g && G.c) { g = makeGroup(G.n); gmap.set(G.n, g); }
+      if (!g && G.c) { g = makeGroup(G.n, G.j); gmap.set(G.n, g); }
       if (!g) continue;
       (G.d === 'float' ? floatHost(G.n) : hostEl(G.d || 'top')).appendChild(g);
       for (const u of G.items || []) {
@@ -127,6 +128,7 @@ function decorate() {
   }
   for (const e of $$('.tbhost [data-uid]')) {
     e.classList.toggle('tb-off', hid.has(e.dataset.uid)); e.draggable = editing; e.classList.toggle('tb-sel', editing && e.dataset.uid === selUid);
+    const sh = e.dataset.uid.startsWith('c:') && e.closest('.tgroup[data-job]') && SHORT[e.dataset.cmd]; if (sh) e.dataset.short = t(sh);
     if (e.tagName === 'BUTTON' && e.dataset.short && e.querySelector('svg') && !$(':scope > .tbt', e)) { const s = document.createElement('span'); s.className = 'tbt'; s.textContent = e.dataset.short; e.appendChild(s); }
   }
   const b = document.body.classList;
@@ -203,7 +205,7 @@ function serialize() {
   closeOvf();
   const out = [];
   const hosts = [...DOCKS.map(d => [d, hostEl(d)]), ...$$('.tbfloat').map(f => ['float', $('.tbf-body', f)])];
-  for (const [d, h] of hosts) if (h) for (const g of $$(':scope > .tgroup[data-name]', h)) out.push({ n: g.dataset.name, d, c: g.dataset.custom ? 1 : 0, items: $$(':scope > [data-uid]', g).map(e => e.dataset.uid) });
+  for (const [d, h] of hosts) if (h) for (const g of $$(':scope > .tgroup[data-name]', h)) out.push({ n: g.dataset.name, d, c: g.dataset.custom ? 1 : 0, ...(g.dataset.job ? { j: g.dataset.job } : {}), items: $$(':scope > [data-uid]', g).map(e => e.dataset.uid) });
   C.groups = out; save();
 }
 function changed() { serialize(); cleanupFloats(); decorate(); H.applyTbVis && H.applyTbVis(); renderWin(); }
@@ -406,7 +408,7 @@ function renderWin() {
     const v = tbVis();
     body.innerHTML = lockNote + `<div class="uic-row"><button class="chip" data-act="newgrp">＋ ${esc(t('Kelompok baru'))}</button><button class="chip" data-act="allon">${esc(t('Tampilkan semua'))}</button><button class="chip" data-act="resettb">${esc(t('Kembalikan toolbar bawaan'))}</button></div>
       <div class="uic-glist">${gl.map(g => { const n = g.dataset.name, d = dockOf(g); return `<div class="uic-g" data-g="${esc(n)}"><input type="checkbox" class="uic-gv" ${shownGroup(g, v) ? 'checked' : ''} title="${esc(t('Tampilkan kelompok'))}">
-        ${g.dataset.custom ? `<input class="uic-gn" value="${esc(n)}" title="${esc(t('Ganti nama kelompok'))}" data-noi18n>` : `<span class="uic-gl">${esc(gName(g))}</span>`}
+        ${g.dataset.custom && !g.dataset.job ? `<input class="uic-gn" value="${esc(n)}" title="${esc(t('Ganti nama kelompok'))}" data-noi18n>` : `<span class="uic-gl">${esc(gName(g))}</span>`}
         <small class="muted">${$$(':scope > [data-uid]:not(.tb-off)', g).length}</small>
         <select class="uic-gd" title="${esc(t('Posisi kelompok'))}">${[...DOCKS, 'float'].map(k => `<option value="${k}"${k === d ? ' selected' : ''}>${esc(t(DOCK_NAME[k]))}</option>`).join('')}</select>
         <button class="ib" data-gs="-1" title="${esc(t('Naik / ke kiri'))}">▲</button><button class="ib" data-gs="1" title="${esc(t('Turun / ke kanan'))}">▼</button>${g.dataset.custom ? `<button class="ib" data-gdel title="${esc(t('Hapus kelompok buatan sendiri'))}">🗑</button>` : '<span class="ib"></span>'}</div>`; }).join('')}</div>`;
@@ -448,15 +450,17 @@ function renderWin() {
     $('[data-pcmd]', body).onchange = (e) => { const LL = H.getLayout(); LL.hide.cmd = !e.target.checked; H.applyLayout(); };
   } else if (tab === 'ws') {
     hint.textContent = t('Ruang kerja = susunan toolbar + panel yang bisa dipanggil kembali');
-    const W = wsLoad(); const names = [...BUILTIN.map(b => b.n), ...Object.keys(W.list)];
-    body.innerHTML = `<div class="uic-wlist">${names.map(n => { const bi = BUILTIN.some(b => b.n === n); return `<div class="uic-w${W.cur === n ? ' on' : ''}" data-w="${esc(n)}"><span class="uic-wn"${bi ? '' : ' data-noi18n'}>${esc(bi ? t(n) : n)}</span>${bi ? `<small class="muted">${esc(t('bawaan'))}</small>` : ''}${W.cur === n ? `<small class="uic-cur">${esc(t('aktif'))}</small>` : ''}
-        <button class="chip" data-wuse>${esc(t('Pakai'))}</button>${bi ? '' : `<button class="chip" data-wsave title="${esc(t('Timpa dengan tata letak sekarang'))}">${esc(t('Simpan'))}</button><button class="ib" data-wdel title="${esc(t('Hapus ruang kerja'))}">🗑</button>`}</div>`; }).join('')}</div>
+    const W = wsLoad(); const names = [...JOBS.map(j => JP + j.id), ...BUILTIN.map(b => b.n), ...Object.keys(W.list)];
+    body.innerHTML = `<div class="uic-wlist">${names.map(n => { const jb = jobOf(n), bi = !!jb || BUILTIN.some(b => b.n === n); return `<div class="uic-w${W.cur === n ? ' on' : ''}" data-w="${esc(n)}"><span class="uic-wn"${bi ? '' : ' data-noi18n'}>${esc(wsName(n))}</span>${bi ? `<small class="muted">${esc(t(jb ? 'siap pakai' : 'bawaan'))}</small>` : ''}${W.cur === n ? `<small class="uic-cur">${esc(t('aktif'))}</small>` : ''}
+        <button class="chip" data-wuse>${esc(t('Pakai'))}</button>${jb && W.pre[jb.id] ? `<button class="chip" data-wdef title="${esc(t('Buang perubahan Anda di ruang kerja ini'))}">${esc(t('Ke bawaan'))}</button>` : ''}${bi ? '' : `<button class="chip" data-wsave title="${esc(t('Timpa dengan tata letak sekarang'))}">${esc(t('Simpan'))}</button><button class="ib" data-wdel title="${esc(t('Hapus ruang kerja'))}">🗑</button>`}</div>`; }).join('')}</div>
+      <p class="muted">${esc(t('Perubahan tombol & panel diingat per ruang kerja. Susunan yang belum bernama disimpan otomatis sebagai "Susunan saya" sebelum berpindah.'))}</p>
       <div class="uic-h">${esc(t('Simpan tata letak sekarang sebagai ruang kerja baru'))}</div>
       <div class="uic-row"><input class="uic-wnew" placeholder="${esc(t('mis. Survey, Desain, Layout cetak'))}"><button class="chip" data-act="wsnew">${esc(t('Simpan'))}</button></div>
       <div class="uic-row"><button class="chip" data-act="wsexp">${esc(t('Ekspor ke file…'))}</button><button class="chip" data-act="wsimp">${esc(t('Impor dari file…'))}</button></div>`;
     for (const row of $$('.uic-w', body)) {
       const n = row.dataset.w;
       $('[data-wuse]', row).onclick = () => useWorkspace(n);
+      const df = $('[data-wdef]', row); if (df) df.onclick = () => resetJob(n.slice(JP.length));
       const s = $('[data-wsave]', row); if (s) s.onclick = () => saveWorkspace(n);
       const d = $('[data-wdel]', row); if (d) d.onclick = () => deleteWorkspace(n);
     }
@@ -545,31 +549,86 @@ const BUILTIN = [
   { n: 'Bawaan', snap: () => ({ ui: UI0(), vis: {}, layout: H.layout0() }) },
   { n: 'Ringkas (laptop)', snap: () => ({ ui: { ...UI0(), size: 's', oneRow: true }, vis: {}, layout: { ...H.layout0(), lw: 240, rw: 270 } }) }
 ];
-function wsLoad() { try { const o = JSON.parse(localStorage.getItem(WS_KEY) || 'null'); return o && o.list ? o : { cur: null, list: {} }; } catch { return { cur: null, list: {} }; } }
+// ruang kerja siap pakai per pekerjaan: kelompok tombol bertulisan (cmds) + kelompok toolbar bawaan yang tetap tampil (show).
+// Kelompok lain hanya disembunyikan; semua perintah tetap ada di menu, palet (Ctrl+K), dan baris perintah.
+const JP = 'job:', ALWAYS = ['File', 'Pilih & navigasi', 'Tampilan cepat', 'Snap', 'Undo / redo'];
+export const JOBS = [
+  { id: 'survey', n: 'Survey', cmds: ['survey', 'survey-poligon', 'survey-ls', 'survey-level', 'survey-kal', 'survey-report', '|', 'imp-csv', 'typecoord'], show: ['Gambar', 'Edit titik', 'Tampil / sembunyi', 'Analisis', 'Label'], col: ['img'] },
+  { id: 'dtm', n: 'DTM & Volume', cmds: ['dtm-new', 'dtm-clip', 'dtm-x', 'contour', 'tool-tridel', 'bnd', '|', 'vol', 'vol-sp', 'solid-2dtm'], show: ['Gambar', 'Edit titik', 'Pecah & gabung string', 'Tampil / sembunyi', 'Analisis', 'Elevasi Z'], col: ['img'] },
+  { id: 'desain', n: 'Desain', cmds: ['design', 'design-road', 'route', 'road-grade', 'tvol', 'offset', '|', 'bnd', 'clip-sel', 'vol', 'tool-measure'], show: ['Gambar', 'Edit titik', 'Pecah & gabung string', 'Trim & extend', 'Modifikasi', 'Elevasi Z'], col: ['img'] },
+  { id: 'ug', n: 'Underground', cmds: ['ug-drive', 'ug-ts', 'ug-sec', 'ug-pc', 'ug-join', '|', 'ug-ob', 'ug-adv', 'solid-an'], show: ['Gambar', 'Edit titik', 'Tampil / sembunyi', 'Solid', 'Analisis', 'Elevasi Z'], col: ['img'] },
+  { id: 'foto', n: 'Foto & GIS', cmds: ['odm', 'photo', 'ortho', 'sat', 'imgedit', '|', 'overlay', 'attr', 'crs'], show: ['Gambar', 'Edit titik', 'Boundary & klip', 'Tampil / sembunyi', 'Analisis'], col: [], w: { img: 1.6 } },
+  { id: 'cetak', n: 'Cetak', cmds: ['layout', 'plot', 'png', '|', 'styles', 'lbl-str', 'vlabel', 'legend', 'grid', 'appearance'], show: ['Gambar', 'Tampil / sembunyi', 'Analisis', 'Label'], col: [] }
+];
+const SHORT = { survey: 'Data mentah', 'survey-poligon': 'Hitung poligon', 'survey-ls': 'Least square', 'survey-level': 'Waterpass', 'survey-kal': 'Kalibrasi titik', 'survey-report': 'Laporan', 'imp-csv': 'Impor titik', typecoord: 'Ketik koordinat',
+  'dtm-new': 'Buat DTM', 'dtm-clip': 'Potong DTM', 'dtm-x': 'Daylight', 'tool-tridel': 'Hapus segitiga', contour: 'Kontur', bnd: 'Boundary', vol: 'Cut / fill', 'vol-sp': 'Stockpile', 'tool-measure': 'Ukur', 'solid-2dtm': 'Solid 2 DTM',
+  design: 'Lereng', 'design-road': 'Jalan', route: 'Cari rute', 'road-grade': 'Laporan grade', tvol: 'Target volume', offset: 'Offset', 'clip-sel': 'Klip',
+  'ug-drive': 'Terowongan', 'ug-ts': 'Dari TS', 'ug-sec': 'Dari penampang', 'ug-pc': 'Dari scanner', 'ug-join': 'Gabung bukaan', 'ug-ob': 'Overbreak', 'ug-adv': 'Kemajuan', 'solid-an': 'Volume solid',
+  odm: 'Olah foto (ODM)', photo: 'Overlay foto', ortho: 'Orthophoto', sat: 'Citra satelit', imgedit: 'Edit citra', overlay: 'Overlay vektor', attr: 'Tabel atribut', crs: 'Zona UTM',
+  layout: 'Tata letak peta', plot: 'Plot PDF', png: 'Gambar PNG', styles: 'Style', 'lbl-str': 'Label string', vlabel: 'Label vertex', legend: 'Legenda', grid: 'Grid', appearance: 'Warna' };
+const jobOf = (n) => (String(n || '').startsWith(JP) ? JOBS.find(j => JP + j.id === n) : null);
+const wsName = (n) => { const j = jobOf(n); return j ? t(j.n) : BUILTIN.some(b => b.n === n) ? t(n) : n; };
+function jobSnap(j) {
+  const L0 = H.layout0(), L = H.getLayout(), groupName = 'Alat ' + j.n, vis = { [groupName]: true };
+  for (const g of groups()) if (!g.dataset.all && !g.dataset.custom) vis[g.dataset.name] = ALWAYS.includes(g.dataset.name) || j.show.includes(g.dataset.name);
+  // tombol yang sudah ada di kelompok pekerjaan tidak diulang di kelompok lain (bisa dikembalikan lewat "Tombol yang dibuang")
+  const all = itemsMap(), hidden = j.cmds.filter(c => all.has(c));
+  return {
+    ui: { ...UI0(), size: C.size, text: C.text, oneRow: C.oneRow, lock: C.lock, hidden, groups: [...['File', 'Pilih & navigasi', 'Undo / redo'].map(n => ({ n, d: 'top', c: 0, items: [] })), { n: groupName, d: 'top', c: 1, j: j.id, items: j.cmds.map((c, i) => (c === '|' ? 'sep#' + j.id + i : 'c:' + c + '#' + (900 + i))) }] }, vis,
+    layout: { ...L0, lw: L.lw, rw: L.rw, pin: { ...L.pin }, ...(L.rows ? { rows: L.rows } : {}), ...(L.find != null ? { find: L.find } : {}), col: Object.fromEntries(j.col.map(k => [k, true])), w: { ...L0.w, ...(j.w || {}) } }
+  };
+}
+function wsLoad() { try { const o = JSON.parse(localStorage.getItem(WS_KEY) || 'null'); return o && o.list ? { pre: {}, ...o } : { cur: null, list: {}, pre: {} }; } catch { return { cur: null, list: {}, pre: {} }; } }
 function wsSave(W) { try { localStorage.setItem(WS_KEY, JSON.stringify(W)); } catch { } }
 export function snapshot() { serialize(); return clone({ ui: C, vis: tbVis(), layout: H.getLayout() }); }
+// sidik jari susunan: dipakai untuk tahu apakah pengguna mengubah sesuatu sejak ruang kerja dipakai
+const keyed = (o) => JSON.stringify(Object.entries(o || {}).filter(([, v]) => v).sort(([a], [b]) => (a < b ? -1 : 1)));
+function sign() {
+  const s = snapshot(), L = s.layout, hid = [...(s.ui.hidden || [])].sort();
+  return JSON.stringify([s.ui.groups, hid, s.ui.size, !!s.ui.text, !!s.ui.oneRow, s.ui.float, keyed(Object.fromEntries(groups().map(g => [g.dataset.name, shownGroup(g, s.vis)]))), L.lw, L.rw, keyed(L.hide), keyed(L.col), L.w, L.pin, L.side, L.order]);
+}
 export function saveWorkspace(name) {
   name = String(name || '').trim(); if (!name) return false;
-  if (BUILTIN.some(b => b.n === name)) { toast(t('Nama ruang kerja bawaan tidak bisa ditimpa'), 'warn'); return false; }
-  const W = wsLoad(); W.list[name] = snapshot(); W.cur = name; wsSave(W);
+  if (BUILTIN.some(b => b.n === name) || name.startsWith(JP)) { toast(t('Nama ruang kerja bawaan tidak bisa ditimpa'), 'warn'); return false; }
+  const W = wsLoad(); W.list[name] = snapshot(); W.cur = name; W.sig = sign(); wsSave(W); H.onWs && H.onWs();
   toast(t('Ruang kerja disimpan') + ': ' + name, 'ok'); renderWin(); return true;
 }
-export function useWorkspace(name) {
-  const W = wsLoad(); const b = BUILTIN.find(x => x.n === name);
-  const s = b ? b.snap() : W.list[name]; if (!s) return false;
-  applySnapshot(s);
-  W.cur = name; wsSave(W);
-  toast(t('Ruang kerja') + ': ' + (b ? t(name) : name), 'ok'); renderWin(); return true;
+// sebelum berpindah: perubahan pengguna tidak boleh hilang
+function keepCurrent(W) {
+  const sig = sign();
+  if (W.cur && W.sig === sig) return null;
+  const j = jobOf(W.cur);
+  if (j) { W.pre[j.id] = snapshot(); return null; }
+  if (W.cur && W.list[W.cur] && W.sig) { W.list[W.cur] = snapshot(); return null; }
+  if (!W.cur && sig === W.sig0) return null;
+  let n = t('Susunan saya'), i = 2; const same = (x) => JSON.stringify(W.list[x]) === JSON.stringify(snapshot());
+  while (W.list[n] && !same(n)) n = t('Susunan saya') + ' (' + i++ + ')';
+  W.list[n] = snapshot(); return n;
 }
-function applySnapshot(s) {
-  const wasEdit = editing;
-  C = { ...UI0(), ...clone(s.ui || {}) }; if (C.v !== 1) C.v = 1; save(); selUid = null;
+export function useWorkspace(name) {
+  const W = wsLoad(), b = BUILTIN.find(x => x.n === name), j = jobOf(name);
+  if (!b && !j && !W.list[name]) return false;
+  const kept = name === W.cur && !j ? null : keepCurrent(W);
+  applySnapshot(b ? b.snap() : j ? W.pre[j.id] || jobSnap(j) : W.list[name], !!j);
+  W.cur = name; W.sig = sign(); wsSave(W); H.onWs && H.onWs();
+  toast(t('Ruang kerja') + ': ' + wsName(name) + (kept ? ' • ' + t('susunan sebelumnya disimpan sebagai') + ' "' + kept + '"' : ''), 'ok'); renderWin(); return true;
+}
+export function resetJob(id) { const W = wsLoad(), j = JOBS.find(x => x.id === id); if (!j) return false; delete W.pre[id]; W.cur = JP + id; applySnapshot(jobSnap(j), true); W.sig = sign(); wsSave(W); H.onWs && H.onWs(); renderWin(); return true; }
+function applySnapshot(s, keepPref) {
+  const wasEdit = editing, pref = { size: C.size, text: C.text, oneRow: C.oneRow, lock: C.lock };   // ukuran ikon & kunci = selera pengguna, ikut ke setiap ruang kerja pekerjaan
+  C = { ...UI0(), ...clone(s.ui || {}), ...(keepPref ? pref : {}) }; if (C.v !== 1) C.v = 1; save(); selUid = null;
   try { localStorage.setItem(TB_VIS_KEY, JSON.stringify(s.vis || {})); } catch { }
   if (s.layout) H.setLayout(clone(s.layout));
   if (C.lock) editing = false; else editing = wasEdit;
   H.rebuildToolbar();
 }
-export function deleteWorkspace(name) { const W = wsLoad(); if (!W.list[name]) return false; delete W.list[name]; if (W.cur === name) W.cur = null; wsSave(W); renderWin(); return true; }
+// pemilih di bilah atas
+export const currentName = () => { const c = wsLoad().cur; return c ? wsName(c) : ''; };
+export function pickMenu(x, y) {
+  const W = wsLoad(), it = (n) => ({ label: wsName(n), on: W.cur === n, fn: () => useWorkspace(n) }), mine = Object.keys(W.list);
+  contextMenu(x, y, [{ h: t('Ruang kerja per pekerjaan') }, ...JOBS.map(j => it(JP + j.id)), { h: t('Bawaan') }, ...BUILTIN.map(b => it(b.n)), ...(mine.length ? [{ h: t('Susunan sendiri') }, ...mine.map(it)] : []), '-', { label: t('Simpan / atur ruang kerja…'), fn: () => openWindow('ws') }]);
+}
+export function deleteWorkspace(name) { const W = wsLoad(); if (!W.list[name]) return false; delete W.list[name]; if (W.cur === name) { W.cur = null; delete W.sig; } wsSave(W); H.onWs && H.onWs(); renderWin(); return true; }
 export function exportJSON() { const W = wsLoad(); return JSON.stringify({ minegeoWorkspaces: 1, current: snapshot(), list: W.list }, null, 1); }
 async function exportWorkspaces() {
   const p = await H.saveText('minegeo-ruang-kerja.json', [{ name: 'JSON', extensions: ['json'] }], exportJSON());

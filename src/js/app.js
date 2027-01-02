@@ -202,40 +202,40 @@ function applyTheme(t) {
   renderSection();
 }
 
-// Menu disusun per fungsi. { h: '...' } = judul kelompok di dalam menu.
+// Menu disusun per fungsi. { h: '...' } = judul kelompok di dalam menu; { h, sub: 1 } = kelompok itu digambar sebagai anak menu (sampai judul / '-' berikutnya).
+// Daftarnya tetap datar: palet perintah, toolbar "Semua: …", dan susunan toolbar tersimpan membaca daftar yang sama.
 const MENUS = [
   { label: 'File', items: [
     { h: 'Proyek' },
-    { label: 'Proyek baru', cmd: 'new' }, { label: 'Buka proyek (.mgp)…', cmd: 'open', key: 'Ctrl+O' }, { label: 'Proyek terakhir…', cmd: 'recent', key: 'Ctrl+Shift+O' },
-    { label: 'Simpan proyek', cmd: 'save' }, { label: 'Simpan proyek sebagai…', cmd: 'saveas' }, { label: 'Ganti nama proyek…', cmd: 'rename' },
-    { h: 'Layer' },
-    { label: 'Layer baru', cmd: 'layer-new' }, { label: 'Cari layer…', cmd: 'layer-find' }, { label: 'Kelompokkan layer terpilih…', cmd: 'layer-group' }, { label: 'Duplikat layer aktif', cmd: 'layer-dup', key: 'Ctrl+Shift+D' }, { label: 'Kunci / buka kunci layer aktif', cmd: 'layer-lock' }, { label: 'Tabel atribut layer aktif…', cmd: 'attr' }, { label: 'Simpan layer aktif', cmd: 'lsave', key: 'Ctrl+S' },
-    { label: 'Simpan layer aktif sebagai… (file baru; file asli tetap)', cmd: 'lsaveas', key: 'Ctrl+Shift+S' }, { label: 'Simpan semua layer yang berubah', cmd: 'lsaveall' },
+    { label: 'Proyek baru', cmd: 'new' }, { label: 'Buka proyek (.mgp)…', cmd: 'open', key: 'Ctrl+O' }, { label: 'Proyek terakhir…', cmd: 'recent', key: 'Ctrl+Shift+O' }, { label: 'Simpan proyek', cmd: 'save' }, { label: 'Simpan proyek sebagai…', cmd: 'saveas' }, { label: 'Ganti nama proyek…', cmd: 'rename' }, 
+    { h: 'Simpan layer' },
+    { label: 'Simpan layer aktif', cmd: 'lsave', key: 'Ctrl+S' }, { label: 'Simpan layer aktif sebagai… (file baru; file asli tetap)', cmd: 'lsaveas', key: 'Ctrl+Shift+S' }, { label: 'Simpan semua layer yang berubah', cmd: 'lsaveall' }, 
+    { h: 'Kelola layer', sub: 1 },
+    { label: 'Layer baru', cmd: 'layer-new' }, { label: 'Cari layer…', cmd: 'layer-find' }, { label: 'Kelompokkan layer terpilih…', cmd: 'layer-group' }, { label: 'Duplikat layer aktif', cmd: 'layer-dup', key: 'Ctrl+Shift+D' }, { label: 'Kunci / buka kunci layer aktif', cmd: 'layer-lock' }, { label: 'Tabel atribut layer aktif…', cmd: 'attr' }, 
     { h: 'Cetak & gambar' },
-    { label: 'Simpan gambar tampilan (PNG)', cmd: 'png' }, { label: 'Tata letak peta (layout, seperti QGIS)…', cmd: 'layout', key: 'Ctrl+Shift+P' }, { label: 'Plot cepat ke PDF (skala, grid, legenda)…', cmd: 'plot', key: 'Ctrl+P' }, { h: 'Aplikasi' }, { label: 'Pengaturan…', cmd: 'settings' }, { label: 'Pembaruan Perangkat Lunak…', cmd: 'update' }, '-', { label: 'Keluar', cmd: 'quit' }] },
+    { label: 'Tata letak peta (layout, seperti QGIS)…', cmd: 'layout', key: 'Ctrl+Shift+P' }, { label: 'Plot cepat ke PDF (skala, grid, legenda)…', cmd: 'plot', key: 'Ctrl+P' }, { label: 'Simpan gambar tampilan (PNG)', cmd: 'png' }, 
+    { h: 'Aplikasi' },
+    { label: 'Pengaturan…', cmd: 'settings' }, { label: 'Pembaruan Perangkat Lunak…', cmd: 'update' }, '-', { label: 'Keluar', cmd: 'quit' }] },
   { label: 'Data', items: [
     { h: 'Impor' },
-    { label: 'Impor data… (pilih format / otomatis)', cmd: 'import' },
-    { label: 'String Surpac (.str)…', cmd: 'imp-str' }, { label: 'DTM Surpac (.dtm + .str)…', cmd: 'imp-dtm' }, { label: 'AutoCAD DXF (.dxf)…', cmd: 'imp-dxf' }, { label: 'AutoCAD DWG (.dwg)…', cmd: 'imp-dwg' }, { label: 'Shapefile (.shp)…', cmd: 'imp-shp' },
-    { label: 'Titik CSV / TXT / XYZ (cepat)…', cmd: 'imp-csv' }, { label: 'GPS GPX (→ UTM)…', cmd: 'imp-gpx' }, { label: 'Google Earth KML (→ UTM)…', cmd: 'imp-kml' }, { label: 'GeoJSON…', cmd: 'imp-geojson' }, { label: 'LandXML TIN (.xml)…', cmd: 'imp-landxml' },
+    { label: 'Impor data… (pilih format / otomatis)', cmd: 'import' }, 
+    { h: 'Impor per format', sub: 1 },
+    { label: 'String Surpac (.str)…', cmd: 'imp-str' }, { label: 'DTM Surpac (.dtm + .str)…', cmd: 'imp-dtm' }, { label: 'AutoCAD DXF (.dxf)…', cmd: 'imp-dxf' }, { label: 'AutoCAD DWG (.dwg)…', cmd: 'imp-dwg' }, { label: 'Shapefile (.shp)…', cmd: 'imp-shp' }, { label: 'Titik CSV / TXT / XYZ (cepat)…', cmd: 'imp-csv' }, { label: 'GPS GPX (→ UTM)…', cmd: 'imp-gpx' }, { label: 'Google Earth KML (→ UTM)…', cmd: 'imp-kml' }, { label: 'GeoJSON…', cmd: 'imp-geojson' }, { label: 'LandXML TIN (.xml)…', cmd: 'imp-landxml' }, 
     { h: 'Data lapangan' },
-    { label: 'Data Studio — buka & edit TXT ala Excel…', cmd: 'field' }, { label: 'Data Studio kosong (ketik koordinat)…', cmd: 'ds-new' },
-    { label: 'Surpac Data Studio (script Python)…', cmd: 'pystudio' }, { label: 'Jalankan script Python…', cmd: 'py' },
+    { label: 'Data Studio — buka & edit TXT ala Excel…', cmd: 'field' }, { label: 'Data Studio kosong (ketik koordinat)…', cmd: 'ds-new' }, 
+    { h: 'Script Python', sub: 1 },
+    { label: 'Surpac Data Studio (script Python)…', cmd: 'pystudio' }, { label: 'Jalankan script Python…', cmd: 'py' }, 
     { h: 'Ekspor' },
-    { label: 'Layer → format lain (DWG, DXF, SHP, KML, GPX, GeoJSON, CSV, STR)…', cmd: 'exp-layer' }, { label: 'DTM → format lain (LandXML, DWG, DXF, XYZ, SHP, KML, Surpac)…', cmd: 'exp-dtm' },
-    { label: 'Konversi format file (banyak file sekaligus)…', cmd: 'convert' }, '-',
-    { h: 'Ekspor cepat' }, { label: 'Layer aktif → STR Surpac…', cmd: 'exp-str' }, { label: 'Layer & DTM → DXF…', cmd: 'exp-dxf' }, { label: 'Layer → DWG AutoCAD…', cmd: 'exp-dwg' }, { label: 'Layer → KML Google Earth…', cmd: 'exp-kml' }, { label: 'Semua layer tampil → CSV…', cmd: 'exp-csv' },
-    { label: 'DTM → LandXML…', cmd: 'exp-landxml' }, { label: 'Titik DTM → STR…', cmd: 'exp-dtmstr' }] },
-  { label: 'Edit', items: [
-    { label: 'Undo', cmd: 'undo', key: 'Ctrl+Z' }, { label: 'Redo', cmd: 'redo', key: 'Ctrl+Y' },
+    { label: 'Layer → format lain (DWG, DXF, SHP, KML, GPX, GeoJSON, CSV, STR)…', cmd: 'exp-layer' }, { label: 'DTM → format lain (LandXML, DWG, DXF, XYZ, SHP, KML, Surpac)…', cmd: 'exp-dtm' }, { label: 'Konversi format file (banyak file sekaligus)…', cmd: 'convert' }, 
+    { h: 'Ekspor cepat', sub: 1 },
+    { label: 'Layer aktif → STR Surpac…', cmd: 'exp-str' }, { label: 'Layer & DTM → DXF…', cmd: 'exp-dxf' }, { label: 'Layer → DWG AutoCAD…', cmd: 'exp-dwg' }, { label: 'Layer → KML Google Earth…', cmd: 'exp-kml' }, { label: 'Semua layer tampil → CSV…', cmd: 'exp-csv' }, { label: 'DTM → LandXML…', cmd: 'exp-landxml' }, { label: 'Titik DTM → STR…', cmd: 'exp-dtmstr' }] },
+  { label: 'Edit', items: [{ label: 'Undo', cmd: 'undo', key: 'Ctrl+Z' }, { label: 'Redo', cmd: 'redo', key: 'Ctrl+Y' }, 
     { h: 'Pilih' },
-    { label: 'Mode pilih per objek (segmen)', cmd: 'selm-segment' }, { label: 'Mode pilih per string (semua segmen se-nomor)', cmd: 'selm-string' },
-    { label: 'Pilih semua segmen bernomor sama', cmd: 'selsn' }, { label: 'Pilih menurut rentang nomor string… (mis. 1-5, 8, >100)', cmd: 'selsnr' }, { label: 'Pilih semua di layer aktif', cmd: 'sellayer', key: 'Ctrl+A' },
-    { label: 'Balik seleksi (invert)', cmd: 'selinv', key: 'Ctrl+Shift+I' }, { label: 'Pilih berdasarkan deskripsi…', cmd: 'seldesc' }, { label: 'Pilih objek di dalam polygon terpilih (⊡)', cmd: 'selm-inpoly' }, { label: 'Pilih dengan ekspresi atribut (tabel atribut)…', cmd: 'attr' }, { label: 'Kembalikan seleksi sebelumnya', cmd: 'selprev' },
+    { label: 'Mode pilih per objek (segmen)', cmd: 'selm-segment' }, { label: 'Mode pilih per string (semua segmen se-nomor)', cmd: 'selm-string' }, { label: 'Pilih semua di layer aktif', cmd: 'sellayer', key: 'Ctrl+A' }, { label: 'Balik seleksi (invert)', cmd: 'selinv', key: 'Ctrl+Shift+I' }, 
+    { h: 'Pilih menurut nomor, deskripsi, atribut', sub: 1 },
+    { label: 'Pilih semua segmen bernomor sama', cmd: 'selsn' }, { label: 'Pilih menurut rentang nomor string… (mis. 1-5, 8, >100)', cmd: 'selsnr' }, { label: 'Pilih berdasarkan deskripsi…', cmd: 'seldesc' }, { label: 'Pilih objek di dalam polygon terpilih (⊡)', cmd: 'selm-inpoly' }, { label: 'Pilih dengan ekspresi atribut (tabel atribut)…', cmd: 'attr' }, { label: 'Kembalikan seleksi sebelumnya', cmd: 'selprev' }, 
     { h: 'Salin & hapus' },
-    { label: 'Potong objek terpilih (Cut — pindah ke layer lain)', cmd: 'cut', key: 'Ctrl+X' }, { label: 'Salin objek terpilih', cmd: 'copy', key: 'Ctrl+C' }, { label: 'Tempel ke layer aktif', cmd: 'paste', key: 'Ctrl+V' },
-    { label: 'Tempel ke layer… (pilih layer tujuan / geser / nomor)', cmd: 'paste2', key: 'Ctrl+Shift+V' },
-    { label: 'Salin ke layer…', cmd: 'copyto' }, { label: 'Pindah ke layer…', cmd: 'moveto' }, { label: 'Hapus objek terpilih', cmd: 'del', key: 'Del' }] },
+    { label: 'Potong objek terpilih (Cut — pindah ke layer lain)', cmd: 'cut', key: 'Ctrl+X' }, { label: 'Salin objek terpilih', cmd: 'copy', key: 'Ctrl+C' }, { label: 'Tempel ke layer aktif', cmd: 'paste', key: 'Ctrl+V' }, { label: 'Tempel ke layer… (pilih layer tujuan / geser / nomor)', cmd: 'paste2', key: 'Ctrl+Shift+V' }, { label: 'Salin ke layer…', cmd: 'copyto' }, { label: 'Pindah ke layer…', cmd: 'moveto' }, { label: 'Hapus objek terpilih', cmd: 'del', key: 'Del' }] },
   { label: 'Gambar', items: [
     { h: 'Digitize' },
     { label: 'Titik', cmd: 'tool-point' }, { label: 'Garis / polyline', cmd: 'tool-line' }, { label: 'Polygon', cmd: 'tool-poly' },
@@ -245,56 +245,61 @@ const MENUS = [
     { label: 'Poligon beraturan', cmd: 'tool-ngon' }, { label: 'Elips', cmd: 'tool-ellipse' }] },
   { label: 'Titik & String', items: [
     { h: 'Titik (vertex)' },
-    { label: 'Pindah titik presisi (MV)', cmd: 'tool-vmove' }, { label: 'Sisip titik pada segmen', cmd: 'tool-vins' }, { label: 'Hapus titik (pilih bila bertumpuk)', cmd: 'tool-vdel' },
-    { label: 'Gandakan titik di tempat (XY sama — tepi tegak)', cmd: 'dup-dup' },
-    { h: 'Pecah, gabung & hapus segmen' },
-    { label: 'Break di titik', cmd: 'brk-point' }, { label: 'Break antar 2 vertex (→ titik mandiri)', cmd: 'brk-edge' },
-    { label: 'Break segmen → titik mandiri', cmd: 'brk-segment' }, { label: 'Break string → titik mandiri', cmd: 'brk-string' },
-    { label: 'Gabungkan objek terpilih (ujung terdekat)', cmd: 'join-sel' }, { label: 'Join string sama', cmd: 'join-same' }, { label: 'Join antar string berbeda', cmd: 'join-any' }, { label: 'Hapus segmen (Break → Hapus segmen)', cmd: 'brk-del' }, { label: 'Hapus string berdasarkan nomor…', cmd: 'del-sn' },
-    { h: 'Bersihkan' },
-    { label: 'Hapus objek duplikat / titik bertumpuk (OVERKILL)…', cmd: 'clean-dup' },
-    { h: 'Trim & extend (ala AutoCAD)' },
-    { label: 'Trim — potong garis di garis batas', cmd: 'tool-trim' }, { label: 'Extend — perpanjang garis sampai garis batas', cmd: 'tool-extend' },
-    { label: 'Trim / extend: Z ikut kemiringan garis', cmd: 'trimz-follow' }, { label: 'Trim / extend: Z tetap (tidak ikut kemiringan)', cmd: 'trimz-keep' }, { label: 'Trim / extend: Z dari garis batas', cmd: 'trimz-edge' },
-    { label: 'Batas trim / extend: semua garis tampil', cmd: 'trime-all' }, { label: 'Batas trim / extend: objek terpilih saja', cmd: 'trime-sel' },
+    { label: 'Pindah titik presisi (MV)', cmd: 'tool-vmove' }, { label: 'Sisip titik pada segmen', cmd: 'tool-vins' }, { label: 'Hapus titik (pilih bila bertumpuk)', cmd: 'tool-vdel' }, { label: 'Gandakan titik di tempat (XY sama — tepi tegak)', cmd: 'dup-dup' }, 
+    { h: 'Garis & string' },
+    { label: 'Trim — potong garis di garis batas', cmd: 'tool-trim' }, { label: 'Extend — perpanjang garis sampai garis batas', cmd: 'tool-extend' }, 
+    { h: 'Opsi trim & extend', sub: 1 },
+    { label: 'Trim / extend: Z ikut kemiringan garis', cmd: 'trimz-follow' }, { label: 'Trim / extend: Z tetap (tidak ikut kemiringan)', cmd: 'trimz-keep' }, { label: 'Trim / extend: Z dari garis batas', cmd: 'trimz-edge' }, { label: 'Batas trim / extend: semua garis tampil', cmd: 'trime-all' }, { label: 'Batas trim / extend: objek terpilih saja', cmd: 'trime-sel' }, 
+    { h: 'Pecah & hapus segmen (Break)', sub: 1 },
+    { label: 'Break di titik', cmd: 'brk-point' }, { label: 'Break antar 2 vertex (→ titik mandiri)', cmd: 'brk-edge' }, { label: 'Break segmen → titik mandiri', cmd: 'brk-segment' }, { label: 'Break string → titik mandiri', cmd: 'brk-string' }, { label: 'Hapus segmen (Break → Hapus segmen)', cmd: 'brk-del' }, { label: 'Hapus string berdasarkan nomor…', cmd: 'del-sn' }, 
+    { h: 'Gabung string (Join)', sub: 1 },
+    { label: 'Gabungkan objek terpilih (ujung terdekat)', cmd: 'join-sel' }, { label: 'Join string sama', cmd: 'join-same' }, { label: 'Join antar string berbeda', cmd: 'join-any' }, 
     { h: 'String' },
-    { label: 'Ganti nomor string…', cmd: 'renum' }, { label: 'Tutup / buka string', cmd: 'close' }, { label: 'Balik arah string', cmd: 'reverse' },
-    { label: 'Ubah garis ↔ titik', cmd: 'type' }, { label: 'Konversi terpilih menjadi titik…', cmd: 'topts' }, { label: 'Set / drape elevasi…', cmd: 'setz' }, { label: 'Ubah X / Y / Z / deskripsi dengan ekspresi…', cmd: 'ptexpr' }] },
+    { label: 'Ganti nomor string…', cmd: 'renum' }, { label: 'Tutup / buka string', cmd: 'close' }, { label: 'Balik arah string', cmd: 'reverse' }, { label: 'Set / drape elevasi…', cmd: 'setz' }, 
+    { h: 'Ubah jenis & nilai titik', sub: 1 },
+    { label: 'Ubah garis ↔ titik', cmd: 'type' }, { label: 'Konversi terpilih menjadi titik…', cmd: 'topts' }, { label: 'Ubah X / Y / Z / deskripsi dengan ekspresi…', cmd: 'ptexpr' }, 
+    { h: 'Bersihkan' },
+    { label: 'Hapus objek duplikat / titik bertumpuk (OVERKILL)…', cmd: 'clean-dup' }] },
   { label: 'Modifikasi', items: [
     { h: 'Objek terpilih' },
-    { label: 'Pindah dengan 2 titik (dari → ke)', cmd: 'move2' }, { label: 'Salin dengan 2 titik', cmd: 'copy2' }, { label: 'Geser ΔX ΔY ΔZ…', cmd: 'movexyz' },
-    { label: 'Putar (sudut, titik pusat)…', cmd: 'rotate' }, { label: 'Putar dengan referensi (titik pusat + titik kedua → titik tujuan)…', cmd: 'rotref' }, { label: 'Skala (faktor, titik dasar)…', cmd: 'scale' }, { label: 'Cermin (garis 2 titik)…', cmd: 'mirror' },
-    { label: 'Offset / Expand string (jenjang, berm, ke elevasi, ke DTM)…', cmd: 'offset' }, { label: 'Desain lereng berjenjang (pit / timbunan)…', cmd: 'design' }, { label: 'Desain jalan (kendaraan, tikungan, superelevasi, lereng berjenjang)…', cmd: 'design-road' }, { label: 'Laporan grade jalan (ke tata letak)…', cmd: 'road-grade' }, { label: 'Rute jalan otomatis — klik titik awal & akhir…', cmd: 'route' }, { label: 'Jalan sederhana (lebar & grade tetap)…', cmd: 'design-road-simple' }, { label: 'Pit / disposal dari batas & target volume…', cmd: 'tvol' },
+    { label: 'Pindah dengan 2 titik (dari → ke)', cmd: 'move2' }, { label: 'Salin dengan 2 titik', cmd: 'copy2' }, { label: 'Geser ΔX ΔY ΔZ…', cmd: 'movexyz' }, { label: 'Putar (sudut, titik pusat)…', cmd: 'rotate' }, { label: 'Putar dengan referensi (titik pusat + titik kedua → titik tujuan)…', cmd: 'rotref' }, { label: 'Skala (faktor, titik dasar)…', cmd: 'scale' }, { label: 'Cermin (garis 2 titik)…', cmd: 'mirror' }, { label: 'Offset / Expand string (jenjang, berm, ke elevasi, ke DTM)…', cmd: 'offset' }, 
+    { h: 'Desain lereng & pit' },
+    { label: 'Desain lereng berjenjang (pit / timbunan)…', cmd: 'design' }, { label: 'Pit / disposal dari batas & target volume…', cmd: 'tvol' }, 
+    { h: 'Desain jalan' },
+    { label: 'Desain jalan (kendaraan, tikungan, superelevasi, lereng berjenjang)…', cmd: 'design-road' }, { label: 'Rute jalan otomatis — klik titik awal & akhir…', cmd: 'route' }, { label: 'Laporan grade jalan (ke tata letak)…', cmd: 'road-grade' }, { label: 'Jalan sederhana (lebar & grade tetap)…', cmd: 'design-road-simple' }, 
     { h: 'Boundary & klip' },
     { label: 'Buat boundary otomatis (titik terluar / tepi DTM)…', cmd: 'bnd' }, { label: 'Klip dengan string batas terpilih…', cmd: 'clip-sel' }, { label: 'Klip manual (digitize batas)', cmd: 'tool-clip' }] },
   { label: 'DTM', items: [
     { h: 'Buat & edit' },
-    { label: 'Buat DTM (TIN + breakline) dari layer…', cmd: 'dtm-new' }, { label: 'Potong DTM dengan polygon batas…', cmd: 'dtm-clip' },
-    { label: 'Daftar error breakline…', cmd: 'dtm-errors' }, { label: 'Hapus tanda error breakline', cmd: 'dtm-errclear' },
-    { h: 'Edit segitiga (DTM & solid)' },
-    { label: 'Hapus segitiga (klik / kotak)', cmd: 'tool-tridel' }, { label: 'Tambah segitiga — klik 3 titik', cmd: 'tool-triadd' }, { label: 'Balik arah segitiga — klik', cmd: 'tool-triflip' }, { label: 'Hapus segitiga panjang / tipis…', cmd: 'dtm-longtri' },
+    { label: 'Buat DTM (TIN + breakline) dari layer…', cmd: 'dtm-new' }, { label: 'Potong DTM dengan polygon batas…', cmd: 'dtm-clip' }, 
+    { h: 'Error breakline', sub: 1 },
+    { label: 'Daftar error breakline…', cmd: 'dtm-errors' }, { label: 'Hapus tanda error breakline', cmd: 'dtm-errclear' }, 
+    { h: 'Edit segitiga (DTM & solid)', sub: 1 },
+    { label: 'Hapus segitiga (klik / kotak)', cmd: 'tool-tridel' }, { label: 'Tambah segitiga — klik 3 titik', cmd: 'tool-triadd' }, { label: 'Balik arah segitiga — klik', cmd: 'tool-triflip' }, { label: 'Hapus segitiga panjang / tipis…', cmd: 'dtm-longtri' }, 
     { h: 'File Surpac' },
-    { label: 'Simpan DTM (.dtm + .str)', cmd: 'dtm-save' }, { label: 'Simpan DTM sebagai…', cmd: 'dtm-saveas' }, { label: 'Buka DTM Surpac…', cmd: 'imp-dtm' },
+    { label: 'Simpan DTM (.dtm + .str)', cmd: 'dtm-save' }, { label: 'Simpan DTM sebagai…', cmd: 'dtm-saveas' }, { label: 'Buka DTM Surpac…', cmd: 'imp-dtm' }, 
     { h: 'Turunan' },
-    { label: 'Buat kontur…', cmd: 'contour' }, { label: 'Ubah / perbarui kontur (layer aktif)…', cmd: 'contour-edit' }, { label: 'Gaya & label kontur — real time (layer aktif)…', cmd: 'contour-style' }, { label: 'Boundary dari tepi DTM…', cmd: 'bnd' }, { label: 'Garis perpotongan 2 DTM (daylight)…', cmd: 'dtm-x' }, { label: 'Info DTM', cmd: 'dtm-info' }] },
+    { label: 'Buat kontur…', cmd: 'contour' }, { label: 'Garis perpotongan 2 DTM (daylight)…', cmd: 'dtm-x' }, { label: 'Boundary dari tepi DTM…', cmd: 'bnd' }, { label: 'Info DTM', cmd: 'dtm-info' }, 
+    { h: 'Ubah & atur kontur', sub: 1 },
+    { label: 'Ubah / perbarui kontur (layer aktif)…', cmd: 'contour-edit' }, { label: 'Gaya & label kontur — real time (layer aktif)…', cmd: 'contour-style' }] },
   { label: 'Solid', items: [
     { h: 'Buat solid' },
-    { label: 'Solid di antara 2 permukaan / 2 situasi (atau DTM ke elevasi)…', cmd: 'solid-2dtm' },
-    { label: 'Solid dari polygon — ekstrusi / loft antar polygon…', cmd: 'solid-new' },
-    { h: 'Underground (tambang bawah tanah)' },
-    { label: 'Terowongan dari centerline (kotak, tapal kuda, lingkaran, gambar sendiri)…', cmd: 'ug-drive' }, { label: 'Solid dari titik & garis total station…', cmd: 'ug-ts' }, { label: 'Solid dari penampang (drift, raise, stope)…', cmd: 'ug-sec' }, { label: 'Solid dari point cloud scanner (LAS, LAZ, E57, PLY, PTS, PTX, XYZ)…', cmd: 'ug-pc' }, { label: 'Gabung bukaan di persimpangan…', cmd: 'ug-join' }, { label: 'Desain vs aktual: overbreak & underbreak…', cmd: 'ug-ob' }, { label: 'Kemajuan per periode: meter maju, volume, tonase…', cmd: 'ug-adv' },
-    { h: 'Edit segitiga' },
-    { label: 'Tambah segitiga — klik 3 titik (tutup lubang manual)', cmd: 'tool-triadd' }, { label: 'Balik arah segitiga — klik', cmd: 'tool-triflip' }, { label: 'Hapus segitiga (klik / kotak)', cmd: 'tool-tridel' },
-    { h: 'Periksa & perbaiki' },
-    { label: 'Periksa solid & tandai tepi terbuka di peta…', cmd: 'solid-check' }, { label: 'Perbaiki solid otomatis (titik kembar, arah normal, tutup lubang)…', cmd: 'solid-repair' },
-    { h: 'Boolean (ala Surpac / Vulcan / Deswik)' },
-    { label: 'Irisan solid (A ∩ B)…', cmd: 'solid-bool-int' }, { label: 'Kurangi solid (A − B)…', cmd: 'solid-bool-sub' }, { label: 'Gabung solid (A ∪ B) — bagian tumpang dihitung sekali…', cmd: 'solid-bool-uni' },
-    { label: 'Belah solid dengan permukaan DTM / elevasi…', cmd: 'solid-splitby' },
-    { h: 'Satukan & pisah objek' },
-    { label: 'Satukan beberapa solid sebagai satu objek…', cmd: 'solid-merge' }, { label: 'Pisah solid per bagian terpisah…', cmd: 'solid-split' },
+    { label: 'Solid di antara 2 permukaan / 2 situasi (atau DTM ke elevasi)…', cmd: 'solid-2dtm' }, { label: 'Solid dari polygon — ekstrusi / loft antar polygon…', cmd: 'solid-new' }, 
+    { h: 'Underground (tambang bawah tanah)', sub: 1 },
+    { label: 'Terowongan dari centerline (kotak, tapal kuda, lingkaran, gambar sendiri)…', cmd: 'ug-drive' }, { label: 'Solid dari titik & garis total station…', cmd: 'ug-ts' }, { label: 'Solid dari penampang (drift, raise, stope)…', cmd: 'ug-sec' }, { label: 'Solid dari point cloud scanner (LAS, LAZ, E57, PLY, PTS, PTX, XYZ)…', cmd: 'ug-pc' }, { label: 'Gabung bukaan di persimpangan…', cmd: 'ug-join' }, { label: 'Desain vs aktual: overbreak & underbreak…', cmd: 'ug-ob' }, { label: 'Kemajuan per periode: meter maju, volume, tonase…', cmd: 'ug-adv' }, 
     { h: 'Laporan & identifikasi' },
-    { label: 'Laporan volume solid (volume, tonase, per jenjang, validasi)…', cmd: 'solid-an' }, { label: 'Identifikasi solid — klik solid di peta', cmd: 'tool-identify' }, { label: 'Penampang — irisan solid & luasnya', cmd: 'tool-section' },
-    { h: 'Tampilan' },
+    { label: 'Laporan volume solid (volume, tonase, per jenjang, validasi)…', cmd: 'solid-an' }, { label: 'Identifikasi solid — klik solid di peta', cmd: 'tool-identify' }, { label: 'Penampang — irisan solid & luasnya', cmd: 'tool-section' }, 
+    { h: 'Periksa & perbaiki' },
+    { label: 'Periksa solid & tandai tepi terbuka di peta…', cmd: 'solid-check' }, { label: 'Perbaiki solid otomatis (titik kembar, arah normal, tutup lubang)…', cmd: 'solid-repair' }, 
+    { h: 'Edit segitiga', sub: 1 },
+    { label: 'Tambah segitiga — klik 3 titik (tutup lubang manual)', cmd: 'tool-triadd' }, { label: 'Balik arah segitiga — klik', cmd: 'tool-triflip' }, { label: 'Hapus segitiga (klik / kotak)', cmd: 'tool-tridel' }, 
+    { h: 'Ubah & tampilkan' },
+    
+    { h: 'Boolean (ala Surpac / Vulcan / Deswik)', sub: 1 },
+    { label: 'Irisan solid (A ∩ B)…', cmd: 'solid-bool-int' }, { label: 'Kurangi solid (A − B)…', cmd: 'solid-bool-sub' }, { label: 'Gabung solid (A ∪ B) — bagian tumpang dihitung sekali…', cmd: 'solid-bool-uni' }, { label: 'Belah solid dengan permukaan DTM / elevasi…', cmd: 'solid-splitby' }, 
+    { h: 'Satukan & pisah objek', sub: 1 },
+    { label: 'Satukan beberapa solid sebagai satu objek…', cmd: 'solid-merge' }, { label: 'Pisah solid per bagian terpisah…', cmd: 'solid-split' }, 
+    { h: 'Tampilan solid', sub: 1 },
     { label: 'Solid padat & jelas (atas / samping / bawah beda nada + garis tepi)', cmd: 'solid-look-solid' }, { label: 'Solid tembus pandang (x-ray)', cmd: 'solid-look-xray' }] },
   { label: 'Analisis', items: [
     { h: 'Volume' },
@@ -319,35 +324,36 @@ const MENUS = [
     { label: 'Laporan survey: circular error, status titik, PDF / Excel…', cmd: 'survey-report' }] },
   { label: 'GIS & Citra', items: [
     { h: 'Foto & citra' },
-    { label: 'Foto udara — overlay desain di foto drone (jendela terpisah)', cmd: 'photo' },
-    { label: 'Pengolah foto udara (ODM) — ortofoto, DSM & DTM dari foto drone (jendela terpisah)…', cmd: 'odm' },
-    { label: 'Muat orthophoto / citra (GeoTIFF, JPG + world file)…', cmd: 'ortho' }, { label: 'Georeferensi citra dengan 2 titik', cmd: 'georef' }, { label: 'Edit citra / raster: potong, warna, gabung, ekspor…', cmd: 'imgedit' },
-    { label: 'Citra satelit online (Esri / Google / OSM)…', cmd: 'sat' },
-    { label: 'Cache citra & tile satelit (lihat / hapus)…', cmd: 'imgcache' },
-    { h: 'GIS — analisis vektor' },
-    { label: 'Overlay vektor (OV)…', cmd: 'overlay' }, { label: '   Intersection (irisan + atribut)', cmd: 'ov-intersection' }, { label: '   Union (gabungan + atribut)', cmd: 'ov-union' }, { label: '   Clip (potong dengan polygon)', cmd: 'ov-clip' }, { label: '   Difference (selisih)', cmd: 'ov-difference' }, { label: '   Symmetrical Difference', cmd: 'ov-symdifference' }, { label: 'Pilih objek di dalam polygon terpilih (SELIN)', cmd: 'selm-inpoly' },
-    { h: 'GIS — atribut' },
-    { label: 'Tabel atribut layer aktif (ATTR)', cmd: 'attr' },
+    { label: 'Pengolah foto udara (ODM) — ortofoto, DSM & DTM dari foto drone (jendela terpisah)…', cmd: 'odm' }, { label: 'Foto udara — overlay desain di foto drone (jendela terpisah)', cmd: 'photo' }, { label: 'Muat orthophoto / citra (GeoTIFF, JPG + world file)…', cmd: 'ortho' }, { label: 'Citra satelit online (Esri / Google / OSM)…', cmd: 'sat' }, { label: 'Georeferensi citra dengan 2 titik', cmd: 'georef' }, { label: 'Edit citra / raster: potong, warna, gabung, ekspor…', cmd: 'imgedit' }, { label: 'Cache citra & tile satelit (lihat / hapus)…', cmd: 'imgcache' }, 
+    { h: 'GIS' },
+    { label: 'Tabel atribut layer aktif (ATTR)', cmd: 'attr' }, { label: 'Overlay vektor (OV)…', cmd: 'overlay' }, 
+    { h: 'Overlay vektor langsung', sub: 1 },
+    { label: '   Intersection (irisan + atribut)', cmd: 'ov-intersection' }, { label: '   Union (gabungan + atribut)', cmd: 'ov-union' }, { label: '   Clip (potong dengan polygon)', cmd: 'ov-clip' }, { label: '   Difference (selisih)', cmd: 'ov-difference' }, { label: '   Symmetrical Difference', cmd: 'ov-symdifference' }, { label: 'Pilih objek di dalam polygon terpilih (SELIN)', cmd: 'selm-inpoly' }, 
     { h: 'Koordinat' },
     { label: 'Sistem koordinat proyek (zona UTM)…', cmd: 'crs' }] },
   { label: 'Tampilan', items: [
-    { h: 'Bahasa' }, { label: 'Bahasa / Language…', cmd: 'lang' },
     { h: 'Arah pandang' },
-    { label: 'Zoom ke semua data', cmd: 'fit' }, { label: 'Plan / Top (P atau T)', cmd: 'v-plan', key: 'Home' }, { label: 'Lihat ke Utara', cmd: 'v-n' }, { label: 'Lihat ke Timur', cmd: 'v-e' },
-    { label: 'Lihat ke Selatan', cmd: 'v-s' }, { label: 'Isometrik', cmd: 'v-iso' },
+    { label: 'Zoom ke semua data', cmd: 'fit' }, 
+    { h: 'Ganti arah pandang', sub: 1 },
+    { label: 'Plan / Top (P atau T)', cmd: 'v-plan', key: 'Home' }, { label: 'Lihat ke Utara', cmd: 'v-n' }, { label: 'Lihat ke Timur', cmd: 'v-e' }, { label: 'Lihat ke Selatan', cmd: 'v-s' }, { label: 'Isometrik', cmd: 'v-iso' }, 
     { h: 'Tampil / sembunyi' },
-    { label: 'Sembunyikan objek terpilih', cmd: 'hide' }, { label: 'Tampilkan hanya objek terpilih (isolasi)', cmd: 'isolate' }, { label: 'Tampilkan semua objek tersembunyi', cmd: 'unhide' }, { label: 'Tampil / sembunyi per nomor string…', cmd: 'strvis' },
+    { label: 'Sembunyikan objek terpilih', cmd: 'hide' }, { label: 'Tampilkan hanya objek terpilih (isolasi)', cmd: 'isolate' }, { label: 'Tampilkan semua objek tersembunyi', cmd: 'unhide' }, { label: 'Tampil / sembunyi per nomor string…', cmd: 'strvis' }, 
     { h: 'Style & label' },
-    { label: 'Kelola style string (project)…', cmd: 'styles' }, { label: 'Style layer aktif saja…', cmd: 'styles-layer' }, { label: 'Impor style .ssi / .mgs…', cmd: 'imp-ssi' }, { label: 'Ekspor style .mgs…', cmd: 'exp-style' }, { label: 'Warna menurut style / layer', cmd: 'colormode' },
-    { label: 'Label nomor string', cmd: 'lbl-sn' }, { label: 'Label deskripsi', cmd: 'lbl-desc' }, { label: 'Label elevasi', cmd: 'lbl-z' }, { label: 'Label per nomor string (layer aktif)…', cmd: 'lbl-str' }, { label: 'Label vertex layer aktif…', cmd: 'vlabel' }, { label: 'Tampilkan vertex', cmd: 'vtx' },
-    { h: 'Panel' },
-    { label: 'Panel Layer (tampil / sembunyi)', cmd: 'pnl-layers' }, { label: 'Panel DTM (tampil / sembunyi)', cmd: 'pnl-dtm' }, { label: 'Panel Solid (tampil / sembunyi)', cmd: 'pnl-solid' }, { label: 'Panel Citra (tampil / sembunyi)', cmd: 'pnl-img' }, { label: 'Panel Properti (tampil / sembunyi)', cmd: 'pnl-props' },
-    { label: 'Panel Baris perintah (tampil / sembunyi)', cmd: 'pnl-cmd' }, { label: 'Ciutkan riwayat baris perintah', cmd: 'cmd-col' },
-    { label: 'Sematkan / sembunyi otomatis panel kiri', cmd: 'pin-left' }, { label: 'Sematkan / sembunyi otomatis panel Properti', cmd: 'pin-right' },
-    { label: 'Atur tata letak panel…', cmd: 'panels' }, { label: 'Atur toolbar — tampil / sembunyi kelompok…', cmd: 'tbcfg' }, { label: 'Atur tampilan — toolbar & panel (seret & lepas)…', cmd: 'uicustom' }, { label: 'Ruang kerja (simpan / pakai tata letak)…', cmd: 'workspace' }, { label: 'Kunci / buka kunci tata letak', cmd: 'tb-lock' },
-    { label: 'Toolbar: tampilkan semua perintah', cmd: 'tb-all' }, { label: 'Toolbar: kembalikan bawaan', cmd: 'tb-reset' },
+    { label: 'Kelola style string (project)…', cmd: 'styles' }, { label: 'Style layer aktif saja…', cmd: 'styles-layer' }, { label: 'Warna menurut style / layer', cmd: 'colormode' }, 
+    { h: 'Label & vertex', sub: 1 },
+    { label: 'Label nomor string', cmd: 'lbl-sn' }, { label: 'Label deskripsi', cmd: 'lbl-desc' }, { label: 'Label elevasi', cmd: 'lbl-z' }, { label: 'Label per nomor string (layer aktif)…', cmd: 'lbl-str' }, { label: 'Label vertex layer aktif…', cmd: 'vlabel' }, { label: 'Tampilkan vertex', cmd: 'vtx' }, 
+    { h: 'Impor & ekspor style', sub: 1 },
+    { label: 'Impor style .ssi / .mgs…', cmd: 'imp-ssi' }, { label: 'Ekspor style .mgs…', cmd: 'exp-style' }, 
     { h: 'Layar' },
-    { label: 'Grid', cmd: 'grid' }, { label: 'Legenda DTM', cmd: 'legend' }, { label: 'Tema gelap / terang', cmd: 'theme' }, { label: 'Warna & kecerahan panel / peta…', cmd: 'appearance' }] },
+    { label: 'Tema gelap / terang', cmd: 'theme' }, { label: 'Bahasa / Language…', cmd: 'lang' }, 
+    { h: 'Grid, legenda & warna', sub: 1 },
+    { label: 'Grid', cmd: 'grid' }, { label: 'Legenda DTM', cmd: 'legend' }, { label: 'Warna & kecerahan panel / peta…', cmd: 'appearance' }, 
+    { h: 'Panel (tampil / sembunyi)', sub: 1 },
+    { label: 'Panel Layer (tampil / sembunyi)', cmd: 'pnl-layers' }, { label: 'Panel DTM (tampil / sembunyi)', cmd: 'pnl-dtm' }, { label: 'Panel Solid (tampil / sembunyi)', cmd: 'pnl-solid' }, { label: 'Panel Citra (tampil / sembunyi)', cmd: 'pnl-img' }, { label: 'Panel Properti (tampil / sembunyi)', cmd: 'pnl-props' }, { label: 'Panel Baris perintah (tampil / sembunyi)', cmd: 'pnl-cmd' }, { label: 'Ciutkan riwayat baris perintah', cmd: 'cmd-col' }, { label: 'Sematkan / sembunyi otomatis panel kiri', cmd: 'pin-left' }, { label: 'Sematkan / sembunyi otomatis panel Properti', cmd: 'pin-right' }, 
+    { h: 'Ruang kerja per pekerjaan', sub: 1 },
+    { label: 'Ruang kerja: Survey', cmd: 'ws-survey' }, { label: 'Ruang kerja: DTM & Volume', cmd: 'ws-dtm' }, { label: 'Ruang kerja: Desain', cmd: 'ws-desain' }, { label: 'Ruang kerja: Underground', cmd: 'ws-ug' }, { label: 'Ruang kerja: Foto & GIS', cmd: 'ws-foto' }, { label: 'Ruang kerja: Cetak', cmd: 'ws-cetak' }, { label: 'Ruang kerja: Bawaan (semua alat)', cmd: 'ws-bawaan' },
+    { h: 'Atur toolbar & panel', sub: 1 },
+    { label: 'Atur tampilan — toolbar & panel (seret & lepas)…', cmd: 'uicustom' }, { label: 'Atur tata letak panel…', cmd: 'panels' }, { label: 'Atur toolbar — tampil / sembunyi kelompok…', cmd: 'tbcfg' }, { label: 'Kunci / buka kunci tata letak', cmd: 'tb-lock' }, { label: 'Toolbar: tampilkan semua perintah', cmd: 'tb-all' }, { label: 'Toolbar: kembalikan bawaan', cmd: 'tb-reset' }, { label: 'Ruang kerja (simpan / pakai tata letak)…', cmd: 'workspace' }] },
   { label: 'Bantuan', items: [{ label: 'Cari perintah…', cmd: 'palette' }, { label: 'Daftar pintasan keyboard', cmd: 'keys' }, { label: 'Panduan singkat', cmd: 'help', key: 'F1' }, { label: 'Periksa pembaruan…', cmd: 'update' }, { label: 'Tentang MineGeo', cmd: 'about' }] }
 ];
 
@@ -527,6 +533,7 @@ async function run(cmd) {
     case 'attr': return AT.openAttrTable(selItems()[0]?.layer?.id ?? S.activeLayerId);
     case 'uicustom': return UIC.openWindow('cmd');
     case 'workspace': return UIC.openWindow('ws');
+    case 'ws-survey': case 'ws-dtm': case 'ws-desain': case 'ws-ug': case 'ws-foto': case 'ws-cetak': return UIC.useWorkspace('job:' + cmd.slice(3)); case 'ws-bawaan': return UIC.useWorkspace('Bawaan');
     case 'tb-lock': return UIC.setOpt('lock', !UIC.config().lock);
     case 'tbcfg': { const r = $('#toolbar').getBoundingClientRect(); return toolbarMenu(Math.max(10, r.right - 540), r.bottom + 4); }
     case 'tb-all': { const v = {}; $$('.tbhost:not(.tbovfpop) .tgroup[data-name]').forEach(g => v[g.dataset.name] = true); try { localStorage.setItem(TB_VIS_KEY, JSON.stringify(v)); } catch { } applyTbVis(); return toast('Semua kelompok toolbar ditampilkan'); }
@@ -1749,7 +1756,7 @@ on('cursor', (c) => {
 
 // ================= COMMAND LINE (ala AutoCAD) =================
 const CMDS = [
-  [['TB', 'TOOLBAR', 'TBCFG'], 'tbcfg', 'Atur toolbar — tampil / sembunyi kelompok'], [['CUI', 'CUSTOMIZE', 'ATUR'], 'uicustom', 'Atur tampilan — toolbar & panel (seret & lepas)'], [['WS', 'WORKSPACE', 'RUANGKERJA'], 'workspace', 'Ruang kerja: simpan / pakai tata letak'], [['TBLOCK', 'LOCKUI'], 'tb-lock', 'Kunci / buka kunci tata letak toolbar & panel'], [['TBALL'], 'tb-all', 'Toolbar: tampilkan semua perintah'], [['TBRESET', 'TBDEF'], 'tb-reset', 'Toolbar: kembalikan bawaan'],
+  [['TB', 'TOOLBAR', 'TBCFG'], 'tbcfg', 'Atur toolbar — tampil / sembunyi kelompok'], [['CUI', 'CUSTOMIZE', 'ATUR'], 'uicustom', 'Atur tampilan — toolbar & panel (seret & lepas)'], [['WS', 'WORKSPACE', 'RUANGKERJA'], 'workspace', 'Ruang kerja: simpan / pakai tata letak'], [['WS1'], 'ws-survey', 'Ruang kerja: Survey'], [['WS2'], 'ws-dtm', 'Ruang kerja: DTM & Volume'], [['WS3'], 'ws-desain', 'Ruang kerja: Desain'], [['WS4'], 'ws-ug', 'Ruang kerja: Underground'], [['WS5'], 'ws-foto', 'Ruang kerja: Foto & GIS'], [['WS6'], 'ws-cetak', 'Ruang kerja: Cetak'], [['WS0'], 'ws-bawaan', 'Ruang kerja: Bawaan (semua alat)'], [['TBLOCK', 'LOCKUI'], 'tb-lock', 'Kunci / buka kunci tata letak toolbar & panel'], [['TBALL'], 'tb-all', 'Toolbar: tampilkan semua perintah'], [['TBRESET', 'TBDEF'], 'tb-reset', 'Toolbar: kembalikan bawaan'],
   // [alias..., aksi, deskripsi]
   [['L', 'LINE', 'PL', 'PLINE', 'GARIS'], 'tool-line', 'Gambar garis / polyline'],
   [['POL', 'POLYGON', 'PG'], 'tool-poly', 'Gambar polygon (tertutup)'],
@@ -2301,7 +2308,9 @@ async function chooseLang() {
   if (!v || v.lang === getLang()) return;
   setLang(v.lang); emit('lang');
 }
+function syncWsBtn() { const b = $('#btnWs'); if (b) b.innerHTML = `${CMD_ICON.workspace || ICON.rowsL}<span data-noi18n>${esc(UIC.currentName() || tr('Ruang kerja'))}</span>`; }
 function rebuildLangUI() {
+  syncWsBtn();
   buildMenus($('#menubar'), MENUS, runUI);
   buildToolbar();
   $('#btnFind').innerHTML = `${ICON.search}<span>${tr('Cari perintah…')}</span><kbd>Ctrl+K</kbd>`;
@@ -2325,13 +2334,14 @@ function init() {
   IMG.setMaxTexture(V.renderer.capabilities.maxTextureSize);
   UIC.init({
     makeCmdBtn, cmdList: cmdListForUI, applyTbVis, panels: PANELS, layout0: LAYOUT0,
-    rebuildToolbar: () => { buildToolbar(); emit('tool', S.tool); },
+    rebuildToolbar: () => { buildToolbar(); emit('tool', S.tool); }, onWs: syncWsBtn,
     getLayout: () => LY, setLayout: (o) => { LY = mergeLayout(o); applyLayout(); }, applyLayout,
     resetLayout: () => { LY = LAYOUT0(); applyLayout(); },
     saveText: async (name, filters, text) => { if (api) return api.saveFile({ defaultPath: name, filters, text }); const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([text])); a.download = name; a.click(); return name; }
   });
   V.onSettled = () => IMG.refreshDetails(V, api, () => V.render(), (b) => { const el = $('#stImg'), t = b ? 'Memuat detail citra…' : ''; if (el && el.textContent !== t) el.textContent = t; });
-  buildToolbar();
+  buildToolbar(); syncWsBtn();
+  $('#btnWs').onclick = (e) => { e.stopPropagation(); const r = $('#btnWs').getBoundingClientRect(); UIC.pickMenu(r.left, r.bottom + 4); };
   $('#btnTheme').onclick = () => run('theme');
   $('#btnTheme').oncontextmenu = (e) => { e.preventDefault(); run('appearance'); };
   $('#btnTheme').title = tr('Tema gelap / terang (klik kanan: warna & kecerahan panel / peta)');

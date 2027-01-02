@@ -67,6 +67,16 @@ const UNION = 'M12 6.8A6 6 0 1 0 12 17.2A6 6 0 1 0 12 6.8z';
 const NEEDLE = (rot) => `<circle cx="12" cy="12" r="9"/><g transform="rotate(${rot} 12 12)"><path d="M12 4.5l3.2 8.5L12 11l-3.2 2z" fill="currentColor" stroke-width="1.2"/><path d="M12 19.5v-3"/></g>`;
 
 export const CMD_ICON = {
+  // ---------- Survey ----------
+  survey: C('<rect x="8.5" y="3.5" width="7" height="7" rx="1.5"/><circle cx="12" cy="7" r="1.6"/><path d="M8 12.5h8M12 12.5v3M12 15.5l-5.5 6M12 15.5l5.5 6M12 15.5v6"/>'),
+  'survey-poligon': C('<path d="M4 18l3-10 8-4 5 7-4 9z"/><circle cx="4" cy="18" r="1.7" fill="currentColor" stroke="none"/><circle cx="7" cy="8" r="1.7" fill="currentColor" stroke="none"/><circle cx="15" cy="4" r="1.7" fill="currentColor" stroke="none"/><circle cx="20" cy="11" r="1.7" fill="currentColor" stroke="none"/><circle cx="16" cy="20" r="1.7" fill="currentColor" stroke="none"/>'),
+  'survey-ls': C('<path d="M4 19L12 4l8 15zM12 4v9.5M4 19l8-5.5L20 19"/><ellipse cx="12" cy="13.5" rx="3.4" ry="2" transform="rotate(-25 12 13.5)"/>'),
+  'survey-level': C('<path d="M4 3v18M4 6h3M4 9.5h2M4 13h3M4 16.5h2M20 3v18M20 6h-3M20 9.5h-2M20 13h-3M20 16.5h-2"/><path d="M7 11h10" stroke-dasharray="2.4 2"/><circle cx="12" cy="11" r="1.8"/>'),
+  'survey-kal': C('<circle cx="12" cy="12" r="5.5"/><path d="M12 2.5v5M12 16.5v5M2.5 12h5M16.5 12h5"/><circle cx="12" cy="12" r="1.4" fill="currentColor" stroke="none"/>'),
+  'survey-report': C('<path d="M14 2.5H6a1 1 0 00-1 1v17a1 1 0 001 1h12a1 1 0 001-1V7.5z"/><path d="M14 2.5v5h5M8 18l3-5 2.5 2.5L16 11"/>'),
+  'road-grade': C('<path d="M3 19.5L20 9"/><path d="M3 19.5h18" opacity=".55"/><circle cx="8" cy="6.5" r="2"/><path d="M14.5 2.5l-6 11"/><circle cx="15.5" cy="10" r="2"/>'),
+  odm: C('<path d="M8 6.5h8M12 6.5v2.5M9 9h6v3.5H9z"/><circle cx="5.5" cy="6.5" r="2.5"/><circle cx="18.5" cy="6.5" r="2.5"/><path d="M3 20.5l5-5 3.5 3 4-4 5.5 6z"/>'),
+  imgedit: C('<path d="M20 11V5a1 1 0 00-1-1H4a1 1 0 00-1 1v13a1 1 0 001 1h6"/><circle cx="8" cy="9" r="1.6"/><path d="M3.5 17l5-4.5 3 2.5"/><path d="M13.5 21l.6-2.8 5.6-5.6 2.2 2.2-5.6 5.6z"/>'),
   // ---------- File ----------
   'new': C('<path d="M13 21H5a1 1 0 01-1-1V3a1 1 0 011-1h8l4 4v6"/><path d="M13 2v4h4"/>', B.plus),
   recent: C(G.folder, B.clock),

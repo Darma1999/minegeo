@@ -63,5 +63,19 @@ export default async function ({ sec, checkTrue }) {
   checkTrue('Cocok di nama, grup, dan nama file; semua kata harus ada; _ dan - sama dengan spasi', q('pit') === '1,4' && q('pit w52') === '1' && q('road haul') === '3' && q('jalan') === '3' && q('situasi des') === '2' && q('HAULING') === '3' && q('data') === '' && q('  ') === '1,2,3,4');
   const S1 = { G: { closed: true } }, sr = (L2, t, s) => LG.rows(L2, t, s).map(x => (x.g ? `[${x.g}${x.open ? '' : '+'}:${x.n}]` : x.l.name)).join(' ');
   checkTrue('Grup dilipat menyembunyikan isinya; saat mencari grup terbuka sendiri', sr(L(), '', S1) === 'a [G+:3] e [H:1] f' && sr(L(), 'c', S1) === '[G:1] c' && sr(L(), 'zzz', S1) === '' && sr(L(), '', undefined) === 'a [G:3] b c d e [H:1] f');
+
+  sec('94. Menu pendek & ruang kerja per pekerjaan');
+  const fs = await import('fs'), rd = (f) => fs.readFileSync(new URL(f, import.meta.url), 'utf8'), APP = rd('../src/js/app.js'), UICS = rd('../src/js/uicustom.js'), ROAD = rd('../src/js/roadui.js');
+  const grab = (src, a, z) => { const i = src.indexOf(a) + a.length; return (0, eval)('(' + src.slice(i, src.indexOf(z, i) + z.trimEnd().length - 1) + ')'); }, MENUS = grab(APP, 'const MENUS = ', '\n];'), OLD = JSON.parse(rd('./menu-v6.20.json'));
+  const cmds = (m) => m.items.filter(x => x.cmd), flat = Object.fromEntries(MENUS.map(m => [m.label, cmds(m).filter(x => !x.cmd.startsWith('ws-')).map(x => x.cmd + '|' + x.label).sort()]));
+  checkTrue('Semua 245 perintah menu v6.20 tetap ada di menu yang sama, tidak ada yang hilang / ganda', JSON.stringify(flat) === JSON.stringify(OLD), Object.keys(OLD).filter(k => JSON.stringify(flat[k]) !== JSON.stringify(OLD[k])).join());
+  const rowsOf = (m) => { let n = 0, sub = false; for (const it of m.items) { if (it === '-') sub = false; else if (it.h) { sub = !!it.sub; if (sub) n++; } else if (!sub) n++; } return n; }, most = Math.max(...MENUS.map(rowsOf));
+  checkTrue('Tiap menu paling banyak 17 baris (v6.20: 42)', most <= 17, String(most));
+  let sub = 0, empty = 0; for (const m of MENUS) m.items.forEach((it, i) => { if (it.sub) { sub++; if (!m.items[i + 1]?.cmd) empty++; } }); checkTrue('Tidak ada anak menu kosong', sub >= 20 && !empty, sub + ' anak menu');
+  const JOBS = grab(UICS, 'export const JOBS = ', '\n];'), SH = UICS.slice(UICS.indexOf('const SHORT = '), UICS.indexOf('const jobOf')), known = new Set(MENUS.flatMap(cmds).map(x => x.cmd)), GR = new Set([...APP.matchAll(/name: '([^']+)'|dataset\.name = '([^']+)'/g)].map(x => x[1] || x[2]));
+  const badC = JOBS.flatMap(j => j.cmds.filter(c => c !== '|' && !(known.has(c) && (SH.includes(`'${c}': '`) || SH.includes(` ${c}: '`))))), badG = JOBS.flatMap(j => j.show.filter(g => !GR.has(g))); checkTrue('Ruang kerja: semua tombol adalah perintah menu dan berlabel, semua kelompok toolbar ada', JOBS.length === 6 && !badC.length && !badG.length, [...badC, ...badG].join());
+  checkTrue('Setiap ruang kerja punya perintah ketik (WS1–WS6, WS0)', JOBS.every(j => known.has('ws-' + j.id) && APP.includes(`'ws-${j.id}', 'Ruang kerja:`)) && known.has('ws-bawaan'));
+  const STEPS = grab(ROAD, 'const STEPS = ', '\n];'), secs = STEPS.flatMap(s => s.sec), tit = [...ROAD.slice(ROAD.indexOf('const SEC_T = {'), ROAD.indexOf('const VIEW_KEY')).matchAll(/(\w+): '/g)].map(x => x[1]); checkTrue('Desain jalan: setiap bagian ada di tepat satu langkah', secs.slice().sort().join() === tit.slice().sort().join() && new Set(secs).size === secs.length, secs.join());
+  const kinds = [...new Set([...rd('../src/js/roadeng.js').matchAll(/issues\.push\(\{ kind: '(\w+)'/g)].map(x => x[1]))]; checkTrue('Setiap jenis masalah jalan ditandai di salah satu langkah', kinds.length >= 5 && kinds.every(k => STEPS.some(s => (s.is || []).includes(k))), kinds.join());
   ST.resetProject(); ST.S.project = P0; ST.S.images = I0; ST.S.activeLayerId = A0; ST.clearHistory();
 }

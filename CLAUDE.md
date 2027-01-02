@@ -158,6 +158,12 @@ npm run dist                # bundle + electron-builder NSIS installer (Windows 
 - Survey projects are `.mgsv` (was `.mgs`, shared with style files). `importSSI` looks inside the file: `app: 'MineGeo Survey'` → `survey-file` event → Survey window.
 - Light theme colours: `theme.js` sets `--muted` and the panel colours inline, so a change in `styles.css` alone has no effect. E2E: `xvfb-run -a node tests/e2e/panel-data.mjs [--lang en] [--size 1366x728]` (includes a contrast check ≥ 4.5 in both themes).
 
+### Tampilan per pekerjaan (`uicustom.js` JOBS, `ui.js` buildMenus, `roadui.js` STEPS; `tests/panel-tests.mjs` sec 94)
+- `MENUS` stays a flat list. `{ h, sub: 1 }` only tells `buildMenus` to draw that group as a submenu (until the next heading or `'-'`); palette, "Semua: …" toolbar groups and saved toolbars read the same flat list. `tests/menu-v6.20.json` is the list of commands that must stay in their menu: add to it when a menu command is added, never remove one silently.
+- Job workspaces are `JOBS` (key `job:<id>` in `mg-workspaces`, so a user workspace named "Survey" does not collide). Each gives one labelled toolbar group (`data-job`, labels in `SHORT`) plus the default groups in `show`; buttons already in the job group are put in `hidden` so they are not shown twice. Keep every job within two toolbar rows at 1366 px (checked by the E2E).
+- Switching never loses the user's arrangement: `keepCurrent` compares `sign()` with the signature stored at the last switch. Changes inside a job workspace go to `W.pre[id]`, changes to an own workspace go back to it, and an unnamed arrangement becomes "Susunan saya". Icon size, labels, one-row and lock are the user's taste and carry over.
+- Road panel: the inputs of each section live once in `SEC`; the step view and the "Semua bagian" view only arrange them. Values live in `RW`, so hidden steps still count. A new issue `kind` in `roadeng.js` must be added to one step's `is`. E2E: `xvfb-run -a node tests/e2e/tampilan-kerja.mjs [--lang en] [--size 1366x728]`.
+
 ### Conventions worth knowing
 - Snap/Z semantics matter to users (mining): new point-producing features should respect snap results and offer explicit Z rules where ambiguous (e.g. "ikut kemiringan / tetap / dari batas", MV's "ikut snap / tetap / DTM").
 - Stacked/coincident vertices are common (crest/toe at the same XY); use the existing candidate pickers instead of taking the first hit.

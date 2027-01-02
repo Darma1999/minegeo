@@ -185,19 +185,40 @@ export function form(title, fields, opts = {}) {
 // label menu diterjemahkan lewat t() (bahasa tampilan); data MENUS tetap berbahasa Indonesia
 export function buildMenus(host, menus, run) {
   host.innerHTML = '';
-  let openEl = null;
-  const closeAll = () => { if (openEl) { openEl.classList.remove('open'); openEl = null; } };
+  let openEl = null, subEl = null, subT = 0;
+  // anak menu: position fixed karena .dropdown bisa bergulir (isinya akan terpotong bila absolute)
+  const closeSub = () => { clearTimeout(subT); if (subEl) { subEl.pop.classList.remove('open'); subEl.row.classList.remove('on'); subEl.row.setAttribute('aria-expanded', 'false'); subEl = null; } };
+  const openSub = (row, pop) => { clearTimeout(subT); if (subEl && subEl.row === row) return; closeSub(); subEl = { row, pop }; row.classList.add('on'); row.setAttribute('aria-expanded', 'true'); pop.classList.add('open'); pop.style.left = pop.style.top = '0px'; placeSub(); };
+  const placeSub = () => {
+    if (!subEl) return; const { row, pop } = subEl;
+    const r = row.getBoundingClientRect(), W = pop.offsetWidth, H = pop.offsetHeight, x = r.right + 2 + W <= innerWidth - 4 ? r.right + 2 : r.left - W - 2 >= 4 ? r.left - W - 2 : Math.max(4, innerWidth - W - 4);
+    pop.style.left = x + 'px'; pop.style.top = Math.max(4, Math.min(r.top - 6, innerHeight - H - 6)) + 'px';
+  };
+  const closeAll = () => { closeSub(); if (openEl) { openEl.classList.remove('open'); openEl = null; } };
   for (const m of menus) {
     const wrap = document.createElement('div'); wrap.className = 'menu';
     const btn = document.createElement('button'); btn.className = 'menu-btn'; btn.textContent = t(m.label);
     const dd = document.createElement('div'); dd.className = 'dropdown';
+    let into = dd;   // { h, sub: 1 }: isi kelompok masuk ke anak menu
+    dd.addEventListener('scroll', placeSub);
     for (const it of m.items) {
-      if (it === '-') { const hr = document.createElement('div'); hr.className = 'sep'; dd.appendChild(hr); continue; }
-      if (it.h) { const h = document.createElement('div'); h.className = 'dd-head'; h.textContent = t(it.h); dd.appendChild(h); continue; }
+      if (it === '-') { into = dd; const hr = document.createElement('div'); hr.className = 'sep'; dd.appendChild(hr); continue; }
+      if (it.h && it.sub) {
+        const row = document.createElement('button'), pop = document.createElement('div'); row.className = 'dd-item dd-sub'; row.setAttribute('aria-haspopup', 'true'); row.setAttribute('aria-expanded', 'false'); pop.className = 'dd-pop';
+        row.innerHTML = `<span>${esc(t(it.h))}</span><i class="dd-ar" aria-hidden="true">›</i>`;
+        row.onmouseenter = () => { clearTimeout(subT); subT = setTimeout(() => openSub(row, pop), subEl ? 160 : 60); };
+        row.onclick = (e) => { e.stopPropagation(); openSub(row, pop); };
+        row.onkeydown = (e) => { if (e.key === 'ArrowRight') { e.preventDefault(); e.stopPropagation(); openSub(row, pop); pop.querySelector('button')?.focus(); } };
+        pop.onmouseenter = () => clearTimeout(subT); pop.onclick = (e) => e.stopPropagation();
+        pop.onkeydown = (e) => { if (e.key === 'ArrowLeft' || e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); closeSub(); row.focus(); } };
+        dd.append(row); wrap.appendChild(pop); into = pop; continue;
+      }
+      if (it.h) { into = dd; const h = document.createElement('div'); h.className = 'dd-head'; h.textContent = t(it.h); dd.appendChild(h); continue; }
       const b = document.createElement('button'); b.className = 'dd-item';
       b.innerHTML = `<span>${esc(t(it.label))}</span><kbd>${esc(it.key || '')}</kbd>`;
       b.onclick = () => { closeAll(); run(it.cmd); };
-      dd.appendChild(b);
+      if (into === dd) b.onmouseenter = () => { clearTimeout(subT); if (subEl) subT = setTimeout(closeSub, 160); };   // jeda: kursor boleh melintas miring menuju anak menu
+      into.appendChild(b);
     }
     btn.onclick = (e) => { e.stopPropagation(); const was = openEl === wrap; closeAll(); if (!was) { wrap.classList.add('open'); openEl = wrap; } };
     btn.onmouseenter = () => { if (openEl && openEl !== wrap) { closeAll(); wrap.classList.add('open'); openEl = wrap; } };
@@ -265,7 +286,7 @@ export function contextMenu(x, y, items) {
   for (const it of items) {
     if (it === '-') { const s = document.createElement('div'); s.className = 'sep'; m.appendChild(s); continue; }
     if (it.h) { const h = document.createElement('div'); h.className = 'dd-head'; h.textContent = it.h; m.appendChild(h); continue; }
-    const b = document.createElement('button'); b.className = 'dd-item' + (it.danger ? ' danger' : '');
+    const b = document.createElement('button'); b.className = 'dd-item' + (it.danger ? ' danger' : '') + (it.on ? ' on' : '');
     b.innerHTML = `<span>${esc(it.label)}</span><kbd>${esc(it.key || '')}</kbd>`;
     if (it.disabled) { b.disabled = true; b.title = it.title || ''; } else b.onclick = () => { closeContextMenu(); it.fn(); };
     m.appendChild(b);

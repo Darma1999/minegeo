@@ -289,7 +289,23 @@ function absSkewNote(R, c) {
     ? `<br>Profil naik-turun ${W.n}× dalam jarak pendek (beda tinggi sampai ${fmt(W.amp, 1)} m), jadi garis jenjang datar ikut berkelok walau jalannya lurus. <button class="chip" data-a="smooth150">Haluskan profil 150 m</button>` : '';
   return `<div class="rwarn small">⚠ Jenjang elevasi tetap: garis jenjang datar mengikuti kontur, jadi ikut berkelok bila jalan naik-turun dan menyerong bila jalan menanjak (grade sampai ${fmt(g * 100, 1)} %) — geometri jenjang datar, bukan galat.${li ? `<br><b>Pengaruh ke kestabilan:</b> templat lereng dibuat tegak lurus jalan; di tempat garis menyerong, muka lereng sebenarnya lebih curam dan berm lebih sempit:<ul class="rfind">${li}</ul>` : ''}<button class="chip" data-a="benchrel">Pakai Ikut elevasi jalan — garis sejajar jalan</button> <span class="muted">garis crest / toe sejajar jalan dengan jarak tetap; sudut muka & berm persis sesuai parameter; berm ikut kelandaian jalan</span>${wv}</div>`;
 }
-let openSec = { veh: true, al: false, prof: false, sec: false, out: false };
+let openSec = { veh: true, al: false, prof: false, sec: false, slp: false, out: false };
+// tampilan per langkah: bagian & isiannya sama persis dengan tampilan "semua bagian", hanya ditampilkan satu langkah sekali.
+// Nilainya disimpan di RW (bukan di elemen), jadi langkah yang tidak tampil tetap ikut dihitung.
+const STEPS = [
+  { n: 'Garis', t: 'Garis as jalan & kendaraan', sec: ['veh'] },
+  { n: 'Alinemen', t: 'Alinemen horizontal & superelevasi', sec: ['al'], is: ['radius'] },
+  { n: 'Profil', t: 'Profil memanjang', sec: ['prof'], is: ['grade'] },
+  { n: 'Penampang', t: 'Penampang: tanggul, parit, perkerasan', sec: ['sec'] },
+  { n: 'Lereng', t: 'Lereng samping', sec: ['slp'], is: ['daylight', 'fallback', 'wall'] },
+  { n: 'Periksa', t: 'Periksa: tinjauan desain & earthwork', sec: ['rv', 'ew'] },
+  { n: 'Hasil', t: 'Hasil: layer, string, DTM', sec: ['out'] }
+];
+const SEC_T = { veh: 'Kendaraan & kecepatan rencana', al: 'Alinemen horizontal & superelevasi', prof: 'Profil memanjang', sec: 'Penampang: tanggul, parit, perkerasan', slp: 'Lereng samping', rv: 'Tinjauan desain (kaidah jalan tambang)', ew: 'Analisa earthwork & geoteknik', out: 'Hasil' };
+const VIEW_KEY = 'mg-road-view';
+let step = 0, allView = (() => { try { return localStorage.getItem(VIEW_KEY) === 'all'; } catch { return false; } })();
+function setStep(i) { step = Math.max(0, Math.min(STEPS.length - 1, i)); render(); const b = document.querySelector('#roadPanel .rbody'); if (b) b.scrollTop = 0; }
+function showSec(id) { openSec[id] = true; const i = STEPS.findIndex(x => x.sec.includes(id)); if (i >= 0) step = i; }
 export function render() {
   if (!RW.open) return;
   const host = document.getElementById('views'); if (!host) return;
@@ -321,12 +337,12 @@ export function render() {
       ${R.rv ? rvSummary(R) : ''}${R.ew ? ewSummary(R) : ''}</div>`;
   } else summary = `<div class="rsum"><span class="rerr">${esc(RW.err)}</span></div>`;
   const curvesTab = R && R.AL.curves.length ? `<table class="rtab rcurves"><tr><th>#</th><th>Sta</th><th>Δ (°)</th><th>R (m)</th><th>e (%)</th><th>Aman</th></tr>${R.AL.curves.slice(0, 80).map((cv, i) => { const z = R.C.SC.list[i]; const v = RE.safeSpeed(cv.R, (z ? z.e : P.nc / 100), P.f); return `<tr class="${cv.below && !cv.switchback ? 'bad' : ''}"><td>${i + 1}${cv.switchback ? ' ↩' : ''}</td><td>${fmt(cv.s0, 1)}</td><td>${fmt(Math.abs(cv.delta) * 180 / Math.PI, 1)}</td><td>${fmt(cv.R, 1)}</td><td>${fmt((z ? z.e : 0) * 100, 1)}</td><td>${fmt(v, 0)} km/j</td></tr>`; }).join('')}</table>` : '<p class="muted small">Belum ada tikungan.</p>';
-  el.innerHTML = `<div class="sphead"><b>Desain jalan</b><span class="muted small">ROAD</span><span class="grow"></span><button class="spx ib" data-a="close" title="Tutup (Esc)">✕</button></div>
-  <div class="rbody">
-    <div class="rsrc"><div>${it ? `As jalan: <b>string ${it.sn}</b> — ${it.pts.length} titik, layer ${esc(RW.src.layer.name)}${it.align ? ' <span class="rbadge">rute otomatis</span>' : ''}` : '<span class="rerr">Belum ada garis as jalan — pilih garis lalu "Pakai seleksi", atau buat dengan Rute otomatis</span>'}</div>
-      <div class="row"><button class="chip" data-a="usesel">Pakai seleksi</button><button class="chip" data-a="route" title="Klik titik awal & akhir di peta — rute dicari otomatis (ROUTE)">🧭 Rute otomatis…</button>${chk('follow', RW.follow, 'Ikuti seleksi')}${chk('preview', RW.preview, 'Pratinjau')}</div></div>
-    <details data-sec="veh" ${openSec.veh ? 'open' : ''}><summary>Kendaraan & kecepatan rencana</summary>
-      <div class="rgrid">
+  // isi tiap bagian (dipakai kedua tampilan: semua bagian dan per langkah)
+  const SEC = {
+    src: `    <div class="rsrc"><div>${it ? `As jalan: <b>string ${it.sn}</b> — ${it.pts.length} titik, layer ${esc(RW.src.layer.name)}${it.align ? ' <span class="rbadge">rute otomatis</span>' : ''}` : '<span class="rerr">Belum ada garis as jalan — pilih garis lalu "Pakai seleksi", atau buat dengan Rute otomatis</span>'}</div>
+      <div class="row"><button class="chip" data-a="usesel">Pakai seleksi</button><button class="chip" data-a="route" title="Klik titik awal & akhir di peta — rute dicari otomatis (ROUTE)">🧭 Rute otomatis…</button>${chk('follow', RW.follow, 'Ikuti seleksi')}${chk('preview', RW.preview, 'Pratinjau')}</div>
+      <label class="rf rdtm">DTM tanah ${sel('cfg.dtm', c.dtm, [['', ds.length ? 'DTM tampil pertama' : '— belum ada DTM —'], ...ds.map(d => [d.id, d.name])])}</label></div>`,
+    veh: `      <div class="rgrid">
         <label class="rf">Kendaraan rencana ${sel('inp.vehicle', I.vehicle, RE.VEHICLES.map(v => [v.id, v.name]))}</label>
         <label class="rf">Kecepatan maks (km/jam) ${num('inp.speed', I.speed)}</label>
         <label class="rf">Jumlah lajur ${sel('inp.lanes', I.lanes, [[2, '2 lajur (dua arah)'], [1, '1 lajur']])}</label>
@@ -340,10 +356,8 @@ export function render() {
         <tr><td>Lebar di tikungan tajam</td><td>${fmt(P.cornerWidth, 1)} m</td><td><span class="rbadge">dihitung</span></td></tr>
         <tr><td>Gesekan samping f</td><td>${fmt(P.f, 3)}</td><td><span class="rbadge">dihitung</span></td></tr>
       </table>
-      <p class="muted small">Nilai "otomatis" dihitung dari kendaraan & kecepatan. Ubah angkanya untuk mengisi manual; klik "manual ↺" untuk kembali otomatis.</p>
-    </details>
-    <details data-sec="al" ${openSec.al ? 'open' : ''}><summary>Alinemen horizontal & superelevasi</summary>
-      <div class="rgrid">
+      <p class="muted small">Nilai "otomatis" dihitung dari kendaraan & kecepatan. Ubah angkanya untuk mengisi manual; klik "manual ↺" untuk kembali otomatis.</p>`,
+    al: `      <div class="rgrid">
         <label class="rf">Interval stasiun (m) ${num('cfg.interval', c.interval)}</label>
         <label class="rf" title="Toleransi penyederhanaan garis sumber menjadi titik PI">Toleransi PI (m) ${num('cfg.tol', c.tol)}</label>
         <label class="rf">Crossfall normal ${sel('cfg.mode', c.mode, [['crown', 'Punggung (dua arah)'], ['left', 'Satu arah — miring ke kiri'], ['right', 'Satu arah — miring ke kanan']])}</label>
@@ -351,10 +365,8 @@ export function render() {
         <label class="rf" title="Di tebing curam (lereng samping ≥ batas full bench) tepi jalan yang masih di atas tanah digeser masuk ke bukit sampai tepi luarnya di tanah asli. Geseran dihaluskan dan alinemen dirapikan ulang dengan jari-jari minimum; ujung tetap. 0 = tidak">Geser ke arah bukit di tebing curam — maks (m) ${num('cfg.shiftMax', c.shiftMax, 'placeholder="0 = tidak"')}</label>
         <div class="rf">${chk('cfg.superOn', c.superOn, 'Superelevasi di tikungan')}${chk('cfg.widen', c.widen, 'Pelebaran di tikungan')}</div>
       </div>
-      ${curvesTab}
-    </details>
-    <details data-sec="prof" ${openSec.prof ? 'open' : ''}><summary>Profil memanjang</summary>
-      <div class="rgrid">
+      ${curvesTab}`,
+    prof: `      <div class="rgrid">
         <label class="rf">Profil ${sel('cfg.profMode', c.profMode, [['string', 'Ikut Z garis (+ lengkung vertikal)'], ['optimal', 'Optimal — galian / timbunan minimum'], ['balance', 'Optimal seimbang (cut = fill)'], ['ground', 'Ikut tanah asli (selisih di as minimum)'], ['nofill', 'Tanpa timbunan (galian penuh)'], ['cutfirst', 'Utamakan tanah asli — timbunan hanya dari galian jalan'], ['grade', 'Grade tetap']])}</label>
         ${c.profMode === 'grade' ? `<label class="rf">Grade (%) — negatif turun ${num('cfg.grade', c.grade)}</label>` : ''}
         <label class="rf">Z awal (kosong = dari garis) ${num('cfg.zs', c.zs)}</label>
@@ -363,19 +375,18 @@ export function render() {
         ${c.profMode === 'cutfirst' ? `<label class="rf" title="Lereng samping lebih curam dari ini: tepi jalan di sisi turun harus di tanah asli (full bench), bukan timbunan. Praktik umum 50–60 %">Full bench bila lereng samping ≥ (%) ${num('cfg.fbSlope', c.fbSlope)}</label><label class="rf" title="Timbunan hanya diambil dari galian jalan, terdekat dulu, sampai jarak ini">Jarak angkut galian → timbunan maks (m) ${num('cfg.haulMax', c.haulMax)}</label>` : ''}
         ${['optimal', 'balance', 'ground', 'nofill', 'cutfirst'].includes(c.profMode) ? `<label class="rf">Z akhir ${sel('cfg.zeMode', c.zeMode, [['string', 'Tetap = Z ujung garis'], ['free', 'Bebas (dioptimalkan)']])}</label>` : ''}
         <label class="rf">Faktor kembang (swell) ${num('cfg.swell', c.swell)}</label>
-      </div>
-    </details>
-    <details data-sec="sec" ${openSec.sec ? 'open' : ''}><summary>Penampang: tanggul, parit, lereng samping</summary>
-      <div class="rgrid">
+      </div>`,
+    sec: `      <div class="rgrid">
         <label class="rf">Tanggul pengaman ${sel('cfg.bund', c.bund, [['fill', 'Di sisi timbunan (tepi jurang)'], ['both', 'Kedua sisi'], ['none', 'Tidak ada']])}</label>
         ${c.bund !== 'none' ? (() => { const g = bundOf(c, P); return `<label class="rf" title="Lebar puncak tanggul; 0 = tanggul segitiga (cara lama)">Lebar atas tanggul (m) ${num('cfg.bundTop', c.bundTop)}</label><label class="rf" title="Lebar kaki tanggul (dasar). Kosong = dihitung dari kemiringan sisi">Lebar bawah tanggul (m) ${num('cfg.bundBase', c.bundBase, 'placeholder="dari kemiringan"')}</label><label class="rf" title="Sudut sisi tanggul terhadap bidang datar (dipakai bila lebar bawah kosong). 33.7° = 1 : 1.5">Kemiringan sisi tanggul (°) ${num('cfg.bundA', c.bundA)}</label>
         <div class="rf small ${g.bad ? 'rwarn' : 'muted'}">${g.bad ? '<span>⚠ Lebar bawah harus lebih besar dari lebar atas — dipakai kemiringan.</span> ' : ''}<span>Tanggul: tinggi ${fmt(g.H, 2)} m • atas ${fmt(g.top, 2)} m • bawah ${fmt(g.base, 2)} m • sisi ${fmt(g.a, 1)}° (1 : ${fmt(g.m, 2)})</span></div>`; })() : ''}
         <label class="rf">Parit ${sel('cfg.ditch', c.ditch, [['cut', 'Di sisi galian'], ['none', 'Tidak ada']])}</label>
         ${c.ditch === 'cut' ? `<label class="rf">Kedalaman parit (m) ${num('cfg.ditchD', c.ditchD)}</label><label class="rf" title="Lebar bukaan parit di permukaan jalan">Lebar atas parit (m) ${num('cfg.ditchW', c.ditchW)}</label><label class="rf" title="Lebar dasar parit (trapesium); 0 = bentuk V">Lebar dasar parit (m) ${num('cfg.ditchB', c.ditchB)}</label>` : ''}
-        <label class="rf">DTM tanah ${sel('cfg.dtm', c.dtm, [['', ds.length ? 'DTM tampil pertama' : '— belum ada DTM —'], ...ds.map(d => [d.id, d.name])])}</label>
-        <label class="rf">Jarak cari daylight maks (m) ${num('cfg.maxD', c.maxD)}</label>
       </div>
-      <div class="rauto ${c.autoFix ? 'on' : ''}">${chk('cfg.autoFix', c.autoFix, '<b>Izinkan perbaikan otomatis</b> (mengubah lereng dari parameter Anda)', 'Bila lereng timbunan tidak bertemu tanah: lereng menerus tanpa berm, lalu dinding penahan / timbunan batu. Mati = parameter Anda dipakai persis; masalah hanya ditandai.')}
+      <div class="rcond"><b>Lapisan perkerasan</b> <span class="muted small">(jalan terbatu — dari atas ke bawah)</span>
+        ${(c.pave || []).length ? `<table class="rtab"><tr><th>#</th><th>Nama lapisan</th><th>Tebal padat (m)</th><th title="Volume lepas = volume padat × faktor">Faktor lepas</th><th></th></tr>${c.pave.map((q, i) => `<tr><td>${i + 1}</td><td><input type="text" data-pave="${i}:name" value="${esc(q.name || '')}" data-noi18n></td><td><input type="number" step="any" data-pave="${i}:t" value="${q.t}"></td><td><input type="number" step="any" data-pave="${i}:f" value="${q.f}"></td><td><button class="ib" data-pdel="${i}" title="Hapus lapisan">✕</button></td></tr>`).join('')}</table>` : ''}
+        <button class="chip" data-padd="1">+ Lapisan</button> <span class="muted small">${(c.pave || []).length ? `tebal total ${fmt((c.pave || []).reduce((a, q) => a + (+q.t || 0), 0), 2)} m — galian / timbunan badan jalan sampai dasar perkerasan` : 'kosong = desain langsung di permukaan jadi'}</span></div>`,
+    slp: `      <div class="rauto ${c.autoFix ? 'on' : ''}">${chk('cfg.autoFix', c.autoFix, '<b>Izinkan perbaikan otomatis</b> (mengubah lereng dari parameter Anda)', 'Bila lereng timbunan tidak bertemu tanah: lereng menerus tanpa berm, lalu dinding penahan / timbunan batu. Mati = parameter Anda dipakai persis; masalah hanya ditandai.')}
         ${c.autoFix ? `<div class="rgrid"><label class="rf" title="Timbunan lebih tinggi dari ini diganti lereng tanpa berm / dinding penahan. 0 = tanpa batas">Tinggi timbunan maks (m) ${num('cfg.fillMaxH', c.fillMaxH)}</label>
         <label class="rf" title="Sudut dinding penahan / timbunan batu sampai tanah. 0 = tidak ada dinding">Sudut dinding penahan (°) ${num('cfg.wallA', c.wallA)}</label></div>` : '<span class="muted small">Mati: parameter lereng Anda dipakai persis — lereng yang tidak bertemu tanah hanya ditandai.</span>'}</div>
       <div class="rgrid rbmode">
@@ -386,6 +397,7 @@ export function render() {
         ${c.benchTaper !== '' && c.benchTaper != null && +c.benchTaper === 0 ? `<label class="rf" title="Sisa tinggi ke elevasi jenjang terdekat yang lebih kecil dari ini dilewati: lereng pertama langsung ke elevasi berikutnya">Tinggi min lereng pertama (m) ${num('cfg.benchMinH', c.benchMinH)}</label>` : ''}` : ''}
       </div>
       ${absSkewNote(R, c)}
+      <div class="rgrid"><label class="rf">Jarak cari daylight maks (m) ${num('cfg.maxD', c.maxD)}</label></div>
       <div class="rrec"><button class="btn" data-a="slopeRec">Rekomendasi lereng…</button><span class="muted small">sudut batter, tinggi jenjang & lebar berm ideal dari material dan FK target — dihitung sebelum generate</span></div>
       <div class="rsides"><div class="rside"><b>Lereng GALIAN</b> ${chk('cfg.cutBench', c.cutBench, 'berjenjang')}${c.cutBench ? rowsTab('cut', c.cutRows, c.benchMode === 'abs') : `<label class="rf">Sudut (°) ${num('cfg.cutA', c.cutA)}</label>`}</div>
       <div class="rside"><b>Lereng TIMBUNAN</b> ${chk('cfg.fillBench', c.fillBench, 'berjenjang')}${c.fillBench ? rowsTab('fill', c.fillRows, c.benchMode === 'abs') : `<label class="rf">Sudut (°) ${num('cfg.fillA', c.fillA)}</label>`}</div></div>
@@ -396,13 +408,8 @@ export function render() {
       <div class="rcond"><label class="rf" title="Permukaan atas batuan (DTM terpisah). Di bawahnya lereng galian memakai muka batuan; di atasnya lereng galian biasa (tanah)">DTM batuan ${sel('cfg.rockDtm', c.rockDtm, [['', '— tidak ada (semua tanah) —'], ...ds.filter(d => String(d.id) !== String(curDTM()?.id)).map(d => [d.id, d.name])])}</label>
         ${c.rockDtm !== '' && c.rockDtm != null ? (c.benchMode === 'abs' ? '<div class="small rwarn">⚠ DTM batuan tidak dipakai pada jenjang elevasi tetap — pilih "Ikut elevasi jalan".</div>' : `<div><b>Muka BATUAN</b> (di bawah permukaan batuan)</div>${rowsTab('rock', c.rockRows, false)}
         <label class="rf" title="Berm di garis batas batuan–tanah; 0 = langsung berganti sudut">Berm di batas batuan (m) ${num('cfg.rockWC', c.rockWC)}</label>
-        <span class="muted small">Di atas batas batuan dipakai lereng GALIAN di atas (tanah) mulai jenjang pertama. Volume galian batuan dilaporkan terpisah.</span>`) : ''}</div>
-      <div class="rcond"><b>Lapisan perkerasan</b> <span class="muted small">(jalan terbatu — dari atas ke bawah)</span>
-        ${(c.pave || []).length ? `<table class="rtab"><tr><th>#</th><th>Nama lapisan</th><th>Tebal padat (m)</th><th title="Volume lepas = volume padat × faktor">Faktor lepas</th><th></th></tr>${c.pave.map((q, i) => `<tr><td>${i + 1}</td><td><input type="text" data-pave="${i}:name" value="${esc(q.name || '')}" data-noi18n></td><td><input type="number" step="any" data-pave="${i}:t" value="${q.t}"></td><td><input type="number" step="any" data-pave="${i}:f" value="${q.f}"></td><td><button class="ib" data-pdel="${i}" title="Hapus lapisan">✕</button></td></tr>`).join('')}</table>` : ''}
-        <button class="chip" data-padd="1">+ Lapisan</button> <span class="muted small">${(c.pave || []).length ? `tebal total ${fmt((c.pave || []).reduce((a, q) => a + (+q.t || 0), 0), 2)} m — galian / timbunan badan jalan sampai dasar perkerasan` : 'kosong = desain langsung di permukaan jadi'}</span></div>
-    </details>
-    <details data-sec="rv" ${openSec.rv ? 'open' : ''}><summary>Tinjauan desain (kaidah jalan tambang)</summary>
-      <div class="rgrid">
+        <span class="muted small">Di atas batas batuan dipakai lereng GALIAN di atas (tanah) mulai jenjang pertama. Volume galian batuan dilaporkan terpisah.</span>`) : ''}</div>`,
+    rv: `      <div class="rgrid">
         <label class="rf" title="Kepmen ESDM 1827: kelandaian jalan tambang ≤ 12 %">Batas kelandaian regulasi (%) ${num('rv.gLaw', c.rv.gLaw)}</label>
         <label class="rf" title="Batas internal perusahaan, umumnya 8–10 %">Batas kelandaian perusahaan (%) ${num('rv.gCo', c.rv.gCo)}</label>
         <label class="rf">Landai menerus: kelandaian > (%) ${num('rv.gLong', c.rv.gLong)}</label>
@@ -413,10 +420,8 @@ export function render() {
         <label class="rf">Tinggi galian ditandai (m) ${num('rv.cutH', c.rv.cutH)}</label>
         <label class="rf" title="Ruang tambahan antar kaki tikungan balik untuk berm penangkap runtuhan">Berm penangkap antar kaki (m) ${num('rv.legGap', c.rv.legGap)}</label>
       </div>
-      <p class="muted small">R min, lebar, tanggul dinilai terhadap nilai otomatis kendaraan rencana (bukan isian manual). Tinjauan tidak mengubah desain.</p>
-    </details>
-    <details data-sec="ew" ${openSec.ew ? 'open' : ''}><summary>Analisa earthwork & geoteknik</summary>
-      <div class="rgrid">
+      <p class="muted small">R min, lebar, tanggul dinilai terhadap nilai otomatis kendaraan rencana (bukan isian manual). Tinjauan tidak mengubah desain.</p>`,
+    ew: `      <div class="rgrid">
         <label class="rf" title="Tanpa alat angkut: material hanya didorong dozer (imbang di tempat). Dengan alat angkut: mass haul, buangan ke disposal / borrow">Alat angkut material ${sel('ew.haul', E.haul, [['none', 'Tidak ada — dozer saja (timbun ke lokasi terdekat)'], ['truck', 'Ada — truk / ADT (mass haul)']])}</label>
         <label class="rf" title="Jarak dorong dozer ekonomis ±17–90 m tergantung kelandaian; dorong ke bawah">Jarak dorong dozer maks (m) ${num('ew.push', E.push)}</label>
         <label class="rf" title="Sudut geser dalam material timbunan: tanah lepas ±30–35°, batuan dipadatkan ±38–45°">Sudut geser dalam φ timbunan (°) ${num('ew.phi', E.phi)}</label>
@@ -429,21 +434,39 @@ export function render() {
         <label class="rf" title="Galian bank → timbunan padat. Kosong = sama dengan faktor kembang profil">Faktor galian → timbunan ${num('ew.factor', E.factor, 'placeholder="= swell"')}</label>
         <label class="rf" title="Lereng galian lebih tinggi dari ini perlu kajian geoteknik">Tinggi galian perlu kajian (m) ${num('ew.cutHmax', E.cutHmax)}</label>
       </div>
-      <p class="muted small">Analisa tidak mengubah desain. Stabilitas = penyaringan lereng tak hingga (FK = k·tan φ / tan β, tanpa kohesi), bukan pengganti kajian geoteknik.</p>
-    </details>
-    <details data-sec="out" ${openSec.out ? 'open' : ''}><summary>Hasil</summary>
-      <div class="rgrid">
+      <p class="muted small">Analisa tidak mengubah desain. Stabilitas = penyaringan lereng tak hingga (FK = k·tan φ / tan β, tanpa kohesi), bukan pengganti kajian geoteknik.</p>`,
+    out: `      <div class="rgrid">
         <label class="rf">Simpan ke ${sel('out.layer', RW.out.layer, [['new', 'Layer baru'], ['active', 'Layer aktif']])}</label>
         ${RW.out.layer === 'new' ? `<label class="rf">Nama layer <input type="text" data-k="out.name" value="${esc(RW.out.name)}"></label>` : ''}
       </div>
       <div class="rgrid r4">${[['cl', 'As'], ['eop', 'Tepi'], ['bund', 'Tanggul'], ['ditch', 'Parit'], ['crest', 'Crest'], ['toe', 'Toe'], ['day', 'Daylight']].map(([k, l]) => `<label class="rf">No. string ${l} ${num('sn.' + k, RW.out.sn[k])}</label>`).join('')}</div>
       ${chk('out.dtm', RW.out.dtm, 'Buat DTM desain (badan jalan + lereng saja)')}
       ${chk('out.final', RW.out.final, 'Buat DTM akhir (topo + desain digabung, tanpa lubang)')}
-      ${chk('out.zones', RW.out.zones, 'Buat string zona tidak sesuai + titik tempat buang (layer analisa terpisah)')}
-    </details>
-    ${summary}
-    <div class="rbtns"><button class="btn" data-a="rvreport" ${R && R.rv ? '' : 'disabled'}>Tinjauan desain…</button><button class="btn" data-a="ewreport" ${R && R.ew ? '' : 'disabled'}>Analisa earthwork…</button><button class="btn" data-a="report" ${R ? '' : 'disabled'}>Laporan & penampang…</button><button class="btn" data-a="grade" ${R ? '' : 'disabled'}>Laporan grade…</button><button class="btn primary" data-a="apply" ${R ? '' : 'disabled'}>Buat jalan</button></div>
-  </div>`;
+      ${chk('out.zones', RW.out.zones, 'Buat string zona tidak sesuai + titik tempat buang (layer analisa terpisah)')}`
+  };
+  const BTN = {
+    rvreport: `<button class="btn" data-a="rvreport" ${R && R.rv ? '' : 'disabled'}>Tinjauan desain…</button>`,
+    ewreport: `<button class="btn" data-a="ewreport" ${R && R.ew ? '' : 'disabled'}>Analisa earthwork…</button>`,
+    report: `<button class="btn" data-a="report" ${R ? '' : 'disabled'}>Laporan & penampang…</button>`,
+    grade: `<button class="btn" data-a="grade" ${R ? '' : 'disabled'}>Laporan grade…</button>`,
+    apply: `<button class="btn primary" data-a="apply" ${R ? '' : 'disabled'}>Buat jalan</button>`
+  };
+  const head = `<div class="sphead"><b>Desain jalan</b><span class="muted small">ROAD</span><span class="grow"></span><button class="chip rview" data-a="view" title="${allView ? 'Isi desain satu langkah sekali' : 'Semua bagian dalam satu daftar panjang (cara lama)'}">${allView ? 'Per langkah' : 'Semua bagian'}</button><button class="spx ib" data-a="close" title="Tutup (Esc)">✕</button></div>`;
+  const box = (id) => `<details data-sec="${id}" ${openSec[id] ? 'open' : ''}><summary>${SEC_T[id]}</summary>${SEC[id]}</details>`;
+  let html;
+  if (allView) html = `<div class="rbody">${SEC.src}${Object.keys(SEC_T).map(box).join('')}${summary}<div class="rbtns">${BTN.rvreport}${BTN.ewreport}${BTN.report}${BTN.grade}${BTN.apply}</div></div>`;
+  else {
+    const st = STEPS[step], last = STEPS.length - 1, is = R ? R.C.issues : [], mine = (x) => is.filter(q => (x.is || []).includes(q.kind));
+    const nav = STEPS.map((x, i) => { const n = mine(x).length + (i === 0 && !it ? 1 : 0); return `<button class="rstep${i === step ? ' on' : ''}${n ? ' warn' : ''}" data-step="${i}" title="${x.t}" ${i === step ? 'aria-current="step"' : ''}><b>${i + 1}</b><span>${x.n}</span></button>`; }).join('');
+    const own = mine(st), notes = own.length ? `<ul class="rissues rstepis">${own.slice(0, 5).map(x => `<li>⚠ ${esc(x.msg)}</li>`).join('')}${own.length > 5 ? `<li class="muted">… ${own.length - 5} lainnya (lihat laporan)</li>` : ''}</ul>` : '';
+    const body = (step === 0 ? SEC.src : '') + st.sec.map(id => `<div class="rstepbox" data-sec="${id}">${st.sec.length > 1 || step === 0 ? `<h4>${SEC_T[id]}</h4>` : ''}${SEC[id]}</div>`).join('') + notes
+      + (step >= last - 1 ? summary : '') + (step === last - 1 ? `<div class="rbtns">${BTN.rvreport}${BTN.ewreport}</div>` : step === last ? `<div class="rbtns">${BTN.report}${BTN.grade}</div>` : '');
+    const short = R ? `<span><b>${fmt(R.AL.length, 0)} m</b> • galian <b>${fmt(R.C.cut, 0)} m³</b> • timbunan <b>${fmt(R.C.fill, 0)} m³</b> • grade <b>${fmt(Math.abs(R.C.gradeMax), 1)}&nbsp;%</b></span>${is.length ? `<button class="chip rwarnb" data-step="${last - 1}" title="Lihat di langkah Periksa">⚠ <b>${is.length}</b> masalah</button>` : '<span class="rok">✓</span>'}` : `<span class="rerr">${esc(RW.err)}</span>`;
+    html = `<div class="rsteps">${nav}</div><div class="rbody"><div class="rstept">${step + 1}. ${st.t}</div>${body}</div>
+      <div class="rfoot"><div class="rshort">${short}</div><div class="rnav"><button class="btn" data-step="${step - 1}" ${step ? '' : 'disabled'}>‹ Kembali</button>${step < last ? `<button class="btn primary" data-step="${step + 1}">Lanjut: ${STEPS[step + 1].n} ›</button>` : BTN.apply}</div></div>`;
+  }
+  el.classList.toggle('steps', !allView);
+  el.innerHTML = head + html;
   const bd = el.querySelector('.rbody'); if (bd) bd.scrollTop = sc;
   if (foc) { const i = el.querySelector(`[data-k="${foc}"],[data-row="${foc}"]`); if (i) { i.focus(); try { const n = String(i.value).length; i.setSelectionRange?.(n, n); } catch { } } }
   fitPanel(el);
@@ -481,16 +504,18 @@ async function onClick(e) {
   if (b.dataset.padd) { const L = RW.cfg.pave || (RW.cfg.pave = []); L.push(L.length ? { name: 'Lapisan ' + (L.length + 1), t: 0.2, f: 1.3 } : { name: 'Lapisan aus (sirtu)', t: 0.3, f: 1.25 }); save(); render(); return; }
   if (b.dataset.pdel != null && b.dataset.pdel !== '') { RW.cfg.pave.splice(+b.dataset.pdel, 1); save(); render(); return; }
   if (b.dataset.del) { const [key, i] = b.dataset.del.split(':'); RW.cfg[key + 'Rows'].splice(+i, 1); save(); render(); return; }
+  if (b.dataset.step) { setStep(+b.dataset.step); return; }
   const a = b.dataset.a;
   if (a === 'close') close();
+  else if (a === 'view') { allView = !allView; try { localStorage.setItem(VIEW_KEY, allView ? 'all' : 'step'); } catch { } render(); const q = document.querySelector('#roadPanel .rbody'); if (q) q.scrollTop = 0; }
   else if (a === 'usesel') { RW.src = null; takeSelection(); render(); }
   else if (a === 'apply') { if (await gateApply()) apply(); }
   else if (a === 'report') report();
   else if (a === 'grade') gradeReport();
   else if (a === 'ewreport') ewReport();
   else if (a === 'slopeRec') slopeRec();
-  else if (a === 'smooth150') { RW.cfg.profSmooth = 150; openSec.prof = true; save(); render(); }
-  else if (a === 'benchrel') { RW.cfg.benchMode = 'rel'; openSec.sec = true; save(); render(); toast('Elevasi jenjang: Ikut elevasi jalan — garis jenjang sejajar jalan', 'ok'); }
+  else if (a === 'smooth150') { RW.cfg.profSmooth = 150; showSec('prof'); save(); render(); }
+  else if (a === 'benchrel') { RW.cfg.benchMode = 'rel'; showSec('slp'); save(); render(); toast('Elevasi jenjang: Ikut elevasi jalan — garis jenjang sejajar jalan', 'ok'); }
   else if (a === 'rvreport') rvReport();
   else if (a === 'route') routeTool();
 }
@@ -776,7 +801,7 @@ export async function rvReport() {
     if (bt.dataset.fix === 'benchrel') {
       const ok = await message('Ubah elevasi jenjang?', `<p>Elevasi jenjang: <b>Elevasi tetap</b> → <b>Ikut elevasi jalan</b>.</p><ul><li>Garis crest / toe sejajar jalan dengan jarak tetap dari tepi jalan — tidak berkelok mengikuti naik-turun profil.</li><li>Sudut muka lereng & lebar berm persis sesuai parameter di semua tempat.</li><li>Berm tidak lagi datar: ikut kelandaian jalan (air mengalir sepanjang berm — buat saluran / tanggul kecil di berm bila perlu).</li></ul><p class="muted small">Parameter lain tidak berubah. Jalan belum dibuat — tekan "Buat jalan" setelah memeriksa hasilnya.</p>`, { buttons: [{ label: 'Batal', value: false }, { label: 'Ubah', primary: true, value: true }] });
       if (ok !== true) return;
-      RW.cfg.benchMode = 'rel'; openSec.sec = true; save(); render(); toast('Elevasi jenjang: Ikut elevasi jalan — garis jenjang sejajar jalan', 'ok');
+      RW.cfg.benchMode = 'rel'; showSec('slp'); save(); render(); toast('Elevasi jenjang: Ikut elevasi jalan — garis jenjang sejajar jalan', 'ok');
       el.querySelector('.rcmp').innerHTML = '<span class="rok">✓ Dipakai — ringkasan & analisa di panel sudah diperbarui.</span>';
       return;
     }
