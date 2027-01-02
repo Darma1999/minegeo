@@ -1,3 +1,15 @@
+## MineGeo 6.20.0
+
+Data di panel kiri lebih mudah dicari dan tidak mudah tertukar.
+
+- **Nama tidak kembar:** DTM, solid, atau layer baru yang namanya sudah dipakai diberi nomor, misalnya `DTM Topo (2)`. DTM dan solid yang kembar di proyek lama diberi nomor saat proyek dibuka; nama layer lama tidak diubah.
+- **Cari layer** (`LF` atau ikon kaca pembesar): tulis sebagian nama layer, grup, atau berkas. Enter menjadikan hasil pertama layer aktif, Ctrl+A memilih semua hasil.
+- **Grup layer** (`LG` atau klik kanan): lipat, sembunyikan, kunci, seret, ganti nama, atau bubarkan bersama. Grup tersimpan di proyek. Impor berisi banyak layer masuk sebagai satu grup bernama berkasnya.
+- **Baris ringkas** aktif sendiri bila ada lebih dari 8 layer, sehingga lebih banyak layer terlihat di layar laptop. Baris lengkap bisa dipilih kembali.
+- **Panel Solid** terpisah dari panel DTM dan muncul begitu ada solid.
+- **Berkas Survey** disimpan sebagai `.mgsv`, karena `.mgs` juga dipakai berkas style. Proyek Survey `.mgs` lama tetap bisa dibuka dan disimpan. Berkas `.mgsv` tidak bisa dibuka di versi sebelum 6.20.0.
+- **Tema terang:** teks redup dan warna peringatan lebih jelas.
+
 ## MineGeo 6.19.0
 
 Semua perubahan ada di jendela **Survey**.

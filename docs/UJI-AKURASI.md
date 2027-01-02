@@ -1,6 +1,6 @@
 # Laporan uji akurasi MineGeo
 
-Tanggal: 2027-01-02 • 1577/1577 uji lulus
+Tanggal: 2027-01-02 • 1602/1602 uji lulus
 
 Setiap uji membandingkan hasil MineGeo dengan nilai teoretis yang diketahui pasti (rumus geometri, bidang analitik, nilai referensi UTM). Koordinat uji memakai angka UTM besar (E 538.000, N 9.935.000) untuk memastikan tidak ada kehilangan presisi.
 
@@ -35,7 +35,7 @@ Setiap uji membandingkan hasil MineGeo dengan nilai teoretis yang diketahui past
 
 | Uji | Nilai seharusnya | Hasil MineGeo | Deviasi | Toleransi | Status |
 |---|---|---|---|---|---|
-| Interpolasi Z pada bidang (200 titik acak, deviasi maks) | 0 m | 5.68434188608e-13 m | 5.7e-13 | 0.000001 | ✅ lulus |
+| Interpolasi Z pada bidang (200 titik acak, deviasi maks) | 0 m | 5.82645043323e-13 m | 5.8e-13 | 0.000001 | ✅ lulus |
 | Z sepanjang breakline crest (deviasi maks) | 0 m | 0 m | 0.0e+0 | 0.000001 | ✅ lulus |
 | Sisi segitiga yang memotong breakline | 0 buah | 0 buah | 0.0e+0 | 0 | ✅ lulus |
 | Persilangan breakline beda Z terdeteksi sebagai error | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
@@ -48,7 +48,7 @@ Setiap uji membandingkan hasil MineGeo dengan nilai teoretis yang diketahui past
 | Penyederhanaan 5 cm: vertex berkurang, bentuk menyimpang < 5 cm | benar 208 → 64 | benar 208 → 64 | 0.0e+0 | 0 | ✅ lulus |
 | Batas polygon: kontur tertutup terpotong jadi 1 busur di dalam batas | benar 1 | benar 1 | 0.0e+0 | 0 | ✅ lulus |
 | Panjang busur setengah lingkaran r 20 m | 62.8318530718 m | 62.8224029779 m | 9.5e-3 | 0.5 | ✅ lulus |
-| Kontur 500 rb segitiga, 99 level < 4 dtk (0.35 dtk) | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| Kontur 500 rb segitiga, 99 level < 4 dtk (0.25 dtk) | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
 
 ## 4. Volume (metode eksak segitiga TIN)
 
@@ -1279,7 +1279,7 @@ a.jpg 123.210000000 -0.907500000 312.5000 nan nan nan 0.027 0.060
 | LAS 1.2 format 3: minegeo_pc.py menghapus titik yang sama persis dengan rumus JS (789 dari 6000 dihapus) | benar {"ok":true,"errors":[],"total":6000,"deleted":789,"kept":5211,"classes":{"1":2123,"2":3088},"sec":0.01} | benar {"ok":true,"errors":[],"total":6000,"deleted":789,"kept":5211,"classes":{"1":2123,"2":3088},"sec":0.01} | 0.0e+0 | 0 | ✅ lulus |
 | … LAS 1.2: jumlah & batas header diperbarui, VLR dan isi rekaman (kelas, warna) utuh, cadangan asli tersimpan | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
 | … LAS 1.2: terapkan ulang dari cadangan asli; tanpa operasi = awan titik asli kembali (berkas identik) | benar [{"ok":true,"errors":[],"total":6000,"deleted":0,"kept":6000,"classes":{"1":2442,"2":3558},"sec":0},{"ok":true,"errors":[],"total":6000,"deleted":0,"kept":6000,"restored":true,"sec":0}] | benar [{"ok":true,"errors":[],"total":6000,"deleted":0,"kept":6000,"classes":{"1":2442,"2":3558},"sec":0},{"ok":true,"errors":[],"total":6000,"deleted":0,"kept":6000,"restored":true,"sec":0}] | 0.0e+0 | 0 | ✅ lulus |
-| LAS 1.4 format 7: minegeo_pc.py menghapus titik yang sama persis dengan rumus JS (789 dari 6000 dihapus) | benar {"ok":true,"errors":[],"total":6000,"deleted":789,"kept":5211,"classes":{"1":2123,"2":3088},"sec":0.01} | benar {"ok":true,"errors":[],"total":6000,"deleted":789,"kept":5211,"classes":{"1":2123,"2":3088},"sec":0.01} | 0.0e+0 | 0 | ✅ lulus |
+| LAS 1.4 format 7: minegeo_pc.py menghapus titik yang sama persis dengan rumus JS (789 dari 6000 dihapus) | benar {"ok":true,"errors":[],"total":6000,"deleted":789,"kept":5211,"classes":{"1":2123,"2":3088},"sec":0} | benar {"ok":true,"errors":[],"total":6000,"deleted":789,"kept":5211,"classes":{"1":2123,"2":3088},"sec":0} | 0.0e+0 | 0 | ✅ lulus |
 | … LAS 1.4: jumlah & batas header diperbarui, VLR + EVLR dan isi rekaman (kelas, warna) utuh, cadangan asli tersimpan | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
 | … LAS 1.4: terapkan ulang dari cadangan asli; tanpa operasi = awan titik asli kembali (berkas identik) | benar [{"ok":true,"errors":[],"total":6000,"deleted":0,"kept":6000,"classes":{"1":2442,"2":3558},"sec":0},{"ok":true,"errors":[],"total":6000,"deleted":0,"kept":6000,"restored":true,"sec":0}] | benar [{"ok":true,"errors":[],"total":6000,"deleted":0,"kept":6000,"classes":{"1":2442,"2":3558},"sec":0},{"ok":true,"errors":[],"total":6000,"deleted":0,"kept":6000,"restored":true,"sec":0}] | 0.0e+0 | 0 | ✅ lulus |
 | Penipisan grid 10 m, min: 942 titik = pembanding JS | benar {"ok":true,"errors":[],"total":6000,"n":942,"rgb":true,"classes":{"1":370,"2":572},"sec":0} | benar {"ok":true,"errors":[],"total":6000,"n":942,"rgb":true,"classes":{"1":370,"2":572},"sec":0} | 0.0e+0 | 0 | ✅ lulus |
@@ -2035,3 +2035,43 @@ a.jpg 123.210000000 -0.907500000 312.5000 nan nan nan 0.027 0.060
 | Tempel angka berkoma ke kotak isian: 0,5 · 1.234,56 · 1,234.56 | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
 | Semua berkas memakai pemformat titik | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
 | Teks tetap Indonesia & Inggris tanpa desimal koma | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+
+## 91. Nama DTM, solid, dan layer tidak kembar
+
+| Uji | Nilai seharusnya | Hasil MineGeo | Deviasi | Toleransi | Status |
+|---|---|---|---|---|---|
+| Nama baru dipakai apa adanya; yang sudah ada diberi (2), (3) | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| Tahun dalam kurung bukan nomor urut; spasi di ujung dianggap sama | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| Ganti nama menjadi namanya sendiri tidak berubah | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| DTM & layer yang dibuat berulang bernama beda | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| Proyek lama: DTM kembar diberi nomor saat dibuka, id & isinya tetap | benar DTM X,Solid,DTM X (3),DTM X (2) | benar DTM X,Solid,DTM X (3),DTM X (2) | 0.0e+0 | 0 | ✅ lulus |
+| Proyek lama: nama layer tidak diubah, tanpa grup | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+
+## 92. Grup layer: urutan, seret, masuk / keluar, simpan
+
+| Uji | Nilai seharusnya | Hasil MineGeo | Deviasi | Toleransi | Status |
+|---|---|---|---|---|---|
+| Unit & anggota grup dikumpulkan di tempat anggota pertama | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| Layer dalam grup naik / turun di dalam grupnya saja | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| Seluruh grup terpilih bergerak utuh; layer biasa melompati grup | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| Pilihan campuran: tiap bagian bergerak di tempatnya | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| Seret ke dalam grup = masuk grup; ke luar = keluar | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| Seret ke tepi atas judul grup = di atas grup, tanpa masuk | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| Judul grup diseret: grup pindah utuh dan tidak masuk ke grup lain | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| Masuk grup lama = di bawah anggotanya; grup baru = di tempat layer pertama | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| Keluar grup = tepat setelah grup asalnya | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| 4800 operasi acak: tidak ada layer hilang / ganda, grup tidak pernah terpecah | benar 4800 operasi | benar 4800 operasi | 0.0e+0 | 0 | ✅ lulus |
+| Mata grup: sembunyi semua, lalu hanya yang tadinya tampil muncul lagi | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| Mata grup tanpa riwayat menampilkan semua | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| Usulan nama grup dari awalan yang sama | benar PIT| | benar PIT| | 0.0e+0 | 0 | ✅ lulus |
+| Undo mengembalikan grup & urutan | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| Redo memasang grup lagi | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| Grup, urutan, dan keadaan dilipat tersimpan di proyek | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| Berkas dengan grup terpisah atau rusak tetap terbuka rapi | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+
+## 93. Pencarian layer & baris panel
+
+| Uji | Nilai seharusnya | Hasil MineGeo | Deviasi | Toleransi | Status |
+|---|---|---|---|---|---|
+| Cocok di nama, grup, dan nama file; semua kata harus ada; _ dan - sama dengan spasi | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| Grup dilipat menyembunyikan isinya; saat mencari grup terbuka sendiri | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
