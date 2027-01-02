@@ -1,3 +1,13 @@
+## MineGeo 6.22.1
+
+Hitungan dan laporan Survey sekarang mengikuti metode yang dipilih.
+
+- **Least square dipilih, rinciannya juga least square.** "Langkah hitungan lengkap", PDF, dan Excel menampilkan koreksi tiap sudut dan jarak, koordinat akhir, uji hasil, serta jumlah iterasi. Sebelumnya bagian itu selalu menampilkan formulir Bowditch, walaupun koordinat akhirnya sudah least square. Cara menghitung koordinatnya tidak berubah.
+- **Lembar "Matriks least square" di laporan Excel** berisi matriks A, P, L, N, N⁻¹, x, dan V dengan rumus hidup, jadi bisa diperiksa sendiri. Jaringan yang sangat besar hanya diberi keterangan.
+- **Bowditch tetap ada** di Perbandingan metode dan di tab Poligon (Bowditch), dengan keterangan bahwa itu pembanding. Kalau Bowditch yang dipilih, formulirnya tetap seperti sebelumnya.
+- **Diperbaiki:** garis pemisah antar panel di jendela utama (Layer, DTM, Solid, Citra) sekarang benar-benar bisa digeser, juga saat panelnya kosong. Klik dua kali mengembalikan tinggi otomatis.
+- **Diperbaiki:** "Langkah hitungan lengkap" tidak lagi tertutup sendiri saat metode diganti.
+
 ## MineGeo 6.22.0
 
 Mesin aplikasi (Electron) diperbarui dari versi 33 ke 45, sehingga MineGeo kembali mendapat perbaikan keamanan. Semua menu, alat, dan berkas proyek tetap sama.

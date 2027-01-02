@@ -7420,6 +7420,8 @@ export default {
   "Parameter yang dicari": "Unknown parameters",
   "Nilai ukuran": "Observed value",
   "Σ sudut poligon": "Σ traverse angles",
+  "Jumlah iterasi": "Number of iterations",
+  "{n} kali, berhenti saat koordinat tidak bergeser lagi": "{n}, stopped when the coordinates no longer moved",
   "Hitungan least square": "Least squares computation",
   "Koordinat akhir memakai Least square. Formulir poligon di bawah ini hanya pembanding.": "Final coordinates use least squares. The traverse form below is only for comparison.",
   "Matriks least square": "Least squares matrices",

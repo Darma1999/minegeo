@@ -1,6 +1,6 @@
 # Laporan uji akurasi MineGeo
 
-Tanggal: 2027-01-02 • 1634/1634 uji lulus
+Tanggal: 2027-01-02 • 1697/1697 uji lulus
 
 Setiap uji membandingkan hasil MineGeo dengan nilai teoretis yang diketahui pasti (rumus geometri, bidang analitik, nilai referensi UTM). Koordinat uji memakai angka UTM besar (E 538.000, N 9.935.000) untuk memastikan tidak ada kehilangan presisi.
 
@@ -48,7 +48,7 @@ Setiap uji membandingkan hasil MineGeo dengan nilai teoretis yang diketahui past
 | Penyederhanaan 5 cm: vertex berkurang, bentuk menyimpang < 5 cm | benar 208 → 64 | benar 208 → 64 | 0.0e+0 | 0 | ✅ lulus |
 | Batas polygon: kontur tertutup terpotong jadi 1 busur di dalam batas | benar 1 | benar 1 | 0.0e+0 | 0 | ✅ lulus |
 | Panjang busur setengah lingkaran r 20 m | 62.8318530718 m | 62.8224029779 m | 9.5e-3 | 0.5 | ✅ lulus |
-| Kontur 500 rb segitiga, 99 level < 4 dtk (0.44 dtk) | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| Kontur 500 rb segitiga, 99 level < 4 dtk (0.37 dtk) | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
 
 ## 4. Volume (metode eksak segitiga TIN)
 
@@ -1278,7 +1278,7 @@ a.jpg 123.210000000 -0.907500000 312.5000 nan nan nan 0.027 0.060
 | Operasi rusak (matriks bukan 16 angka / poligon < 3 titik) dibuang | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
 | LAS 1.2 format 3: minegeo_pc.py menghapus titik yang sama persis dengan rumus JS (789 dari 6000 dihapus) | benar {"ok":true,"errors":[],"total":6000,"deleted":789,"kept":5211,"classes":{"1":2123,"2":3088},"sec":0.01} | benar {"ok":true,"errors":[],"total":6000,"deleted":789,"kept":5211,"classes":{"1":2123,"2":3088},"sec":0.01} | 0.0e+0 | 0 | ✅ lulus |
 | … LAS 1.2: jumlah & batas header diperbarui, VLR dan isi rekaman (kelas, warna) utuh, cadangan asli tersimpan | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
-| … LAS 1.2: terapkan ulang dari cadangan asli; tanpa operasi = awan titik asli kembali (berkas identik) | benar [{"ok":true,"errors":[],"total":6000,"deleted":0,"kept":6000,"classes":{"1":2442,"2":3558},"sec":0.01},{"ok":true,"errors":[],"total":6000,"deleted":0,"kept":6000,"restored":true,"sec":0}] | benar [{"ok":true,"errors":[],"total":6000,"deleted":0,"kept":6000,"classes":{"1":2442,"2":3558},"sec":0.01},{"ok":true,"errors":[],"total":6000,"deleted":0,"kept":6000,"restored":true,"sec":0}] | 0.0e+0 | 0 | ✅ lulus |
+| … LAS 1.2: terapkan ulang dari cadangan asli; tanpa operasi = awan titik asli kembali (berkas identik) | benar [{"ok":true,"errors":[],"total":6000,"deleted":0,"kept":6000,"classes":{"1":2442,"2":3558},"sec":0},{"ok":true,"errors":[],"total":6000,"deleted":0,"kept":6000,"restored":true,"sec":0}] | benar [{"ok":true,"errors":[],"total":6000,"deleted":0,"kept":6000,"classes":{"1":2442,"2":3558},"sec":0},{"ok":true,"errors":[],"total":6000,"deleted":0,"kept":6000,"restored":true,"sec":0}] | 0.0e+0 | 0 | ✅ lulus |
 | LAS 1.4 format 7: minegeo_pc.py menghapus titik yang sama persis dengan rumus JS (789 dari 6000 dihapus) | benar {"ok":true,"errors":[],"total":6000,"deleted":789,"kept":5211,"classes":{"1":2123,"2":3088},"sec":0} | benar {"ok":true,"errors":[],"total":6000,"deleted":789,"kept":5211,"classes":{"1":2123,"2":3088},"sec":0} | 0.0e+0 | 0 | ✅ lulus |
 | … LAS 1.4: jumlah & batas header diperbarui, VLR + EVLR dan isi rekaman (kelas, warna) utuh, cadangan asli tersimpan | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
 | … LAS 1.4: terapkan ulang dari cadangan asli; tanpa operasi = awan titik asli kembali (berkas identik) | benar [{"ok":true,"errors":[],"total":6000,"deleted":0,"kept":6000,"classes":{"1":2442,"2":3558},"sec":0},{"ok":true,"errors":[],"total":6000,"deleted":0,"kept":6000,"restored":true,"sec":0}] | benar [{"ok":true,"errors":[],"total":6000,"deleted":0,"kept":6000,"classes":{"1":2442,"2":3558},"sec":0},{"ok":true,"errors":[],"total":6000,"deleted":0,"kept":6000,"restored":true,"sec":0}] | 0.0e+0 | 0 | ✅ lulus |
@@ -1896,6 +1896,70 @@ a.jpg 123.210000000 -0.907500000 312.5000 nan nan nan 0.027 0.060
 | Satu muka ditolak, kolimasi 30″ dan indeks 40″ terkoreksi (mm) | 0.770696626847  | 0  | 7.7e-1 | 8 | ✅ lulus |
 | 60 kesalahan acak: tidak ada saran ★ yang salah tunjuk | benar ★ 48, salah 0, seri 11 | benar ★ 48, salah 0, seri 11 | 0.0e+0 | 0 | ✅ lulus |
 
+## 98. Survey: rincian dan matriks least square mengikuti metode yang dipilih
+
+| Uji | Nilai seharusnya | Hasil MineGeo | Deviasi | Toleransi | Status |
+|---|---|---|---|---|---|
+| kring: N · N⁻¹ = I | 1.28785870857e-14  | 0  | 1.3e-14 | 0.000001 | ✅ lulus |
+| … X0 + x = koordinat akhir (mm) | 0.0000431900843978  | 0  | 4.3e-5 | 0.01 | ✅ lulus |
+| … V = koreksi di laporan (″ dan mm) | 0.0000338644414332  | 0  | 3.4e-5 | 0.01 | ✅ lulus |
+| … σ0 dari VᵀPV | 0.430920400267  | 0.430920234148  | 1.7e-7 | 0.0001 | ✅ lulus |
+| … 493 rumus Excel menghasilkan nilai yang sama | 1.16176230057e-10  | 0  | 1.2e-10 | 1e-9 | ✅ lulus |
+| … N⁻¹ ditulis sebagai rumus MINVERSE | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| kring, BM kedua azimut saja: N · N⁻¹ = I | 2.84217094304e-14  | 0  | 2.8e-14 | 0.000001 | ✅ lulus |
+| … X0 + x = koordinat akhir (mm) | 0.0000506286141899  | 0  | 5.1e-5 | 0.01 | ✅ lulus |
+| … V = koreksi di laporan (″ dan mm) | 0.0000286929890332  | 0  | 2.9e-5 | 0.01 | ✅ lulus |
+| … σ0 dari VᵀPV | 0.360860479932  | 0.360861361836  | 8.8e-7 | 0.0001 | ✅ lulus |
+| … 681 rumus Excel menghasilkan nilai yang sama | 1.21437193634e-10  | 0  | 1.2e-10 | 1e-9 | ✅ lulus |
+| … N⁻¹ ditulis sebagai rumus MINVERSE | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| 2 BM: N · N⁻¹ = I | 1.68983750604e-14  | 0  | 1.7e-14 | 0.000001 | ✅ lulus |
+| … X0 + x = koordinat akhir (mm) | 0.0000130385160446  | 0  | 1.3e-5 | 0.01 | ✅ lulus |
+| … V = koreksi di laporan (″ dan mm) | 0.0000067167305875  | 0  | 6.7e-6 | 0.01 | ✅ lulus |
+| … σ0 dari VᵀPV | 0.289295083404  | 0.289295056171  | 2.7e-8 | 0.0001 | ✅ lulus |
+| … 681 rumus Excel menghasilkan nilai yang sama | 1.20150334126e-10  | 0  | 1.2e-10 | 1e-9 | ✅ lulus |
+| … N⁻¹ ditulis sebagai rumus MINVERSE | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| 4 BM: N · N⁻¹ = I | 1.44328993201e-15  | 0  | 1.4e-15 | 0.000001 | ✅ lulus |
+| … X0 + x = koordinat akhir (mm) | 0.0000578002072871  | 0  | 5.8e-5 | 0.01 | ✅ lulus |
+| … V = koreksi di laporan (″ dan mm) | 0.0000575325034724  | 0  | 5.8e-5 | 0.01 | ✅ lulus |
+| … σ0 dari VᵀPV | 0.399450020036  | 0.39945008086  | 6.1e-8 | 0.0001 | ✅ lulus |
+| … 373 rumus Excel menghasilkan nilai yang sama | 9.89156534459e-11  | 0  | 9.9e-11 | 1e-9 | ✅ lulus |
+| … N⁻¹ ditulis sebagai rumus MINVERSE | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| pergi–pulang: N · N⁻¹ = I | 1.37667655054e-14  | 0  | 1.4e-14 | 0.000001 | ✅ lulus |
+| … X0 + x = koordinat akhir (mm) | 0.0000391155481339  | 0  | 3.9e-5 | 0.01 | ✅ lulus |
+| … V = koreksi di laporan (″ dan mm) | 0.00000154987364948  | 0  | 1.5e-6 | 0.01 | ✅ lulus |
+| … σ0 dari VᵀPV | 0.386654380752  | 0.386654375919  | 4.8e-9 | 0.0001 | ✅ lulus |
+| … 426 rumus Excel menghasilkan nilai yang sama | 7.79326603251e-11  | 0  | 7.8e-11 | 1e-9 | ✅ lulus |
+| … N⁻¹ ditulis sebagai rumus MINVERSE | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| resection: N · N⁻¹ = I | 2.91322521662e-13  | 0  | 2.9e-13 | 0.000001 | ✅ lulus |
+| … X0 + x = koordinat akhir (mm) | 0.000428408384323  | 0  | 4.3e-4 | 0.01 | ✅ lulus |
+| … V = koreksi di laporan (″ dan mm) | 0.00156791838266  | 0  | 1.6e-3 | 0.01 | ✅ lulus |
+| … σ0 dari VᵀPV | 1.36650508236  | 1.3665006078  | 4.5e-6 | 0.0001 | ✅ lulus |
+| … 1245 rumus Excel menghasilkan nilai yang sama | 3.53752913604e-11  | 0  | 3.5e-11 | 1e-9 | ✅ lulus |
+| … N⁻¹ ditulis sebagai rumus MINVERSE | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| kring, Least square: rincian least square, tanpa formulir Bowditch | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| … jumlah iterasi tertulis satu kali | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| … hasil least square sebelum perbandingan metode | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| … jumlah koreksi sudut = −salah penutup (″) | -0.499999999453  | -0.499999999215  | 2.4e-10 | 0.05 | ✅ lulus |
+| … lembar matriks ada di Excel | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| … tab Poligon tetap menampilkan formulir Bowditch | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| … pilih Bowditch: formulir Bowditch seperti semula, tanpa lembar matriks | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| 2bm, Least square: rincian least square, tanpa formulir Bowditch | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| … jumlah iterasi tertulis satu kali | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| … hasil least square sebelum perbandingan metode | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| … jumlah koreksi sudut = −salah penutup (″) | -3.50000000036  | -3.50000000044  | 7.9e-11 | 0.05 | ✅ lulus |
+| … lembar matriks ada di Excel | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| … tab Poligon tetap menampilkan formulir Bowditch | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| … pilih Bowditch: formulir Bowditch seperti semula, tanpa lembar matriks | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| 4bm, Least square: rincian least square, tanpa formulir Bowditch | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| … jumlah iterasi tertulis satu kali | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| … hasil least square sebelum perbandingan metode | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| … jumlah koreksi sudut = −salah penutup (″) | -4.69063815681  | -4.69063815603  | 7.8e-10 | 0.05 | ✅ lulus |
+| … lembar matriks ada di Excel | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| … tab Poligon tetap menampilkan formulir Bowditch | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| … pilih Bowditch: formulir Bowditch seperti semula, tanpa lembar matriks | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| Terikat di awal saja: bukan least square, tanpa matriks | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| Jaringan besar: lembar berisi keterangan, bukan matriks | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+
 ## 76. Citra & ortofoto: petak yang sudah dimuat tidak dibaca ulang
 
 | Uji | Nilai seharusnya | Hasil MineGeo | Deviasi | Toleransi | Status |
@@ -2087,6 +2151,15 @@ a.jpg 123.210000000 -0.907500000 312.5000 nan nan nan 0.027 0.060
 | Setiap ruang kerja punya perintah ketik (WS1–WS6, WS0) | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
 | Desain jalan: setiap bagian ada di tepat satu langkah | benar veh,al,prof,sec,slp,rv,ew,out | benar veh,al,prof,sec,slp,rv,ew,out | 0.0e+0 | 0 | ✅ lulus |
 | Setiap jenis masalah jalan ditandai di salah satu langkah | benar radius,grade,daylight,fallback,wall | benar radius,grade,daylight,fallback,wall | 0.0e+0 | 0 | ✅ lulus |
+
+## 97. Tinggi panel: garis pemisah mengikuti kursor
+
+| Uji | Nilai seharusnya | Hasil MineGeo | Deviasi | Toleransi | Status |
+|---|---|---|---|---|---|
+| Ada ruang kosong: panel atas membesar, yang di bawahnya tetap | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| Kolom penuh: panel di bawah garis mengecil berurutan, batas 70 | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| Ke atas: panel atas mengecil berurutan, panel di bawah garis membesar | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| 2000 seretan acak: jumlah tinggi tidak pernah melebihi kolom, tidak ada panel yang hilang | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
 
 ## 95. Georeferensi citra yang disimpan
 
