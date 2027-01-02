@@ -30,7 +30,8 @@ let code = 1, w; try {
   const a = await G(); let c = await seret('img', 120), b = await G(); await shot('01-kosong-turun');
   ok('Proyek kosong: garis DTM | Citra ikut kursor ke bawah', dekat(b.img.y, a.img.y + 120) && dekat(b.dtm.h, a.dtm.h + 120) && dekat(b.layers.h, a.layers.h), r0(a) + ' → ' + r0(b)); ok('Kursor tetap tanda geser selama menyeret', c === 'row-resize', c);
   await seret('img', -60); c = await G(); ok('… dan ke atas', dekat(c.img.y, b.img.y - 60), r0(c));
-  await seret('dtm', 40); b = await G(); ok('Garis Layer | DTM ikut kursor, DTM dan Citra bergeser utuh selama masih ada tempat', dekat(b.dtm.y, c.dtm.y + 40) && dekat(b.dtm.h, c.dtm.h) && dekat(b.img.h, c.img.h), r0(b));
+  const sisa = Math.floor(await ev(() => document.querySelector('#left').getBoundingClientRect().bottom) - c.img.b), dy = Math.min(40, sisa - 4);   // tinggi kolom berbeda di tiap sistem
+  await seret('dtm', dy); b = await G(); ok('Garis Layer | DTM ikut kursor, DTM dan Citra bergeser utuh selama masih ada tempat', dy >= 15 && dekat(b.dtm.y, c.dtm.y + dy) && dekat(b.dtm.h, c.dtm.h) && dekat(b.img.h, c.img.h), r0(b));
   await reload(); c = await G(); ok('Tinggi panel diingat setelah MineGeo dibuka lagi', ['layers', 'dtm', 'img'].every(k => dekat(c[k].h, b[k].h, 1)), r0(c));
   await seret('img', 3000); b = await G(); const kol = await ev(() => document.querySelector('#left').getBoundingClientRect().bottom); ok('Ditarik melewati bawah: semua panel tetap terlihat', b.img.b <= kol + 1 && b.img.h >= 34 && b.layers.h >= 34, r0(b));
   await seret('img', -3000); b = await G(); ok('Ditarik melewati atas: tidak ada panel yang hilang', Object.values(b).every(p => p.h >= 34) && b.img.b <= kol + 1, r0(b)); await shot('02-mentok-atas');
