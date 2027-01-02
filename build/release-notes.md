@@ -1,3 +1,15 @@
+## MineGeo 6.19.0
+
+Semua perubahan ada di jendela **Survey**.
+
+- **Saran penolakan ukuran:** bila hasil belum memenuhi syarat, langkah **Hitung & periksa** menampilkan kotak **Keputusan**. MineGeo mencoba menolak tiap ukuran yang dicurigai (sudut, bacaan Hz/V, jarak, beda tinggi, koordinat BM), menghitung ulang semuanya, lalu menunjukkan akibatnya sebelum Anda menyetujui.
+  - **Disarankan** hanya muncul bila tepat satu penolakan yang membuat semuanya cocok. Bila beberapa sama baiknya, semuanya tampil sebagai **Mungkin** dan perlu dicocokkan dengan buku ukur.
+  - Setelah disetujui dengan alasan, hitungan berlanjut sampai laporan, ekspor, dan kirim ke peta. Bila rantai poligonnya terputus, hitungan dilanjutkan dengan least square.
+  - Hasil juga bisa **disetujui apa adanya** dengan alasan yang tercetak di laporan.
+- **Data asli tidak dihapus:** bacaan yang ditolak dicoret di tabel, tercatat di laporan, dan bisa dipakai lagi. Lewat klik kanan di tabel, sudut, jarak, atau beda tinggi saja bisa ditolak.
+- **Pilih titik dan baseline di peta:** klik titik untuk melihat koordinat, elevasi, dan deskripsinya. Klik titik berikutnya untuk panjang baseline, azimut, ΔE, ΔN, ΔZ, kemiringan, dan selisihnya terhadap hasil ukur. **Shift + seret** memilih banyak titik, dan **Salin untuk Excel** menyalin semuanya.
+- **Diperbaiki:** tombol Esc kadang tidak berfungsi setelah menu klik kanan dipakai.
+
 ## MineGeo 6.18.0
 
 Semua perubahan ada di jendela **Survey**.

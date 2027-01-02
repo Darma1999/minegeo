@@ -1,6 +1,6 @@
 # Laporan uji akurasi MineGeo
 
-Tanggal: 2027-01-01 • 1513/1513 uji lulus
+Tanggal: 2027-01-02 • 1577/1577 uji lulus
 
 Setiap uji membandingkan hasil MineGeo dengan nilai teoretis yang diketahui pasti (rumus geometri, bidang analitik, nilai referensi UTM). Koordinat uji memakai angka UTM besar (E 538.000, N 9.935.000) untuk memastikan tidak ada kehilangan presisi.
 
@@ -48,7 +48,7 @@ Setiap uji membandingkan hasil MineGeo dengan nilai teoretis yang diketahui past
 | Penyederhanaan 5 cm: vertex berkurang, bentuk menyimpang < 5 cm | benar 208 → 64 | benar 208 → 64 | 0.0e+0 | 0 | ✅ lulus |
 | Batas polygon: kontur tertutup terpotong jadi 1 busur di dalam batas | benar 1 | benar 1 | 0.0e+0 | 0 | ✅ lulus |
 | Panjang busur setengah lingkaran r 20 m | 62.8318530718 m | 62.8224029779 m | 9.5e-3 | 0.5 | ✅ lulus |
-| Kontur 500 rb segitiga, 99 level < 4 dtk (0.41 dtk) | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| Kontur 500 rb segitiga, 99 level < 4 dtk (0.35 dtk) | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
 
 ## 4. Volume (metode eksak segitiga TIN)
 
@@ -1279,12 +1279,12 @@ a.jpg 123.210000000 -0.907500000 312.5000 nan nan nan 0.027 0.060
 | LAS 1.2 format 3: minegeo_pc.py menghapus titik yang sama persis dengan rumus JS (789 dari 6000 dihapus) | benar {"ok":true,"errors":[],"total":6000,"deleted":789,"kept":5211,"classes":{"1":2123,"2":3088},"sec":0.01} | benar {"ok":true,"errors":[],"total":6000,"deleted":789,"kept":5211,"classes":{"1":2123,"2":3088},"sec":0.01} | 0.0e+0 | 0 | ✅ lulus |
 | … LAS 1.2: jumlah & batas header diperbarui, VLR dan isi rekaman (kelas, warna) utuh, cadangan asli tersimpan | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
 | … LAS 1.2: terapkan ulang dari cadangan asli; tanpa operasi = awan titik asli kembali (berkas identik) | benar [{"ok":true,"errors":[],"total":6000,"deleted":0,"kept":6000,"classes":{"1":2442,"2":3558},"sec":0},{"ok":true,"errors":[],"total":6000,"deleted":0,"kept":6000,"restored":true,"sec":0}] | benar [{"ok":true,"errors":[],"total":6000,"deleted":0,"kept":6000,"classes":{"1":2442,"2":3558},"sec":0},{"ok":true,"errors":[],"total":6000,"deleted":0,"kept":6000,"restored":true,"sec":0}] | 0.0e+0 | 0 | ✅ lulus |
-| LAS 1.4 format 7: minegeo_pc.py menghapus titik yang sama persis dengan rumus JS (789 dari 6000 dihapus) | benar {"ok":true,"errors":[],"total":6000,"deleted":789,"kept":5211,"classes":{"1":2123,"2":3088},"sec":0} | benar {"ok":true,"errors":[],"total":6000,"deleted":789,"kept":5211,"classes":{"1":2123,"2":3088},"sec":0} | 0.0e+0 | 0 | ✅ lulus |
+| LAS 1.4 format 7: minegeo_pc.py menghapus titik yang sama persis dengan rumus JS (789 dari 6000 dihapus) | benar {"ok":true,"errors":[],"total":6000,"deleted":789,"kept":5211,"classes":{"1":2123,"2":3088},"sec":0.01} | benar {"ok":true,"errors":[],"total":6000,"deleted":789,"kept":5211,"classes":{"1":2123,"2":3088},"sec":0.01} | 0.0e+0 | 0 | ✅ lulus |
 | … LAS 1.4: jumlah & batas header diperbarui, VLR + EVLR dan isi rekaman (kelas, warna) utuh, cadangan asli tersimpan | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
 | … LAS 1.4: terapkan ulang dari cadangan asli; tanpa operasi = awan titik asli kembali (berkas identik) | benar [{"ok":true,"errors":[],"total":6000,"deleted":0,"kept":6000,"classes":{"1":2442,"2":3558},"sec":0},{"ok":true,"errors":[],"total":6000,"deleted":0,"kept":6000,"restored":true,"sec":0}] | benar [{"ok":true,"errors":[],"total":6000,"deleted":0,"kept":6000,"classes":{"1":2442,"2":3558},"sec":0},{"ok":true,"errors":[],"total":6000,"deleted":0,"kept":6000,"restored":true,"sec":0}] | 0.0e+0 | 0 | ✅ lulus |
 | Penipisan grid 10 m, min: 942 titik = pembanding JS | benar {"ok":true,"errors":[],"total":6000,"n":942,"rgb":true,"classes":{"1":370,"2":572},"sec":0} | benar {"ok":true,"errors":[],"total":6000,"n":942,"rgb":true,"classes":{"1":370,"2":572},"sec":0} | 0.0e+0 | 0 | ✅ lulus |
 | Penipisan grid 10 m, max: 942 titik = pembanding JS | benar {"ok":true,"errors":[],"total":6000,"n":942,"rgb":true,"classes":{"1":367,"2":575},"sec":0} | benar {"ok":true,"errors":[],"total":6000,"n":942,"rgb":true,"classes":{"1":367,"2":575},"sec":0} | 0.0e+0 | 0 | ✅ lulus |
-| Penipisan grid 7.5 m, mean: 1608 titik = pembanding JS | benar {"ok":true,"errors":[],"total":6000,"n":1608,"rgb":true,"classes":{"1":655,"2":953},"sec":0.01} | benar {"ok":true,"errors":[],"total":6000,"n":1608,"rgb":true,"classes":{"1":655,"2":953},"sec":0.01} | 0.0e+0 | 0 | ✅ lulus |
+| Penipisan grid 7.5 m, mean: 1608 titik = pembanding JS | benar {"ok":true,"errors":[],"total":6000,"n":1608,"rgb":true,"classes":{"1":655,"2":953},"sec":0} | benar {"ok":true,"errors":[],"total":6000,"n":1608,"rgb":true,"classes":{"1":655,"2":953},"sec":0} | 0.0e+0 | 0 | ✅ lulus |
 | Penipisan grid 10 m, center, tanah saja: 911 titik = pembanding JS | benar {"ok":true,"errors":[],"total":6000,"n":911,"rgb":true,"classes":{"2":911},"sec":0} | benar {"ok":true,"errors":[],"total":6000,"n":911,"rgb":true,"classes":{"2":911},"sec":0} | 0.0e+0 | 0 | ✅ lulus |
 | Ekspor STR Surpac: string titik (nomor string = kelas LAS, Y X Z), terbaca lagi oleh pembaca STR MineGeo | benar 942 / 942 | benar 942 / 942 | 0.0e+0 | 0 | ✅ lulus |
 | Batas jumlah titik untuk jendela utama: ditolak bila lebih (tanpa berkas) | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
@@ -1821,6 +1821,80 @@ a.jpg 123.210000000 -0.907500000 312.5000 nan nan nan 0.027 0.060
 | Bumi eksak, pegunungan 2500 m, satu arah: poligon = kebenaran (mm) | 5.97250584119  | 0  | 6.0e+0 | 8 | ✅ lulus |
 | … least square = kebenaran (mm) | 5.98006007316  | 0  | 6.0e+0 | 8 | ✅ lulus |
 | Undulasi geoid 50 m: jarak berubah (ppm) | 7.84793834652  | 7.8480615288  | 1.2e-4 | 0.01 | ✅ lulus |
+
+## 89. Survey: titik dan baseline yang dipilih di peta
+
+| Uji | Nilai seharusnya | Hasil MineGeo | Deviasi | Toleransi | Status |
+|---|---|---|---|---|---|
+| Titik situasi bernama sama tetap dua titik; bidikan ditolak tidak bisa dipilih | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| Jarak datar A–B | 50  | 50  | 0.0e+0 | 1e-9 | ✅ lulus |
+| Azimut A–B | 36.8698976458  | 36.8698976  | 4.6e-8 | 0.000001 | ✅ lulus |
+| ΔE | 30  | 30  | 0.0e+0 | 1e-9 | ✅ lulus |
+| ΔN | 40  | 40  | 0.0e+0 | 1e-9 | ✅ lulus |
+| ΔZ | 12  | 12  | 0.0e+0 | 1e-9 | ✅ lulus |
+| Jarak miring | 51.4198405287  | 51.4198405287  | 0.0e+0 | 1e-9 | ✅ lulus |
+| Kemiringan (%) | 24  | 24  | 0.0e+0 | 1e-9 | ✅ lulus |
+| Jarak lapangan = grid ÷ skala | 50.0200080032  | 50.0200080032  | 0.0e+0 | 1e-9 | ✅ lulus |
+| Selisih jarak ukur − koordinat (mm) | 2  | 2  | 2.4e-12 | 0.000001 | ✅ lulus |
+| Selisih ΔZ ukur − koordinat (mm) | -3  | -3  | 1.1e-13 | 0.000001 | ✅ lulus |
+| Titik tanpa tinggi: ΔZ kosong, bukan nol | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| Azimut ke selatan | 180  | 180  | 0.0e+0 | 1e-9 | ✅ lulus |
+| Panjang total | 130  | 130  | 0.0e+0 | 1e-9 | ✅ lulus |
+| Langsung titik pertama ke terakhir | 50  | 50  | 0.0e+0 | 1e-9 | ✅ lulus |
+| Titik tepat di atas titik lain: azimut dan kemiringan kosong | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| Titik yang sudah tidak ada dilewati | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| Klik lagi melepas titik; klik garis tidak melepas | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| Salinan untuk Excel: titik, lalu baseline | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| Koordinat di panel = koordinat hasil hitungan | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| Deskripsi dari keterangan titik ikat dan kode bidikan | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| Selisih jarak terbesar: ukur − koordinat (mm) | 0.304762151742  | 0  | 3.0e-1 | 2 | ✅ lulus |
+| Selisih ΔZ terbesar: ukur − koordinat (mm) | 0.296094168896  | 0  | 3.0e-1 | 2 | ✅ lulus |
+
+## 90. Survey: saran penolakan dan persetujuan melanjutkan
+
+| Uji | Nilai seharusnya | Hasil MineGeo | Deviasi | Toleransi | Status |
+|---|---|---|---|---|---|
+| sudut 3′: satu penolakan disarankan dan menunjuk bacaan yang salah | benar [["Tolak sudut di {s} ({a} → {b})",{"s":"P2","a":"P1","b":"P3","i":1}]] | benar [["Tolak sudut di {s} ({a} → {b})",{"s":"P2","a":"P1","b":"P3","i":1}]] | 0.0e+0 | 0 | ✅ lulus |
+| … setelah disetujui memenuhi syarat, data asli tidak berubah | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| … koordinat kembali (mm) | 0.585600715768  | 0  | 5.9e-1 | 12 | ✅ lulus |
+| … sama setelah disimpan dan dibuka | 0  | 0  | 0.0e+0 | 1e-9 | ✅ lulus |
+| … dipakai lagi: kembali seperti semula | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| … tercatat di laporan beserta alasannya | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| Hz satu muka 1°: satu penolakan disarankan dan menunjuk bacaan yang salah | benar [["Tolak {q} {f} baris #{i}: {a} → {b}",{"q":"Hz","f":"B","i":11,"a":"P2","b":"P3"}]] | benar [["Tolak {q} {f} baris #{i}: {a} → {b}",{"q":"Hz","f":"B","i":11,"a":"P2","b":"P3"}]] | 0.0e+0 | 0 | ✅ lulus |
+| … setelah disetujui memenuhi syarat, data asli tidak berubah | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| … koordinat kembali (mm) | 0  | 0  | 0.0e+0 | 12 | ✅ lulus |
+| … sama setelah disimpan dan dibuka | 0  | 0  | 0.0e+0 | 1e-9 | ✅ lulus |
+| … dipakai lagi: kembali seperti semula | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| … tercatat di laporan beserta alasannya | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| zenit satu muka 30′: satu penolakan disarankan dan menunjuk bacaan yang salah | benar [["Tolak {q} {f} baris #{i}: {a} → {b}",{"q":"V","f":"B","i":7,"a":"P1","b":"P2"}]] | benar [["Tolak {q} {f} baris #{i}: {a} → {b}",{"q":"V","f":"B","i":7,"a":"P1","b":"P2"}]] | 0.0e+0 | 0 | ✅ lulus |
+| … setelah disetujui memenuhi syarat, data asli tidak berubah | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| … koordinat kembali (mm) | 0.207110384874  | 0  | 2.1e-1 | 12 | ✅ lulus |
+| … sama setelah disimpan dan dibuka | 0  | 0  | 0.0e+0 | 1e-9 | ✅ lulus |
+| … dipakai lagi: kembali seperti semula | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| … tercatat di laporan beserta alasannya | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| jarak satu arah 0.5 m: satu penolakan disarankan dan menunjuk bacaan yang salah | benar [["Tolak jarak {a} → {b}",{"a":"P2","b":"P3"}]] | benar [["Tolak jarak {a} → {b}",{"a":"P2","b":"P3"}]] | 0.0e+0 | 0 | ✅ lulus |
+| … setelah disetujui memenuhi syarat, data asli tidak berubah | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| … koordinat kembali (mm) | 0.335311198592  | 0  | 3.4e-1 | 12 | ✅ lulus |
+| … sama setelah disimpan dan dibuka | 0  | 0  | 0.0e+0 | 1e-9 | ✅ lulus |
+| … dipakai lagi: kembali seperti semula | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| … tercatat di laporan beserta alasannya | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| tinggi prisma 0.2 m: satu penolakan disarankan dan menunjuk bacaan yang salah | benar [["Tolak beda tinggi {a} → {b}",{"a":"P3","b":"P4"}]] | benar [["Tolak beda tinggi {a} → {b}",{"a":"P3","b":"P4"}]] | 0.0e+0 | 0 | ✅ lulus |
+| … setelah disetujui memenuhi syarat, data asli tidak berubah | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| … koordinat kembali (mm) | 0.202196182755  | 0  | 2.0e-1 | 12 | ✅ lulus |
+| … sama setelah disimpan dan dibuka | 0  | 0  | 0.0e+0 | 1e-9 | ✅ lulus |
+| … dipakai lagi: kembali seperti semula | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| … tercatat di laporan beserta alasannya | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| Dua kesalahan: saran berisi dua penolakan | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| … keduanya tercatat dan hasilnya memenuhi syarat | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| … keduanya bisa dipakai lagi | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| Seri (sudut awal dan sudut penutup di BM2): tidak ada yang disarankan, yang salah ikut terdaftar | benar [[{"s":"BM2","a":"P4","b":"BM1","i":2},false],[{"s":"BM2","a":"BM1","b":"P1","i":1},false]] | benar [[{"s":"BM2","a":"P4","b":"BM1","i":2},false],[{"s":"BM2","a":"BM1","b":"P1","i":1},false]] | 0.0e+0 | 0 | ✅ lulus |
+| Seri (sudut pergi dan pulang): tidak ada yang disarankan, yang salah ikut terdaftar | benar [[{"s":"P1","a":"P2","b":"BM2","i":2},false],[{"s":"P1","a":"BM2","b":"P2","i":1},false]] | benar [[{"s":"P1","a":"P2","b":"BM2","i":2},false],[{"s":"P1","a":"BM2","b":"P2","i":1},false]] | 0.0e+0 | 0 | ✅ lulus |
+| Koordinat BM3 salah 0.3 m: BM3 yang disarankan dilepas | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| … koordinat ikat asli tetap tersimpan | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| … BM3 dipakai lagi | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| Data bersih: tidak ada yang disarankan ditolak | benar  | benar  | 0.0e+0 | 0 | ✅ lulus |
+| Satu muka ditolak, kolimasi 30″ dan indeks 40″ terkoreksi (mm) | 0.770696626847  | 0  | 7.7e-1 | 8 | ✅ lulus |
+| 60 kesalahan acak: tidak ada saran ★ yang salah tunjuk | benar ★ 48, salah 0, seri 11 | benar ★ 48, salah 0, seri 11 | 0.0e+0 | 0 | ✅ lulus |
 
 ## 76. Citra & ortofoto: petak yang sudah dimuat tidak dibaca ulang
 
