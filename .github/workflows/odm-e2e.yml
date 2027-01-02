@@ -57,6 +57,7 @@ on:
       - 'tests/e2e/underground.mjs'
       - 'tests/e2e/panel-data.mjs'
       - 'tests/e2e/tampilan-kerja.mjs'
+      - 'tests/e2e/geser-panel.mjs'
       - 'src/js/layergrp.js'
       - 'src/js/ug*.js'
       - 'src/js/pcread.js'
@@ -96,6 +97,9 @@ jobs:
       - name: Uji tampilan per pekerjaan (menu pendek, ruang kerja, Desain jalan per langkah)
         if: ${{ !cancelled() }}
         run: node tests/e2e/tampilan-kerja.mjs --out e2e-survey/tampilan
+      - name: Uji garis pemisah panel (seret tinggi & lebar, klik dua kali, jendela pendek)
+        if: ${{ !cancelled() }}
+        run: node tests/e2e/geser-panel.mjs --out e2e-survey/geser
       - uses: actions/upload-artifact@v4
         if: always()
         continue-on-error: true

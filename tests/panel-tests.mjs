@@ -78,4 +78,12 @@ export default async function ({ sec, checkTrue }) {
   const STEPS = grab(ROAD, 'const STEPS = ', '\n];'), secs = STEPS.flatMap(s => s.sec), tit = [...ROAD.slice(ROAD.indexOf('const SEC_T = {'), ROAD.indexOf('const VIEW_KEY')).matchAll(/(\w+): '/g)].map(x => x[1]); checkTrue('Desain jalan: setiap bagian ada di tepat satu langkah', secs.slice().sort().join() === tit.slice().sort().join() && new Set(secs).size === secs.length, secs.join());
   const kinds = [...new Set([...rd('../src/js/roadeng.js').matchAll(/issues\.push\(\{ kind: '(\w+)'/g)].map(x => x[1]))]; checkTrue('Setiap jenis masalah jalan ditandai di salah satu langkah', kinds.length >= 5 && kinds.every(k => STEPS.some(s => (s.is || []).includes(k))), kinds.join());
   ST.resetProject(); ST.S.project = P0; ST.S.images = I0; ST.S.activeLayerId = A0; ST.clearHistory();
+
+  sec('97. Tinggi panel: garis pemisah mengikuti kursor');
+  const SRC = rd('../src/js/uicustom.js'), dh = new Function(SRC.slice(SRC.indexOf('export function dragHeights')).replace('export function dragHeights', 'return function'))(), eq = (a, b) => JSON.stringify(a) === JSON.stringify(b), sum = (a) => a.reduce((x, y) => x + y, 0);
+  checkTrue('Ada ruang kosong: panel atas membesar, yang di bawahnya tetap', eq(dh([100, 98, 90], 2, 120, 400), [100, 218, 90]));
+  checkTrue('Kolom penuh: panel di bawah garis mengecil berurutan, batas 70', eq(dh([300, 200, 150], 1, 180, 0), [480, 70, 100]) && eq(dh([300, 200, 150], 1, 999, 0), [510, 70, 70]));
+  checkTrue('Ke atas: panel atas mengecil berurutan, panel di bawah garis membesar', eq(dh([300, 200, 150], 2, -180, 0), [250, 70, 330]) && eq(dh([300, 200, 150], 2, -999, 50), [70, 70, 510]));
+  let okSum = true; for (let n = 0; n < 2000; n++) { const H = [0, 1, 2, 3].map(j => 36 + (n * 37 * (j + 3)) % 400), i = 1 + n % 3, dy = (n * 53) % 1400 - 700, f = (n * 29) % 300, r = dh(H, i, dy, f); okSum &&= sum(r) <= sum(H) + f + 1e-6 && sum(r) >= sum(H) - 1e-6 && r.every((v, j) => v >= Math.min(70, H[j]) - 1e-6); }
+  checkTrue('2000 seretan acak: jumlah tinggi tidak pernah melebihi kolom, tidak ada panel yang hilang', okSum);
 }

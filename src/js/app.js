@@ -866,10 +866,10 @@ on('tool', (t) => {
 const LAYOUT_KEY = 'mg-layout';
 const PANELS = { layers: 'Layer', dtm: 'Permukaan (DTM)', solid: 'Solid', img: 'Citra / Orthophoto', props: 'Properti', cmd: 'Baris perintah' };
 // side / order: panel Layer, DTM, Citra & Properti bisa diletakkan di sisi kiri atau kanan dengan urutan bebas (uicustom.js)
-const LAYOUT0 = () => ({ lw: 270, rw: 300, hide: {}, col: {}, w: { layers: 1.4, dtm: 1, solid: 1, img: 1 }, pin: { left: true, right: true }, side: { layers: 'left', dtm: 'left', solid: 'left', img: 'left', props: 'right' }, order: ['layers', 'dtm', 'solid', 'img', 'props'] });
+const LAYOUT0 = () => ({ lw: 270, rw: 300, hide: {}, col: {}, w: { layers: 1.4, dtm: 1, solid: 1, img: 1 }, h: {}, hE: {}, pin: { left: true, right: true }, side: { layers: 'left', dtm: 'left', solid: 'left', img: 'left', props: 'right' }, order: ['layers', 'dtm', 'solid', 'img', 'props'] });
 // tata letak lama belum mengenal panel Solid: ikut sisi & keadaan panel DTM, tempat solid dulu ditampilkan
 const withSolid = (o) => (o.side && o.side.solid) || (o.order || []).includes('solid') ? o : { ...o, side: { ...(o.side || {}), solid: (o.side && o.side.dtm) || 'left' }, hide: { ...(o.hide || {}), ...(o.hide?.dtm ? { solid: true } : {}) } };
-const mergeLayout = (o0) => { if (!o0) return LAYOUT0(); const o = withSolid(o0); return { ...LAYOUT0(), ...o, hide: { ...(o.hide || {}) }, col: { ...(o.col || {}) }, w: { ...LAYOUT0().w, ...(o.w || {}) }, pin: { ...LAYOUT0().pin, ...(o.pin || {}) }, side: { ...LAYOUT0().side, ...(o.side || {}) } }; };
+const mergeLayout = (o0) => { if (!o0) return LAYOUT0(); const o = withSolid(o0); return { ...LAYOUT0(), ...o, hide: { ...(o.hide || {}) }, col: { ...(o.col || {}) }, w: { ...LAYOUT0().w, ...(o.w || {}) }, h: { ...(o.h || {}) }, hE: { ...(o.hE || {}) }, pin: { ...LAYOUT0().pin, ...(o.pin || {}) }, side: { ...LAYOUT0().side, ...(o.side || {}) } }; };
 let LY = (() => { try { return mergeLayout(JSON.parse(localStorage.getItem(LAYOUT_KEY) || 'null')); } catch { return LAYOUT0(); } })();
 const SIDE_PANELS = ['layers', 'dtm', 'solid', 'img', 'props'];
 const hasSolids = () => S.project.dtms.some(d => d.solid);
@@ -878,6 +878,7 @@ const pWt = (k) => (k === 'layers' && many() && LY.w.layers === 1.4 ? 3 : LY.w[k
 const pHid = (k) => !!LY.hide[k] || pGone(k);
 const pSide = (k) => (LY.side && LY.side[k] === 'right') || (k === 'props' && !(LY.side && LY.side[k] === 'left')) ? 'right' : 'left';
 const sideCol = (side) => side === 'left' ? $('#left') : $('#right');
+const autoHeight = (k) => { LY.h[k] = 0; LY.hE[k] = false; };
 function saveLayout() { try { localStorage.setItem(LAYOUT_KEY, JSON.stringify(LY)); } catch { } }
 function applyLayout() {
   const main = $('main'); if (!main) return;
@@ -892,6 +893,8 @@ function applyLayout() {
       const k = sec.dataset.panel;
       sec.classList.toggle('phidden', pHid(k)); sec.classList.toggle('collapsed', !!LY.col[k]);
       sec.style.setProperty('--pw', pWt(k));
+      // tinggi hasil seretan pengguna (LY.h, px) berlaku apa adanya, juga untuk panel kosong / yang isinya sedikit
+      const hp = k !== 'props' && LY.h[k] > 0; sec.classList.toggle('hset', hp); if (hp) sec.style.setProperty('--ph', LY.h[k] + 'px');
       if (pHid(k)) continue;
       nVis++;
       const hs = $('.hsplit', sec); if (hs) hs.style.display = prev && !LY.col[prev.dataset.panel] && !LY.col[k] ? 'block' : 'none';
@@ -985,18 +988,29 @@ function initLayout() {
     $('.pcol', sec).onclick = () => { LY.col[k] = !LY.col[k]; applyLayout(); };
     $('.phead', sec).ondblclick = (e) => { if (e.target.closest('button')) return; LY.col[k] = !LY.col[k]; applyLayout(); };
     for (const ph of $$('.phide', sec)) { ph.innerHTML = ICON.close; ph.onclick = () => togglePanel(k, false); }
-    // seret batas atas panel → ubah tinggi relatif terhadap panel terlihat di atasnya
+    // seret batas antara dua panel: garisnya mengikuti kursor (UIC.dragHeights); klik dua kali = tinggi otomatis lagi
     const hs = $('.hsplit', sec);
-    if (hs) hs.onmousedown = (e) => {
-      const secs = $$(':scope > .panel', sec.parentElement).filter(x => !pHid(x.dataset.panel));
-      const i = secs.indexOf(sec); const p = secs[i - 1]; if (!p) return;
-      e.preventDefault(); hs.classList.add('drag');
-      const kp = p.dataset.panel, h0 = p.getBoundingClientRect().height, h1 = sec.getBoundingClientRect().height, y0 = e.clientY;
-      const tot = pWt(kp) + pWt(k);
-      const mv = (ev) => { const a = Math.max(70, Math.min(h0 + h1 - 70, h0 + ev.clientY - y0)); LY.w[kp] = tot * a / (h0 + h1); LY.w[k] = tot - LY.w[kp]; applyLayout(); };
-      const up = () => { hs.classList.remove('drag'); removeEventListener('mousemove', mv); removeEventListener('mouseup', up); };
-      addEventListener('mousemove', mv); addEventListener('mouseup', up);
-    };
+    if (hs) {
+      const vis = () => $$(':scope > .panel', sec.parentElement).filter(x => !pHid(x.dataset.panel));
+      hs.onmousedown = (e) => {
+        const secs = vis().filter(x => !LY.col[x.dataset.panel]), i = secs.indexOf(sec); if (e.button || i < 1) return;
+        e.preventDefault(); hs.classList.add('drag'); document.body.classList.add('hdrag');
+        const H = secs.map(x => x.getBoundingClientRect().height), y0 = e.clientY;
+        const free = Math.max(0, sec.parentElement.getBoundingClientRect().bottom - Math.max(...vis().map(x => x.getBoundingClientRect().bottom)));
+        const h0 = { ...LY.h }, e0 = { ...LY.hE };
+        const mv = (ev) => {
+          LY.h = { ...h0 }; LY.hE = { ...e0 };
+          UIC.dragHeights(H, i, ev.clientY - y0, free).forEach((v, n) => {
+            const q = secs[n].dataset.panel; if (q === 'props' || Math.abs(v - H[n]) < .5) return;
+            LY.h[q] = Math.round(v); LY.hE[q] = secs[n].classList.contains('isempty') && v < H[n];
+          });
+          applyLayout();
+        };
+        const up = () => { hs.classList.remove('drag'); document.body.classList.remove('hdrag'); removeEventListener('mousemove', mv); removeEventListener('mouseup', up); };
+        addEventListener('mousemove', mv); addEventListener('mouseup', up);
+      };
+      hs.ondblclick = () => { const v = vis(); for (const x of [v[v.indexOf(sec) - 1], sec]) if (x) autoHeight(x.dataset.panel); applyLayout(); };
+    }
   }
   { const ch = $('#cmdHide'); if (ch) { ch.innerHTML = ICON.close; ch.onclick = () => togglePanel('cmd', false); }
     const cc = $('#cmdCol'); if (cc) cc.onclick = () => { LY.col.cmd = !LY.col.cmd; applyLayout(); };
@@ -1287,7 +1301,7 @@ let solidsWere = null, manyWas = null;
 function renderLeft() {
   msPrune();
   const seen = revealActive(), hs = hasSolids(), mn = many(); if (hs !== solidsWere || mn !== manyWas) { solidsWere = hs; manyWas = mn; applyLayout(); }
-  for (const [k, id] of [['layers', 'layerList'], ['dtm', 'dtmList'], ['solid', 'solidList'], ['img', 'imgList']]) { const el = $('#' + id); el.classList.toggle('compact', isCompact(k)); el.closest('.panel').classList.toggle('isempty', !msIds(k).length); }
+  for (const [k, id] of [['layers', 'layerList'], ['dtm', 'dtmList'], ['solid', 'solidList'], ['img', 'imgList']]) { const el = $('#' + id); el.classList.toggle('compact', isCompact(k)); el.closest('.panel').classList.toggle('isempty', !msIds(k).length); if (LY.hE[k] && msIds(k).length) { autoHeight(k); applyLayout(); } }   // dikecilkan saat kosong: begitu terisi, tingginya otomatis lagi
   syncLyTools();
   const L = $('#layerList');
   if (!L.__ct) { L.__ct = true; L.addEventListener('click', (e) => { const c = e.target.closest('.ctstyle'); if (c) { e.stopPropagation(); A.contourStyle(+c.dataset.ct); } const st = e.target.closest('.stag'); if (st) { e.stopPropagation(); A.styleEditor(+st.dataset.sty); } }, true); }

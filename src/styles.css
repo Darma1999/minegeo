@@ -154,6 +154,10 @@ body.tb-edit .solo-props > .panel[data-panel="props"] .pprops .rtools { display:
 .panel.collapsed { flex: 0 0 auto !important; }
 .panel.collapsed .plist { display: none; }
 .panel.phidden { display: none; }
+/* tinggi hasil seretan pengguna (app.js LY.h): mengecil hanya bila kolomnya tidak cukup */
+.panel.hset:not(.collapsed) { flex: 0 1 var(--ph); max-height: none; }
+:has(> .panel.hset) > .panel:not(.collapsed):not(.isempty) { min-height: 70px; }
+body.hdrag, body.hdrag * { cursor: row-resize !important; user-select: none; }
 .pcol { width: 18px; height: 18px; border: 0; background: none; color: var(--muted); cursor: pointer; padding: 0; margin-right: 2px; display: grid; place-items: center; border-radius: 4px; transition: transform .15s; flex: none; }
 .pcol::before { content: ''; width: 6px; height: 6px; border-right: 1.6px solid currentColor; border-bottom: 1.6px solid currentColor; transform: translateY(-2px) rotate(45deg); }
 .panel.collapsed .pcol { transform: rotate(-90deg); }
@@ -168,7 +172,7 @@ body.tb-edit .solo-props > .panel[data-panel="props"] .pprops .rtools { display:
 .ib.phide { opacity: .5; } .ib.phide:hover { opacity: 1; }
 .vsplit { cursor: col-resize; background: transparent; position: relative; z-index: 3; }
 .vsplit:hover, .vsplit.drag { background: color-mix(in srgb, var(--accent) 45%, transparent); }
-.hsplit { position: absolute; left: 0; right: 0; top: -3px; height: 6px; cursor: row-resize; z-index: 3; }
+.hsplit { position: absolute; left: 0; right: 0; top: -4px; height: 8px; cursor: row-resize; z-index: 3; }
 .hsplit:hover, .hsplit.drag { background: color-mix(in srgb, var(--accent) 45%, transparent); }
 .panel:first-of-type .hsplit, .panel.collapsed .hsplit { display: none; }
 .lrow.msel { background: color-mix(in srgb, var(--accent) 16%, transparent); border-color: color-mix(in srgb, var(--accent) 40%, transparent); }

@@ -675,3 +675,14 @@ export function init(hooks) {
   addEventListener('resize', () => { refit(); $$('.tbfloat').forEach(clampFloat); });
   initPanelDrag();
 }
+
+// Seret batas antara panel i−1 dan i (murni, uji sec 97). H = tinggi panel terlihat yang tidak diciutkan, dy = gerak kursor, free = ruang kosong di bawah panel terakhir.
+// Ke bawah: panel atas membesar; ruang kosong dipakai dulu, lalu panel di bawahnya mengecil berurutan. Ke atas: panel atas mengecil berurutan, panel i membesar.
+export function dragHeights(H, i, dy, free = 0, min = 70) {
+  const h = [...H], take = (n, want) => { const a = Math.min(want, Math.max(0, h[n] - min)); h[n] -= a; return a; };
+  let left = Math.abs(dy), got = 0;
+  if (dy < 0) { for (let n = i - 1; n >= 0 && left > 0; n--) { const a = take(n, left); got += a; left -= a; } h[i] += got; return h; }
+  got = Math.min(left, free); left -= got;
+  for (let n = i; n < h.length && left > 0; n++) { const a = take(n, left); got += a; left -= a; }
+  h[i - 1] += got; return h;
+}
