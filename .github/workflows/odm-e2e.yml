@@ -184,7 +184,11 @@ jobs:
       - name: Uji simpan citra dari jendela utama (GeoTIFF, PNG, JPG, tampilan, tata letak)
         if: ${{ !cancelled() }}
         shell: cmd
-        run: call "%RUNNER_TEMP%\ODM\win32env.bat" && node tests\e2e\georef-ekspor.mjs --out e2e-georef
+        # win32env.bat ODM mengganti PATH: catat letak node dulu
+        run: |
+          for /f "delims=" %%i in ('where node') do if not defined MG_NODE set "MG_NODE=%%i"
+          call "%RUNNER_TEMP%\ODM\win32env.bat"
+          "%MG_NODE%" tests\e2e\georef-ekspor.mjs --out e2e-georef
       - uses: actions/upload-artifact@v4
         if: always()
         continue-on-error: true

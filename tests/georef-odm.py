@@ -84,7 +84,7 @@ for k, f, o, s, d, c in L:
         shutil.copyfile(P(s + '.tif'), P(d))
     open(P(d) + '.aux.xml', 'w').write('<PAMDataset><GeoTransform>0,1,0,0,0,-1</GeoTransform></PAMDataset>')      # basi: milik berkas lama yang ditimpa
 json.dump({'result': P('r.json'), 'ops': [{'kind': k, 'fmt': f, 'op': o, 'side': o == 'side', 'src': P(s + '.tif'), 'dst': P(d), 'step': 0.5 if d[0] in 'lm' else 0, 'srs': c} for k, f, o, s, d, c in L]}, open(P('c.json'), 'w'))
-subprocess.run([sys.executable, os.path.join(ROOT, 'photogram', 'minegeo_export.py'), P('c.json')], stdout=subprocess.DEVNULL)
+subprocess.run([sys.executable, '-X', 'utf8', os.path.join(ROOT, 'photogram', 'minegeo_export.py'), P('c.json')], stdout=subprocess.DEVNULL)
 r = json.load(open(P('r.json'), encoding='utf-8'))
 ok('semua format selesai tanpa galat', not r['errors'] and len(r['done']) == len(L), '; '.join(r['errors']))
 
