@@ -75,6 +75,7 @@ export function factor(N, n, pm) {
    net = { pts: { nama: { e, n, z, fixXY, fixZ, noXY, noZ } }, obs: [...], sf: (e, h) => skala, k: koefisien refraksi, curv: bool }
    obs: { t, from, to, set, val, s, hi, ht }  t = dir | sd | hd | zen | dh | az | e | n | z   (sudut radian, jarak m; s = simpangan baku satuan sama)
    opt = { free, sim, maxIter, alpha, only } — free: jaringan bebas (batasan dalam); sim: hanya ketelitian (nilai ukur = nilai hitung);
+   trace: fungsi(putaran) dipanggil sebelum koreksi diterapkan;
    only: [nama] = kovarians titik itu saja; []: tanpa kovarians (cepat, tanpa redundansi) */
 export function solveNet(net, opt = {}) {
   const pts = {}, names = Object.keys(net.pts), U = [], ix = {}, sets = {}, kr = net.curv === false ? 0 : (1 - (net.k ?? 0.13)) / (2 * R_BUMI);
@@ -138,7 +139,7 @@ export function solveNet(net, opt = {}) {
     if (ng) { let tr = 0; for (let i = 0; i < u; i++) if (U[i][1] !== 'o') tr = Math.max(tr, N[i * u + i]); cw = tr; for (const g of G) for (const [a, va] of g) for (const [b, vb] of g) N[a * u + b] += cw * va * vb; }
     F = factor(N, u, pm);
     if (F.bad !== undefined) { const [nm, ax] = U[F.bad]; return { ok: false, err: ax === 'o' ? 'Orientasi alat di {t} tidak bisa ditentukan' : ax === 'z' ? 'Tinggi titik {t} tidak bisa ditentukan dari ukuran yang ada' : 'Posisi titik {t} tidak bisa ditentukan dari ukuran yang ada', vars: { t: ax === 'o' ? (obs.find(o => o.set === nm) || {}).from || nm : nm }, pt: nm }; }
-    const D = opt.sim ? new Float64Array(u) : F.solve(rhs); let mx = 0;
+    const D = opt.sim ? new Float64Array(u) : F.solve(rhs); let mx = 0; if (opt.trace) opt.trace({ U, D, F, pts: JSON.parse(JSON.stringify(pts)), ori: Object.fromEntries(Object.entries(sets).map(([k, q]) => [k, q.o])), obs: obs.map(o => ({ o, A: o._A, l: o._l })) });   // isi satu putaran, untuk lembar matriks
     for (let i = 0; i < u; i++) { const d = D[i], [nm, ax] = U[i]; if (ax === 'o') sets[nm].o += d; else { pts[nm][ax] += d; mx = Math.max(mx, Math.abs(d)); } if (!isFinite(d)) return { ok: false, err: 'Perataan tidak konvergen — periksa koordinat awal dan ukuran yang sangat menyimpang' }; }
     if (opt.sim || mx < 1e-7) { conv = true; iter++; break; }
     if (iter > 8 && mx > last * 5) return { ok: false, err: 'Perataan tidak konvergen — periksa koordinat awal dan ukuran yang sangat menyimpang' };
