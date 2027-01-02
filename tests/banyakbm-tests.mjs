@@ -10,7 +10,8 @@ import * as RP from '../src/js/svreport.js';
 import * as DM from '../src/js/svdemo.js';
 import * as IO from '../src/js/svio.js';
 import * as L from './survey-lib.mjs';
-import { calc } from '../src/js/svcalc.js';
+import * as J from '../src/js/svjoin.js';
+import { calc, travOpt } from '../src/js/svcalc.js';
 import { kindOf } from '../src/js/svhelp.js';
 import { setLang, getLang } from '../src/js/i18n.js';
 const SF = createRequire(import.meta.url)('../survey/svfiles.js');
@@ -54,6 +55,13 @@ export default async function ({ sec, check, checkTrue }) {
   { const P = mk(ALL, { noise: 0.4 }); use(P, 'BM2', 'cek'); const m = calc(P); checkTrue('BM awal hanya pemeriksa: tetap terhitung dari BM lain', m.ls.ok && m.verdict.st === 'ok' && gap(m) < 0.005, m.verdict.st); }
   // Bowditch hanya kenal titik awal dan backsight: pengguna diberi tahu BM mana yang tidak ikut
   { const P = mk(ALL); P.set.final = 'trav'; const m = calc(P), w = m.verdict.list.find(x => /^Bowditch tidak bisa menahan/.test(x.t)); checkTrue('Bowditch dengan 5 BM: diberi tahu BM3, BM4, BM5 tidak ikut ditahan', w?.v.b === 'BM3, BM4, BM5', w?.v.b); const Q = mk(['BM1', 'BM2']); Q.set.final = 'trav'; checkTrue('… dengan 2 BM tidak ada peringatan itu', !calc(Q).verdict.list.some(x => /^Bowditch tidak bisa/.test(x.t))); }
+
+  // ---- pilihan BM fix berlaku di semua jenis poligon dan tidak hilang saat jenisnya diganti, digabung, atau disimpan
+  const demo = (k) => { const P = C.newProject(); IO.addSource(P, 'x', 'x', IO.parseSheets(DM.plainSheets(DM.demoSheets(k, s => s)))); C.classify(P); P.set.final = 'ls'; if (k === 'jar') { P.trav.view = 'ls'; P.trav.net = true; } else P.trav.ctl = /^kring/.test(k) ? 'kring' : k; return P; }, pos = (P) => calc(P).fin.C, held = (P, k) => { const q = pt(P, k), c = pos(P)[k]; return Math.hypot(c.e - q.e, c.n - q.n) < 1e-9; };
+  for (const [k, b] of [['kringbm', 'BM3'], ['4bm', 'BM3'], ['jar', 'BM3']]) { const P = demo(k), pr = calc(P).bms.pair; BM.setUse(P, b, 'cek', { bs: pr }); const m = calc(P), ada = !held(P, b); BM.setUse(P, b, 'tetap', { bs: pr }); checkTrue(`${k}: ${b} dilepas lalu ditahan lagi, BM lain tetap persis`, ada && held(P, b) && m.ls.ok && !m.verdict.list.some(x => x.lv === 'bad' && /belum lengkap/.test(x.t)) && ['BM1', 'BM2'].every(q => Math.hypot(m.fin.C[q].e - pt(P, q).e, m.fin.C[q].n - pt(P, q).n) < 1e-9)); }
+  { const P = demo('2bm'), m = calc(P), o = { bs: m.bms.pair }; checkTrue('Kembali ke 2 BM awal: BM1 bawaannya azimut saja', o.bs === 'BM1' && m.bms.list.find(x => x.name === 'BM1').use === 'az' && m.bms.held === 1); BM.setUse(P, 'BM1', 'tetap', o); const n = calc(P); checkTrue('… bisa ditahan (fix) kalau dipilih, dan BM1 yang meleset 36 mm langsung terlihat', n.bms.held === 2 && n.ls.pts.BM1 && Math.hypot(n.ls.pts.BM1.e - pt(P, 'BM1').e, n.ls.pts.BM1.n - pt(P, 'BM1').n) < 1e-9 && n.verdict.st === 'bad'); BM.setUse(P, 'BM1', 'az', o); checkTrue('… dan dikembalikan', !('bmu' in pt(P, 'BM1')) && sig(calc(P)) === sig(m)); }
+  { const P = demo('kringbm'), pr = () => { const r = C.reduce(P); return BM.pairOf(P, travOpt(P, r)); }, to = (c, v = '') => BM.keepUse(P, () => { P.trav.ctl = c; P.trav.view = v; }, pr), u = () => { const m = calc(P); return m.bms.list.map(x => x.use).join(); }; BM.setUse(P, 'BM1', 'az', { bs: 'BM1' }); BM.setUse(P, 'BM4', 'cek', { bs: 'BM1' }); const a = u(), L = [a]; for (const [c, v] of [['auto', 'ls'], ['4bm'], ['2bm'], ['auto'], ['kring']]) { to(c, v); L.push(u()); } checkTrue('Jenis pengukuran diganti-ganti: pilihan tiap BM tetap', a === 'az,tetap,tetap,cek' && L.every(x => x === a), L.join(' / ')); const Q = C.fixProject(JSON.parse(JSON.stringify(P))); checkTrue('Disimpan dan dibuka lagi: pilihannya sama', sig(calc(Q)) === sig(calc(P)));
+    const S = [J.session(JSON.parse(JSON.stringify(P)), 'a'), J.session(DM.demoSessions()[1], 'b')], m = calc(J.build(S, J.plan(S), 'g')); checkTrue('Digabung dengan sesi lain: pilihannya ikut', ['BM1:az', 'BM2:tetap', 'BM3:tetap', 'BM4:cek'].every(x => m.bms.list.some(y => `${y.name}:${y.use}` === x)), m.bms.list.map(y => `${y.name}:${y.use}`).join()); }
 
   // ---- contoh & laporan
   { const P = C.newProject(); IO.addSource(P, 'x', 'x', IO.parseSheets(DM.plainSheets(DM.demoSheets('kringbm', s => s)))); C.classify(P); P.trav.ctl = 'kring'; P.set.final = 'ls'; const m = calc(P); checkTrue('Contoh 4 BM: dikenali tertutup, 4 BM ditahan, memenuhi syarat', kindOf(P, m) === 'kring' && m.bms.held === 4 && m.verdict.st === 'ok' && m.bms.list.every(x => x.ref || x.ok), m.verdict.st);

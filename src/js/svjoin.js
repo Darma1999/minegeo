@@ -2,6 +2,7 @@
 // titik irisan dijadikan tetap / tetap dengan toleransi / dihitung ulang, lalu semuanya diratakan bersama. Modul murni.
 import * as C from './svcore.js';
 import { calc } from './svcalc.js';
+import { pairOf } from './svbm.js';
 
 export const MODES = [['hitung', 'Dihitung ulang'], ['tetap', 'Tetap'], ['tol', 'Tetap dengan toleransi'], ['beda', 'Bukan titik yang sama']];
 export const MATCH = { sama: 'Cocok', geser: 'Selisih besar', nama: 'Hanya dicocokkan menurut nama', beda: 'Nama sama, posisi berbeda', mirip: 'Posisi sama, nama berbeda', manual: 'Dipasangkan sendiri' };
@@ -11,7 +12,8 @@ const sigOf = (stn, o) => (o.hz != null && (o.sd != null || o.hd != null) ? [stn
 
 // ---------- satu sesi: apa saja titiknya dan di mana letaknya menurut hitungan sesi itu sendiri ----------
 export function session(P, name) {
-  P = C.fixProject(P); const m = calc(P), stn = C.setupNames(P), free = new Set(P.setups.filter(s => s.free || !String(s.stn || '').trim()).map(s => stn[s.id])), K = {}, D = {}, ctl = {}, net = new Set();
+  P = C.fixProject(P); const m = calc(P), o2 = m.trav.opt || {}, az2 = o2.hold === 'az' ? pairOf(P, o2) : ''; if (az2) P = { ...P, points: P.points.map(p => (p.name === az2 && !p.bmu ? { ...p, bmu: 'az' } : p)) };   // azimut saja ikut ke gabungan
+  const stn = C.setupNames(P), free = new Set(P.setups.filter(s => s.free || !String(s.stn || '').trim()).map(s => stn[s.id])), K = {}, D = {}, ctl = {}, net = new Set();
   for (const p of P.points) if (!p.off) { if (p.ctl) ctl[p.name] = p; net.add(p.name); if (xy(p) || fin(p.z)) K[p.name] = pos(p); }
   const F = m.fin.C, R = m.red.length ? m.red : [], all = new Set(R.flatMap(g => [g.from, g.to])); for (const s of P.setups) if (!s.free && stn[s.id]) net.add(stn[s.id]); for (const k of all) net.add(k);
   for (const a of P.azs) { net.add(a.from); net.add(a.to); } const tp = C.globs(P.set.lev.scoped); for (const s of P.level.slags) if (s.kind !== 'D') for (const k of [s.from, s.to]) if (k && !tp.some(r => r.test(k))) net.add(k);
@@ -70,8 +72,8 @@ export function plan(S, o = {}) {
   // perlakuan tiap titik irisan
   const OK = ['sama', 'manual', 'nama', 'mirip', 'geser', 'beda'];
   for (const r of rows) {
-    const w = O.pts[r.key] || {}, f = r.mem[0], own = !ses[f.k].lepas ? S[f.k].ctl[f.nm] || (!S[f.k].raw && S[f.k].P.points.find(p => p.name === f.nm)) || null : null; r.st = r.mem.slice(1).map(q => q.st).sort((a, b) => OK.indexOf(b) - OK.indexOf(a))[0]; r.own = own ? { k: f.k, e: nn(own.e), n: nn(own.n), z: nn(own.z), ctl: own.ctl || (xy(own) ? 'XY' : '') + (fin(own.z) ? 'Z' : ''), sxy: +own.sxy || 0, sz: +own.sz || 0 } : null;
-    const has = r.mem.filter(q => q.c && (xy(q.c) || q.c.z != null)); r.def = r.sep ? 'beda' : r.own ? 'tetap' : 'hitung'; r.mode = w.mode || r.def; if ((r.mode === 'tetap' || r.mode === 'tol') && !has.length) r.mode = 'hitung'; r.refs = has.map(q => q.k); r.ref = r.refs.includes(w.ref) ? w.ref : r.refs[0] ?? f.k; r.s = +w.s > 0 ? +w.s : 5; r.d = Math.max(...r.mem.slice(1).map(q => q.d ?? 0)); r.dz = r.mem.slice(1).reduce((a, q) => (Math.abs(q.dz || 0) > Math.abs(a) ? q.dz : a), 0);
+    const w = O.pts[r.key] || {}, f = r.mem[0], own = !ses[f.k].lepas ? S[f.k].ctl[f.nm] || (!S[f.k].raw && S[f.k].P.points.find(p => p.name === f.nm)) || null : null; r.st = r.mem.slice(1).map(q => q.st).sort((a, b) => OK.indexOf(b) - OK.indexOf(a))[0]; r.own = own ? { k: f.k, e: nn(own.e), n: nn(own.n), z: nn(own.z), ctl: own.ctl || (xy(own) ? 'XY' : '') + (fin(own.z) ? 'Z' : ''), sxy: +own.sxy || 0, sz: +own.sz || 0, ...(own.bmu ? { bmu: own.bmu } : {}) } : null;
+    const has = r.mem.filter(q => q.c && (xy(q.c) || q.c.z != null)); r.def = r.sep ? 'beda' : r.own && r.own.bmu !== 'cek' ? 'tetap' : 'hitung'; r.mode = w.mode || r.def; if ((r.mode === 'tetap' || r.mode === 'tol') && !has.length) r.mode = 'hitung'; r.refs = has.map(q => q.k); r.ref = r.refs.includes(w.ref) ? w.ref : r.refs[0] ?? f.k; r.s = +w.s > 0 ? +w.s : 5; r.d = Math.max(...r.mem.slice(1).map(q => q.d ?? 0)); r.dz = r.mem.slice(1).reduce((a, q) => (Math.abs(q.dz || 0) > Math.abs(a) ? q.dz : a), 0);
   }
   rows.sort((a, b) => a.g.localeCompare(b.g, 'id', { numeric: true }));
   // perlakuan akhir per titik gabungan: baris utamanya, atau baris nama yang disatukan pengguna
@@ -92,7 +94,7 @@ export function plan(S, o = {}) {
 
 // ---------- membuat proyek gabungan ----------
 function treat(p, j) {   // j = { mode, ref, s, c: { sesi: {e,n,z} }, own }
-  const c = j.c[j.ref] || Object.values(j.c)[0] || {}, o = j.own; if (j.mode === 'tetap' && o && o.k === j.ref) return Object.assign(p, { e: o.e, n: o.n, z: o.z, ctl: o.ctl, sxy: o.sxy, sz: o.sz }); const q = j.mode === 'hitung' && o ? o : c; Object.assign(p, { e: nn(q.e), n: nn(q.n), z: nn(q.z), sxy: 0, sz: 0 });
+  const c = j.c[j.ref] || Object.values(j.c)[0] || {}, o = j.own; delete p.bmu; if (j.mode === 'tetap' && o && o.k === j.ref) return Object.assign(p, o.bmu === 'az' ? { bmu: 'az' } : {}, { e: o.e, n: o.n, z: o.z, ctl: o.ctl, sxy: o.sxy, sz: o.sz }); const q = j.mode === 'hitung' && o ? o : c; Object.assign(p, { e: nn(q.e), n: nn(q.n), z: nn(q.z), sxy: 0, sz: 0 });
   p.ctl = j.mode === 'hitung' ? '' : (xy(p) ? 'XY' : '') + (fin(p.z) ? 'Z' : ''); if (j.mode === 'tol') p.sxy = p.sz = j.s; return p;
 }
 export function setMode(P, g, q) { const j = P.join?.pts?.[g]; if (!j) return false; Object.assign(j, q); let p = C.ptOf(P, g); if (!p) P.points.push(p = { name: g, note: '' }); delete p.off; treat(p, j); C.classify(P); return true; }

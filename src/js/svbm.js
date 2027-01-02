@@ -41,23 +41,33 @@ export function bmSay(k, { hold = '', use = 'ls', sus = '', near = false } = {})
 }
 
 // ---------- pemakaian tiap BM: berapa pun jumlahnya, masing-masing punya peran sendiri ----------
-export const USE = [['tetap', 'Ditahan'], ['tol', 'Ditahan dengan toleransi'], ['az', 'Untuk azimut saja'], ['cek', 'Pemeriksa saja']];
+export const USE = [['tetap', 'Ditahan (fix)'], ['tol', 'Ditahan dengan toleransi'], ['az', 'Untuk azimut saja'], ['cek', 'Pemeriksa saja']];
 const isXY = (p) => !!p && !p.off && String(p.ctl || '').includes('XY') && C.hasXY(p);
-// BM kedua poligon tertutup menyimpan 'azimut saja' di P.trav.hold, BM lain di p.bmu. bs = nama BM kedua itu
-export const useOf = (P, p, bs = '') => (p.bmu || (bs && p.name === bs && P.trav.ctl === 'kring' && P.trav.hold === 'az' ? 'az' : +p.sxy > 0 || +p.sz > 0 ? 'tol' : 'tetap'));
+// BM kedua poligon tertutup menyimpan 'azimut saja' di P.trav.hold; di 'kembali ke 2 BM awal' itu bawaannya dan 'tetap' harus dipilih.
+// BM lain menyimpannya di p.bmu. bs = nama BM kedua itu
+const ring = (P, p, bs) => !!bs && p.name === bs && P.trav.ctl === 'kring', back = (P, p, bs) => !!bs && p.name === bs && (P.trav.ctl === '2bm' || P.trav.ctl === '4bm');
+const tie = (p) => (+p.sxy > 0 || +p.sz > 0 ? 'tol' : 'tetap');
+export const useOf = (P, p, bs = '') => (p.bmu === 'az' || p.bmu === 'cek' ? p.bmu : p.bmu === 'tetap' ? tie(p) : back(P, p, bs) || (ring(P, p, bs) && P.trav.hold === 'az') ? 'az' : tie(p));
+// nama BM kedua yang perannya diatur jenis poligon; '' = tidak ada
+export const pairOf = (P, o) => (!o ? '' : P.trav.ctl === 'kring' ? o.bs0 || o.bs || '' : o.back ? o.bs || '' : '');
+// jenis pengukuran diganti: pilihan pengguna ikut pindah, tidak kembali ke bawaan. f = pengganti jenisnya, pair() = BM kedua sekarang
+export function keepUse(P, f, pair) {
+  const b = C.ptOf(P, pair()); if (b && P.trav.ctl === 'kring' && P.trav.hold === 'az') { b.bmu = 'az'; P.trav.hold = 'dua'; } f();
+  const n = C.ptOf(P, pair()); if (n && P.trav.ctl === 'kring' && (n.bmu === 'az' || n.bmu === 'tetap')) { P.trav.hold = n.bmu === 'az' ? 'az' : 'dua'; delete n.bmu; }
+}
 // BM 'pemeriksa saja' tidak dipakai sebagai titik yang diketahui di hitungan mana pun; yang terakhir tersisa tetap ditahan
 export function held(P) {
-  const K = P.points.filter(isXY), L = K.filter(p => p.bmu === 'cek'); if (!L.length) return P; const keep = K.some(p => !p.bmu) ? null : K.find(p => p.bmu === 'az') || K[0];
+  const K = P.points.filter(isXY), L = K.filter(p => p.bmu === 'cek'); if (!L.length) return P; const keep = K.some(p => !/^(az|cek)$/.test(p.bmu || '')) ? null : K.find(p => p.bmu === 'az') || K[0];
   return { ...P, points: P.points.map(p => (L.includes(p) && p !== keep ? { ...p, ctl: '', cek: true } : p === keep ? { ...p, bmu: '' } : p)) };
 }
 export function setUse(P, name, v, o = {}) {
   const p = C.ptOf(P, name); if (!p) return false; const bs = o.bs || '', K = P.points.filter(isXY); if ((v === 'az' || v === 'cek') && !K.some(q => q !== p && !/^(az|cek)$/.test(useOf(P, q, bs)))) return false;
-  const ring = P.trav.ctl === 'kring' && name === bs; delete p.bmu; if (ring) P.trav.hold = v === 'az' ? 'az' : 'dua'; else if (v === 'az') p.bmu = 'az'; if (v === 'cek') p.bmu = 'cek'; if (v === 'tol') p.sxy = p.sz = o.s > 0 ? +o.s : +p.sxy || +p.sz || 5; else if (v === 'tetap') p.sxy = p.sz = 0; return true;
+  const r = ring(P, p, bs), k = back(P, p, bs); delete p.bmu; if (r) P.trav.hold = v === 'az' ? 'az' : 'dua'; else if (k) { if (v !== 'az') p.bmu = 'tetap'; } else if (v === 'az') p.bmu = 'az'; if (v === 'cek') p.bmu = 'cek'; if (v === 'tol') p.sxy = p.sz = o.s > 0 ? +o.s : +p.sxy || +p.sz || 5; else if (v === 'tetap') p.sxy = p.sz = 0; return true;
 }
 // selisih koordinat tiap BM terhadap ukuran lapangan: hanya satu BM dan satu arah yang ditahan, sisanya dihitung
-export function bmRows(P, red, { a: a0 = '', bs = '', sus = '' } = {}) {
-  const nm = new Set(red.flatMap(g => [g.from, g.to])), K = P.points.filter(p => isXY(p) && nm.has(p.name)); if (!K.length) return null; const use = new Map(K.map(p => [p, useOf(P, p, bs)])), H = K.filter(p => /^t/.test(use.get(p))), sees = (x, y) => red.some(g => (g.from === x.name && g.to === y.name) || (g.from === y.name && g.to === x.name));
+export function bmRows(P, red, { a: a0 = '', bs = '', pair = '', sus = '' } = {}) {
+  const nm = new Set(red.flatMap(g => [g.from, g.to])), K = P.points.filter(p => isXY(p) && nm.has(p.name)); if (!K.length) return null; const use = new Map(K.map(p => [p, useOf(P, p, pair)])), H = K.filter(p => /^t/.test(use.get(p))), sees = (x, y) => red.some(g => (g.from === x.name && g.to === y.name) || (g.from === y.name && g.to === x.name));
   const a = H.find(p => p.name === a0) || H[0] || K[0], R = H.filter(p => p !== a), b = R.find(p => p.name === bs) || R.find(p => sees(a, p)) || R[0] || K.find(p => p !== a && use.get(p) === 'az') || K.find(p => p !== a), gy = P.azs.some(q => q.on !== false && q.az != null && nm.has(q.from) && nm.has(q.to)); let pts = null;
   if (b || gy) { const q = { ...P, points: P.points.map(p => ({ ...p, ctl: p === a ? String(p.ctl) : '', sxy: 0, sz: 0 })), azs: gy || !b ? P.azs : P.azs.concat({ id: -1, from: a.name, to: b.name, az: (Math.atan2(b.e - a.e, b.n - a.n) * 180 / Math.PI + 360) % 360, s: 0.1, on: true }) }, X = C.adjust(q, { red, level: false }); if (X.ok) pts = X; }
-  return { a: a.name, b: b && !gy ? b.name : '', gy, n: K.length, held: H.length, list: K.map(p => { const c = p !== a && pts && !pts.B.net.pts[p.name]?.noXY ? pts.pts[p.name] : null, de = c ? p.e - c.e : null, dn = c ? p.n - c.n : null, d = c ? Math.hypot(de, dn) : null, z = c && C.hasZ(p) && C.hasZ(a) && !pts.B.net.pts[p.name]?.noZ ? p.z - c.z : null, tol = Math.max(P.set.tol.dist / 1000, Math.hypot(p.e - a.e, p.n - a.n) / P.set.tol.lin / 2); return { name: p.name, use: use.get(p), s: Math.max(+p.sxy || 0, +p.sz || 0), ref: p === a, d, de, dn, dz: z, tol, ok: d == null ? null : d <= tol, sus: p.name === sus }; }) };
+  return { pair, a: a.name, b: b && !gy ? b.name : '', gy, n: K.length, held: H.length, list: K.map(p => { const c = p !== a && pts && !pts.B.net.pts[p.name]?.noXY ? pts.pts[p.name] : null, de = c ? p.e - c.e : null, dn = c ? p.n - c.n : null, d = c ? Math.hypot(de, dn) : null, z = c && C.hasZ(p) && C.hasZ(a) && !pts.B.net.pts[p.name]?.noZ ? p.z - c.z : null, tol = Math.max(P.set.tol.dist / 1000, Math.hypot(p.e - a.e, p.n - a.n) / P.set.tol.lin / 2); return { name: p.name, use: use.get(p), s: Math.max(+p.sxy || 0, +p.sz || 0), ref: p === a, d, de, dn, dz: z, tol, ok: d == null ? null : d <= tol, sus: p.name === sus }; }) };
 }

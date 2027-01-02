@@ -3,7 +3,7 @@ import * as C from './svcore.js';
 import * as N from './svnet.js';
 import { findings } from './svhelp.js';
 import { faceRows, faceSummary } from './svface.js';
-import { bmCheck, bmSay, bmRows, held } from './svbm.js';
+import { bmCheck, bmSay, bmRows, held, pairOf } from './svbm.js';
 import { network, corrections } from './svloop.js';
 
 export function calc(P0) {
@@ -21,7 +21,7 @@ export function calc(P0) {
   L('order', () => { const t = m.trav, k = m.net.on ? [...P.points.filter(p => p.ctl).map(p => p.name), ...m.net.loops.flatMap(q => q.route), ...m.net.links.flatMap(q => q.route), ...m.net.br.flatMap(b => b.paths.flat())] : t.ok ? [t.bs, ...t.route, t.fs || t.opt.fs] : []; return new Map([...new Set(k.filter(Boolean))].map((n, i) => [n, i])); }); L('sus', () => C.suspects(P, m.trav, m.red)); L('sdif', () => (m.trav.pp ? [] : C.setDiffs(P, m.red)));
   L('cmp', () => compare(P, m)); L('res', () => C.resections(P, coords(P, m), m.red)); L('stab', () => (m.ls.ok ? C.stability(m.azp ? m.azp.P : P, { red: m.red }) : { list: [], enough: false }));
   L('bmk', () => { const t = m.trav, o = t.opt || {}, k = P.trav.ctl === 'awal' ? null : bmCheck(m.azp && m.azp.X.length ? { ...P, points: P.points.map(p => (m.azp.X.includes(p.name) ? { ...p, ctl: '' } : p)) } : P, m.red, { a: o.route && o.route[0], b: o.bs, tol: t.ok && t.type === 'terikat' && t.okL && t.okA !== false && t.bm.every(b => b.ok !== false) ? t.per / P.set.tol.lin : 0 }); if (!k) return null; const s = k.n > 2 && !k.fit ? m.stab.list.find(x => x.main) : null; return { ...k, say: bmSay(k, { hold: o.hold, use: m.fin.use, sus: s ? s.name : '', near: (P.trav.ctl || 'auto') !== 'auto' && k.base < 50 }) }; });
-  L('bms', () => { const o = m.trav.opt || {}; return m.red.length ? bmRows(P0, m.red, { a: o.route && o.route[0], bs: P.trav.ctl === 'kring' ? o.bs0 || o.bs : o.bs, sus: m.stab.enough ? m.stab.list.find(x => x.main)?.name || '' : '' }) : null; });
+  L('bms', () => { const o = m.trav.opt || {}; return m.red.length ? bmRows(P0, m.red, { a: o.route && o.route[0], bs: o.bs0 || o.bs, pair: pairOf(P, o), sus: m.stab.enough ? m.stab.list.find(x => x.main)?.name || '' : '' }) : null; });
   L('fin', () => finals(P, m)); L('det', () => { const R = P.set.final === 'trav' ? null : m.ls.ok ? m.ls : null, d = Object.keys(m.fin.C).length ? C.details(P, m.fin.C, R, m.red) : { pts: [], fail: [] }; if (m.fin.Z) d.pts.push(...C.levelDetails(P, m.fin.Z).map(p => ({ ...p, code: p.note, from: '', lev: true, e: null, n: null, ids: [], sxy: null, sz: null }))); return d; });
   L('conf', () => (Object.keys(m.fin.C).length ? C.conflicts(P, m.fin.C) : [])); L('snoop', () => (m.ls.ok ? N.snoop(m.ls.B.net, { base: m.ls, crit: +P.set.crit || 3.29, max: 8, alpha: (+P.set.alpha || 5) / 100, group: o => o.id }) : { list: [] })); L('robust', () => (m.ls.ok && m.ls.dof > 0 ? N.robustWeights(m.ls.B.net, { base: m.ls }) : null));
   L('find', () => findings(P, m, (Q) => trav(Q, C.reduce(Q, 'K')))); L('zcmp', () => heightCompare(P, m)); L('verdict', () => verdict(P, m)); return m;
@@ -58,7 +58,7 @@ function ringOpt(P, red, com, rt, b) {
 /* kembali ke 2 BM awal: BM1 ← BM2 → P1 … Pn → BM2 → BM1. Alat berdiri dua kali di BM2; posisi ditutup di BM2, azimut ditutup ke BM1.
    Koordinat kedua BM tetap, selisih jarak BM1–BM2 terhadap ukuran hanya dicatat */
 function backOpt(P, red, com, rt, b) {
-  const a = C.autoRoute(P, red, { start: b.b2, bs: b.b1, ring: true }); let route = rt || a.route; if (rt && rt.length > 2 && rt[0] !== rt[rt.length - 1]) route = rt.concat(rt[0]); const bs = b.b1 || (rt && P.trav.bs) || a.bs; return { ...com, route, bs, fs: b.b4 || bs, viaBm: true, back: true, hold: 'az', auto: !rt };
+  const a = C.autoRoute(P, red, { start: b.b2, bs: b.b1, ring: true }); let route = rt || a.route; if (rt && rt.length > 2 && rt[0] !== rt[rt.length - 1]) route = rt.concat(rt[0]); const bs = b.b1 || (rt && P.trav.bs) || a.bs; return { ...com, route, bs, fs: b.b4 || bs, viaBm: true, back: true, hold: C.ptOf(P, bs)?.bmu === 'tetap' ? 'dua' : 'az', auto: !rt };
 }
 // 'azimut saja' untuk least square: BM kedua dilepas koordinatnya, diganti azimut dari pasangan BM
 export function azPair(P, red) {
@@ -89,7 +89,8 @@ function heightCompare(P, m) {   // tinggi trigonometris (tanpa waterpass) vs wa
   if (!m.lev.ok || !m.red.length) return []; const R = C.adjust(P, { red: m.red, level: false }); if (!R.ok) return []; const out = []; for (const [k, p] of Object.entries(R.pts)) { const q = m.lev.pts[k]; if (q && !R.B.net.pts[k].noZ && (p.freeZ || q.freeZ)) out.push({ name: k, trig: p.z, lev: q.z, d: p.z - q.z, s: Math.sqrt(Math.max(0, p.szz) + Math.max(0, q.szz)) }); } return out.sort(byName);
 }
 // poligon tertutup yang alat pertamanya tidak di BM, atau BM awalnya hanya pemeriksa: least square tetap bisa menahan BM lainnya
-export const lsOnly = (P, m) => P.trav.ctl === 'kring' && P.trav.view !== 'ls' && P.set.final === 'ls' && !m.trav.ok && m.ls.ok && /^(Azimut awal belum ada|Titik awal \{t\})/.test(m.trav.err || '');
+const freed = (P) => P.points.filter(p => p.cek).map(p => p.name);   // BM yang dilepas pengguna
+export const lsOnly = (P, m) => (P.trav.ctl === 'kring' || (/^([24]bm|pp)$/.test(P.trav.ctl) && P.points.some(p => p.bmu === 'cek' || p.cek))) && P.trav.view !== 'ls' && P.set.final === 'ls' && !m.trav.ok && m.ls.ok && /^(Azimut awal belum ada|Titik awal \{t\})/.test(m.trav.err || '');
 // kesimpulan: apa yang tidak memenuhi syarat
 function verdict(P, m) {
   const L = [], add = (lv, t, v) => L.push({ lv, t, v }), net = m.net.on ? m.net : null, t = net ? { ok: false, bm: [] } : m.trav, useT = P.set.final === 'trav' || !m.ls.ok;
@@ -97,8 +98,8 @@ function verdict(P, m) {
   const noT = lsOnly(P, m); if (noT) add('info', 'Poligon ini tidak berangkat dari BM yang ditahan, jadi formulir poligon dan salah penutupnya tidak ada. Hasilnya dari least square.'); else if (CT && m.red.length && !t.ok) add('bad', t.err, t.vars); else if (t.noBack) add('warn', t.err, t.vars);
   const back = t.ok && !!t.opt.back, byLS = P.trav.view === 'ls' && m.ls.ok && P.obs.some(o => C.cutOf(o, 'h'));   // sudut penutupnya ditolak atas persetujuan: yang memeriksa least square
   if (back && (t.type !== 'kring' || t.fb == null)) add(byLS ? 'warn' : 'bad', 'Penutup di BM belum ada: saat kembali, dirikan alat lagi di {t}, bidik titik terakhir, lalu bidik {b}', { t: t.route[0], b: t.opt.bs || 'BM1' }); else if (back && m.red.length && new Set(m.red.filter(g => g.from === t.route[0]).map(g => g.set)).size < 2) add('info', 'Alat di {t} tercatat berdiri satu kali. Sudut penutupnya lebih terpercaya bila alat didirikan ulang saat kembali.', { t: t.route[0] });
-  if (t.ok && cm === '4bm' && !back && t.type !== 'terikat') add('bad', 'Kontrol 4 BM belum lengkap: perlu azimut awal (BM1–BM2), koordinat BM3, dan bidikan dari BM3 ke BM4');
-  const two = cm === 'kring' && t.ok && t.opt.two, azo = back || (cm === 'kring' && P.trav.hold === 'az'); if (t.ok && cm === 'kring' && (two ? t.fb == null : t.type !== 'kring')) add('bad', 'Rute belum kembali ke titik awal: untuk poligon tertutup, titik terakhir harus membidik {t}', { t: t.route[0] });
+  if (t.ok && cm === '4bm' && !back && t.type !== 'terikat' && m.ls.ok && P.set.final === 'ls' && freed(P).length) add('info', '{b} tidak ditahan sesuai pilihan pengguna, jadi penutup 4 BM tidak lengkap. Hasilnya dari least square.', { b: freed(P).join(', ') }); else if (t.ok && cm === '4bm' && !back && t.type !== 'terikat') add('bad', 'Kontrol 4 BM belum lengkap: perlu azimut awal (BM1–BM2), koordinat BM3, dan bidikan dari BM3 ke BM4');
+  const two = cm === 'kring' && t.ok && t.opt.two, azo = t.ok && t.opt.hold === 'az'; if (t.ok && cm === 'kring' && (two ? t.fb == null : t.type !== 'kring')) add('bad', 'Rute belum kembali ke titik awal: untuk poligon tertutup, titik terakhir harus membidik {t}', { t: t.route[0] });
   // Bowditch hanya kenal titik awal, backsight, dan titik akhir: BM lain yang ditahan tidak ikut menarik poligonnya
   if (t.ok && CT && P.set.final === 'trav' && !net) { const X = (m.bms?.list || []).filter(x => /^t/.test(x.use) && ![t.route[0], t.route[t.route.length - 1], t.opt.bs0 || t.opt.bs, t.fs].includes(x.name)); if (X.length) add('warn', 'Bowditch tidak bisa menahan {b}. Supaya semua BM ikut ditahan, ubah cara membagi kesalahan ke Least square.', { b: X.map(x => x.name).join(', ') }); }
   if (t.ok && cm === 'pp' && t.fb == null) add('warn', 'Pergi–pulang tanpa sudut penutup: saat kembali, dirikan alat di {t} dan bidik lagi backsight-nya', { t: t.route[0] });
