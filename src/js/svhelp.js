@@ -82,6 +82,8 @@ function loopFind(P, m, add, { show, raw }) {
   const t = m.trav, red = m.red, mm = (v) => Math.round(Math.abs(v) * 1000), sec = (v) => show(Math.abs(v) / 3600);
   const rows = (st, to, back = null) => red.filter(g => g.from === st && to.includes(g.to) && (back == null || !t.dirs || !t.dirs[g.set] || (t.dirs[g.set] === 'pl') === back)).flatMap(g => g.ids), leg = (a, b, back = null) => rows(a, [b], back).concat(rows(b, [a], back));
   for (const d of m.sdif) if (!d.ok) add('bad', 'Sudut di {s} ({a} → {b}) diukur dua kali dan berbeda {d}', { s: d.st, a: d.from, b: d.to, d: sec(d.d) }, { ids: d.ids, h: 'Kedua ukuran ini dari berdiri alat yang berbeda: {x} dan {y}. Salah satunya salah bidik, salah baca, atau alatnya bergeser.', hv: { x: show(d.a), y: show(d.b) }, k: 'seri' });
+  if (m.net.is && !m.net.on && P.set.final === 'trav') add('warn', 'Data ini berbentuk jaringan: {n} poligon dan {c} cabang. Cara ini hanya mengoreksi satu rute; titik di poligon dan cabang lain tidak ikut dikoreksi.', { n: m.net.nLoop, c: m.net.br.length }, { k: 'net', go: 'net', h: 'Hitung sebagai jaringan supaya semua poligon, cabang, dan titik detailnya dikoreksi sekaligus dengan least square.' });
+  if (m.net.on) { if (!raw) netFind(m, add, { rows, leg, sec, mm }); return; }
   if (!t.ok) return; const S = raw ? null : m.sus;
   if (t.pp) {
     // penutup poligon tidak bisa membedakan pergi atau pulang: keduanya memutar terhadap titik yang sama
@@ -104,6 +106,15 @@ function loopFind(P, m, add, { show, raw }) {
     else add(lv, q ? 'Salah penutup jarak {l} mm: paling dicurigai jarak {s}, lalu {t}' : 'Salah penutup jarak {l} mm: paling dicurigai jarak {s}', v, { ids: ids(p).concat(q ? ids(q) : []), h: !q ? 'Cocokkan dengan buku ukur, atau ukur ulang di sana.' : 'Kedua sisi ini hampir searah, jadi belum bisa dibedakan. Ukur ulang dua jarak ini, atau ukur dari arah sebaliknya.', ...mis });
   }
 }
+// jaringan: tiap poligon yang tidak menutup menunjuk ukuran yang dicurigai; satu titik yang dicurigai semua poligon gagal didahulukan
+function netFind(m, add, { rows, leg, sec, mm }) {
+  const F = m.net.loops.concat(m.net.links).filter(q => q.sus), nm = (q) => (q.n ? String(q.n) : q.route.join(' → ')), A = F.filter(q => q.sus.kind === 'sudut' && !q.sus.none), D = F.filter(q => q.sus.kind === 'jarak' && !q.sus.none), mis = { k: 'tutup' };
+  const near = (q) => q.sus.L.filter(x => x.lin <= Math.max(q.sus.lim, 3 * q.sus.L[0].lin)), id = (q, x) => (q.sus.kind === 'sudut' ? x.st : [x.a, x.b].sort().join(' – '));
+  const say = (L, one, two, many) => { const com = L.length > 1 ? near(L[0]).filter(x => L.slice(1).every(q => near(q).some(y => id(q, y) === id(L[0], x)))) : []; if (com.length) { const x = com[0], s = id(L[0], x); add('bad', many, { s, n: L.map(nm).join(', ') }, { ids: L.flatMap(q => near(q).filter(y => id(q, y) === s).flatMap(y => (q.sus.kind === 'sudut' ? rows(y.st, [y.bs, y.fs]) : leg(y.a, y.b)))), h: 'Cocokkan dengan buku ukur, atau ukur ulang di sana.', ...mis }); return; }
+    for (const q of L) { const [x, y] = near(q), v = { n: nm(q), s: id(q, x), t: y && id(q, y), d: q.sus.kind === 'sudut' ? sec(q.sus.v) : mm(x.v) }, i = (z) => (q.sus.kind === 'sudut' ? rows(z.st, [z.bs, z.fs]) : leg(z.a, z.b)); add('bad', y ? two : one, v, { ids: i(x).concat(y ? i(y) : []), h: 'Cocokkan dengan buku ukur, atau ukur ulang di sana.', ...mis }); } };
+  say(A, 'Poligon {n} tidak menutup {d}: paling dicurigai sudut di {s}', 'Poligon {n} tidak menutup {d}: paling dicurigai sudut di {s}, lalu di {t}', 'Poligon {n} sama-sama tidak menutup, dan sama-sama menunjuk sudut di {s}'); say(D, 'Poligon {n} tidak menutup: paling dicurigai jarak {s}, selisih sekitar {d} mm', 'Poligon {n} tidak menutup: paling dicurigai jarak {s}, lalu {t}, selisih sekitar {d} mm', 'Poligon {n} sama-sama tidak menutup, dan sama-sama menunjuk jarak {s}');
+  for (const q of F) if (q.sus.none) add('bad', 'Poligon {n} tidak menutup, dan satu ukuran saja tidak cukup untuk menjelaskannya', { n: nm(q) }, { h: 'Kemungkinan ada lebih dari satu kesalahan di poligon ini. Periksa dulu nama titik dan bacaan yang ditandai.', ...mis });
+}
 // jalankan satu perbaikan ke data proyek; setObs menjaga nilai asli
 export function applyFix(P, f, setObs) {
   if (f.hold) P.trav.hold = f.hold; if (f.join) joinSets(P, f.join); if (f.name) { for (const o of P.obs) if (o.to === f.name[0]) setObs(o, 'to', f.name[1]); for (const s of P.setups) if (s.stn === f.name[0]) s.stn = f.name[1]; P.points = P.points.filter(p => p.name !== f.name[0] || P.points.every(q => q.name !== f.name[1])); for (const p of P.points) if (p.name === f.name[0]) p.name = f.name[1]; C.classify(P); }
@@ -113,6 +124,7 @@ export function applyFix(P, f, setObs) {
 // jenis pengukuran yang cocok dengan data: dipakai sebagai saran
 export function kindOf(P, m) {
   if (!P.obs.length && P.level.slags.length) return 'level'; if (!P.obs.length && P.cal?.pts?.length) return 'kal'; if (!m.red.length) return ''; if (P.setups.filter(s => P.obs.some(o => o.set === s.id)).every(s => s.free)) return 'ls';
+  if (m.net.is) return 'jar';
   const c = P.trav.ctl && P.trav.ctl !== 'auto' ? C.traverse(P, { ...C.autoRoute(P, m.red), red: m.red }) : m.trav; if (c.ok && c.type === 'terikat' && c.bs && c.route[c.route.length - 1] === c.bs && (c.fs === c.route[0] || !c.fs)) return 'kring';   // kembali ke pasangan titik yang sama
   if (c.ok && c.type === 'kring' && !c.ring && !c.tie && c.fb != null && c.bs) return '2bm';   // alat berdiri lagi di titik awal dan membidik BM, bukan titik pertama
   return !c.ok ? (c.noBack ? 'pp' : 'awal') : { 'pergi-pulang': 'pp', kring: 'kring', lepas: 'awal' }[c.type] || '4bm';

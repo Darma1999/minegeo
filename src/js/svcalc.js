@@ -4,22 +4,28 @@ import * as N from './svnet.js';
 import { findings } from './svhelp.js';
 import { faceRows, faceSummary } from './svface.js';
 import { bmCheck, bmSay } from './svbm.js';
+import { network, corrections } from './svloop.js';
 
 export function calc(P) {
   const m = {}, L = (k, f) => Object.defineProperty(m, k, { configurable: true, enumerable: true, get() { const v = f(); Object.defineProperty(m, k, { value: v, enumerable: true }); return v; } });
   L('red', () => C.reduce(P, 'K')); L('flags', () => C.flagRaw(P)); L('face', () => faceRows(P)); L('faceSum', () => faceSummary(P, m.face));
   L('trav', () => trav(P, m.red)); L('azp', () => azPair(P, m.red)); L('ls', () => { const R = C.adjust(m.azp ? m.azp.P : P, { red: m.red }); return m.red.length ? R : { ok: false, err: 'Belum ada bidikan kontrol untuk diratakan' }; });
+  // jaringan poligon: on = hasilnya memang dihitung sebagai jaringan (least square), is = bentuk datanya jaringan
+  L('net', () => { const n = network(P, m.red, k => (m.ls.ok ? m.ls.pts[k] : null)), on = P.set.final !== 'trav' && m.ls.ok && (P.trav.ctl || 'auto') === 'auto' && (n.is || !!P.trav.net); return Object.assign(n, { on }); });
+  L('cor', () => (P.trav.ctl === 'awal' || !m.fin.use ? null : corrections(P, m.red, m.fin.C, m.det.pts)));
   // perkiraan ketelitian poligon terbuka: hanya dari ukuran di rutenya sendiri
   L('openSt', () => { const t = m.trav; if (!t.ok || P.trav.ctl !== 'awal') return {}; const S = new Set(t.route), R = C.adjust(P, { red: m.red.filter(g => (S.has(g.from) && S.has(g.to)) || (g.from === t.route[0] && g.to === t.bs)), level: false }); return R.ok ? Object.fromEntries(C.pointStatus(P, R).map(s => [s.name, s])) : {}; });
-  L('st', () => (m.ls.ok ? C.pointStatus(P, m.ls).filter(s => !m.ls.B.net.pts[s.name]?.noXY).map(s => (m.azp && s.name === m.azp.b ? given(P, s) : s)).sort(byRoute(m)) : [])); L('free', () => (m.red.length ? C.adjust(m.azp ? m.azp.P : P, { red: m.red, free: true }) : { ok: false, err: 'Belum ada bidikan kontrol untuk diratakan' }));
+  L('st', () => (m.ls.ok ? loose(m, C.pointStatus(P, m.ls)).filter(s => !m.ls.B.net.pts[s.name]?.noXY).map(s => (m.azp && s.name === m.azp.b ? given(P, s) : s)).sort(byRoute(m)) : [])); L('free', () => (m.red.length ? C.adjust(m.azp ? m.azp.P : P, { red: m.red, free: true }) : { ok: false, err: 'Belum ada bidikan kontrol untuk diratakan' }));
   L('lines', () => C.levelLines(P, m.lev.ok ? Object.fromEntries(Object.entries(m.lev.pts).map(([k, p]) => [k, p.z])) : null)); L('lev', () => (C.levelUse(P).length ? C.levelAdjust(P) : { ok: false, err: 'Belum ada data waterpass' })); L('levSt', () => (m.lev.ok ? C.pointStatus(P, m.lev).sort(byName) : []));
-  L('order', () => { const t = m.trav, k = t.ok ? [t.bs, ...t.route, t.fs || t.opt.fs] : []; return new Map([...new Set(k.filter(Boolean))].map((n, i) => [n, i])); }); L('sus', () => C.suspects(P, m.trav, m.red)); L('sdif', () => (m.trav.pp ? [] : C.setDiffs(P, m.red)));
+  L('order', () => { const t = m.trav, k = m.net.on ? [...P.points.filter(p => p.ctl).map(p => p.name), ...m.net.loops.flatMap(q => q.route), ...m.net.links.flatMap(q => q.route), ...m.net.br.flatMap(b => b.paths.flat())] : t.ok ? [t.bs, ...t.route, t.fs || t.opt.fs] : []; return new Map([...new Set(k.filter(Boolean))].map((n, i) => [n, i])); }); L('sus', () => C.suspects(P, m.trav, m.red)); L('sdif', () => (m.trav.pp ? [] : C.setDiffs(P, m.red)));
   L('cmp', () => compare(P, m)); L('res', () => C.resections(P, coords(P, m), m.red)); L('stab', () => (m.ls.ok ? C.stability(m.azp ? m.azp.P : P, { red: m.red }) : { list: [], enough: false }));
   L('bmk', () => { const t = m.trav, o = t.opt || {}, k = P.trav.ctl === 'awal' ? null : bmCheck(P, m.red, { a: o.route && o.route[0], b: o.bs, tol: t.ok && t.type === 'terikat' && t.okL && t.okA !== false && t.bm.every(b => b.ok !== false) ? t.per / P.set.tol.lin : 0 }); if (!k) return null; const s = k.n > 2 && !k.fit ? m.stab.list.find(x => x.main) : null; return { ...k, say: bmSay(k, { hold: o.hold, use: m.fin.use, sus: s ? s.name : '', near: (P.trav.ctl || 'auto') !== 'auto' && k.base < 50 }) }; });
   L('fin', () => finals(P, m)); L('det', () => { const R = P.set.final === 'trav' ? null : m.ls.ok ? m.ls : null, d = Object.keys(m.fin.C).length ? C.details(P, m.fin.C, R, m.red) : { pts: [], fail: [] }; if (m.fin.Z) d.pts.push(...C.levelDetails(P, m.fin.Z).map(p => ({ ...p, code: p.note, from: '', lev: true, e: null, n: null, ids: [], sxy: null, sz: null }))); return d; });
   L('conf', () => (Object.keys(m.fin.C).length ? C.conflicts(P, m.fin.C) : [])); L('snoop', () => (m.ls.ok ? N.snoop(m.ls.B.net, { base: m.ls, crit: +P.set.crit || 3.29, max: 8, alpha: (+P.set.alpha || 5) / 100, group: o => o.id }) : { list: [] })); L('robust', () => (m.ls.ok && m.ls.dof > 0 ? N.robustWeights(m.ls.B.net, { base: m.ls }) : null));
   L('find', () => findings(P, m, (Q) => trav(Q, C.reduce(Q, 'K')))); L('zcmp', () => heightCompare(P, m)); L('verdict', () => verdict(P, m)); return m;
 }
+// titik di cabang yang tidak menutup: jaraknya mungkin terukur dua kali, tetapi sudut yang salah tetap tidak terlihat
+const loose = (m, L) => (m.net.on ? L.map(s => (m.net.loose.has(s.name) && (s.st === 'ok' || s.st === 'cek') ? { ...s, st: 'no', why: ['Di cabang yang tidak menutup: sudut yang salah tidak akan terlihat', ...s.why] } : s)) : L);
 const coll = new Intl.Collator('id', { numeric: true }), byName = (a, b) => coll.compare(a.name, b.name); export { byName, coll };
 // urutan titik mengikuti jalannya poligon: backsight, titik awal, P1 …, titik akhir, bidik penutup; sisanya menurut nama
 export const byRoute = (m) => (a, b) => { const x = m.order.get(a.name) ?? 1e9, y = m.order.get(b.name) ?? 1e9; return x - y || byName(a, b); };
@@ -80,7 +86,7 @@ function heightCompare(P, m) {   // tinggi trigonometris (tanpa waterpass) vs wa
 }
 // kesimpulan: apa yang tidak memenuhi syarat
 function verdict(P, m) {
-  const L = [], add = (lv, t, v) => L.push({ lv, t, v }), t = m.trav, useT = P.set.final === 'trav' || !m.ls.ok;
+  const L = [], add = (lv, t, v) => L.push({ lv, t, v }), net = m.net.on ? m.net : null, t = net ? { ok: false, bm: [] } : m.trav, useT = P.set.final === 'trav' || !m.ls.ok;
   const cm = P.trav.ctl || 'auto', CT = cm !== 'auto' && P.trav.view !== 'ls', open = cm === 'awal';
   if (CT && m.red.length && !t.ok) add('bad', t.err, t.vars); else if (t.noBack) add('warn', t.err, t.vars);
   const back = t.ok && !!t.opt.back, byLS = P.trav.view === 'ls' && m.ls.ok && P.obs.some(o => C.cutOf(o, 'h'));   // sudut penutupnya ditolak atas persetujuan: yang memeriksa least square
@@ -96,6 +102,11 @@ function verdict(P, m) {
   if (t.ok && t.pp) { for (const a of t.pp.ang) if (!a.ok) add('warn', 'Sudut di {s} pergi dan pulang berbeda {d}″', { s: a.st, d: Math.round(Math.abs(a.d)) }); for (const l of t.pp.leg) { if (!l.ok) add('warn', 'Jarak {a} – {b} pergi dan pulang berbeda {d} mm', { a: l.a, b: l.b, d: Math.round(Math.abs(l.d) * 1000) }); if (l.okZ === false) add('warn', 'Beda tinggi {a} – {b} pergi dan pulang berbeda {d} mm', { a: l.a, b: l.b, d: Math.round(Math.abs(l.dz) * 1000) }); } }
   if (t.ok) { const k = useT || CT ? 'bad' : 'warn'; if (t.okA === false) add(k, 'Salah penutup sudut poligon melebihi toleransi'); if (t.okL === false) add(k, 'Ketelitian linier poligon di bawah syarat'); if (t.okZ === false) add(k, 'Salah penutup beda tinggi poligon melebihi toleransi'); if (open) add('info', 'Poligon terbuka, terikat di awal saja: dihitung tanpa koreksi karena tidak ada titik akhir yang diketahui'); else if (!t.control && !(P.trav.view === 'ls' && m.ls.ok)) add('warn', 'Poligon terbuka lepas: tidak ada titik akhir yang diketahui, hasil tanpa kontrol'); }
   if (m.ls.ok && !open) { const x = m.ls.chi; if (x && !x.pass) add(m.ls.s0 > 1 ? 'bad' : 'warn', m.ls.s0 > 1 ? 'Uji chi-square tidak lulus: galat ukuran lebih besar dari ketelitian alat' : 'Chi-square di bawah batas: ketelitian alat di Pengaturan terlalu longgar (hasil tetap aman)'); if (!m.ls.dof) add('warn', 'Tidak ada ukuran lebih, uji chi-square tidak bisa dilakukan'); const b = m.st.filter(s => s.st === 'bad').length, n = m.st.filter(s => s.st === 'no').length; if (b) add('bad', '{n} titik tidak memenuhi syarat', { n: b }); if (n) add('warn', '{n} titik tanpa ukuran pemeriksa', { n }); }
+  if (net) {
+    const bad = (q, n, k) => { if (q.err) return add('warn', k ? 'Jalur {p} belum bisa diperiksa: ukurannya belum lengkap' : 'Poligon {n} ({p}) belum bisa diperiksa: ukurannya belum lengkap', { n, p: q.route.join(' → ') }); const v = { n, p: q.route.join(' → '), d: q.t.fb == null ? '' : q.t.fb.toFixed(0), r: q.t.ratio ? q.t.ratio.toFixed(0) : '', z: q.t.fz == null ? '' : (q.t.fz * 1000).toFixed(0) }; if (q.t.okA === false) add('bad', k ? 'Jalur {p}: salah penutup sudut {d}″ melebihi toleransi' : 'Poligon {n}: salah penutup sudut {d}″ melebihi toleransi', v); if (q.t.okL === false) add('bad', k ? 'Jalur {p}: ketelitian linier 1 : {r} di bawah syarat' : 'Poligon {n}: ketelitian linier 1 : {r} di bawah syarat', v); if (q.t.okZ === false) add('bad', k ? 'Jalur {p}: salah penutup beda tinggi {z} mm melebihi toleransi' : 'Poligon {n}: salah penutup beda tinggi {z} mm melebihi toleransi', v); };
+    for (const q of net.loops) bad(q, q.n, false); for (const q of net.links) bad(q, 0, true);
+    for (const b of net.br) if (!b.rep) add('warn', 'Cabang {p} tidak menutup: sudut yang salah di sana tidak akan terlihat', { p: b.paths.map(x => x.join(' → ')).join(' ; ') });
+  }
   for (const l of m.lines) { if (l.ok === false) add('bad', 'Waterpass jalur {l}: salah penutup melebihi toleransi', { l: l.line }); if (l.brk.length) add('bad', 'Waterpass jalur {l}: urutan titik terputus', { l: l.line }); if (l.bad) add('bad', 'Waterpass jalur {l}: ada bacaan yang belum lengkap', { l: l.line }); } if (m.lev.ok && m.lev.chi && !m.lev.chi.pass && m.lev.s0 > 1) add('bad', 'Uji chi-square waterpass tidak lulus');
   if (m.conf.length) add('warn', '{n} nama titik dipakai di tempat berbeda', { n: m.conf.length });
   // data ada tetapi tidak terhitung: tidak pernah disebut memenuhi syarat

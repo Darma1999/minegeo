@@ -71,6 +71,8 @@ export function classify(P, o = {}) {
   const stn = setupNames(P), stations = new Set(P.setups.filter(s => !s.free).map(s => stn[s.id])), K = globs(P.set.patK), S = globs(P.set.patS), byT = {};
   const src = new Set(o.src ? [].concat(o.src) : P.sources.map(s => s.id));
   for (const b of P.obs) (byT[b.to] || (byT[b.to] = [])).push(b);
+  // banyak titik yang hanya dibidik dari satu alat, walau dibaca B dan LB: itu titik detail, bukan titik kontrol baru
+  const one = {}, free = new Set(P.setups.filter(s => s.free).map(s => s.id)); for (const k in byT) { const L = byT[k], s = L[0].set; if (!free.has(s) && !stations.has(k) && !ptOf(P, k)?.ctl && L.every(x => x.set === s) && new Set(L.map(faceOf)).size > 1) (one[s] || (one[s] = new Set())).add(k); }
   let n = 0;
   for (const b of P.obs) {
     if (b.man || (o.src && !src.has(b.src))) continue;      // pilihan pengguna tidak ditimpa
@@ -79,7 +81,7 @@ export function classify(P, o = {}) {
     if (hit(S, b.to) || hit(S, b.code)) r = 'S';
     else if (hit(K, b.to) || hit(K, b.code)) r = 'K';
     else if ((known && known.ctl) || stations.has(b.to)) r = 'K';
-    else if (both) r = 'K';
+    else if (both) r = one[b.set]?.size > 2 && one[b.set].has(b.to) ? 'S' : 'K';
     else if (sets.size > 1 && !/^\d+$/.test(b.to)) r = 'K';
     if (b.hz == null || (b.sd == null && b.hd == null && r === 'S')) r = b.hz == null ? 'X' : 'S';
     if (b.role !== r) { b.role = r; n++; }
@@ -294,7 +296,7 @@ export function details(P, C, R = null, red = null) {
   for (const g of S) {
     const O = C[g.from], q = orient(g.set, g.from); if (!O || !q || g.hd == null || g.hz == null) { fail.push({ ...g, why: !O ? 'Titik berdiri alat belum berkoordinat' : !q ? 'Berdiri alat tanpa backsight' : g.hz == null ? 'Sudut Hz ditolak' : 'Jarak kosong' }); continue; }
     const a = q.o + g.hz * D2R, dz = dzOf(P, g), h = g.hd * sf(O.e + g.hd * Math.sin(a) / 2, (O.z || 0) + (dz || 0) / 2), z = O.z != null && dz != null ? O.z + dz : null, s = sigmaOf(P, g), rp = R && R.pts[g.from];
-    const v = rp ? rp.see + rp.snn : 0; out.push({ name: g.to, code: g.code, from: g.from, set: g.set, ids: g.ids, e: O.e + h * Math.sin(a), n: O.n + h * Math.cos(a), z, sxy: Math.sqrt((v + (h * Math.hypot(s.hz, q.s)) ** 2 + s.sd ** 2) / 2), sz: z == null ? null : Math.sqrt((rp ? rp.szz : 0) + (h * s.v) ** 2) });
+    const v = rp ? rp.see + rp.snn : 0; out.push({ name: g.to, code: g.code, from: g.from, set: g.set, ids: g.ids, o: q.o, e: O.e + h * Math.sin(a), n: O.n + h * Math.cos(a), z, sxy: Math.sqrt((v + (h * Math.hypot(s.hz, q.s)) ** 2 + s.sd ** 2) / 2), sz: z == null ? null : Math.sqrt((rp ? rp.szz : 0) + (h * s.v) ** 2) });
   }
   return { pts: out, fail };
 }
