@@ -4,6 +4,7 @@
 //   hasil impor: { layers:[{name, items:[entity]}], dtms:[{name, pts, tris}] }
 
 import SB from '../../surpacbin.js';
+import { toNum, dotText } from './numtext.js';
 const num = (s) => { const v = parseFloat(String(s).trim()); return isFinite(v) ? v : NaN; };
 
 // ================= Surpac STR =================
@@ -224,6 +225,8 @@ export function sniffCSV(text) {
     const score = mode > 1 ? counts.filter(c => c === mode).length * mode : 0;
     if (score > bestScore) { bestScore = score; best = d; }
   }
+  // koma desimal: tiap baris punya ≥ 2 kolom seperti "539870,916" bila dipisah ; / tab / spasi → koma bukan pemisah
+  if (best === ',') for (const d of [';', '\t', ' ']) { const n = lines.filter(l => splitRow(l, d).filter(c => /^[-+]?(\d+|\d{1,3}(\.\d{3})+),\d+$/.test(c)).length >= 2).length; if (n && n >= (lines.length - 1) * 0.6) { best = d; break; } }
   const rows = lines.map(l => splitRow(l, best));
   const first = rows[0] || [];
   const numericCount = first.filter(c => isFinite(parseFloat(c))).length;
@@ -252,8 +255,8 @@ export function parseCSV(text, opt, name = 'CSV') {
     if (first && opt.header) { first = false; continue; }
     first = false;
     const r = splitRow(l, opt.delim);
-    const x = num(r[opt.cx]), y = num(r[opt.cy]);
-    const z = opt.cz >= 0 ? num(r[opt.cz]) : 0;
+    const x = toNum(r[opt.cx]), y = toNum(r[opt.cy]);   // toNum: 539870,916 = 539870.916
+    const z = opt.cz >= 0 ? toNum(r[opt.cz]) : 0;
     if (!isFinite(x) || !isFinite(y)) continue;
     pts.push([x, y, isFinite(z) ? z : 0, opt.cd >= 0 ? (r[opt.cd] || '') : '']);
   }

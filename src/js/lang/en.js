@@ -1657,6 +1657,7 @@ export default {
   "Belum disimpan — klik untuk simpan (Shift+klik = simpan sebagai format lain)": "Not saved — click to save (Shift+click = save as another format)",
   "Zoom ke layer": "Zoom to layer",
   "Hapus layer": "Delete layer",
+  "Seret untuk mengubah tinggi panel": "Drag to change panel height",
   "Seret untuk mengubah tinggi panel • klik dua kali = tinggi otomatis": "Drag to change panel height • double-click = automatic height",
   "Permukaan (DTM)": "Surfaces (DTM)",
   "Buat DTM": "Create DTM",

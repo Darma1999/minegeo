@@ -50,6 +50,8 @@ on:
       - 'src/js/imgtiles.js'
       - 'src/js/imagery.js'
       - 'tests/e2e/survey.mjs'
+      - 'tests/e2e/kotak-angka.mjs'
+      - 'src/js/num*.js'
       - 'survey/**'
       - 'src/js/survey.js'
       - 'src/js/sv*.js'
@@ -86,6 +88,14 @@ jobs:
       - run: npx install-electron --no
       - run: npm i --no-save playwright@1.63.0
       - run: npm run bundle
+      # seperti PC pengguna: bahasa Inggris dengan desimal koma. Chromium memakai format Region ini untuk kotak angka bawaannya
+      - name: Region Windows berkoma
+        run: |
+          Set-Culture en-ID
+          $k = 'HKCU:\Control Panel\International'; Set-ItemProperty $k sDecimal ','; Set-ItemProperty $k sThousand '.'
+          Get-ItemProperty $k | Format-List LocaleName, sDecimal, sThousand
+      - name: Uji format angka (Edit titik, semua perintah, semua jendela) di Region berkoma
+        run: node tests/e2e/kotak-angka.mjs --koma --out e2e-survey/angka
       - name: Uji jendela Survey (impor alat, sunting data, poligon, least square, waterpass, laporan, kirim ke peta)
         run: node tests/e2e/survey.mjs --out e2e-survey
       - name: Uji Solid → Underground (centerline, TS, penampang, point cloud, desain vs aktual, kemajuan)

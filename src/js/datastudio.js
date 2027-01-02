@@ -5,18 +5,21 @@
 // ditambah validasi langsung, pemeriksaan anomali data, dan impor langsung ke layer MineGeo.
 import { esc, toast, message, holdModal } from './ui.js';
 import * as IO from './io.js';
+import { dotText } from './numtext.js';
 import { NUM, PLAIN } from './i18n.js';
 
 const ROW_H = 26, HDR_H = 30, NO_W = 58, COL_W = 132, HIST_MAX = 200;
 export const DS_FIELDS = [['sn', 'String'], ['n', 'Northing'], ['e', 'Easting'], ['z', 'Elevasi'], ['d', 'Deskripsi']];
 const DELIMS = [[',', 'Koma ( , )'], [';', 'Titik koma ( ; )'], ['\t', 'Tab'], [' ', 'Spasi']];
-const num = (s) => { const t = String(s ?? '').trim().replace(/\s/g, ''); if (!t) return NaN; return Number(/^-?\d+,\d+$/.test(t) ? t.replace(',', '.') : t); };
+const num = (s) => { const t = String(s ?? '').trim().replace(/\s/g, ''); return t ? Number(dotText(t) ?? t) : NaN; };
+
+const dot = (c) => dotText(c) ?? c;
 
 // ---------- logika murni (juga dipakai uji akurasi) ----------
 export function parseText(text, delim) {
   const lines = String(text).replace(/^﻿/, '').split(/\r?\n/);
   while (lines.length && !lines[lines.length - 1].trim()) lines.pop();
-  return lines.map(l => (delim === ' ' ? (l.trim() ? l.trim().split(/\s+/) : ['']) : IO.splitRow(l, delim)));
+  return lines.map(l => (delim === ' ' ? (l.trim() ? l.trim().split(/\s+/) : ['']) : IO.splitRow(l, delim)).map(dot));   // tabel selalu bertitik: 539870,916 → 539870.916
 }
 export function guessMap(header, ncol, rows = []) {
   const m = {}; const used = new Set();
@@ -366,7 +369,7 @@ export function openDataStudio(file, opts = {}) {
     }
     function commitEdit(move) {
       if (!st.edit) return;
-      const { r, c } = st.edit; const v = editor.value.trim(); st.edit = null; editor.remove();
+      const { r, c } = st.edit; const v = dot(editor.value.trim()); st.edit = null; editor.remove();
       const old = st.rows[r]?.[c] ?? '';
       if (v !== old) { snapshot(); while (st.rows[r].length <= c) st.rows[r].push(''); st.rows[r][c] = v; if (c >= NC) NC = ncol(); st.dirty = true; validate(); }
       if (move === 'down') setCur(r + 1, c);
