@@ -1415,7 +1415,10 @@ async function exportResults(id, o = {}) {
           const tmp = op.dst + '.mgtmp';
           await fsp.copyFile(op.src, tmp); await fsp.rename(tmp, op.dst).catch(async () => { await fsp.rm(op.dst, { force: true }); await fsp.rename(tmp, op.dst); });
           done.push(op);
-          if (op.side) py.push({ ...op, op: 'side', srs });
+          const ras = op.kind !== 'laz' && op.kind !== 'report';
+          for (const x of ras ? ['.aux.xml', '.ovr'] : []) await fsp.rm(op.dst + x, { force: true });   // milik berkas lama yang ditimpa
+          if (ras && !op.side) await fsp.rm(op.dst.replace(/\.[^.\\/]+$/, '.tfw'), { force: true });
+          if (op.side || (ras && S.odm && srs)) py.push({ ...op, op: 'side', srs });   // kode EPSG di dalam GeoTIFF + (bila diminta) .tfw & .prj
         } else if (op.op === 'dir') {
           await fsp.rm(op.dst, { recursive: true, force: true });
           await fsp.cp(op.src, op.dst, { recursive: true });
@@ -1448,7 +1451,7 @@ async function exportResults(id, o = {}) {
     for (const op of done) {
       const st = await exists(op.dst);
       files.push({ name: op.name, kind: op.kind, fmt: op.fmt, size: st ? (st.isDirectory() ? null : st.size) : null, points: op.points });
-      for (const ext of ['.tfw', '.jgw', '.prj']) { const f = op.dst.replace(/\.[^.\\/]+$/, ext); if (f !== op.dst && await exists(f)) files.push({ name: path.basename(f), side: true }); }
+      for (const f of [...['.tfw', '.jgw', '.prj'].map(ext => op.dst.replace(/\.[^.\\/]+$/, ext)), op.dst + '.aux.xml']) if (f !== op.dst && await exists(f)) files.push({ name: path.basename(f), side: true });
     }
     if (o.info !== false && files.length) {
       const h = post && post.ok ? post.height : (job.ref && job.ref.outHeight) || '';

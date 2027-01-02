@@ -15,35 +15,117 @@ def log(m):
     print('[MineGeo ekspor] ' + m, flush=True)
 
 
+def epsg_of(s):
+    # kode EPSG sebuah sistem koordinat ('' bila tidak berkode)
+    if s is None:
+        return ''
+    try:
+        if (s.GetAuthorityName(None) or '').upper() == 'EPSG':
+            return s.GetAuthorityCode(None) or ''
+    except Exception:
+        pass
+    return ''
+
+
 def srs_of(ds, osr, fallback):
+    # sistem koordinat raster. ODM kadang menulisnya sebagai teks proj4 ("unknown", tanpa kode) → dipakai kode EPSG yang sudah
+    # diketahui MineGeo (fallback) supaya perangkat lunak lain mengenalinya.
     s = osr.SpatialReference()
     wkt = ds.GetProjection() if ds is not None else ''
     if wkt:
         s.ImportFromWkt(wkt)
-        return s
+        if epsg_of(s) or not fallback:
+            return s
+        f = osr.SpatialReference()
+        f.SetFromUserInput(fallback)
+        return f if same_grid(s, f) else s
     if fallback:
         s.SetFromUserInput(fallback)
         return s
     return None
 
 
+def same_grid(a, b):
+    # parameter proyeksi & ellipsoid sama (nama / kode boleh berbeda)
+    try:
+        if a.IsGeographic() or b.IsGeographic():
+            return bool(a.IsGeographic()) == bool(b.IsGeographic()) and abs(a.GetSemiMajor() - b.GetSemiMajor()) < 1e-3
+        for k in ('central_meridian', 'latitude_of_origin', 'scale_factor', 'false_easting', 'false_northing'):
+            if abs(a.GetProjParm(k, 0.0) - b.GetProjParm(k, 0.0)) > 1e-6:
+                return False
+        return (a.GetAttrValue('PROJECTION') or '') == (b.GetAttrValue('PROJECTION') or '') and abs(a.GetSemiMajor() - b.GetSemiMajor()) < 1e-3
+    except Exception:
+        return False
+
+
 def write_prj(path, srs):
+    # .prj = WKT1 gaya ESRI (ArcGIS, Civil 3D, Global Mapper)
     if srs is None:
         return
-    e = srs.Clone()
+    t = ''
     try:
-        e.MorphToESRI()
+        t = srs.ExportToWkt(['FORMAT=WKT1_ESRI'])
     except Exception:
-        pass
+        t = ''
+    if not t:
+        e = srs.Clone()
+        try:
+            e.MorphToESRI()
+        except Exception:
+            pass
+        t = e.ExportToWkt()
     with open(os.path.splitext(path)[0] + '.prj', 'w', encoding='ascii', errors='replace') as f:
-        f.write(e.ExportToWkt())
+        f.write(t)
+
+
+def write_aux(path, srs):
+    # <berkas>.aux.xml: satu-satunya cara QGIS / GDAL / ArcGIS mengetahui sistem koordinat JPEG (.prj tidak dibaca untuk JPEG)
+    if srs is None:
+        return
+    try:
+        t = srs.ExportToWkt(['FORMAT=WKT1_GDAL'])
+    except Exception:
+        t = srs.ExportToWkt()
+    t = t.replace('&', '&amp;').replace('<', '&lt;').replace('>', '&gt;').replace('"', '&quot;')
+    with open(path + '.aux.xml', 'w', encoding='utf-8') as f:
+        f.write('<PAMDataset>\n  <SRS dataAxisToSRSAxisMapping="%s">%s</SRS>\n</PAMDataset>\n' % ('2,1' if srs.IsGeographic() else '1,2', t))
 
 
 def write_world(path, gt, ext):
     # world file: pusat piksel kiri atas (GeoTIFF: pojok piksel)
     a, b, c, d, e, f = gt[1], gt[4], gt[2], gt[5], gt[0] + gt[1] / 2 + gt[2] / 2, gt[3] + gt[4] / 2 + gt[5] / 2
     with open(os.path.splitext(path)[0] + ext, 'w', encoding='ascii') as w:
-        w.write('\n'.join('%.10f' % v for v in (a, b, c, d, e, f)) + '\n')
+        w.write('\n'.join('%.12f' % v for v in (a, b, c, d, e, f)) + '\n')
+
+
+def drop_stale(dst):
+    # berkas pendamping milik citra lama yang ditimpa: .aux.xml didahulukan GDAL dari georeferensi di dalam berkas, .ovr = gambar lama
+    for x in (dst + '.aux.xml', dst + '.ovr'):
+        try:
+            os.remove(x)
+        except OSError:
+            pass
+
+
+def stamp(dst, want, gdal, osr):
+    # GeoTIFF salinan tanpa kode EPSG (proyeksi "unknown" dari ODM) → diberi kode EPSG; piksel & letak tidak disentuh
+    ds = gdal.Open(dst)
+    cur = ds.GetProjection()
+    s = srs_of(ds, osr, want)
+    have = osr.SpatialReference()
+    if cur:
+        have.ImportFromWkt(cur)
+    ds = None
+    if s is None or not epsg_of(s) or (cur and epsg_of(have)):
+        return s
+    gdal.PushErrorHandler('CPLQuietErrorHandler')
+    try:
+        up = gdal.Open(dst, gdal.GA_Update)
+        up.SetProjection(s.ExportToWkt())
+        up = None
+    finally:
+        gdal.PopErrorHandler()
+    return s
 
 
 def dem_source(src, step, gdal):
@@ -102,9 +184,11 @@ def run_op(o, gdal, osr, np, tmpdir):
     root, ext = os.path.splitext(dst)
     tmp = root + '.mgtmp' + ext          # ekstensi tetap (driver GDAL memilih format dari ekstensi, mis. KMZ)
     if o['op'] == 'side':
-        ds = gdal.Open(src)
-        write_world(dst, ds.GetGeoTransform(), '.tfw')
-        write_prj(dst, srs_of(ds, osr, o.get('srs')))
+        drop_stale(dst)
+        s = stamp(dst, o.get('srs'), gdal, osr)
+        if o.get('side'):
+            write_world(dst, gdal.Open(dst).GetGeoTransform(), '.tfw')
+            write_prj(dst, s)
         return {}
     if kind == 'ortho' and fmt == 'jpg':
         ds = gdal.Open(src)
@@ -113,19 +197,26 @@ def run_op(o, gdal, osr, np, tmpdir):
             raise RuntimeError('ortofoto lebih dari 65500 piksel — terlalu besar untuk JPEG, pakai GeoTIFF')
         gdal.Translate(tmp, ds, format='JPEG', bandList=bands, creationOptions=['QUALITY=92'])
         os.replace(tmp, dst)
+        drop_stale(dst)
+        s = srs_of(ds, osr, o.get('srs'))
         write_world(dst, ds.GetGeoTransform(), '.jgw')
-        write_prj(dst, srs_of(ds, osr, o.get('srs')))
+        write_prj(dst, s)
+        write_aux(dst, s)
         return {}
     if kind == 'ortho' and fmt == 'kmz':
         ds = gdal.Open(src)
         # KMZ: proyeksi ke WGS 84 geografis dulu, lalu kisi tile Google Earth
-        wgs = gdal.Warp('', ds, format='MEM', dstSRS='EPSG:4326', resampleAlg='bilinear')
+        s = srs_of(ds, osr, o.get('srs'))
+        if s is None:
+            raise RuntimeError('ortofoto tanpa sistem koordinat — tidak bisa dijadikan KMZ')
+        wgs = gdal.Warp('', ds, format='MEM', srcSRS=s.ExportToWkt(), dstSRS='EPSG:4326', resampleAlg='bilinear')
         gdal.Translate(tmp, wgs, format='KMLSUPEROVERLAY', creationOptions=['FORMAT=AUTO'])
         os.replace(tmp, dst)
         return {}
     if kind in ('dsm', 'dtm'):
         ds = dem_source(src, o.get('step') or 0, gdal)
         if fmt == 'asc':
+            drop_stale(dst)
             gdal.Translate(dst, ds, format='AAIGrid', creationOptions=['DECIMAL_PRECISION=3', 'FORCE_CELLSIZE=YES'])
             write_prj(dst, srs_of(gdal.Open(src), osr, o.get('srs')))
             return {}

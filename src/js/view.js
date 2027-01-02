@@ -184,7 +184,8 @@ export class GView {
   // bergeser terhadap overlay / titik klik. Geser O ke tengah data tanpa mengubah tampilan.
   rebaseOrigin(limit = 20000) {
     if (!this.O) return false;
-    const b = extent(false); if (!b) return false;
+    // proyek yang hanya berisi citra: luas citra (dulu O tertinggal di 0,0 → citra tergambar bergeser s.d. ±0,5 m pada Northing jutaan)
+    const b = extent(false) || this.imagesExtent(false); if (!b) return false;
     const cx = (b[0] + b[2]) / 2, cy = (b[1] + b[3]) / 2;
     if (Math.abs(cx - this.O[0]) < limit && Math.abs(cy - this.O[1]) < limit && b[2] - this.O[0] < 4 * limit && this.O[0] - b[0] < 4 * limit && b[3] - this.O[1] < 4 * limit && this.O[1] - b[1] < 4 * limit) return false;
     const wC = this.toWorld(this.C);
@@ -888,6 +889,11 @@ export class GView {
     ctx.beginPath(); ctx.moveTo(x, y - 5); ctx.lineTo(x, y); ctx.lineTo(x + px, y); ctx.lineTo(x + px, y - 5); ctx.stroke();
     ctx.fillStyle = this.colors.text; ctx.fillText(st >= 1000 ? (st / 1000) + ' km' : +st.toPrecision(6) + ' m', x + px + 6, y);
     ctx.restore();
+  }
+  // letak gambar tampilan (png) di dunia: [a, b, c, d, e, f] acuan pojok piksel; null bila bukan plan tegak lurus (3D / penampang tidak bisa bergeoreferensi)
+  mapAffine() {
+    if (!(this.el > 89.99)) return null; const w = this.ov.width, h = this.ov.height, o = this.planePoint(0, 0, 0), x = this.planePoint(this.W, 0, 0), y = this.planePoint(0, this.H, 0);
+    return [o[0], (x[0] - o[0]) / w, (y[0] - o[0]) / h, o[1], (x[1] - o[1]) / w, (y[1] - o[1]) / h];
   }
   png() { this.renderNow(); const c = document.createElement('canvas'); c.width = this.ov.width; c.height = this.ov.height; const g = c.getContext('2d'); g.drawImage(this.renderer.domElement, 0, 0, c.width, c.height); g.drawImage(this.ov, 0, 0); return c.toDataURL('image/png'); }
 }

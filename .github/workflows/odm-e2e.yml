@@ -23,6 +23,10 @@ on:
         description: 'Hanya jalankan uji jendela Survey (±4 menit)'
         type: boolean
         default: false
+      hanya_georef:
+        description: 'Hanya jalankan uji georeferensi ekspor citra (±15 menit)'
+        type: boolean
+        default: false
   push:
     branches: [ main ]
     paths:
@@ -39,6 +43,10 @@ on:
       - 'tests/e2e/odm-proses.mjs'
       - 'tests/e2e/gcp-optimasi.mjs'
       - 'tests/e2e/citra-simpan.mjs'
+      - 'tests/e2e/georef-ekspor.mjs'
+      - 'tests/georef-odm.py'
+      - 'src/js/georef.js'
+      - 'src/js/raster*.js'
       - 'src/js/imgtiles.js'
       - 'src/js/imagery.js'
       - 'tests/e2e/survey.mjs'
@@ -64,6 +72,7 @@ concurrency:
 jobs:
   # mesin sendiri: di Windows semua uji memakai folder data yang sama, sisa aplikasi dari uji lain membuat aplikasi menutup diri
   survey:
+    if: github.event_name != 'workflow_dispatch' || !inputs.hanya_georef
     runs-on: windows-latest
     timeout-minutes: 20
     steps:
@@ -95,7 +104,7 @@ jobs:
           path: e2e-survey/
 
   tiruan:
-    if: github.event_name != 'workflow_dispatch' || !inputs.hanya_survey
+    if: github.event_name != 'workflow_dispatch' || !(inputs.hanya_survey || inputs.hanya_georef)
     runs-on: windows-latest
     timeout-minutes: 40
     steps:
@@ -144,8 +153,48 @@ jobs:
           retention-days: 3
           path: e2e-odm/
 
+  # georeferensi citra yang disimpan: skrip ekspor ODM dengan GDAL bawaan ODM Windows (yang dipakai pengguna), lalu jendela utama
+  georef:
+    if: github.event_name != 'workflow_dispatch' || !inputs.hanya_survey
+    runs-on: windows-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+      - run: npm ci
+      - run: npm i --no-save playwright@1.63.0
+      - run: npm run bundle
+      - name: Pasang ODM asli (installer resmi, SHA-256 yang sama dengan aplikasi)
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'; $ProgressPreference = 'SilentlyContinue'
+          $k = node -p "JSON.stringify(require('./photogram/odmcore.js').ODM_PKG)" | ConvertFrom-Json
+          $f = "$env:RUNNER_TEMP\odm.exe"; curl.exe -L --fail --retry 4 -o $f $k.url; if ($LASTEXITCODE) { exit 1 }
+          if ((Get-FileHash $f -Algorithm SHA256).Hash.ToLower() -ne $k.sha256) { throw 'SHA-256 installer ODM tidak cocok' }
+          $p = Start-Process $f -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', '/SP-', '/CURRENTUSER', '/NOICONS', "/DIR=$env:RUNNER_TEMP\ODM" -PassThru -Wait
+          "installer ODM keluar $($p.ExitCode)"; Remove-Item $f
+      - name: Uji ekspor hasil ODM (GeoTIFF, JPEG, KMZ, ASC, XYZ, CSV)
+        shell: cmd
+        env:
+          MG_GDAL_WAJIB: '1'
+        run: call "%RUNNER_TEMP%\ODM\win32env.bat" && python -X utf8 tests\georef-odm.py
+      - name: Uji simpan citra dari jendela utama (GeoTIFF, PNG, JPG, tampilan, tata letak)
+        if: ${{ !cancelled() }}
+        shell: cmd
+        run: call "%RUNNER_TEMP%\ODM\win32env.bat" && node tests\e2e\georef-ekspor.mjs --out e2e-georef
+      - uses: actions/upload-artifact@v4
+        if: always()
+        continue-on-error: true
+        with:
+          name: georef-e2e
+          retention-days: 3
+          path: e2e-georef/
+
   asli:
-    if: github.event_name == 'workflow_dispatch' && inputs.asli && !inputs.hanya_survey
+    if: github.event_name == 'workflow_dispatch' && inputs.asli && !inputs.hanya_survey && !inputs.hanya_georef
     runs-on: windows-latest
     timeout-minutes: 180
     steps:

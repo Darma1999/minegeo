@@ -15,6 +15,7 @@ import SB from '../../surpacbin.js';
 import * as IO from './io.js';
 import * as CAD from './cad.js';
 import * as CV from './convert.js';
+import * as GR from './georef.js';
 import * as XS from './xsec.js';
 import * as GO from './gisoverlay.js';
 import polygonClipping from 'polygon-clipping';
@@ -695,11 +696,13 @@ export async function convertFiles(given = null, preset = null) {
   else toast(`Konversi ${okN}/${files.length} file selesai`, okN === files.length ? 'ok' : 'warn');
   return rows;
 }
-export async function exportPNG(dataUrl, name) {
+// geo: { A (affine gambar), crs } → world file, .prj, .aux.xml di samping gambar; geo.why = alasan tanpa georeferensi
+export async function exportPNG(dataUrl, name, geo = null) {
   const b64 = dataUrl.split(',')[1];
   if (!api) { const a = document.createElement('a'); a.href = dataUrl; a.download = name; a.click(); return; }
   const p = await api.saveFile({ defaultPath: name, filters: [{ name: 'Gambar PNG', extensions: ['png'] }], base64: b64 });
-  if (p) toast('Gambar disimpan: ' + p, 'ok');
+  if (p && geo) { const side = geo.A ? GR.sidecars('png', geo.A, geo.crs) : [{ ext: '.pgw', text: null }, { ext: '.prj', text: null, prj: true }, { ext: '.aux.xml', full: true, text: null }]; await api.writeSiblings(p, side); }
+  if (p) toast(trS('Gambar disimpan: ') + p + (geo ? ' — ' + trS(geo.A ? (geo.crs ? 'bergeoreferensi' : 'dengan world file; sistem koordinat proyek belum diatur') : geo.why) : ''), 'ok');
 }
 
 // ================= LAYER =================
@@ -3335,15 +3338,17 @@ export async function loadOrthoFile(f, { note = '' } = {}) {
     const ovInfo = !lv.length ? '' : lv.length > 1
       ? `<p class="muted">GeoTIFF ${lv[0][2] ? 'tiled' : 'strip'} dengan ${lv.length - 1} level overview — detail tajam dimuat otomatis saat diperbesar.</p>`
       : `<p class="muted">GeoTIFF ${lv[0][2] ? 'tiled' : 'strip'} tanpa overview. Detail tetap dimuat saat diperbesar; untuk file sangat besar, buat overview (QGIS: Raster → Miscellaneous → Build Overviews, atau <code>gdaladdo</code>) agar pembukaan pertama lebih cepat. Hasil pembacaan disimpan di cache sehingga membuka ulang proyek cepat.</p>`;
-    const dtm = S.project.dtms.find(d => d.visible && !d.solid);
+    const dtm = S.project.dtms.find(d => d.visible && !d.solid), ci = GR.crsInfo(img.crs), pc = S.project.crs, pz = ci && ci.P && ci.P.zone ? { zone: ci.P.zone, south: !!ci.P.south } : null;
+    const beda = ci && pc && pc.zone && !GR.sameGrid(ci, pc) && !note, crsTxt = ci ? `<p>${esc(trS('Sistem koordinat'))}: <b data-noi18n>${esc(trS(ci.name))}${ci.epsg && ci.name !== ci.code ? ` (${ci.code})` : ''}</b></p>${beda ? `<p class="warn">${esc(trS(ci.geographic ? 'Citra ini dalam derajat (lintang / bujur), bukan meter — tidak akan berimpit dengan data proyek. Proyeksikan dulu ke UTM.' : 'Sistem koordinat citra berbeda dengan proyek — data tidak akan berimpit.'))}</p>` : ''}` : '';
     const v = await form(`Citra "${f.name}"`, [
-      { key: 'p', type: 'html', html: `<p>Ukuran ${img.w.toLocaleString(NUM, PLAIN)} × ${img.h.toLocaleString(NUM, PLAIN)} piksel${f.size ? ' · ' + fmtBytes(f.size) : ''}. Georeferensi: <b>${img.georef === 'geotiff' ? 'GeoTIFF' : img.georef === 'worldfile' ? 'world file' : 'TIDAK ADA — ditempatkan menutupi area data'}</b>.</p>${ovInfo}${note}` },
+      { key: 'p', type: 'html', html: `<p>Ukuran ${img.w.toLocaleString(NUM, PLAIN)} × ${img.h.toLocaleString(NUM, PLAIN)} piksel${f.size ? ' · ' + fmtBytes(f.size) : ''}. Georeferensi: <b>${img.georef === 'geotiff' ? 'GeoTIFF' : img.georef === 'worldfile' ? 'world file' : 'TIDAK ADA — ditempatkan menutupi area data'}</b>.</p>${crsTxt}${ovInfo}${note}` },
       { key: 'mode', label: 'Tampilkan sebagai', type: 'select', value: dtm ? 'drape' : 'plane', options: [{ value: 'drape', label: 'Drape di atas DTM' }, { value: 'plane', label: 'Bidang datar' }] },
       { key: 'd', label: 'DTM', type: 'select', value: dtm ? String(dtm.id) : '', options: dtmOptions(), show: v => v.mode === 'drape' },
       { key: 'geo', label: 'Lanjut georeferensi 2 titik sekarang', type: 'checkbox', value: img.georef === 'none' }
     ], { okText: 'OK' });
     if (!v) { IMG.removeImage(img.id); emit('images'); toast('Citra tidak dimasukkan'); return null; }   // Batal = benar-benar batal
     img.mode = v.mode; img.dtmId = v.d ? +v.d : null;
+    if (!pc && pz && ci.P.datum !== 'ID74') { S.project.crs = pz; toast(trS('Sistem koordinat proyek mengikuti citra: ') + `UTM ${pz.zone}${pz.south ? 'S' : 'N'}`, 'ok'); }
     S.dirty = true; emit('images');
     if (v.geo) await georef2(img.id);
     return img;
@@ -3359,7 +3364,7 @@ export async function georef2(id) {
   const b2 = await pick('4/4 — Klik posisi SEBENARNYA titik 2'); if (!b2) return;
   try {
     const p1 = IMG.pixelOf(img, a1[0], a1[1]), p2 = IMG.pixelOf(img, a2[0], a2[1]);
-    img.affine = IMG.similarityFrom2(p1, p2, b1, b2); img.georef = '2titik';
+    img.affine = IMG.similarityFrom2(p1, p2, b1, b2); img.georef = '2titik'; delete img.crs; delete img.crsKeys;      // sekarang dalam koordinat proyek
     const sc = Math.hypot(img.affine[1], img.affine[2]);
     S.dirty = true; emit('images');
     toast(`Georeferensi 2 titik selesai: ukuran piksel ${fD(sc)} m, rotasi ${fmt(Math.atan2(img.affine[2], img.affine[1]) * 180 / Math.PI, 3)}°`, 'ok');
@@ -3376,7 +3381,7 @@ export async function georefNumeric(id) {
   ], { okText: 'Terapkan' });
   if (!v) return;
   const r = v.rot * Math.PI / 180, s = v.px;
-  img.affine = [v.x, s * Math.cos(r), s * Math.sin(r), v.y, s * Math.sin(r), -s * Math.cos(r)]; img.georef = 'manual';
+  img.affine = [v.x, s * Math.cos(r), s * Math.sin(r), v.y, s * Math.sin(r), -s * Math.cos(r)]; img.georef = 'manual'; delete img.crs; delete img.crsKeys;
   S.dirty = true; emit('images');
 }
 export async function loadSatellite(view) {

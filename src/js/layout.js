@@ -730,6 +730,13 @@ export function pageSVG(L) {
 export function pageHTML(L) {
   return `<!DOCTYPE html><html><head><meta charset="utf-8"><style>@page { size: ${L.page.w}mm ${L.page.h}mm; margin: 0; } html, body { margin: 0; padding: 0; } svg { display: block; }</style></head><body>${pageSVG(L)}</body></html>`;
 }
+// letak halaman PNG di dunia mengikuti item peta terbesar (seperti QGIS: world file tata letak): affine acuan pojok piksel; null = tanpa peta
+export function pageAffine(L, dpi) {
+  const m = L.items.filter(i => i.type === 'map' && i.view !== '3d' && !i.hidden && isFinite(i.scale) && i.scale > 0).sort((a, b) => b.w * b.h - a.w * a.h)[0]; if (!m || !m.center) return null;
+  const k = dpi / 25.4, t = mapTr(m), r = rad(m.rot || 0), c = Math.cos(r), s = Math.sin(r);
+  const at = (px, py) => { const x = px / k - m.x - m.w / 2, y = py / k - m.y - m.h / 2; return t.from(m.w / 2 + x * c + y * s, m.h / 2 - x * s + y * c); };
+  const o = at(0, 0), x = at(1000, 0), y = at(0, 1000); return [o[0], (x[0] - o[0]) / 1000, (y[0] - o[0]) / 1000, o[1], (x[1] - o[1]) / 1000, (y[1] - o[1]) / 1000];
+}
 export function renderPageCanvas(L, dpi = 150) {
   const k = dpi / 25.4; const cv = document.createElement('canvas');
   cv.width = Math.round(L.page.w * k); cv.height = Math.round(L.page.h * k);

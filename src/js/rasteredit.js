@@ -2,6 +2,8 @@
 // ke utara, gabung (mosaik), tulis GeoTIFF / world file / .prj. Data piksel: { data: Uint8ClampedArray RGBA, w, h }.
 // Affine [a, b, c, d, e, f]: x = a + b·kolom + c·baris, y = d + e·kolom + f·baris (acuan POJOK piksel, sama dengan imagery.js).
 
+import { ogcWKT, geoKeys } from './georef.js';
+
 export const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 export function invAffine(A) {
   const [a, b, c, d, e, f] = A, det = b * f - c * e;
@@ -10,8 +12,8 @@ export function invAffine(A) {
 }
 export const pixelSize = (A) => Math.sqrt(Math.abs(A[1] * A[5] - A[2] * A[4]));
 export const isNorthUp = (A) => Math.abs(A[2]) < 1e-12 && Math.abs(A[4]) < 1e-12 && A[1] > 0 && A[5] < 0;
-// affine jendela piksel [c0, r0] dengan faktor skala s (piksel baru = s piksel lama)
-export function subAffine(A, c0, r0, s = 1) { const [a, b, c, d, e, f] = A; return [a + b * c0 + c * r0, b * s, c * s, d + e * c0 + f * r0, e * s, f * s]; }
+// affine jendela piksel [c0, r0] dengan faktor skala s mendatar & t tegak (piksel baru = s × t piksel lama)
+export function subAffine(A, c0, r0, s = 1, t = s) { const [a, b, c, d, e, f] = A; return [a + b * c0 + c * r0, b * s, c * t, d + e * c0 + f * r0, e * s, f * t]; }
 // kotak dunia [xmin, ymin, xmax, ymax] dari affine + ukuran
 export function bboxOf(A, w, h) {
   const P = [[0, 0], [w, 0], [w, h], [0, h]].map(([u, v]) => [A[0] + A[1] * u + A[2] * v, A[3] + A[4] * u + A[5] * v]);
@@ -127,32 +129,27 @@ export function warpMerge(sources, grid, o = {}) {
 }
 
 // ---------- EKSPOR: world file, .prj, GeoTIFF ----------
-export function worldFileText(A) {
-  const [a, b, c, d, e, f] = A, f12 = (v) => (+v).toFixed(12).replace(/\.?0+$/, '');
-  return [b, e, c, f, a + 0.5 * b + 0.5 * c, d + 0.5 * e + 0.5 * f].map(f12).join('\r\n') + '\r\n';
-}
+// letak & sistem koordinat: src/js/georef.js (dipakai bersama jendela foto udara)
+export { worldFileText } from './georef.js';
 export const utmEPSG = (zone, south) => (south ? 32700 : 32600) + (+zone | 0);
-export function prjWKT(zone, south) {
-  const z = +zone | 0, cm = -183 + 6 * z;
-  return `PROJCS["WGS 84 / UTM zone ${z}${south ? 'S' : 'N'}",GEOGCS["WGS 84",DATUM["WGS_1984",SPHEROID["WGS 84",6378137,298.257223563,AUTHORITY["EPSG","7030"]],AUTHORITY["EPSG","6326"]],PRIMEM["Greenwich",0,AUTHORITY["EPSG","8901"]],UNIT["degree",0.0174532925199433,AUTHORITY["EPSG","9122"]],AUTHORITY["EPSG","4326"]],PROJECTION["Transverse_Mercator"],PARAMETER["latitude_of_origin",0],PARAMETER["central_meridian",${cm}],PARAMETER["scale_factor",0.9996],PARAMETER["false_easting",500000],PARAMETER["false_northing",${south ? 10000000 : 0}],UNIT["metre",1,AUTHORITY["EPSG","9001"]],AXIS["Easting",EAST],AXIS["Northing",NORTH],AUTHORITY["EPSG","${utmEPSG(z, south)}"]]`;
-}
+export const prjWKT = (zone, south) => ogcWKT({ zone, south });
 // deflate (format zlib) memakai CompressionStream — ada di Chromium / Electron & Node ≥ 18
 async function zlib(u8) {
   const cs = new CompressionStream('deflate'), wr = cs.writable.getWriter(); wr.write(u8); wr.close();
   return new Uint8Array(await new Response(cs.readable).arrayBuffer());
 }
-// GeoTIFF RGBA 8-bit, strip, utara-atas (ModelPixelScale + ModelTiepoint), GeoKey EPSG UTM WGS 84 (bila epsg diberi),
-// alpha = ExtraSamples 2 (tanpa premultiply). compress: deflate (default) / none. Hasil Uint8Array.
+// GeoTIFF RGBA 8-bit, strip, utara-atas (ModelPixelScale + ModelTiepoint), GeoKeys dari o.crs (kode EPSG / WKT; georef.js) atau
+// o.epsg, o.keys = salinan GeoKeys asal untuk sistem di luar katalog. alpha = ExtraSamples 2 (tanpa premultiply). compress: deflate (default) / none. Hasil Uint8Array.
 export async function writeGeoTIFF(px, A, o = {}) {
   if (!isNorthUp(A)) throw new Error('GeoTIFF hanya untuk citra utara-atas — luruskan ke utara dulu');
   const { w, h } = px, rps = Math.max(1, Math.min(h, Math.floor(262144 / (w * 4)) || 1)), ns = Math.ceil(h / rps), comp = o.compress !== 'none';
   const strips = [];
   for (let s = 0; s < ns; s++) { const raw = new Uint8Array(px.data.buffer, px.data.byteOffset + s * rps * w * 4, Math.min(rps, h - s * rps) * w * 4); strips.push(comp ? await zlib(raw) : raw.slice()); }
-  const geo = o.epsg ? [1, 1, 0, 3, 1024, 0, 1, 1, 1025, 0, 1, 1, 3072, 0, 1, o.epsg] : null;   // ModelType projected, RasterPixelIsArea, ProjectedCS
+  const gk = geoKeys(o.crs || (o.epsg ? 'EPSG:' + o.epsg : null), o.keys);
   // tag: [id, type, values]; type 3 = SHORT, 4 = LONG, 12 = DOUBLE
   const T = [[256, 4, [w]], [257, 4, [h]], [258, 3, [8, 8, 8, 8]], [259, 3, [comp ? 8 : 1]], [262, 3, [2]], [273, 4, strips.map(() => 0)], [277, 3, [4]], [278, 4, [rps]], [279, 4, strips.map(q => q.length)], [284, 3, [1]], [338, 3, [2]],
     [33550, 12, [A[1], -A[5], 0]], [33922, 12, [0, 0, 0, A[0], A[3], 0]]];
-  if (geo) T.push([34735, 3, geo]);
+  if (gk) { T.push([34735, 3, gk.dir]); if (gk.dbl.length) T.push([34736, 12, gk.dbl]); if (gk.asc) T.push([34737, 2, gk.asc + '\0']); }
   if (o.nodata != null) T.push([42113, 2, String(o.nodata) + '\0']);
   T.sort((a, b) => a[0] - b[0]);
   const SZ = { 2: 1, 3: 2, 4: 4, 12: 8 }, cnt = (t) => (t[1] === 2 ? t[2].length : t[2].length);

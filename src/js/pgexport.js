@@ -52,7 +52,7 @@ export async function openExportDialog({ pg, p }) {
     <div class="pr-row"><span>${esc(tr('Folder tujuan'))}</span><div class="pe-dir"><input data-k="dir" readonly value="${esc(dir)}" data-noi18n><button type="button" class="btn sm" data-a="dir">${esc(tr('Pilih folder…'))}</button></div></div>
     <label class="pr-row"><span>${esc(tr('Awalan nama berkas'))}</span><input data-k="prefix" value="${esc(st.prefixSame === false && st.prefix ? st.prefix : p.name)}" data-noi18n></label>
     <table class="pg-out pe-tab"><thead><tr><th>${esc(tr('Hasil'))}</th><th>${esc(tr('Versi'))}</th><th>${esc(tr('Sumber'))}</th><th>${esc(tr('Format'))}</th><th>${esc(tr('Nama berkas'))}</th></tr></thead><tbody>${rows}</tbody></table>
-    <label class="pr-ck"><input type="checkbox" data-k="side" ${st.side ? 'checked' : ''}> ${esc(tr('World file (.tfw) + .prj untuk GeoTIFF (untuk perangkat lunak lama / CAD)'))}</label>
+    <label class="pr-ck"><input type="checkbox" data-k="side" ${st.side || !st.side2 ? 'checked' : ''}> ${esc(tr('World file (.tfw) + .prj untuk GeoTIFF (untuk perangkat lunak lama / CAD)'))}</label>
     <label class="pr-row"><span>${esc(tr('Jarak titik DEM (m)'))}</span><div><input data-k="step" value="${st.step ?? 0}" style="width:80px"> <span class="muted small">${esc(tr('untuk ASCII Grid / XYZ / CSV; 0 = setiap piksel'))}</span></div></label>
     <label class="pr-row" data-n="pcrow"><span>${esc(tr('Awan titik STR: jarak titik (m)'))}</span><div><input data-k="pcstep" value="${st.pcStep ?? 1}" style="width:80px"> <select data-k="pcagg">${[['min', 'Titik terendah per sel'], ['max', 'Titik tertinggi per sel'], ['mean', 'Rata-rata per sel'], ['center', 'Terdekat ke pusat sel']].map(([v, l]) => opt(v, l, st.pcAgg || 'min')).join('')}</select> <select data-k="pccls">${[['all', 'Semua kelas'], ['ground', 'Tanah saja (kelas 2)'], ['nonground', 'Selain tanah']].map(([v, l]) => opt(v, l, st.pcCls || 'all')).join('')}</select></div></label>
     <label class="pr-ck"><input type="checkbox" data-k="info" ${st.info === false ? '' : 'checked'}> ${esc(tr('Tulis berkas info (sistem koordinat, sistem tinggi, sumber)'))}</label>
@@ -99,7 +99,7 @@ export async function openExportDialog({ pg, p }) {
   });
   if (!ans) return null;
   const o = read();
-  localStorage.setItem(LS, JSON.stringify({ dir, sel: o.sel, side: o.side, step: o.demStep, pcStep: o.pcStep, pcAgg: o.pcAgg, pcCls: o.pcCls, info: o.info, prefix: o.prefix, prefixSame: o.prefix === p.name }));
+  localStorage.setItem(LS, JSON.stringify({ dir, sel: o.sel, side: o.side, side2: 1, step: o.demStep, pcStep: o.pcStep, pcAgg: o.pcAgg, pcCls: o.pcCls, info: o.info, prefix: o.prefix, prefixSame: o.prefix === p.name }));
   return runExport(pg, p, o);
 }
 

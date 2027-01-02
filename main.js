@@ -539,7 +539,10 @@ ipcMain.handle('file:siblings', async (_e, base, files = []) => {
   const stem = base.replace(/\.[^.\\/]+$/, '');
   const out = [];
   for (const f of files) {
-    const p = stem + f.ext;
+    const p = (f.full ? base : stem) + f.ext;       // full: ditambahkan di belakang nama lengkap (peta.jpg.aux.xml)
+    // berkas pendamping citra: .prj milik Shapefile bernama sama tidak ditimpa / dihapus; text null = hapus yang basi (milik citra lama)
+    if (f.prj && fs.existsSync(p) && ['.shp', ...(f.text === null ? ['.dxf', '.dwg'] : [])].some(x => fs.existsSync(stem + x))) continue;
+    if (f.text === null) { if (/^\.(tfw|jgw|pgw|prj|aux\.xml|ovr)$/.test(f.ext)) { try { fs.rmSync(p, { force: true }); } catch { } } continue; }
     try { if (f.base64) writeSafe(p, Buffer.from(f.base64, 'base64')); else writeSafe(p, f.text ?? '', 'utf8'); } catch (e) { throw fileErr(e, p); }
     out.push(p);
   }

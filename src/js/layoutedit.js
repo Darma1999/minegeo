@@ -8,6 +8,7 @@
 // - simpan ke proyek (otomatis), simpan / buka templat (.mgl, impor .qpt QGIS), ekspor PDF / PNG / SVG
 import { S, emit, on, extent } from './state.js';
 import * as LT from './layout.js';
+import { sidecars } from './georef.js';
 import { toast, form, message, esc, holdModal, contextMenu, closeContextMenu } from './ui.js';
 import { trHtml } from './i18n.js';
 
@@ -170,6 +171,7 @@ export async function exportPNG(L, outPath = null, dpi = null) {
   const cv = LT.renderPageCanvas(L, dpi); const b64 = cv.toDataURL('image/png').split(',')[1];
   if (!api?.saveFile) return b64;
   const p = await api.saveFile({ path: outPath || undefined, defaultPath: safeName(L.name) + '.png', filters: [{ name: 'PNG', extensions: ['png'] }], base64: b64, title: 'Ekspor tata letak ke PNG' });
+  const ga = p && api.writeSiblings ? LT.pageAffine(L, dpi) : null; if (ga) await api.writeSiblings(p, sidecars('png', ga, S.project.crs));      // world file dari bingkai peta utama (QGIS, ArcGIS)
   if (p) toast(`PNG ${cv.width}×${cv.height} px disimpan`, 'ok'); return p;
 }
 export async function saveTemplate(L, outPath = null) {

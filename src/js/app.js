@@ -458,7 +458,7 @@ async function run(cmd) {
     case 'vtx': S.settings.showVertices = !S.settings.showVertices; syncLabelBtns(); V.needsStrings = true; V.render(); return;
     case 'saveas': return A.saveProject(true);
     case 'rename': return A.renameProject();
-    case 'png': return A.exportPNG(V.png(), (S.project.name || 'minegeo') + '.png');
+    case 'png': { const url = V.png(), A0 = V.mapAffine(); return A.exportPNG(url, (S.project.name || 'minegeo') + '.png', { A: A0, crs: S.project.crs, why: 'tanpa georeferensi (tampilan 3D / penampang) — pakai tampilan Plan supaya bergeoreferensi' }); }
     case 'quit': return requestClose();
     case 'import': return A.importAny();
     case 'solid-new': return SOL.createSolid();
@@ -1735,7 +1735,7 @@ on('images', () => {
   // proyek tanpa data: arahkan tampilan ke citra yang baru dimuat
   if (S.images.length > imgCount && !extent(false)) { V.ensureOrigin(); V.fit(V.imagesExtent()); }
   imgCount = S.images.length;
-  V.ensureOrigin(); V.needsRebuild = true; V.render(); renderImages(); updateTitle(); clearTimeout(imgDetT); imgDetT = setTimeout(() => V.onSettled && V.onSettled(), 400); });
+  V.ensureOrigin(); V.rebaseOrigin(); V.needsRebuild = true; V.render(); renderImages(); updateTitle(); clearTimeout(imgDetT); imgDetT = setTimeout(() => V.onSettled && V.onSettled(), 400); });
 let imgDetT = 0;
 on('renumber-request', (hit) => A.renumberDialog(hit));
 on('cursor', (c) => {

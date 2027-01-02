@@ -412,12 +412,12 @@ function demToTin(g, step = 1) {
   const pts = [];
   const bad = (z) => !isFinite(z) || (nd !== null && nd !== undefined && Math.abs(z - nd) < 1e-6) || z < -10000 || z > 100000;
   for (let j = 0; j < gh; j++) {
-    const r = rows[j], y = y0 + (r + 0.5) * sy;
+    const r = rows[j], y = g.ys ? g.ys[r] : y0 + (r + 0.5) * sy;   // xs / ys: letak tepat tiap kolom / baris (sampel tidak serentang)
     for (let i = 0; i < gw; i++) {
       const c = cols[i], z = +data[r * w + c];
       if (bad(z)) continue;
       idx[j * gw + i] = pts.length;
-      pts.push([x0 + (c + 0.5) * sx, y, z]);
+      pts.push([g.xs ? g.xs[c] : x0 + (c + 0.5) * sx, y, z]);
     }
   }
   const flip = sx * sy > 0;   // utara di bawah → balik urutan agar tetap berlawanan jarum jam
@@ -1129,7 +1129,7 @@ function gcpCandidates(pt, photos, o = {}) {
 // ---------- ekspor hasil ke folder pilihan pengguna ----------
 // op: copy = salin berkas apa adanya; dir = salin folder (model OBJ + tekstur); py = dibuat Python ODM (GDAL / PDAL)
 const EXPORT_FORMATS = {
-  ortho: [{ fmt: 'tif', label: 'GeoTIFF (.tif)', ext: '.tif', op: 'copy' }, { fmt: 'jpg', label: 'JPEG + world file (.jpg + .jgw + .prj)', ext: '.jpg', op: 'py' }, { fmt: 'kmz', label: 'Google Earth (.kmz)', ext: '.kmz', op: 'py' }],
+  ortho: [{ fmt: 'tif', label: 'GeoTIFF (.tif)', ext: '.tif', op: 'copy' }, { fmt: 'jpg', label: 'JPEG + world file (.jpg + .jgw + .prj + .aux.xml)', ext: '.jpg', op: 'py' }, { fmt: 'kmz', label: 'Google Earth (.kmz)', ext: '.kmz', op: 'py' }],
   dem: [{ fmt: 'tif', label: 'GeoTIFF (.tif)', ext: '.tif', op: 'copy' }, { fmt: 'asc', label: 'ESRI ASCII Grid (.asc + .prj)', ext: '.asc', op: 'py' }, { fmt: 'xyz', label: 'Titik X Y Z (.xyz, pemisah spasi)', ext: '.xyz', op: 'py' }, { fmt: 'csv', label: 'Titik CSV (X,Y,Z)', ext: '.csv', op: 'py' }],
   laz: [{ fmt: 'laz', label: 'LAZ (.laz)', ext: '.laz', op: 'copy' }, { fmt: 'las', label: 'LAS (.las)', ext: '.las', op: 'py' }, { fmt: 'xyz', label: 'Teks X Y Z R G B (.xyz)', ext: '.xyz', op: 'py' }, { fmt: 'csv', label: 'CSV (X,Y,Z,R,G,B)', ext: '.csv', op: 'py' }, { fmt: 'str', label: 'Surpac STR titik (.str, ditipiskan)', ext: '.str', op: 'py' }],
   report: [{ fmt: 'pdf', label: 'PDF (.pdf)', ext: '.pdf', op: 'copy' }],

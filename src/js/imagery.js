@@ -2,6 +2,7 @@
 import { S, newId, extent } from './state.js';
 import { utmToLatLon, latLonToUTM } from './io.js';
 import { fromArrayBuffer, fromCustomClient, BaseClient, BaseResponse } from 'geotiff';
+import * as GR from './georef.js';
 import { T as TS, TilePool, tileBudget, tiffPyramid, xyzPyramid, cellsIn, cover, canMake, kids, halve } from './imgtiles.js';
 
 const canvases = new Map();          // id -> canvas tekstur dasar (dengan border transparan 1 px)
@@ -112,13 +113,9 @@ async function tiffInfo(tiff) {
     levels.push({ im, w, h, tiled: !!im.isTiled, bh: Math.max(1, im.getTileHeight?.() || 1), bits: im.getBitsPerSample?.(0) || 8 });
   }
   levels.sort((a, b) => b.w - a.w);
-  let affine = null;
-  try {
-    const o = im0.getOrigin(), r = im0.getResolution();
-    if (o && r && isFinite(o[0]) && isFinite(r[0]) && r[0] !== 0) affine = [o[0], r[0], 0, o[1], 0, r[1]];
-  } catch { /* tanpa georeferensi */ }
+  const affine = GR.tiffAffine(im0), { crs, keys } = GR.tiffCrs(im0);      // termasuk PixelIsPoint, citra terputar, tiepoint bukan di piksel 0,0
   let nodata = null; try { nodata = im0.getGDALNoData(); } catch { }
-  return { tiff, W, H, levels, affine, nodata: nodata == null || !isFinite(nodata) ? null : nodata };
+  return { tiff, W, H, levels, affine, crs, keys, nodata: nodata == null || !isFinite(nodata) ? null : nodata };
 }
 // pilih level overview terkecil yang masih >= skala yang dibutuhkan (s = lebar_target / lebar_penuh)
 function pickLevel(t, s) {
@@ -128,10 +125,14 @@ function pickLevel(t, s) {
 }
 const yieldUI = () => new Promise(r => setTimeout(r, 0));
 // baca jendela [x0,y0,x1,y1] (piksel level) → RGBA tw×th, per pita agar memori tetap kecil
-async function readScaled(t, L, win, tw, th, { signal, onProgress } = {}) {
+async function readScaled(t, L, win, tw, th, { signal, onProgress, avg = false } = {}) {
+  if (avg && (tw < win[2] - win[0] || th < win[3] - win[1]) && tw <= win[2] - win[0] && th <= win[3] - win[1]) return readAverage(t, L, win, tw, th, onProgress);
   const out = new Uint8ClampedArray(tw * th * 4);
   const ww = win[2] - win[0], wh = win[3] - win[1];
-  const rpt = wh / th;                                   // baris level per baris target
+  // piksel sumber untuk tiap piksel target = yang memuat PUSATNYA. (Pengecilan bawaan pustaka memakai round(i × skala): seluruh
+  // gambar bergeser ±½ piksel layar ke kiri-atas.)
+  const rpt = wh / th, cx = Int32Array.from({ length: tw }, (_, i) => Math.min(ww - 1, Math.floor((i + 0.5) * ww / tw))), rowOf = (j) => win[1] + Math.min(wh - 1, Math.floor((j + 0.5) * rpt));
+  let row = 0;
   let band = Math.max(L.bh, Math.floor(40e6 / Math.max(1, ww)));  // ≤ ~40 juta piksel per pita
   band = Math.max(L.bh, Math.floor(band / L.bh) * L.bh);  // sejajarkan dengan tinggi tile/strip
   const scale16 = L.bits > 8 ? 255 / (2 ** L.bits - 1) : 1;
@@ -140,13 +141,11 @@ async function readScaled(t, L, win, tw, th, { signal, onProgress } = {}) {
   while (y < win[3]) {
     if (signal?.aborted) throw new DOMException('dibatalkan', 'AbortError');
     let y1 = Math.min(win[3], (Math.floor(y / L.bh) + 1) * L.bh + band - L.bh);
-    const tr0 = Math.round((y - win[1]) / rpt), tr1 = y1 >= win[3] ? th : Math.round((y1 - win[1]) / rpt);
-    if (tr1 > tr0) {
-      const rows = tr1 - tr0;
-      const rgb = await L.im.readRGB({ window: [win[0], y, win[2], y1], width: tw, height: rows, interleave: true, enableAlpha: true, signal });
-      const ch = Math.round(rgb.length / (tw * rows));
-      let j = tr0 * tw * 4;
-      for (let i = 0, k = 0; i < tw * rows; i++, k += ch) {
+    if (row < th && rowOf(row) < y1) {
+      const rgb = await L.im.readRGB({ window: [win[0], y, win[2], y1], interleave: true, enableAlpha: true, signal });
+      const ch = Math.round(rgb.length / (ww * (y1 - y)));
+      for (let j = row * tw * 4; row < th && rowOf(row) < y1; row++) for (let i = 0, k0 = (rowOf(row) - y) * ww; i < tw; i++) {
+        const k = (k0 + cx[i]) * ch;
         const r = rgb[k] * scale16, g = rgb[k + 1] * scale16, b = rgb[k + 2] * scale16;
         out[j++] = r; out[j++] = g; out[j++] = b;
         let a = ch >= 4 ? rgb[k + 3] * scale16 : 255;
@@ -159,6 +158,28 @@ async function readScaled(t, L, win, tw, th, { signal, onProgress } = {}) {
     await yieldUI();
   }
   return out;
+}
+// pengecilan untuk DISIMPAN: rata-rata luas (tiap piksel berkas dibagi ke piksel hasil menurut luas tindihnya, alfa diperhitungkan) →
+// letak dan warna tepat, tidak bergerigi. Untuk tampilan dipakai readScaled biasa (lebih cepat).
+async function readAverage(t, L, win, tw, th, onProgress) {
+  const ww = win[2] - win[0], wh = win[3] - win[1], out = new Uint8ClampedArray(tw * th * 4), s16 = L.bits > 8 ? 255 / (2 ** L.bits - 1) : 1, nd = t.nodata;
+  const part = (n, m) => { const i = new Int32Array(n), w = new Float32Array(n); for (let k = 0; k < n; k++) { const a = k * m / n, b = (k + 1) * m / n, q = Math.min(m - 1, Math.floor(a + 1e-9)); i[k] = q; w[k] = b > q + 1 ? (q + 1 - a) / (b - a) : 1; } return { i, w }; };      // piksel ke-k → hasil i (bobot w) dan i + 1 (sisanya)
+  const X = part(ww, tw), Y = part(wh, th); let cur = new Float32Array(tw * 5), nxt = new Float32Array(tw * 5), j = 0;
+  const flush = () => { for (let i = 0, k = 0, o = j * tw * 4; i < tw; i++, k += 5, o += 4) if (cur[k + 3] > 0) { out[o] = cur[k] / cur[k + 3]; out[o + 1] = cur[k + 1] / cur[k + 3]; out[o + 2] = cur[k + 2] / cur[k + 3]; out[o + 3] = cur[k + 3] / cur[k + 4]; } [cur, nxt] = [nxt, cur]; nxt.fill(0); j++; };
+  const add = (B, k, w, r, g, b, a) => { const q = w * a; B[k] += r * q; B[k + 1] += g * q; B[k + 2] += b * q; B[k + 3] += q; B[k + 4] += w; }, band = Math.max(L.bh, Math.floor(40e6 / ww / L.bh) * L.bh);
+  for (let y = win[1]; y < win[3];) {
+    const y1 = Math.min(win[3], (Math.floor(y / L.bh) + 1) * L.bh + band - L.bh), rgb = await L.im.readRGB({ window: [win[0], y, win[2], y1], interleave: true, enableAlpha: true }), ch = Math.round(rgb.length / (ww * (y1 - y)));
+    for (let r = y, p = 0; r < y1; r++) {
+      const q = r - win[1], wy = Y.w[q]; while (Y.i[q] > j) flush();
+      for (let c = 0; c < ww; c++, p += ch) {
+        const v0 = rgb[p], v1 = rgb[p + 1], v2 = rgb[p + 2], a = nd !== null && v0 === nd && v1 === nd && v2 === nd ? 0 : ch >= 4 ? rgb[p + 3] * s16 : 255, i = X.i[c] * 5, wx = X.w[c], R = v0 * s16, G = v1 * s16, B = v2 * s16;
+        add(cur, i, wx * wy, R, G, B, a); if (wx < 1) add(cur, i + 5, (1 - wx) * wy, R, G, B, a);
+        if (wy < 1) { add(nxt, i, wx * (1 - wy), R, G, B, a); if (wx < 1) add(nxt, i + 5, (1 - wx) * (1 - wy), R, G, B, a); }
+      }
+    }
+    y = y1; onProgress && onProgress((y - win[1]) / wh); await yieldUI();
+  }
+  while (j < th) flush(); return out;
 }
 function rgbaCanvas(data, w, h, border = 0) {
   const c = document.createElement('canvas'); c.width = w + 2 * border; c.height = h + 2 * border;
@@ -202,7 +223,7 @@ async function decodeRaster(data) {
     throw new Error(`Gambar ${d ? d[0] + '×' + d[1] + ' piksel ' : ''}terlalu besar untuk didekode sebagai JPEG/PNG. Simpan orthophoto sebagai GeoTIFF (tiled/COG, dengan overview) — GeoTIFF sebesar apa pun bisa dibuka.`);
   }
 }
-const cacheKey = (path, st) => `${path}|${st?.size}|${st?.mtime}|b${Math.min(MAXTEX, BASE_TIFF)}|v1`;
+const cacheKey = (path, st) => `${path}|${st?.size}|${st?.mtime}|b${Math.min(MAXTEX, BASE_TIFF)}|v2`;
 async function cachedBase(path, st, api) {
   if (!api?.imgCacheGet || !st) return null;
   const buf = await api.imgCacheGet(cacheKey(path, st)).catch(() => null); if (!buf) return null;
@@ -247,6 +268,7 @@ export async function loadImageFile(file, api, onProgress) {
     if (!data && api && file.path) { const f = await api.readBinary(file.path); if (!f) throw new Error('File tidak ditemukan'); if (f.tooBig) throw new Error('File JPEG/PNG lebih dari 2 GB. Simpan sebagai GeoTIFF (tiled/COG).'); data = f.data; }
     dec = { ...(await decodeRaster(data)), affine: null };
   }
+  let crs = tinfo ? tinfo.crs : null, keys = tinfo ? tinfo.keys : null;
   if (!dec.affine && api && file.path) {
     const stem = file.path.replace(/\.[^.\\/]+$/, '');
     for (const we of (WF[ext] || ['wld'])) {
@@ -257,12 +279,27 @@ export async function loadImageFile(file, api, onProgress) {
       if (dec.affine) break;
     }
   }
+  if (api && file.path && (!dec.affine || !(crs || keys))) { const s = await sideGeo(file.path, api); if (!dec.affine && s.affine) { dec.affine = s.affine; georef = 'worldfile'; } if (!crs && !keys) crs = s.crs; }
   const img = { id: newId(), name: file.name, path: file.path || null, kind: 'file', w: dec.w, h: dec.h, affine: dec.affine, georef, visible: true, opacity: 1, mode: 'plane', dtmId: null, z: null };
+  if (georef !== 'none') { if (crs) img.crs = crs; if (keys) img.crsKeys = keys; }
   if (!img.affine) fitToExtent(img);
   if (bordered) canvases.set(img.id, dec.src); else if (tinfo) canvases.set(img.id, withBorder(dec.src)); else putCanvas(img.id, dec.src, dec.w, dec.h);      // GeoTIFF: ukuran apa adanya — direntangkan membuat gambar buram dikira sudah tajam
   if (tinfo) tiffs.set(img.id, tinfo);
   S.images.push(img);
   return img;
+}
+// sistem koordinat (dan letak) dari berkas di samping citra: <berkas>.aux.xml, lalu <nama>.prj
+async function sideGeo(path, api) {
+  const rd = (p) => api.readText(p).catch(() => null), a = await rd(path + '.aux.xml'), r = a ? GR.parseAux(a) : { crs: null, affine: null };
+  if (!r.crs) { const p = await rd(path.replace(/\.[^.\\/]+$/, '') + '.prj'); if (p) r.crs = GR.crsFromWkt(p); }
+  return r;
+}
+// sistem koordinat sebuah citra: satelit = UTM zonanya; berkas = yang tertulis di berkasnya; tanpa keterangan / digeoreferensi
+// sendiri = sistem koordinat proyek. → kode / WKT / null
+export function crsOf(img, project = S.project.crs) {
+  if (img.kind === 'xyz') return GR.crsInfo({ zone: img.xyz.zone, south: img.xyz.south }).code;
+  if (img.crs && (img.georef === 'geotiff' || img.georef === 'worldfile' || img.edited)) return img.crs;
+  return project && project.zone ? GR.crsInfo(project).code : null;
 }
 export function parseWorldFile(text) {
   const v = text.split(/\s+/).map(Number).filter(x => isFinite(x));
@@ -370,11 +407,12 @@ export async function reloadImage(img, api, onProgress) {
       tiffs.set(img.id, r.t);
       // berkasnya diganti di luar (ortofoto diproses / dipotong ulang): ukuran & posisi ikut berkas yang sekarang, bukan yang tersimpan —
       // kalau tidak, gambar baru direntangkan ke kotak lama dan letaknya salah. Citra yang digeoreferensi tangan tidak disentuh.
-      if (img.georef === 'geotiff' && r.t.affine && !img.edited) { img.w = r.t.W; img.h = r.t.H; img.affine = r.t.affine.slice(); }
+      if (img.georef === 'geotiff' && r.t.affine && !img.edited) { img.w = r.t.W; img.h = r.t.H; img.affine = r.t.affine.slice(); if (r.t.crs) img.crs = r.t.crs; else if (r.t.keys) img.crsKeys = r.t.keys; }
       return true;
     }
     const f = await api.readBinary(img.path); if (!f || f.tooBig) return false;
     const d = await decodeRaster(f.data); putCanvas(img.id, d.src, d.w, d.h);
+    if (!img.crs && img.georef === 'worldfile') { const s = await sideGeo(img.path, api); if (s.crs) img.crs = s.crs; }   // proyek dari versi lama
     return true;
   }
   if (img.kind === 'xyz' && img.xyz) {
@@ -506,28 +544,30 @@ export function pruneImages() { const ids = new Set(S.images.map(i => i.id)); fo
 
 // ---------- untuk EDIT RASTER (rasteredit.js / rastereditui.js) ----------
 // piksel RGBA jendela [c0, r0, c1, r1] (piksel citra penuh) dalam ukuran tw × th: GeoTIFF dibaca langsung dari file pada
-// level overview yang cukup tajam; citra lain dari tekstur dasar (resolusi maks MAXTEX)
-export async function readPixels(img, win, tw, th, onProgress) {
+// level overview yang cukup tajam; citra lain dari tekstur dasar (resolusi maks MAXTEX). Hasil .win = jendela yang BENAR-BENAR dibaca
+// (level overview dibulatkan keluar ke piksel levelnya) — pakai ini untuk menghitung letak, bukan jendela yang diminta.
+export async function readPixels(img, win, tw, th, onProgress, avg = false) {
   const [c0, r0, c1, r1] = win, t = tiffs.get(img.id);
   if (t) {
     const L = pickLevel(t, Math.min(1, tw / Math.max(1, c1 - c0))), kx = L.w / t.W, ky = L.h / t.H;
     const lw = [Math.floor(c0 * kx), Math.floor(r0 * ky), Math.min(L.w, Math.ceil(c1 * kx)), Math.min(L.h, Math.ceil(r1 * ky))];
-    return { data: await readScaled(t, L, lw, tw, th, { onProgress }), w: tw, h: th };
+    return { data: await readScaled(t, L, lw, tw, th, { onProgress, avg }), w: tw, h: th, win: [lw[0] / kx, lw[1] / ky, lw[2] / kx, lw[3] / ky] };
   }
   const cv = canvases.get(img.id); if (!cv) throw new Error(`Piksel citra "${img.name}" belum dimuat`);
   const sx = (cv.width - 2) / img.w, sy = (cv.height - 2) / img.h;
   const c = document.createElement('canvas'); c.width = tw; c.height = th;
   const g = c.getContext('2d', { willReadFrequently: true }); g.imageSmoothingQuality = 'high';
   g.drawImage(cv, 1 + c0 * sx, 1 + r0 * sy, (c1 - c0) * sx, (r1 - r0) * sy, 0, 0, tw, th);
-  return { data: g.getImageData(0, 0, tw, th).data, w: tw, h: th };
+  return { data: g.getImageData(0, 0, tw, th).data, w: tw, h: th, win: win.slice() };
 }
 // resolusi asli yang tersedia (piksel tekstur / piksel citra) — untuk citra non-GeoTIFF besar yang diperkecil saat dimuat
 export function pixelScale(img) { if (tiffs.has(img.id)) return 1; const cv = canvases.get(img.id); return cv ? (cv.width - 2) / img.w : 1; }
 // tambah citra hasil edit (piksel di kanvas) ke daftar citra
-export function addRasterImage({ name, px, affine, path = null, georef = 'manual', mode = 'plane', dtmId = null }) {
+export function addRasterImage({ name, px, affine, path = null, georef = 'manual', mode = 'plane', dtmId = null, crs = null, crsKeys = null }) {
   const c = document.createElement('canvas'); c.width = px.w; c.height = px.h;
   c.getContext('2d').putImageData(new ImageData(px.data, px.w, px.h), 0, 0);
   const img = { id: newId(), name, path, kind: 'file', w: px.w, h: px.h, affine, georef, visible: true, opacity: 1, mode, dtmId, z: null, edited: true };
+  if (crs) img.crs = crs; if (crsKeys) img.crsKeys = crsKeys;
   putCanvas(img.id, c, px.w, px.h);
   S.images.push(img);
   return img;

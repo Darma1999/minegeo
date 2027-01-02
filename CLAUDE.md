@@ -150,6 +150,14 @@ npm run dist                # bundle + electron-builder NSIS installer (Windows 
 - Single-row mode: items that do not fit get `.tb-ovf`; the » popup temporarily moves the real elements (placeholder comments) and puts them back on close.
 - Panels: `LY.side` / `LY.order` (app.js `applyLayout` distributes `section.panel` into `#left` / `#right`, only touching the DOM when the order changes). Properti is now `section.panel[data-panel=props]` (body `.plist.pprops` → `#props`); alone on a side it hides its header (`.solo-props`, old look). Panel drag = mousedown on `.phead` (initPanelDrag). Workspaces: `mg-workspaces` = `{ cur, list: { name: { ui, vis, layout } } }`, built-ins Bawaan / Ringkas (laptop).
 
+### Georeferencing of saved images (`src/js/georef.js`, `tests/georef-tests.mjs` sec 95)
+
+- One place for position + CRS of rasters; never write GeoKeys, `.prj`, world files or `.aux.xml` elsewhere (ODM export does the same in `photogram/minegeo_export.py`). Affine = pixel CORNER; world file lines 5–6 = pixel CENTRE; GeoTIFF PixelIsPoint = centre.
+- `img.crs` (text: `EPSG:n`, WKT or `+proj`) and `img.crsKeys` (raw GeoKeys) come from the file; `IMAGERY.crsOf(img)` = own CRS, else project CRS. Manual georeferencing deletes both. QGIS/GDAL only learn the CRS of JPG / PNG from `<file>.aux.xml`, not `.prj`. A stale `.aux.xml` / `.ovr` overrides a new GeoTIFF, so `file:siblings` deletes them (`text: null`); a `.prj` next to a `.shp` is never touched.
+- Saving smaller than the source uses `readAverage` (area weighted); display uses `readScaled`. Affine must come from `readPixels(...).win` (the window really read).
+- `view.rebaseOrigin` also looks at images: with an image-only project the local origin stayed at 0,0 and float32 moved the picture by up to 0.5 m.
+- Tests: `tests/e2e/georef-ekspor.mjs` (real app, white marks at known coordinates, compared with GDAL when Python + osgeo exists), `tests/georef-odm.py` (ODM export script with real GDAL; skipped without GDAL unless `MG_GDAL_WAJIB`). Windows job `georef` in `odm-e2e.yml` runs both with the GDAL shipped in ODM.
+
 ### Panel data kiri (`layergrp.js`, `tests/panel-tests.mjs` sec 91–93)
 - Group = string `ly.grp`; UI state (folded, hidden-before) in `S.project.lygrp`. **Members of a group are always contiguous in `S.project.layers`**: change the order only through `shiftLayers` / `dropLayers` / `assignGroup` / `gather`, never by splicing.
 - Names: `addLayer` / `addDTM` / `setName` go through `freeName` ("X" → "X (2)"). `loadProject` renames duplicate DTM / solid names and returns `{ twins }`; layer names of old projects are left alone because they may match a file.
