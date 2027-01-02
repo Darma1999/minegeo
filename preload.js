@@ -62,6 +62,8 @@ contextBridge.exposeInMainWorld('mg', {
     close: () => invoke('sv:close'),
     pick: (o) => invoke('sv:pick', o),
     read: (p) => invoke('sv:read', p),
+    projects: (q) => invoke('sv:projects', q),
+    pickDir: (q) => invoke('sv:pick-dir', q),
     autoSave: (t) => invoke('sv:auto-save', t),
     autoLoad: () => invoke('sv:auto-load'),
     autoClear: () => invoke('sv:auto-clear'),

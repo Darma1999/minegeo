@@ -4,6 +4,7 @@
 const { BrowserWindow, dialog, ipcMain, shell, app } = require('electron');
 const fs = require('fs');
 const path = require('path');
+const SF = require('./svfiles.js');
 const APPDIR = path.join(__dirname, '..');
 let win = null, getMain = () => null, tx = (a) => a, inited = false, forced = false, req = 0;
 const waits = new Map();
@@ -49,6 +50,12 @@ function init(o = {}) {
     own(e); const r = await dialog.showOpenDialog(win, { title: q.title, properties: q.multi ? ['openFile', 'multiSelections'] : ['openFile'], filters: q.filters || [{ name: '*', extensions: ['*'] }] }); if (r.canceled) return [];
     return r.filePaths.map(p => { const st = fs.statSync(p); if (st.size > 200e6) throw new Error(tx(`"${path.basename(p)}" terlalu besar (batas 200 MB)`, `"${path.basename(p)}" is too large (limit 200 MB)`)); return { path: p, name: path.basename(p), data: fs.readFileSync(p) }; });
   });
+  // daftar project: yang pernah dibuka + yang ada di folder project dan folder umum pengguna (hanya dibaca)
+  ipcMain.handle('sv:projects', async (e, q = {}) => {
+    own(e); const home = process.env.MINEGEO_SV_NOHOME ? [] : ['documents', 'desktop', 'downloads'].map(k => { try { return app.getPath(k); } catch { return null; } });
+    return SF.projects({ paths: Array.isArray(q.paths) ? q.paths : [], dirs: [...(Array.isArray(q.dirs) ? q.dirs : []), ...home.filter(Boolean)] });
+  });
+  ipcMain.handle('sv:pick-dir', async (e, q = {}) => { own(e); const r = await dialog.showOpenDialog(win, { title: q.title, properties: ['openDirectory'] }); return r.canceled ? null : r.filePaths[0]; });
   ipcMain.handle('sv:read', async (e, p) => { own(e); return { path: p, name: path.basename(p), data: fs.readFileSync(p) }; });
   ipcMain.handle('sv:auto-save', async (e, t) => { own(e); writeSafe(autoFile(), String(t)); return true; });
   ipcMain.handle('sv:auto-load', async (e) => { own(e); try { return fs.readFileSync(autoFile(), 'utf8'); } catch { return null; } });
